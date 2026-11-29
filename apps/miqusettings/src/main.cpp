@@ -19,13 +19,12 @@ int main(int argc, char* argv[]) {
                       << "  --auto-exit      Initialize UI components and exit immediately without entering event loop\n"
                       << "  -h, --help       Display this help message and exit\n\n"
                       << "Keybindings:\n"
-                      << "  [Ctrl+F]                Focus search bar\n"
-                      << "  [Esc]                   Unfocus / back / clear search / quit at root\n"
-                      << "  [Left / Backspace]      Navigate back to parent or leave detail form\n"
-                      << "  [Right / Enter]         Enter category or focus detail form\n"
-                      << "  [Up / Down]             Navigate up/down in category or search lists\n"
-                      << "  [Tab / Shift+Tab]       Cycle controls inside detail form\n"
-                      << "  [F11]                   Toggle full-width / standard 3-column view\n";
+                      << "  [Ctrl+F]                Toggle search bar focus\n"
+                      << "  [Tab / Shift+Tab]       Switch active pillar (Left / Middle / Right)\n"
+                      << "  [Up / Down]             Navigate items or controls inside active pillar\n"
+                      << "  [Enter / Click]         Select category or enter interactive leaf\n"
+                      << "  [Esc]                   Clear search or collapse full-width view\n"
+                      << "  [F11]                   Toggle full-width / standard 3-pillar view\n";
             return 0;
         } else if (arg == "--init-config") {
             std::string path = FsUtils::init_user_config("miqusettings");

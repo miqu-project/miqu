@@ -150,6 +150,10 @@ public:
     bool has_shift() const { return (m_modifiers & static_cast<uint32_t>(KeyboardModifier::Shift)) != 0; }
     bool has_alt() const { return (m_modifiers & static_cast<uint32_t>(KeyboardModifier::Alt)) != 0; }
 
+    double get_last_pointer_x() const { return m_last_x; }
+    double get_last_pointer_y() const { return m_last_y; }
+    bool is_pointer_inside() const { return m_pointer_inside; }
+
     void dispatch_key_event(const KeyPressEvent& event);
 
 private:

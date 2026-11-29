@@ -27,7 +27,7 @@ bool SettingsApp::init() {
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
 
-            // When text editor is active and focused, let all typing (hjkl, etc.) and
+            // When text editor is active and focused, let all typing and
             // cursor navigation pass directly to EditText, while Escape cancels editing
             // and Ctrl+S saves and exits editing.
             if (m_miller_view && m_miller_view->is_editor_focused()) {
@@ -42,18 +42,47 @@ bool SettingsApp::init() {
                 return false;
             }
 
+            // Ctrl+F toggles search bar focus from anywhere
+            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
+                if (m_search_view) {
+                    bool currently_focused = m_search_view->is_focused() || m_search_view->has_focus() ||
+                                             (m_search_view->get_edit_text() && m_search_view->get_edit_text()->has_focus());
+                    if (currently_focused) {
+                        m_search_view->set_focused(false);
+                        if (m_window) m_window->clear_focus();
+                    } else {
+                        m_search_view->set_focused(true);
+                        if (m_window) m_window->set_focused_view(m_search_view.get());
+                    }
+                    if (m_window) m_window->schedule_redraw();
+                    return true;
+                }
+            }
+
+            // Tab / Shift+Tab switches active pillar (never reaches search or breadcrumb)
+            if (ev.keysym == XKB_KEY_Tab || ev.keysym == XKB_KEY_ISO_Left_Tab) {
+                if (m_search_view && (m_search_view->is_focused() || m_search_view->has_focus())) {
+                    m_search_view->set_focused(false);
+                }
+                if (m_miller_view) {
+                    m_miller_view->cycle_active_pillar(ev.has_shift() || ev.keysym == XKB_KEY_ISO_Left_Tab);
+                }
+                if (m_window) m_window->schedule_redraw();
+                return true;
+            }
+
             if (m_miller_view && m_miller_view->is_preview_content_focused()) {
                 if (ev.has_shift() || ev.has_ctrl() || ev.has_alt()) {
                     return false;
                 }
-                if (ev.keysym == XKB_KEY_Down || ev.keysym == XKB_KEY_j) {
+                if (ev.keysym == XKB_KEY_Down) {
                     if (m_window && m_window->focus_direction(FocusDirection::Down)) {
                         return true;
                     }
                     m_miller_view->scroll_preview(1.5);
                     return true;
                 }
-                if (ev.keysym == XKB_KEY_Up || ev.keysym == XKB_KEY_k) {
+                if (ev.keysym == XKB_KEY_Up) {
                     if (m_window && m_window->focus_direction(FocusDirection::Up)) {
                         return true;
                     }
@@ -64,8 +93,13 @@ bool SettingsApp::init() {
                     }
                     return true;
                 }
-                if (ev.keysym == XKB_KEY_Right || ev.keysym == XKB_KEY_l) {
+                if (ev.keysym == XKB_KEY_Right) {
                     if (m_window && m_window->focus_direction(FocusDirection::Right)) {
+                        return true;
+                    }
+                }
+                if (ev.keysym == XKB_KEY_Left) {
+                    if (m_window && m_window->focus_direction(FocusDirection::Left)) {
                         return true;
                     }
                 }
@@ -77,39 +111,17 @@ bool SettingsApp::init() {
                     m_miller_view->scroll_preview(-8.0);
                     return true;
                 }
-                if (ev.keysym == XKB_KEY_Left || ev.keysym == XKB_KEY_h) {
-                    if (m_window && m_window->focus_direction(FocusDirection::Left)) {
-                        return true;
-                    }
-                    if (m_miller_view->is_preview_expanded()) {
-                        m_miller_view->set_preview_expanded(false);
-                    } else {
-                        if (m_window) m_window->clear_focus();
-                        m_miller_view->set_preview_focused(false);
-                    }
-                    return true;
-                }
             } else if (m_miller_view && m_miller_view->is_preview_ribbon_focused()) {
-                if (ev.keysym == XKB_KEY_Down || ev.keysym == XKB_KEY_j) {
+                if (ev.keysym == XKB_KEY_Down) {
                     return m_miller_view->focus_preview_content();
                 }
-                if (ev.keysym == XKB_KEY_Up || ev.keysym == XKB_KEY_k) {
+                if (ev.keysym == XKB_KEY_Up) {
                     return true; // Already at top ribbon
                 }
-                if (ev.keysym == XKB_KEY_Left || ev.keysym == XKB_KEY_h) {
-                    if (m_miller_view->focus_prev_ribbon_control()) {
-                        return true;
-                    }
-                    // Leftmost ribbon control reached: exit preview back to middle pillar
-                    if (m_miller_view->is_preview_expanded()) {
-                        m_miller_view->set_preview_expanded(false);
-                    } else {
-                        if (m_window) m_window->clear_focus();
-                        m_miller_view->set_preview_focused(false);
-                    }
-                    return true;
+                if (ev.keysym == XKB_KEY_Left) {
+                    return m_miller_view->focus_prev_ribbon_control();
                 }
-                if (ev.keysym == XKB_KEY_Right || ev.keysym == XKB_KEY_l) {
+                if (ev.keysym == XKB_KEY_Right) {
                     return m_miller_view->focus_next_ribbon_control();
                 }
             }
@@ -187,9 +199,9 @@ void SettingsApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
         ->tooltip("Back")
-        ->tooltipShortcut("Left / Backspace")
         ->addView(back_content)
         ->build();
+    m_back_btn->set_focusable(false);
 
     m_back_btn->set_on_click_listener([this]() {
         if (m_miller_view && m_miller_view->check_and_update_click_debounce() && m_miller_view->can_navigate_back()) {
@@ -252,6 +264,7 @@ void SettingsApp::setup_ui() {
         )
         ->build();
     m_search_view->set_focused(false);
+    m_search_view->set_focusable(false);
 
     LayoutParams search_lp;
     search_lp.width = 240;
@@ -439,15 +452,6 @@ void SettingsApp::update_header() {
 void SettingsApp::handle_key_press(const KeyPressEvent& event) {
     if (!event.pressed || !m_miller_view) return;
 
-    // 1. Global: Ctrl+F to focus search bar from anywhere
-    if (event.has_ctrl() && (event.keysym == XKB_KEY_f || event.keysym == XKB_KEY_F)) {
-        if (m_search_view) {
-            m_search_view->set_focused(true);
-            if (m_window) m_window->schedule_redraw();
-            return;
-        }
-    }
-
     // F11: Toggle full-width / standard 3-column view on leaf settings
     if (event.keysym == XKB_KEY_F11) {
         auto item = m_miller_view->get_current_selected_item();
@@ -457,20 +461,7 @@ void SettingsApp::handle_key_press(const KeyPressEvent& event) {
         }
     }
 
-    // 2. Tab / Shift+Tab: Strictly reserved for cycling controls inside detail forms
-    if (event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab) {
-        if (m_miller_view && m_miller_view->is_preview_focused()) {
-            if (event.has_shift() || event.keysym == XKB_KEY_ISO_Left_Tab) {
-                m_miller_view->focus_prev_preview_control();
-            } else {
-                m_miller_view->focus_next_preview_control();
-            }
-            if (m_window) m_window->schedule_redraw();
-        }
-        return;
-    }
-
-    // 3. State 1: Search Mode
+    // State 1: Search Mode
     bool is_search_active = m_search_view && (m_search_view->is_focused() || m_search_view->has_focus() ||
                             (m_search_view->get_edit_text() && m_search_view->get_edit_text()->has_focus()));
     if (is_search_active) {
@@ -492,6 +483,7 @@ void SettingsApp::handle_key_press(const KeyPressEvent& event) {
             return;
         }
         if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
+            if (event.is_repeat) return;
             if (m_search_view) {
                 m_search_view->set_focused(false);
             }
@@ -504,7 +496,7 @@ void SettingsApp::handle_key_press(const KeyPressEvent& event) {
         return;
     }
 
-    // 4. State 2: Detail Mode (Right Pillar Active)
+    // State 2: Detail Mode (Right Pillar Active)
     if (m_miller_view->is_preview_focused()) {
         if (m_miller_view->is_editor_focused()) {
             return;
@@ -516,21 +508,15 @@ void SettingsApp::handle_key_press(const KeyPressEvent& event) {
                 m_miller_view->set_preview_expanded(false);
                 return;
             }
-        } else {
-            // In standard 3-pillar mode: Left, Backspace, or Escape exits to middle pillar
-            if (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_h ||
-                event.keysym == XKB_KEY_BackSpace || event.keysym == XKB_KEY_Escape) {
-                if (m_window) m_window->clear_focus();
-                m_miller_view->set_preview_focused(false);
-                return;
-            }
         }
 
         // If right pillar is active but no control has focus yet (e.g. empty space clicked)
         if (!m_window || !m_window->get_focused_view() || !m_window->get_focused_view()->has_focus()) {
             if (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_Up ||
-                event.keysym == XKB_KEY_j || event.keysym == XKB_KEY_k ||
                 event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
+                if ((event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) && event.is_repeat) {
+                    return;
+                }
                 m_miller_view->focus_first_preview_control();
                 return;
             }
@@ -538,34 +524,25 @@ void SettingsApp::handle_key_press(const KeyPressEvent& event) {
         return;
     }
 
-    // 5. State 3: List Mode (Middle Pillar Active)
+    // State 3: List Mode (Left or Middle Pillar Active)
     switch (event.keysym) {
-        case XKB_KEY_k:
         case XKB_KEY_Up:
             m_miller_view->navigate_up();
             break;
 
-        case XKB_KEY_j:
         case XKB_KEY_Down:
             m_miller_view->navigate_down();
             break;
 
-        case XKB_KEY_l:
-        case XKB_KEY_Right:
         case XKB_KEY_Return:
         case XKB_KEY_KP_Enter:
+            if (event.is_repeat) break;
             m_miller_view->navigate_enter();
             break;
 
-        case XKB_KEY_h:
-        case XKB_KEY_Left:
-        case XKB_KEY_BackSpace:
-            m_miller_view->navigate_back();
-            break;
-
         case XKB_KEY_Escape:
-            if (!m_miller_view->navigate_back()) {
-                if (m_engine) m_engine->quit();
+            if (m_miller_view->is_searching() || m_miller_view->is_preview_expanded()) {
+                m_miller_view->navigate_back();
             }
             break;
 
