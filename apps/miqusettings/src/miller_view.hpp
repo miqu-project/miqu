@@ -13,6 +13,12 @@ class BluetoothAgent;
 struct SoundState;
 struct SoundDevice;
 
+enum class ActivePillar {
+    Left,
+    Middle,
+    Right
+};
+
 class MillerView : public LinearLayout {
 public:
     MillerView();
@@ -25,7 +31,12 @@ public:
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
     bool on_scroll(double delta, uint32_t axis_source = 0) override;
+    bool on_scroll_2d(double dx, double dy, uint32_t axis_source = 0) override;
     bool on_scroll_stop(uint32_t axis_source = 0) override;
+
+    void set_active_pillar(ActivePillar pillar);
+    ActivePillar get_active_pillar() const { return m_active_pillar; }
+    void cycle_active_pillar(bool reverse = false);
 
     void set_preview_focused(bool focused);
     void set_preview_expanded(bool expanded);
@@ -36,8 +47,6 @@ public:
     bool navigate_down();
     bool navigate_enter();
     bool navigate_back();
-    bool navigate_right();
-    bool navigate_left();
     void navigate_to_depth(size_t depth);
     bool focus_first_preview_control();
     bool focus_next_preview_control();
@@ -54,12 +63,11 @@ public:
 
     // State Inspection
     const std::vector<std::shared_ptr<SettingItem>>& get_path() const { return m_path; }
-    bool can_navigate_back() const { return !m_search_query.empty() || m_preview_expanded || !m_path.empty(); }
+    bool can_navigate_back() const { return !m_search_query.empty() || m_preview_expanded; }
     void set_search_query(const std::string& query);
     const std::string& get_search_query() const { return m_search_query; }
     bool is_searching() const { return !m_search_query.empty(); }
-    std::string get_breadcrumb_path() const;
-    bool is_preview_focused() const { return m_preview_focused; }
+    bool is_preview_focused() const { return m_active_pillar == ActivePillar::Right; }
     bool is_editor_focused() const;
     std::shared_ptr<SettingItem> get_current_selected_item() const;
     void save_editing();
@@ -82,8 +90,7 @@ private:
     void deferred_rebuild_preview(int delay_ms = 15);
     void add_preview_card(std::shared_ptr<View> card);
 
-    // Column Element Builders (Modular Single-Responsibility Helpers)
-    std::shared_ptr<View> create_parent_hero_box(const std::shared_ptr<Config>& config);
+    void update_parent_pillar_visibility();
     std::shared_ptr<View> create_empty_search_box(const std::shared_ptr<Config>& config);
     std::shared_ptr<View> create_list_row_item(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
 
@@ -148,7 +155,6 @@ private:
 
     void handle_parent_item_click(size_t idx);
     void execute_sibling_swap(const std::shared_ptr<SettingItem>& item, size_t index);
-    void execute_shift_up(size_t index);
 
     uint64_t m_last_click_time_ms = 0;
     uint64_t m_last_navigate_enter_time_ms = 0;
@@ -156,15 +162,13 @@ private:
 
     std::vector<std::shared_ptr<SettingItem>> m_root_tree;
 
-    // Navigation stack
-    // Path contains the ancestor chain: empty when at root
+    // Active category path (always depth 1 in fixed 3-pillar layout)
     std::vector<std::shared_ptr<SettingItem>> m_path;
-    // Selection history: index for each depth level
-    std::vector<int> m_history_indices;
+    int m_left_index = 0;
     int m_current_index = 0;
 
-    // Focus state: whether user has entered into the preview column controls
-    bool m_preview_focused = false;
+    // Focus state: which of the 3 fixed pillars is currently active
+    ActivePillar m_active_pillar = ActivePillar::Left;
     bool m_preview_expanded = false;
     int m_last_mouse_x = -1;
     int m_last_mouse_y = -1;
@@ -174,7 +178,6 @@ private:
     // UI containers (Backgroundless LinearLayout pillars with ListView / ScrollView)
     std::shared_ptr<LinearLayout> m_parent_pillar;
     std::shared_ptr<ListView> m_parent_list;
-    std::shared_ptr<View> m_parent_hero;
 
     std::shared_ptr<LinearLayout> m_current_pillar;
     std::shared_ptr<ListView> m_current_list;

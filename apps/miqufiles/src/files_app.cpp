@@ -72,6 +72,18 @@ bool FilesApp::init() {
         })
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
+            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
+                if (m_search_view) {
+                    if (m_search_view->is_focused()) {
+                        m_search_view->set_focused(false);
+                        if (m_window) m_window->clear_focus();
+                    } else {
+                        m_search_view->set_focused(true);
+                        if (m_window) m_window->set_focused_view(m_search_view.get());
+                    }
+                }
+                return true;
+            }
             if (m_search_view && m_search_view->is_focused()) {
                 if (ev.keysym == XKB_KEY_Escape) {
                     m_search_view->set_query("");
@@ -82,29 +94,13 @@ bool FilesApp::init() {
                 }
                 return false;
             }
-            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
-                if (m_search_view) {
-                    m_search_view->set_focused(true);
-                    if (m_window) m_window->set_focused_view(m_search_view.get());
-                }
-                return true;
-            }
             handle_key_press(ev);
             return true;
         })
         ->onKey([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
-            if (m_search_view && m_search_view->is_focused()) {
-                if (ev.keysym == XKB_KEY_Escape) {
-                    m_search_view->set_query("");
-                    m_search_view->set_focused(false);
-                    if (m_window) m_window->clear_focus();
-                    if (m_explorer_view) m_explorer_view->set_search_query("");
-                    return true;
-                }
-                if (m_search_view->on_key(ev)) {
-                    return true;
-                }
+            if (m_search_view && m_search_view->is_focused() && m_search_view->on_key(ev)) {
+                return true;
             }
             handle_key_press(ev);
             return true;

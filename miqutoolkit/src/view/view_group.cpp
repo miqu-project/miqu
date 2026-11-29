@@ -371,10 +371,26 @@ bool ViewGroup::on_key(const KeyPressEvent& event) {
 bool ViewGroup::on_scroll(double delta, uint32_t axis_source) {
     if (!is_visible()) return false;
 
-    for (auto& child : m_children) {
-        if (child && child->is_visible()) {
-            if (child->on_scroll(delta, axis_source)) {
-                return true;
+    bool pointer_hit = false;
+    if (m_window && m_window->is_pointer_inside()) {
+        Point pt(static_cast<int>(m_window->get_last_pointer_x()), static_cast<int>(m_window->get_last_pointer_y()));
+        auto entries_copy = m_child_entries;
+        for (auto it = entries_copy.rbegin(); it != entries_copy.rend(); ++it) {
+            if (it->view && it->view->is_visible() && it->allocated_bounds.contains(pt)) {
+                pointer_hit = true;
+                if (it->view->on_scroll(delta, axis_source)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    if (!pointer_hit) {
+        for (auto& child : m_children) {
+            if (child && child->is_visible()) {
+                if (child->on_scroll(delta, axis_source)) {
+                    return true;
+                }
             }
         }
     }
@@ -384,10 +400,26 @@ bool ViewGroup::on_scroll(double delta, uint32_t axis_source) {
 bool ViewGroup::on_scroll_2d(double dx, double dy, uint32_t axis_source) {
     if (!is_visible()) return false;
 
-    for (auto& child : m_children) {
-        if (child && child->is_visible()) {
-            if (child->on_scroll_2d(dx, dy, axis_source)) {
-                return true;
+    bool pointer_hit = false;
+    if (m_window && m_window->is_pointer_inside()) {
+        Point pt(static_cast<int>(m_window->get_last_pointer_x()), static_cast<int>(m_window->get_last_pointer_y()));
+        auto entries_copy = m_child_entries;
+        for (auto it = entries_copy.rbegin(); it != entries_copy.rend(); ++it) {
+            if (it->view && it->view->is_visible() && it->allocated_bounds.contains(pt)) {
+                pointer_hit = true;
+                if (it->view->on_scroll_2d(dx, dy, axis_source)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    if (!pointer_hit) {
+        for (auto& child : m_children) {
+            if (child && child->is_visible()) {
+                if (child->on_scroll_2d(dx, dy, axis_source)) {
+                    return true;
+                }
             }
         }
     }

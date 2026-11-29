@@ -291,10 +291,9 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
             {def_browser, def_filemanager, def_pdf, def_image, def_editor, def_video, def_music, def_mail, def_terminal}
         );
 
-        root.push_back(SettingItem::create_category(
-            "cat_applications", "Applications", "applications-system",
-            {cat_desktop_apps, cat_system_packages, cat_default_apps}
-        ));
+        root.push_back(cat_desktop_apps);
+        root.push_back(cat_system_packages);
+        root.push_back(cat_default_apps);
     }
 
     // ==============================================================================
@@ -371,9 +370,10 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         auto disp_nightlight = SettingItem::create_leaf("disp_nightlight", "Night Light", "", "preferences-desktop-display");
         disp_nightlight->is_display_nightlight = true;
 
+        root.push_back(cat_monitors);
         root.push_back(SettingItem::create_category(
             "cat_display", "Display", "video-display",
-            {cat_monitors, disp_bright, disp_timeout_lock, disp_nightlight}
+            {disp_bright, disp_timeout_lock, disp_nightlight}
         ));
     }
 
@@ -666,10 +666,14 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
             {inp_keyboards, inp_pointers, inp_touch, inp_switches}
         );
 
-        root.push_back(SettingItem::create_category(
-            "cat_hardware_specs", "Specifications & Diagnostics", "preferences-system-hardware",
-            {cat_spec_sys, cat_spec_srv, cat_spec_disp, cat_spec_aud, cat_spec_net, cat_spec_stor, cat_spec_pwr, cat_spec_inp}
-        ));
+        root.push_back(cat_spec_sys);
+        root.push_back(cat_spec_srv);
+        root.push_back(cat_spec_disp);
+        root.push_back(cat_spec_aud);
+        root.push_back(cat_spec_net);
+        root.push_back(cat_spec_stor);
+        root.push_back(cat_spec_pwr);
+        root.push_back(cat_spec_inp);
     }
 
     // ==============================================================================

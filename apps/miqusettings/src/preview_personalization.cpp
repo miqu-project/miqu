@@ -1278,6 +1278,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
 
     auto img_view = ImageViewBuilder::create()
         ->source(expanded_path)
+        ->qualityMode(ImageQuality::ThumbnailFast)
         ->fitMode(wallpaper_str_to_fit_mode(item->wallpaper_cfg->fit_mode))
         ->cornerRadius(get_inner_radius(config))
         ->border(1, config->colors.outline.with_alpha(0.35f))

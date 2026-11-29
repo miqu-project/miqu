@@ -467,6 +467,9 @@ bool MillerView::on_mouse_button(int lx, int ly, MouseButton button, bool presse
 bool MillerView::on_scroll(double delta, uint32_t axis_source) {
     if (!is_visible() || !is_enabled()) return false;
     Point pt(m_last_mouse_x, m_last_mouse_y);
+    if (m_window && m_window->is_pointer_inside()) {
+        pt = Point(static_cast<int>(m_window->get_last_pointer_x()), static_cast<int>(m_window->get_last_pointer_y()));
+    }
 
     if (m_preview_pillar && m_preview_pillar->get_bounds().contains(pt)) {
         if (m_category_list && m_category_list->is_visible()) return m_category_list->on_scroll(delta, axis_source);
@@ -481,7 +484,21 @@ bool MillerView::on_scroll(double delta, uint32_t axis_source) {
         return m_parent_list && m_parent_list->is_visible() && m_parent_list->on_scroll(delta, axis_source);
     }
 
-    return LinearLayout::on_scroll(delta, axis_source);
+    // Fallback: if pointer is not inside any pillar, scroll based on preview focus
+    if (m_preview_focused) {
+        if (m_category_list && m_category_list->is_visible()) return m_category_list->on_scroll(delta, axis_source);
+        if (m_preview_scroll && m_preview_scroll->is_visible()) return m_preview_scroll->on_scroll(delta, axis_source);
+    } else {
+        if (m_current_list && m_current_list->is_visible() && m_current_list->on_scroll(delta, axis_source)) return true;
+        if (m_parent_list && m_parent_list->is_visible() && m_parent_list->on_scroll(delta, axis_source)) return true;
+    }
+
+    return false;
+}
+
+bool MillerView::on_scroll_2d(double dx, double dy, uint32_t axis_source) {
+    (void)dx;
+    return on_scroll(dy, axis_source);
 }
 
 bool MillerView::on_scroll_stop(uint32_t axis_source) {
