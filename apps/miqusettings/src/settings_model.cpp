@@ -543,151 +543,122 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
     }
 
     // ==============================================================================
-    // 8. Specifications & Diagnostics (Depth 1)
+    // 8. System Info (Depth 1) — read-only hardware & software telemetry
+    //    Strict 3-pillar contract:
+    //      Pillar 1 → "System Info" root category in the sidebar
+    //      Pillar 2 → direct leaves of System Info (About, This Device, …)
+    //      Pillar 3 → content panel rendered for the selected leaf (with sections)
+    //    No intermediate subcategory layer: that would push leaves to pillar 4.
+    //    Grouping lives inside each leaf's content panel via labelled sections,
+    //    not in the navigation tree.
     // ==============================================================================
     {
-        // 8.1 Device Specifications (Subcategory)
-        auto sys_board = SettingItem::create_leaf("spec_sys_board", "Computer & Motherboard", "", "computer");
-        sys_board->is_hardware_spec = true;
-        auto sys_firmware = SettingItem::create_leaf("spec_sys_firmware", "BIOS & Firmware", "", "security-high");
-        sys_firmware->is_hardware_spec = true;
-        auto sys_cpu = SettingItem::create_leaf("spec_sys_cpu", "Processor (CPU)", "", "cpu");
-        sys_cpu->is_hardware_spec = true;
-        auto sys_thermals = SettingItem::create_leaf("spec_sys_thermals", "Thermals & Cooling", "", "temperature-warm");
-        sys_thermals->is_hardware_spec = true;
-        auto sys_memory = SettingItem::create_leaf("spec_sys_memory", "Memory (RAM & Swap)", "", "drive-harddisk");
-        sys_memory->is_hardware_spec = true;
-        auto sys_uptime = SettingItem::create_leaf("spec_sys_uptime", "System Activity & Uptime", "", "preferences-system-time");
-        sys_uptime->is_hardware_spec = true;
-
-        auto cat_spec_sys = SettingItem::create_category(
-            "cat_spec_system", "Device Specifications", "computer",
-            {sys_board, sys_firmware, sys_cpu, sys_thermals, sys_memory, sys_uptime}
-        );
-
-        // 8.2 Operating System & Services (Subcategory)
-        auto srv_os = SettingItem::create_leaf("spec_srv_os", "Operating System & Shell", "", "distributor-logo");
-        srv_os->is_hardware_spec = true;
-        auto srv_desktop = SettingItem::create_leaf("spec_srv_desktop", "Desktop Daemons", "", "preferences-desktop-theme");
-        srv_desktop->is_hardware_spec = true;
-        auto srv_network = SettingItem::create_leaf("spec_srv_network", "Network Services", "", "network-wireless");
-        srv_network->is_hardware_spec = true;
-        auto srv_security = SettingItem::create_leaf("spec_srv_security", "Security & Firewalls", "", "security-high");
-        srv_security->is_hardware_spec = true;
-        auto srv_sound = SettingItem::create_leaf("spec_srv_sound", "Sound & Media", "", "audio-volume-high");
-        srv_sound->is_hardware_spec = true;
-        auto srv_power = SettingItem::create_leaf("spec_srv_power", "Power Daemons", "", "battery");
-        srv_power->is_hardware_spec = true;
-        auto srv_packages = SettingItem::create_leaf("spec_srv_packages", "Package Ecosystem", "", "system-software-install");
-        srv_packages->is_hardware_spec = true;
-
-        auto cat_spec_srv = SettingItem::create_category(
-            "cat_spec_services", "Operating System & Services", "applications-system",
-            {srv_os, srv_desktop, srv_network, srv_security, srv_sound, srv_power, srv_packages}
-        );
-
-        // 8.3 Displays & Graphics (Subcategory)
-        auto disp_gpu = SettingItem::create_leaf("spec_disp_gpu", "Graphics Processor (GPU)", "", "video-display");
-        disp_gpu->is_hardware_spec = true;
-        auto disp_monitors = SettingItem::create_leaf("spec_disp_monitors", "Connected Displays", "", "video-display");
-        disp_monitors->is_hardware_spec = true;
-        auto disp_backlight = SettingItem::create_leaf("spec_disp_backlight", "Backlight Controller", "", "display-brightness");
-        disp_backlight->is_hardware_spec = true;
-
-        auto cat_spec_disp = SettingItem::create_category(
-            "cat_spec_display", "Displays & Graphics", "video-display",
-            {disp_gpu, disp_monitors, disp_backlight}
-        );
-
-        // 8.4 Audio Subsystem (Subcategory)
-        auto aud_cards = SettingItem::create_leaf("spec_aud_cards", "Controllers & Codecs", "", "audio-card");
-        aud_cards->is_hardware_spec = true;
-        auto aud_endpoints = SettingItem::create_leaf("spec_aud_endpoints", "Endpoints & Graph", "", "audio-volume-high");
-        aud_endpoints->is_hardware_spec = true;
-
-        auto cat_spec_aud = SettingItem::create_category(
-            "cat_spec_audio", "Audio Subsystem", "audio-volume-high",
-            {aud_cards, aud_endpoints}
-        );
-
-        // 8.5 Network Adapters (Subcategory)
-        auto net_wifi = SettingItem::create_leaf("spec_net_wifi", "Wireless Interfaces", "", "network-wireless");
-        net_wifi->is_hardware_spec = true;
-        auto net_ethernet = SettingItem::create_leaf("spec_net_ethernet", "Ethernet Interfaces", "", "network-wired");
-        net_ethernet->is_hardware_spec = true;
-        auto net_bluetooth = SettingItem::create_leaf("spec_net_bluetooth", "Bluetooth Controllers", "", "bluetooth");
-        net_bluetooth->is_hardware_spec = true;
-        auto net_routing = SettingItem::create_leaf("spec_net_routing", "DNS & Routing", "", "network-workgroup");
-        net_routing->is_hardware_spec = true;
-
-        auto cat_spec_net = SettingItem::create_category(
-            "cat_spec_network", "Network Adapters", "network-wireless",
-            {net_wifi, net_ethernet, net_bluetooth, net_routing}
-        );
-
-        // 8.6 Storage & Drives (Subcategory)
-        auto stor_drives = SettingItem::create_leaf("spec_stor_drives", "Physical Drives", "", "drive-harddisk");
-        stor_drives->is_hardware_spec = true;
-        auto stor_mounts = SettingItem::create_leaf("spec_stor_mounts", "Filesystem Mounts", "", "folder");
-        stor_mounts->is_hardware_spec = true;
-        auto stor_zram = SettingItem::create_leaf("spec_stor_zram", "In-Memory Swap (ZRAM)", "", "memory");
-        stor_zram->is_hardware_spec = true;
-
-        auto cat_spec_stor = SettingItem::create_category(
-            "cat_spec_storage", "Storage & Drives", "drive-harddisk",
-            {stor_drives, stor_mounts, stor_zram}
-        );
-
-        // 8.7 Battery & Power (Subcategory)
-        auto pwr_battery = SettingItem::create_leaf("spec_pwr_battery", "Battery Telemetry", "", "battery");
-        pwr_battery->is_hardware_spec = true;
-        auto pwr_adapter = SettingItem::create_leaf("spec_pwr_adapter", "AC Power Adapter", "", "battery-charging");
-        pwr_adapter->is_hardware_spec = true;
-        auto pwr_profile = SettingItem::create_leaf("spec_pwr_profile", "Platform Power Profile", "", "preferences-system-power");
-        pwr_profile->is_hardware_spec = true;
-
-        auto cat_spec_pwr = SettingItem::create_category(
-            "cat_spec_power", "Battery & Power", "battery",
-            {pwr_battery, pwr_adapter, pwr_profile}
-        );
-
-        // 8.8 Input Devices (Subcategory)
-        auto inp_keyboards = SettingItem::create_leaf("spec_inp_keyboards", "Keyboards", "", "input-keyboard");
-        inp_keyboards->is_hardware_spec = true;
-        auto inp_pointers = SettingItem::create_leaf("spec_inp_pointers", "Mice & Touchpads", "", "input-mouse");
-        inp_pointers->is_hardware_spec = true;
-        auto inp_touch = SettingItem::create_leaf("spec_inp_touch", "Touchscreens & Digitizers", "", "input-touchpad");
-        inp_touch->is_hardware_spec = true;
-        auto inp_switches = SettingItem::create_leaf("spec_inp_switches", "Chassis Switches", "", "preferences-system");
-        inp_switches->is_hardware_spec = true;
-
-        auto cat_spec_inp = SettingItem::create_category(
-            "cat_spec_input", "Input Devices", "input-keyboard",
-            {inp_keyboards, inp_pointers, inp_touch, inp_switches}
-        );
-
-        root.push_back(cat_spec_sys);
-        root.push_back(cat_spec_srv);
-        root.push_back(cat_spec_disp);
-        root.push_back(cat_spec_aud);
-        root.push_back(cat_spec_net);
-        root.push_back(cat_spec_stor);
-        root.push_back(cat_spec_pwr);
-        root.push_back(cat_spec_inp);
-    }
-
-    // ==============================================================================
-    // 9. System (Depth 1)
-    // ==============================================================================
-    {
-        // 9.1 About (Leaf)
-        auto sys_about = SettingItem::create_leaf("sys_about", "About", "Arch Linux • miquland desktop", "help-about");
+        // ── About ─────────────────────────────────────────────────────────────────
+        // High-level identity card: OS name, desktop, ecosystem update action.
+        // Direct pillar-2 leaf — one click from the sidebar, no drill-down.
+        auto sys_about = SettingItem::create_leaf(
+            "sys_about", "About", "Arch Linux • miquland desktop", "help-about");
         sys_about->has_action = true;
         sys_about->action_label = "Check for Ecosystem Updates";
 
+        // ── This Device ───────────────────────────────────────────────────────────
+        // "What machine is this, running what?" — board, firmware, and the OS/shell
+        // version. Content panel renders sections:
+        //   Computer & Motherboard | BIOS & Firmware | Operating System & Shell
+        auto sysinfo_device = SettingItem::create_leaf(
+            "sysinfo_device", "This Device", "", "computer");
+        sysinfo_device->is_hardware_spec = true;
+
+        // ── Processor & Memory ────────────────────────────────────────────────────
+        // Compute-resource layer: CPU, RAM/swap, thermals, live uptime — all in the
+        // same resource domain. Content panel sections:
+        //   Processor (CPU) | Memory (RAM & Swap) | Thermals & Cooling |
+        //   System Activity & Uptime
+        auto sysinfo_compute = SettingItem::create_leaf(
+            "sysinfo_compute", "Processor & Memory", "", "cpu");
+        sysinfo_compute->is_hardware_spec = true;
+
+        // ── Graphics & Display ────────────────────────────────────────────────────
+        // GPU silicon, enumerated display outputs, backlight hardware.
+        // Content panel sections:
+        //   Graphics Processor (GPU) | Connected Displays | Backlight Controller
+        auto sysinfo_graphics = SettingItem::create_leaf(
+            "sysinfo_graphics", "Graphics & Display", "", "video-display");
+        sysinfo_graphics->is_hardware_spec = true;
+
+        // ── Audio ─────────────────────────────────────────────────────────────────
+        // ALSA/PipeWire hardware layer and the PipeWire endpoint/node graph.
+        // Content panel sections:
+        //   Controllers & Codecs | Endpoints & Graph
+        auto sysinfo_audio = SettingItem::create_leaf(
+            "sysinfo_audio", "Audio", "", "audio-volume-high");
+        sysinfo_audio->is_hardware_spec = true;
+
+        // ── Connectivity ──────────────────────────────────────────────────────────
+        // All network-layer adapters. Named "Connectivity" rather than "Network
+        // Adapters" because Bluetooth is not a traditional network adapter.
+        // Content panel sections:
+        //   Wireless Interfaces | Ethernet Interfaces |
+        //   Bluetooth Controllers | DNS & Routing
+        auto sysinfo_connectivity = SettingItem::create_leaf(
+            "sysinfo_connectivity", "Connectivity", "", "network-wireless");
+        sysinfo_connectivity->is_hardware_spec = true;
+
+        // ── Storage ───────────────────────────────────────────────────────────────
+        // Block devices, filesystem mount topology, and in-memory compressed swap.
+        // Content panel sections:
+        //   Physical Drives | Filesystem Mounts | In-Memory Swap (ZRAM)
+        auto sysinfo_storage = SettingItem::create_leaf(
+            "sysinfo_storage", "Storage", "", "drive-harddisk");
+        sysinfo_storage->is_hardware_spec = true;
+
+        // ── Power ─────────────────────────────────────────────────────────────────
+        // Battery telemetry, AC adapter identity, and the active platform power
+        // profile (EPP / power_dpm_force_performance_level).
+        // Content panel sections:
+        //   Battery Telemetry | AC Power Adapter | Platform Power Profile
+        auto sysinfo_power = SettingItem::create_leaf(
+            "sysinfo_power", "Power", "", "battery");
+        sysinfo_power->is_hardware_spec = true;
+
+        // ── Input Devices ─────────────────────────────────────────────────────────
+        // Enumerated input hardware: keyboards, pointer devices, touch digitizers,
+        // and chassis switches (lid sensor, power key, volume rocker).
+        // Content panel sections:
+        //   Keyboards | Mice & Touchpads | Touchscreens & Digitizers |
+        //   Chassis Switches
+        auto sysinfo_input = SettingItem::create_leaf(
+            "sysinfo_input", "Input Devices", "", "input-keyboard");
+        sysinfo_input->is_hardware_spec = true;
+
+        // ── Software & Services ───────────────────────────────────────────────────
+        // Running software stack: daemons and the installed package ecosystem.
+        // OS version identity lives in "This Device"; this leaf is the service layer.
+        // Content panel sections:
+        //   Desktop Daemons | Network Services | Security & Firewalls |
+        //   Sound & Media | Power Daemons | Package Ecosystem
+        auto sysinfo_software = SettingItem::create_leaf(
+            "sysinfo_software", "Software & Services", "", "applications-system");
+        sysinfo_software->is_hardware_spec = true;
+
+        // ── Assemble System Info root ─────────────────────────────────────────────
+        // Every entry is a direct pillar-2 leaf. The content panel (pillar 3) for
+        // each leaf renders its information organised into labelled sections —
+        // grouping happens in the view, not in the navigation tree.
         root.push_back(SettingItem::create_category(
-            "cat_system", "System", "preferences-system",
-            {sys_about}
+            "cat_system_info", "System Info", "preferences-system",
+            {
+                sys_about,
+                sysinfo_device,
+                sysinfo_compute,
+                sysinfo_graphics,
+                sysinfo_audio,
+                sysinfo_connectivity,
+                sysinfo_storage,
+                sysinfo_power,
+                sysinfo_input,
+                sysinfo_software,
+            }
         ));
     }
 

@@ -1539,7 +1539,7 @@ std::vector<HardwareSection> HardwareBackend::get_spec_by_id(const std::string& 
     if (id == "spec_inp_touch") return get_inp_touch();
     if (id == "spec_inp_switches") return get_inp_switches();
 
-    // Fallbacks for whole subcategories
+    // Fallbacks for whole subcategories (legacy category ids)
     if (id == "cat_spec_system" || id == "spec_system") return get_system_specs();
     if (id == "cat_spec_services" || id == "spec_services") return get_service_specs();
     if (id == "cat_spec_display" || id == "spec_display") return get_display_specs();
@@ -1548,6 +1548,86 @@ std::vector<HardwareSection> HardwareBackend::get_spec_by_id(const std::string& 
     if (id == "cat_spec_storage" || id == "spec_storage") return get_storage_specs();
     if (id == "cat_spec_power" || id == "spec_power") return get_power_specs();
     if (id == "cat_spec_input" || id == "spec_input") return get_input_specs();
+
+    // Compound sysinfo_* leaves — each renders multiple sections in a single
+    // content panel (pillar 3), keeping the navigation to exactly 3 pillars.
+    if (id == "sysinfo_device") {
+        // Board identity + firmware + OS/shell version
+        std::vector<HardwareSection> all;
+        append_sections(all, get_sys_board());
+        append_sections(all, get_sys_firmware());
+        append_sections(all, get_srv_os());
+        return all;
+    }
+    if (id == "sysinfo_compute") {
+        // CPU silicon + RAM/swap + thermals + live uptime
+        std::vector<HardwareSection> all;
+        append_sections(all, get_sys_cpu());
+        append_sections(all, get_sys_memory());
+        append_sections(all, get_sys_thermals());
+        append_sections(all, get_sys_uptime());
+        return all;
+    }
+    if (id == "sysinfo_graphics") {
+        // GPU + enumerated displays + backlight
+        std::vector<HardwareSection> all;
+        append_sections(all, get_disp_gpu());
+        append_sections(all, get_disp_monitors());
+        append_sections(all, get_disp_backlight());
+        return all;
+    }
+    if (id == "sysinfo_audio") {
+        // Sound card controllers/codecs + PipeWire endpoint graph
+        std::vector<HardwareSection> all;
+        append_sections(all, get_aud_cards());
+        append_sections(all, get_aud_endpoints());
+        return all;
+    }
+    if (id == "sysinfo_connectivity") {
+        // Wireless + Ethernet + Bluetooth + DNS & routing
+        std::vector<HardwareSection> all;
+        append_sections(all, get_net_wifi());
+        append_sections(all, get_net_ethernet());
+        append_sections(all, get_net_bluetooth());
+        append_sections(all, get_net_routing());
+        return all;
+    }
+    if (id == "sysinfo_storage") {
+        // Physical drives + filesystem mounts + ZRAM swap
+        std::vector<HardwareSection> all;
+        append_sections(all, get_stor_drives());
+        append_sections(all, get_stor_mounts());
+        append_sections(all, get_stor_zram());
+        return all;
+    }
+    if (id == "sysinfo_power") {
+        // Battery telemetry + AC adapter + platform power profile
+        std::vector<HardwareSection> all;
+        append_sections(all, get_pwr_battery());
+        append_sections(all, get_pwr_adapter());
+        append_sections(all, get_pwr_profile());
+        return all;
+    }
+    if (id == "sysinfo_input") {
+        // Keyboards + mice/touchpads + touchscreens + chassis switches
+        std::vector<HardwareSection> all;
+        append_sections(all, get_inp_keyboards());
+        append_sections(all, get_inp_pointers());
+        append_sections(all, get_inp_touch());
+        append_sections(all, get_inp_switches());
+        return all;
+    }
+    if (id == "sysinfo_software") {
+        // Desktop daemons + network/security/sound/power services + packages
+        std::vector<HardwareSection> all;
+        append_sections(all, get_srv_desktop());
+        append_sections(all, get_srv_network());
+        append_sections(all, get_srv_security());
+        append_sections(all, get_srv_sound());
+        append_sections(all, get_srv_power());
+        append_sections(all, get_srv_packages());
+        return all;
+    }
 
     return {};
 }
