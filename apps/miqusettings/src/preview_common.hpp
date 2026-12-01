@@ -11,6 +11,17 @@ namespace miqu {
 
 void ensure_active_theme_initialized();
 
+inline std::shared_ptr<ConfigFileConfig> get_config_file_cfg(const std::shared_ptr<SettingItem>& item) {
+    if (!item) return nullptr;
+    if (item->config_file_cfg) return item->config_file_cfg;
+    if (item->autostart_cfg && (item->is_autostart_config || item->id == "startup_autostart")) {
+        return item->autostart_cfg;
+    }
+    return nullptr;
+}
+
+void load_config_file(ConfigFileConfig& cfg);
+bool save_config_file(const ConfigFileConfig& cfg);
 bool save_autostart_config(const std::string& content);
 void load_autostart_config(AutostartConfig& cfg);
 

@@ -2,8 +2,46 @@
 #include "preview_common.hpp"
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <iostream>
+#include <cmath>
 
 namespace miqu {
+
+namespace {
+
+class PowerIconView : public View {
+public:
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        Color col = config->colors.on_surface_variant;
+        double cx = bounds.x + bounds.width / 2.0;
+        double cy = bounds.y + bounds.height / 2.0 + 0.5;
+        double radius = 5.5;
+
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
+        cairo_set_line_width(cr, 1.4);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+
+        // Circle arc leaving the top ~70 degrees open
+        cairo_arc(cr, cx, cy, radius, -M_PI / 2.0 + 0.65, 3 * M_PI / 2.0 - 0.65);
+        cairo_stroke(cr);
+
+        // Vertical line through the top
+        cairo_move_to(cr, cx, cy - radius - 1.5);
+        cairo_line_to(cr, cx, cy - 0.5);
+        cairo_stroke(cr);
+
+        cairo_restore(cr);
+    }
+
+    Size measure_size() const override { return Size(28, 28); }
+    Size measure_size(int) const override { return Size(28, 28); }
+};
+
+} // anonymous namespace
 
 SettingsApp::SettingsApp(std::shared_ptr<AppEngine> engine)
     : m_engine(std::move(engine)) {}
@@ -59,7 +97,17 @@ bool SettingsApp::init() {
                 }
             }
 
-            // Tab / Shift+Tab switches active pillar (never reaches search or breadcrumb)
+            // Ctrl+Q quits application
+            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q)) {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->quit(0);
+                } else if (m_window) {
+                    m_window->request_close();
+                }
+                return true;
+            }
+
+            // Tab / Shift+Tab switches active pillar
             if (ev.keysym == XKB_KEY_Tab || ev.keysym == XKB_KEY_ISO_Left_Tab) {
                 if (m_search_view && (m_search_view->is_focused() || m_search_view->has_focus())) {
                     m_search_view->set_focused(false);
@@ -147,6 +195,7 @@ bool SettingsApp::init() {
 
 void SettingsApp::setup_ui() {
     auto config = Config::get();
+    if (!config) return;
 
     m_root_layout = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
@@ -154,88 +203,44 @@ void SettingsApp::setup_ui() {
         ->backgroundColor(Color::transparent())
         ->build();
 
-    // 1. Top Toolbar (Centered Title "Settings", power button on right)
-    m_toolbar = ToolbarBuilder::create()
-        ->title("Settings")
-        ->iconResource("preferences-system")
-        ->titleAlignment(TitleAlignment::Center)
-        ->showDivider(false)
-        ->onClose([this]() {
-            if (auto* eng = AppEngine::instance()) {
-                eng->quit(0);
-            }
-        })
-        ->closeTooltip("Quit Settings")
-        ->build();
+    constexpr int kToolbarItemH = 28;
+    constexpr int MATCH_PARENT = static_cast<int>(LayoutDimension::MatchParent);
+    constexpr int WRAP_CONTENT = static_cast<int>(LayoutDimension::WrapContent);
 
-    LayoutParams toolbar_lp;
-    toolbar_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    toolbar_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    m_root_layout->add_view(m_toolbar, toolbar_lp);
-
-    // 2. Ribbon between Toolbar and Main Content (Back button + Clickable Breadcrumbs + Search)
-    m_ribbon = LinearLayoutBuilder::create()
+    // 1. Top Bar (Horizontal header: App Logo + Spacer + Search + Power)
+    m_top_bar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
-        ->padding(16, 0)
-        ->spacing(12)
+        ->padding(12, 6, 12, 6)
+        ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
         ->backgroundColor(Color::transparent())
         ->build();
+    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-    m_back_label = TextViewBuilder::create()
-        ->text("‹ Back")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.primary)
+    // Corner App Logo Box
+    m_app_icon = ImageViewBuilder::create()
+        ->source("preferences-system")
+        ->targetSize(18)
+        ->fitMode(FitMode::Contain)
         ->build();
 
-    auto back_content = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(10, 3)
-        ->spacing(4)
-        ->addView(m_back_label)
-        ->build();
-
-    m_back_btn = CardViewBuilder::create()
+    m_app_logo_box = CardViewBuilder::create()
         ->style(CardStyle::Filled)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
-        ->tooltip("Back")
-        ->addView(back_content)
+        ->cornerRadius(get_btn_radius(config))
+        ->tooltip("Settings")
+        ->addView(m_app_icon)
         ->build();
-    m_back_btn->set_focusable(false);
+    m_app_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
+    m_app_logo_box->set_focusable(false);
+    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
-    m_back_btn->set_on_click_listener([this]() {
-        if (m_miller_view && m_miller_view->check_and_update_click_debounce() && m_miller_view->can_navigate_back()) {
-            if (m_miller_view->is_searching()) {
-                if (m_search_view) {
-                    m_search_view->set_query("");
-                    m_search_view->set_focused(false);
-                }
-                if (m_window) m_window->clear_focus();
-            }
-            m_miller_view->navigate_back();
-        }
-    });
+    // Flexible Spacer between Logo and Search / Power
+    auto spacer = LinearLayoutBuilder::create()->build();
+    m_top_bar->add_view(spacer, LayoutParams(0, kToolbarItemH, 1.0f));
 
-    LayoutParams back_lp;
-    back_lp.width = static_cast<int>(LayoutDimension::WrapContent);
-    back_lp.height = 26;
-    back_lp.gravity = Gravity::CenterVertical;
-    m_ribbon->add_view(m_back_btn, back_lp);
-
-    m_breadcrumb_container = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(2)
-        ->gravity(Gravity::CenterVertical)
-        ->build();
-
-    LayoutParams breadcrumb_lp;
-    breadcrumb_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    breadcrumb_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    breadcrumb_lp.weight = 1.0f;
-    breadcrumb_lp.gravity = Gravity::CenterVertical;
-    m_ribbon->add_view(m_breadcrumb_container, breadcrumb_lp);
-
-    // Search bar integrated into the ribbon header
+    // Search Bar
     m_search_view = SearchViewBuilder::create()
         ->hint("Search")
         ->focused(false)
@@ -264,20 +269,40 @@ void SettingsApp::setup_ui() {
         )
         ->build();
     m_search_view->set_focused(false);
-    m_search_view->set_focusable(false);
+    m_search_view->set_layout_params(LayoutParams(200, kToolbarItemH, Gravity::CenterVertical));
+    m_top_bar->add_view(m_search_view);
 
-    LayoutParams search_lp;
-    search_lp.width = 240;
-    search_lp.height = 28;
-    search_lp.gravity = Gravity::CenterVertical;
-    m_ribbon->add_view(m_search_view, search_lp);
+    // Power / Close Button
+    auto close_icon = std::make_shared<PowerIconView>();
+    m_close_btn = CardViewBuilder::create()
+        ->style(CardStyle::Filled)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->elevation(0)
+        ->cornerRadius(get_btn_radius(config))
+        ->tooltip("Quit Settings")
+        ->tooltipShortcut("Ctrl+Q")
+        ->addView(close_icon)
+        ->build();
+    close_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
+    m_close_btn->set_focusable(false);
+    m_close_btn->set_on_click_listener([this]() {
+        if (auto* eng = AppEngine::instance()) {
+            eng->quit(0);
+        } else if (m_window) {
+            m_window->request_close();
+        }
+    });
+    m_top_bar->add_view(m_close_btn, LayoutParams(28, kToolbarItemH, Gravity::CenterVertical));
 
-    LayoutParams ribbon_lp;
-    ribbon_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    ribbon_lp.height = 36;
-    m_root_layout->add_view(m_ribbon, ribbon_lp);
+    // Divider separating top bar from MillerView
+    auto top_div = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(top_div, LayoutParams(MATCH_PARENT, 1));
 
-    // 3. Middle Body: MillerView
+    // 2. Main Content: MillerView
     m_miller_view = std::make_shared<MillerView>();
     m_miller_view->init();
     m_miller_view->set_on_state_changed([this]() {
@@ -293,21 +318,28 @@ void SettingsApp::setup_ui() {
 
 void SettingsApp::sync_theme() {
     auto config = Config::get();
+    if (!config) return;
+
     m_root_layout->set_background_color(Color::transparent());
 
-    if (m_ribbon) {
-        m_ribbon->set_background_color(Color::transparent());
+    if (m_top_bar) {
+        m_top_bar->set_background_color(Color::transparent());
     }
-    if (m_back_label) {
-        m_back_label->set_text_color(config->colors.primary);
-        m_back_label->set_text_size(config->metrics.font_size);
+    if (m_app_icon) {
+        m_app_icon->invalidate_surface_cache();
+        m_app_icon->request_redraw();
     }
-    if (m_back_btn) {
-        m_back_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+    if (m_app_logo_box) {
+        m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_app_logo_box->set_corner_radius(get_btn_radius(config));
     }
     if (m_search_view) {
         m_search_view->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
         m_search_view->set_stroke(0, Color::transparent());
+    }
+    if (m_close_btn) {
+        m_close_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_corner_radius(get_btn_radius(config));
     }
 
     if (m_miller_view) {
@@ -322,123 +354,6 @@ void SettingsApp::sync_theme() {
 
 void SettingsApp::update_header() {
     if (!m_miller_view) return;
-
-    if (m_breadcrumb_container) {
-        m_breadcrumb_container->clear_views();
-        auto config = Config::get();
-
-        auto add_separator = [this, config]() {
-            auto sep = TextViewBuilder::create()
-                ->text("›")
-                ->textSize(config->metrics.font_size)
-                ->textColor(config->colors.on_surface_variant.with_alpha(0.45f))
-                ->build();
-            LayoutParams sep_lp;
-            sep_lp.width = static_cast<int>(LayoutDimension::WrapContent);
-            sep_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-            sep_lp.gravity = Gravity::CenterVertical;
-            m_breadcrumb_container->add_view(sep, sep_lp);
-        };
-
-        auto add_crumb = [this, config](const std::string& label, std::function<void()> on_click, bool is_current) {
-            LayoutParams lp;
-            lp.width = static_cast<int>(LayoutDimension::WrapContent);
-            lp.height = static_cast<int>(LayoutDimension::WrapContent);
-            lp.gravity = Gravity::CenterVertical;
-
-            if (is_current) {
-                auto crumb_view = TextViewBuilder::create()
-                    ->text(label)
-                    ->textSize(config->metrics.font_size)
-                    ->textColor(config->colors.on_surface)
-                    ->build();
-                m_breadcrumb_container->add_view(crumb_view, lp);
-            } else {
-                auto crumb_btn = ButtonBuilder::create()
-                    ->text(label)
-                    ->flat(true)
-                    ->padding(4, 2)
-                    ->cornerRadius(5)
-                    ->textSize(config->metrics.font_size)
-                    ->textColor(config->colors.on_surface_variant)
-                    ->build();
-                crumb_btn->set_focusable(false);
-                if (on_click) {
-                    crumb_btn->set_on_click_listener(std::move(on_click));
-                }
-                m_breadcrumb_container->add_view(crumb_btn, lp);
-            }
-        };
-
-        if (m_miller_view->is_searching()) {
-            add_crumb("Settings", [this]() {
-                if (m_search_view) {
-                    m_search_view->set_query("");
-                    m_search_view->set_focused(false);
-                }
-                if (m_miller_view) {
-                    m_miller_view->navigate_to_depth(0);
-                }
-            }, false);
-
-            add_separator();
-
-            std::string search_label = "Search: \"" + m_miller_view->get_search_query() + "\"";
-            auto current = m_miller_view->get_current_selected_item();
-            if (current) {
-                add_crumb(search_label, [this]() {
-                    if (m_search_view) {
-                        m_search_view->set_focused(true);
-                    }
-                }, false);
-                add_separator();
-                add_crumb(current->title, nullptr, true);
-            } else {
-                add_crumb(search_label, nullptr, true);
-            }
-        } else {
-            const auto& path = m_miller_view->get_path();
-            auto current = m_miller_view->get_current_selected_item();
-
-            if (path.empty() && !current) {
-                add_crumb("Settings", nullptr, true);
-            } else {
-                add_crumb("Settings", [this]() {
-                    if (m_miller_view) {
-                        m_miller_view->navigate_to_depth(0);
-                    }
-                }, false);
-
-                for (size_t i = 0; i < path.size(); ++i) {
-                    add_separator();
-                    size_t target_depth = i + 1;
-                    add_crumb(path[i]->title, [this, target_depth]() {
-                        if (m_miller_view) {
-                            m_miller_view->navigate_to_depth(target_depth);
-                        }
-                    }, false);
-                }
-
-                if (current) {
-                    add_separator();
-                    if (m_miller_view->is_preview_expanded()) {
-                        add_crumb(current->title, [this]() {
-                            if (m_miller_view) {
-                                m_miller_view->set_preview_expanded(false);
-                            }
-                        }, false);
-                    } else {
-                        add_crumb(current->title, nullptr, true);
-                    }
-                }
-            }
-        }
-    }
-
-    if (m_back_btn) {
-        bool can_back = m_miller_view->can_navigate_back();
-        m_back_btn->set_visibility(can_back ? Visibility::Visible : Visibility::Gone);
-    }
 
     if (m_search_view && !m_miller_view->is_searching() && !m_search_view->get_query().empty()) {
         m_search_view->set_query("");

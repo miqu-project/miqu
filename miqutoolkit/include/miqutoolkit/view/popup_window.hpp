@@ -111,6 +111,7 @@ public:
                           int x_offset = 0, int y_offset = 0);
     void show_at_location(Window* window, int x, int y,
                           Gravity gravity = Gravity::None);
+    void show_as_submenu(Window* window, const Rect& anchor_rect);
     void dismiss();
     bool is_showing() const { return m_is_showing; }
 
@@ -165,6 +166,7 @@ private:
     int m_window_margin = 8;
 
     bool m_is_showing = false;
+    bool m_is_submenu = false;
     Rect m_bounds;
     std::string m_layer_namespace = "miqu-popup";
     std::function<void()> m_on_dismiss;

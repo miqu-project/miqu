@@ -18,6 +18,12 @@ enum class ExplorerViewMode {
     Details
 };
 
+enum class ActivePillar {
+    Left,
+    Middle,
+    Right
+};
+
 enum class SortField {
     Name,
     Modified,
@@ -43,10 +49,17 @@ public:
     explicit ExplorerView(const std::string& start_path = "", bool show_hidden = false);
     ~ExplorerView() override {
         if (m_alive) m_alive->store(false);
+        if (m_preview_debounce_timer != 0) {
+            if (auto* eng = AppEngine::instance()) {
+                eng->cancel_delayed(m_preview_debounce_timer);
+            }
+            m_preview_debounce_timer = 0;
+        }
     }
 
     void set_explorer_window(std::shared_ptr<Window> window) { m_window = std::move(window); }
     void set_on_state_changed(std::function<void()> cb) { m_on_state_changed = std::move(cb); }
+    void set_on_selection_changed(std::function<void()> cb) { m_on_selection_changed = std::move(cb); }
 
     // Navigation & History
     void navigate_to_dir(const std::filesystem::path& dir, bool push_history = true, const std::string& select_path = "");
@@ -75,11 +88,19 @@ public:
     void set_sidebar_visible(bool visible);
     bool is_sidebar_visible() const { return m_sidebar_visible; }
     void toggle_sidebar() { set_sidebar_visible(!m_sidebar_visible); }
-    void set_sidebar_focused(bool focused);
-    bool is_sidebar_focused() const { return m_sidebar_focused; }
+
+    void set_active_pillar(ActivePillar pillar, bool auto_select = true);
+    ActivePillar get_active_pillar() const { return m_active_pillar; }
+    void cycle_active_pillar(bool reverse = false);
+    bool is_sidebar_focused() const { return m_active_pillar == ActivePillar::Left; }
+    bool is_preview_focused() const { return m_active_pillar == ActivePillar::Right; }
+    void set_sidebar_focused(bool focused) {
+        set_active_pillar(focused ? ActivePillar::Left : ActivePillar::Middle);
+    }
 
     // Sorting
     void set_sort(SortField field);
+    void set_sort_direction(bool ascending);
     SortField get_sort_field() const { return m_sort_field; }
     bool is_sort_ascending() const { return m_sort_ascending; }
 
@@ -89,8 +110,38 @@ public:
     void set_show_hidden(bool show);
     bool get_show_hidden() const { return m_show_hidden; }
 
-    // Keyboard & Theme
+    // Command Bar State & Actions
+    bool has_selection() const;
+    size_t get_selection_count() const;
+    bool can_paste() const { return !m_clipboard.empty() && !m_current_dir.empty(); }
+    bool can_create_in_current_dir() const;
+    bool can_open_selection() const;
+    bool can_open_with_selection() const;
+    bool can_run_python_selection() const;
+    bool can_set_wallpaper_selection() const;
+    bool can_add_to_desktop_selection() const;
+
+    void create_new_folder();
+    void show_new_menu_dropdown(const std::shared_ptr<View>& anchor);
+    void trigger_open(const std::shared_ptr<View>& anchor = nullptr);
+    void trigger_open_with(const std::shared_ptr<View>& anchor = nullptr);
+    void trigger_run_python();
+    void trigger_set_wallpaper();
+    void trigger_add_to_desktop();
+    void trigger_cut();
+    void trigger_copy();
+    void trigger_copy_path();
+    void trigger_open_terminal();
+    void trigger_paste();
+    void trigger_rename();
+    void trigger_trash();
+    void trigger_delete_permanently();
+    void trigger_select_all();
+    void show_properties_for_current();
+
+    // Keyboard, Mouse & Theme
     bool handle_key(const KeyPressEvent& event);
+    bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
     void sync_theme();
     bool check_and_update_click_debounce();
 
@@ -116,6 +167,7 @@ private:
     void schedule_preview_rebuild();
     void rebuild_preview_pane();
     void notify_state_changed();
+    void notify_selection_changed();
 
     // Row / Tile builders
     std::shared_ptr<View> create_grid_tile(size_t idx, const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config);
@@ -141,7 +193,9 @@ private:
     // Context menu & file operations (context_menu.cpp)
     void show_item_context_menu(const std::shared_ptr<FileItem>& item, int lx, int ly);
     void show_empty_context_menu(const std::filesystem::path& dir, int lx, int ly);
-    void show_new_file_menu(const std::filesystem::path& dir, int lx, int ly);
+    void populate_new_file_items(const std::shared_ptr<PopupMenuBuilder>& builder, const std::filesystem::path& dir);
+    void create_new_folder_in(const std::filesystem::path& dir);
+    void rename_item(const std::shared_ptr<FileItem>& item);
     void show_text_input_dialog(const std::string& title, const std::string& initial_value,
                                 const std::string& confirm_label, std::function<void(const std::string&)> on_confirm);
     void show_confirm_dialog(const std::string& title, const std::string& message,
@@ -157,6 +211,7 @@ private:
     // State
     std::shared_ptr<Window> m_window;
     std::function<void()> m_on_state_changed;
+    std::function<void()> m_on_selection_changed;
 
     std::filesystem::path m_current_dir;
     std::vector<std::filesystem::path> m_back_stack;
@@ -169,7 +224,7 @@ private:
     bool m_sort_ascending = true;
     bool m_preview_visible = true;
     bool m_sidebar_visible = true;
-    bool m_sidebar_focused = false;
+    ActivePillar m_active_pillar = ActivePillar::Middle;
 
     std::vector<PlaceEntry> m_places;
     std::vector<std::shared_ptr<FileItem>> m_all_items;
@@ -179,6 +234,9 @@ private:
 
     // UI Components
     std::shared_ptr<LinearLayout> m_sidebar_pillar;
+    std::shared_ptr<LinearLayout> m_sidebar_header;
+    std::shared_ptr<TextView> m_sidebar_header_title;
+    std::shared_ptr<DividerView> m_sidebar_header_divider;
     std::shared_ptr<ListView> m_sidebar_list;
     std::shared_ptr<DividerView> m_sidebar_divider;
 
@@ -188,6 +246,7 @@ private:
     std::shared_ptr<TextView> m_hdr_mod_lbl;
     std::shared_ptr<TextView> m_hdr_type_lbl;
     std::shared_ptr<TextView> m_hdr_size_lbl;
+    std::shared_ptr<DividerView> m_content_header_divider;
 
     std::shared_ptr<GridView> m_grid_view;
     std::shared_ptr<ListView> m_list_view;
@@ -196,6 +255,9 @@ private:
 
     std::shared_ptr<DividerView> m_preview_divider;
     std::shared_ptr<LinearLayout> m_preview_pillar;
+    std::shared_ptr<LinearLayout> m_preview_header;
+    std::shared_ptr<TextView> m_preview_header_title;
+    std::shared_ptr<DividerView> m_preview_header_divider;
     std::shared_ptr<ScrollView> m_preview_scroll;
     std::shared_ptr<LinearLayout> m_preview_content;
 

@@ -135,12 +135,18 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
     // ==============================================================================
     {
         // 3.1 Keybindings
-        auto bind_keys = SettingItem::create_leaf("bind_keys", "Keybindings", "", "preferences-desktop-keyboard-shortcuts");
+        auto bind_keys = SettingItem::create_leaf("bind_keys", "Keybindings", "Global shortcuts & hotkeys", "preferences-desktop-keyboard-shortcuts");
         bind_keys->is_bindings_keys = true;
+        bind_keys->config_file_cfg = std::make_shared<ConfigFileConfig>();
+        bind_keys->config_file_cfg->filename = "keybindings.conf";
+        bind_keys->config_file_cfg->hint = "# Enter keyboard shortcuts (e.g. bind = Super+T, kitty)...";
 
         // 3.2 Gesture Bindings
-        auto bind_gestures = SettingItem::create_leaf("bind_gestures", "Gesture Bindings", "", "input-touchpad");
+        auto bind_gestures = SettingItem::create_leaf("bind_gestures", "Gesture Bindings", "Touchpad & touchscreen gestures", "input-touchpad");
         bind_gestures->is_bindings_gestures = true;
+        bind_gestures->config_file_cfg = std::make_shared<ConfigFileConfig>();
+        bind_gestures->config_file_cfg->filename = "gesture_binding.conf";
+        bind_gestures->config_file_cfg->hint = "# Enter touchpad gestures (e.g. gesture = swipe:3:left, next_ws)...";
 
         root.push_back(SettingItem::create_category(
             "cat_bindings", "Bindings", "preferences-desktop-keyboard-shortcuts",
@@ -306,6 +312,9 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         );
         autostart_leaf->is_autostart_config = true;
         autostart_leaf->autostart_cfg = std::make_shared<AutostartConfig>();
+        autostart_leaf->autostart_cfg->filename = "autostart.conf";
+        autostart_leaf->autostart_cfg->hint = "# Enter autostart services and commands...";
+        autostart_leaf->config_file_cfg = autostart_leaf->autostart_cfg;
 
         root.push_back(SettingItem::create_category(
             "cat_startup", "Startup", "system-run",

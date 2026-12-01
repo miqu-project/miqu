@@ -24,12 +24,7 @@ void ExplorerView::render_empty_preview(const std::shared_ptr<Config>& config) {
         ->spacing(8)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source("system-file-manager")
-        ->targetSize(48)
-        ->fitMode(FitMode::Contain)
-        ->alpha(0.45f)
-        ->build();
+    auto icon = make_themed_icon("system-file-manager", 48, 0.45f);
     box->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
 
     auto title = TextViewBuilder::create()
@@ -67,12 +62,7 @@ void ExplorerView::render_multi_preview(const std::vector<std::shared_ptr<FileIt
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source("edit-select-all")
-        ->targetSize(48)
-        ->fitMode(FitMode::Contain)
-        ->alpha(0.8f)
-        ->build();
+    auto icon = make_themed_icon("edit-select-all", 48, 0.8f);
     card->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
 
     auto title = TextViewBuilder::create()
@@ -116,7 +106,8 @@ void ExplorerView::render_image_preview(const std::shared_ptr<FileItem>& item, c
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    if (fs::exists(item->path)) {
+    std::error_code ec;
+    if (fs::exists(item->path, ec)) {
         auto img = ImageViewBuilder::create()
             ->imageResource(item->path.string())
             ->fitMode(FitMode::Contain)
@@ -205,7 +196,7 @@ void ExplorerView::render_text_preview(const std::shared_ptr<FileItem>& item, co
         uint64_t gen = m_preview_load_gen;
         std::weak_ptr<View> weak_self = weak_from_this();
         std::string file_path = item->path.string();
-        std::thread([this, weak_self, gen, item, file_path]() {
+        ThreadPool::get().enqueue([this, weak_self, gen, item, file_path]() {
             std::string content;
             std::ifstream ifs(file_path, std::ios::binary);
             if (ifs.is_open()) {
@@ -225,7 +216,7 @@ void ExplorerView::render_text_preview(const std::shared_ptr<FileItem>& item, co
                     rebuild_preview_pane();
                 });
             }
-        }).detach();
+        });
         return;
     }
 
@@ -270,11 +261,7 @@ void ExplorerView::render_metadata_preview(const std::shared_ptr<FileItem>& item
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source(item->icon.empty() ? "text-x-generic" : item->icon)
-        ->targetSize(56)
-        ->fitMode(FitMode::Contain)
-        ->build();
+    auto icon = make_themed_icon(item->icon.empty() ? "text-x-generic" : item->icon, 56);
     card->add_view(icon, LayoutParams(56, 56, Gravity::CenterHorizontal));
 
     auto name = TextViewBuilder::create()
@@ -345,11 +332,7 @@ void ExplorerView::show_file_info_popup(const std::shared_ptr<FileItem>& item, i
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source(item->icon.empty() ? "text-x-generic" : item->icon)
-        ->targetSize(40)
-        ->fitMode(FitMode::Contain)
-        ->build();
+    auto icon = make_themed_icon(item->icon.empty() ? "text-x-generic" : item->icon, 40);
     header->add_view(icon, LayoutParams(40, 40));
 
     auto title_col = LinearLayoutBuilder::create()
@@ -417,6 +400,7 @@ void ExplorerView::show_file_info_popup(const std::shared_ptr<FileItem>& item, i
         add_row("Target", item->symlink_target);
     }
 
+    std::weak_ptr<View> weak_self = weak_from_this();
     m_info_popup = PopupWindowBuilder::create()
         ->content(popup_col)
         ->width(320)
@@ -424,7 +408,11 @@ void ExplorerView::show_file_info_popup(const std::shared_ptr<FileItem>& item, i
         ->cornerRadius(get_card_radius(config))
         ->dismissOnOutsideClick(true)
         ->dismissOnEscape(true)
-        ->onDismiss([this]() { m_info_popup = nullptr; })
+        ->onDismiss([this, weak_self]() {
+            if (!weak_self.expired()) {
+                m_info_popup = nullptr;
+            }
+        })
         ->build();
 
     if (lx >= 0 && ly >= 0) {

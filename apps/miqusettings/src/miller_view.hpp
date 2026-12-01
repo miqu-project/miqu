@@ -130,6 +130,7 @@ private:
     void render_cursor_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_gaps_border_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_login_screen_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
+    void render_config_editor_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_keybindings_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_gesture_bindings_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_timeout_lock_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
@@ -177,23 +178,31 @@ private:
 
     // UI containers (Backgroundless LinearLayout pillars with ListView / ScrollView)
     std::shared_ptr<LinearLayout> m_parent_pillar;
+    std::shared_ptr<LinearLayout> m_parent_header;
+    std::shared_ptr<TextView> m_parent_header_title;
+    std::shared_ptr<DividerView> m_parent_divider;
     std::shared_ptr<ListView> m_parent_list;
 
     std::shared_ptr<LinearLayout> m_current_pillar;
+    std::shared_ptr<LinearLayout> m_current_header;
+    std::shared_ptr<TextView> m_current_header_title;
+    std::shared_ptr<DividerView> m_current_divider;
     std::shared_ptr<ListView> m_current_list;
     std::shared_ptr<View> m_empty_search_box;
 
     std::shared_ptr<LinearLayout> m_preview_pillar;
     std::shared_ptr<LinearLayout> m_preview_ribbon;
+    std::shared_ptr<DividerView> m_preview_divider;
     std::shared_ptr<CardView> m_preview_edit_btn;
-    std::shared_ptr<ImageView> m_preview_edit_icon;
+    std::shared_ptr<View> m_preview_edit_icon;
     std::shared_ptr<CardView> m_preview_open_btn;
+    std::shared_ptr<View> m_preview_open_icon;
     std::shared_ptr<CardView> m_preview_open_with_btn;
     std::shared_ptr<PopupMenu> m_open_with_menu;
     std::shared_ptr<CardView> m_preview_refresh_btn;
-    std::shared_ptr<TextView> m_preview_refresh_icon;
+    std::shared_ptr<View> m_preview_refresh_icon;
     std::shared_ptr<CardView> m_preview_toggle_btn;
-    std::shared_ptr<TextView> m_preview_toggle_icon;
+    std::shared_ptr<View> m_preview_toggle_icon;
     std::shared_ptr<TextView> m_preview_title;
 
     std::shared_ptr<ListView> m_category_list;

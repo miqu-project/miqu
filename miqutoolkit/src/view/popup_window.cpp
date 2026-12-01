@@ -598,12 +598,42 @@ void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity
         calculated = clamp_to_viewport(calculated, win_size);
     }
 
+    m_is_submenu = false;
     m_bounds = calculated;
     m_window = window;
     m_is_showing = true;
     s_active_popup = shared_from_this();
 
     m_window->show_popup(shared_from_this());
+}
+
+void PopupWindow::show_as_submenu(Window* window, const Rect& anchor_rect) {
+    if (!window) return;
+    ensure_container_view();
+
+    Size win_size(window->get_width(), window->get_height());
+    Size popup_size = measure_popup_size(window, anchor_rect);
+
+    int target_x = anchor_rect.x + anchor_rect.width - 2;
+    if (m_auto_flip && target_x + popup_size.width > win_size.width - m_window_margin) {
+        int flipped_x = anchor_rect.x - popup_size.width + 2;
+        if (flipped_x >= m_window_margin || flipped_x >= 0) {
+            target_x = flipped_x;
+        }
+    }
+    int target_y = anchor_rect.y - 4;
+
+    Rect calculated(target_x, target_y, popup_size.width, popup_size.height);
+    if (m_auto_clamp) {
+        calculated = clamp_to_viewport(calculated, win_size);
+    }
+
+    m_is_submenu = true;
+    m_bounds = calculated;
+    m_window = window;
+    m_is_showing = true;
+
+    m_window->push_popup(shared_from_this());
 }
 
 void PopupWindow::dismiss() {
@@ -626,7 +656,11 @@ void PopupWindow::dismiss() {
     if (m_window) {
         Window* win = m_window;
         m_window = nullptr;
-        win->dismiss_popup();
+        if (m_is_submenu) {
+            win->dismiss_popup_from(self_keepalive);
+        } else {
+            win->dismiss_popup();
+        }
     }
     if (m_on_dismiss) {
         auto cb = std::move(m_on_dismiss);
@@ -639,6 +673,9 @@ void PopupWindow::notify_dismissed() {
     if (!m_is_showing) return;
     m_is_showing = false;
     m_window = nullptr;
+    if (s_active_popup.get() == this) {
+        s_active_popup = nullptr;
+    }
     auto self_keepalive = shared_from_this();
     auto container_keepalive = m_container_view;
 

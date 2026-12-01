@@ -25,12 +25,11 @@ private:
     std::shared_ptr<Window> m_window;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<Toolbar> m_toolbar;
-    std::shared_ptr<LinearLayout> m_ribbon;
-    std::shared_ptr<CardView> m_back_btn;
-    std::shared_ptr<TextView> m_back_label;
-    std::shared_ptr<LinearLayout> m_breadcrumb_container;
+    std::shared_ptr<LinearLayout> m_top_bar;
+    std::shared_ptr<ImageView> m_app_icon;
+    std::shared_ptr<CardView> m_app_logo_box;
     std::shared_ptr<SearchView> m_search_view;
+    std::shared_ptr<CardView> m_close_btn;
     std::shared_ptr<MillerView> m_miller_view;
 };
 

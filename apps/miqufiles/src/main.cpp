@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
                       << "  [Left / Backspace / h]  Navigate back to parent folder\n"
                       << "  [Right / Enter / l]     Open directory or activate file preview\n"
                       << "  [Up / Down / k / j]     Navigate up/down in active list\n"
-                      << "  [Tab / Shift+Tab]       Switch active pillar (Places Sidebar / Folder View)\n"
+                      << "  [Tab / Shift+Tab]       Switch active pillar (Places Sidebar / Folder View / Preview)\n"
                       << "  [F11]                   Toggle full-width / standard 3-column view\n";
             return 0;
         } else if (arg == "--init-config") {

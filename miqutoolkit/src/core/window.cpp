@@ -155,8 +155,23 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
         self->m_last_y = wl_fixed_to_double(sy);
         self->update_cursor(serial);
         TooltipManager::get()->on_pointer_motion(self, self->m_last_x, self->m_last_y);
-        if (self->m_popup_view) {
-            self->m_popup_view->on_mouse_move(self->m_last_x, self->m_last_y, self->m_popup_bounds);
+        if (!self->m_popup_stack.empty()) {
+            auto stack = self->m_popup_stack;
+            int hit = -1;
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (stack[i].bounds.contains(self->m_last_x, self->m_last_y)) {
+                    hit = i;
+                    break;
+                }
+            }
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (!stack[i].view) continue;
+                if (i == hit) {
+                    stack[i].view->on_mouse_move(self->m_last_x, self->m_last_y, stack[i].bounds);
+                } else {
+                    stack[i].view->on_mouse_move(-999, -999, stack[i].bounds);
+                }
+            }
             self->schedule_redraw();
         } else if (self->m_root_view) {
             self->m_root_view->on_mouse_move(self->m_last_x, self->m_last_y, self->m_allocated_content_bounds);
@@ -179,8 +194,29 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
         self->m_last_x = wl_fixed_to_double(sx);
         self->m_last_y = wl_fixed_to_double(sy);
         TooltipManager::get()->on_pointer_motion(self, self->m_last_x, self->m_last_y);
-        if (self->m_popup_view) {
-            if (self->m_popup_view->on_mouse_move(self->m_last_x, self->m_last_y, self->m_popup_bounds)) {
+        if (!self->m_popup_stack.empty()) {
+            auto stack = self->m_popup_stack;
+            int hit = -1;
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (stack[i].bounds.contains(self->m_last_x, self->m_last_y)) {
+                    hit = i;
+                    break;
+                }
+            }
+            bool redraw = false;
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (!stack[i].view) continue;
+                if (i == hit) {
+                    if (stack[i].view->on_mouse_move(self->m_last_x, self->m_last_y, stack[i].bounds)) {
+                        redraw = true;
+                    }
+                } else {
+                    if (stack[i].view->on_mouse_move(-999, -999, stack[i].bounds)) {
+                        redraw = true;
+                    }
+                }
+            }
+            if (redraw) {
                 self->schedule_redraw();
             }
             return;
@@ -204,16 +240,31 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
         else if (button == 0x113 || button == 0x116) mb = MouseButton::Back;
         else if (button == 0x114 || button == 0x115) mb = MouseButton::Forward;
 
-        if (self->m_popup_view) {
-            auto popup = self->m_popup_view;
-            Rect popup_bounds = self->m_popup_bounds;
-            if (pressed && !popup_bounds.contains(self->m_last_x, self->m_last_y)) {
-                if (!self->m_active_popup || self->m_active_popup->is_dismiss_on_outside_click()) {
+        if (!self->m_popup_stack.empty()) {
+            auto stack = self->m_popup_stack;
+            int hit = -1;
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (stack[i].bounds.contains(self->m_last_x, self->m_last_y)) {
+                    hit = i;
+                    break;
+                }
+            }
+            if (pressed && hit < 0) {
+                bool allow_dismiss = true;
+                for (const auto& entry : stack) {
+                    if (entry.popup && !entry.popup->is_dismiss_on_outside_click()) {
+                        allow_dismiss = false;
+                        break;
+                    }
+                }
+                if (allow_dismiss) {
                     self->dismiss_popup();
                     return;
                 }
             }
-            if (popup->on_mouse_button(self->m_last_x, self->m_last_y, mb, pressed, popup_bounds)) {
+            int target = (hit >= 0) ? hit : static_cast<int>(stack.size()) - 1;
+            if (stack[target].view &&
+                stack[target].view->on_mouse_button(self->m_last_x, self->m_last_y, mb, pressed, stack[target].bounds)) {
                 self->schedule_redraw();
             }
             return;
@@ -274,8 +325,15 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
             self->m_has_pending_axis = false;
 
             if (self->m_pointer_inside) {
-                if (self->m_popup_view) {
-                    if (self->m_popup_view->on_scroll_2d(dx, dy, source)) {
+                if (!self->m_popup_stack.empty()) {
+                    auto target = self->m_popup_stack.back().view;
+                    for (int i = static_cast<int>(self->m_popup_stack.size()) - 1; i >= 0; --i) {
+                        if (self->m_popup_stack[i].bounds.contains(self->m_last_x, self->m_last_y)) {
+                            target = self->m_popup_stack[i].view;
+                            break;
+                        }
+                    }
+                    if (target && target->on_scroll_2d(dx, dy, source)) {
                         needs_redraw = true;
                     }
                 } else if (self->m_root_view) {
@@ -292,8 +350,15 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
             // is not misclassified if axis_source fires late or is missing.
             self->m_last_axis_source = 0;
 
-            if (self->m_popup_view) {
-                if (self->m_popup_view->on_scroll_stop(source)) {
+            if (!self->m_popup_stack.empty()) {
+                auto target = self->m_popup_stack.back().view;
+                for (int i = static_cast<int>(self->m_popup_stack.size()) - 1; i >= 0; --i) {
+                    if (self->m_popup_stack[i].bounds.contains(self->m_last_x, self->m_last_y)) {
+                        target = self->m_popup_stack[i].view;
+                        break;
+                    }
+                }
+                if (target && target->on_scroll_stop(source)) {
                     needs_redraw = true;
                 }
             } else if (self->m_root_view) {
@@ -458,23 +523,43 @@ const struct wl_touch_listener Window::s_touch_listener = {
         TouchEvent event{ id, tx, ty, TouchPhase::Down, time };
 
         // 1. Popup overlay outside dismissal
-        if (self->m_popup_view) {
-            if (!self->m_popup_bounds.contains(tx, ty)) {
-                if (!self->m_active_popup || self->m_active_popup->is_dismiss_on_outside_click()) {
+        if (!self->m_popup_stack.empty()) {
+            auto stack = self->m_popup_stack;
+            int hit = -1;
+            for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+                if (stack[i].bounds.contains(tx, ty)) {
+                    hit = i;
+                    break;
+                }
+            }
+            if (hit < 0) {
+                bool allow_dismiss = true;
+                for (const auto& entry : stack) {
+                    if (entry.popup && !entry.popup->is_dismiss_on_outside_click()) {
+                        allow_dismiss = false;
+                        break;
+                    }
+                }
+                if (allow_dismiss) {
                     self->dismiss_popup();
                     return;
                 }
             }
-            if (self->m_popup_view->on_touch(event, self->m_popup_bounds)) {
+            int target = (hit >= 0) ? hit : static_cast<int>(stack.size()) - 1;
+            auto view = stack[target].view;
+            Rect bounds = stack[target].bounds;
+            if (view && view->on_touch(event, bounds)) {
                 self->m_touch_consumed_by_view = true;
                 self->schedule_redraw();
                 return;
             }
             // Mouse fallback
             self->m_touch_consumed_by_view = false;
-            self->m_popup_view->on_mouse_move(tx, ty, self->m_popup_bounds);
-            if (self->m_popup_view->on_mouse_button(tx, ty, MouseButton::Left, true, self->m_popup_bounds)) {
-                self->schedule_redraw();
+            if (view) {
+                view->on_mouse_move(tx, ty, bounds);
+                if (view->on_mouse_button(tx, ty, MouseButton::Left, true, bounds)) {
+                    self->schedule_redraw();
+                }
             }
             return;
         }
@@ -519,14 +604,17 @@ const struct wl_touch_listener Window::s_touch_listener = {
         auto keep_alive = self->shared_from_this();
         TouchEvent event{ id, self->m_last_x, self->m_last_y, TouchPhase::Up, time };
 
-        if (self->m_popup_view) {
-            if (self->m_touch_consumed_by_view) {
-                if (self->m_popup_view->on_touch(event, self->m_popup_bounds)) {
-                    self->schedule_redraw();
-                }
-            } else {
-                if (self->m_popup_view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, self->m_popup_bounds)) {
-                    self->schedule_redraw();
+        if (!self->m_popup_stack.empty()) {
+            auto entry = self->m_popup_stack.back();
+            if (entry.view) {
+                if (self->m_touch_consumed_by_view) {
+                    if (entry.view->on_touch(event, entry.bounds)) {
+                        self->schedule_redraw();
+                    }
+                } else {
+                    if (entry.view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, entry.bounds)) {
+                        self->schedule_redraw();
+                    }
                 }
             }
         } else if (self->m_root_view) {
@@ -557,14 +645,17 @@ const struct wl_touch_listener Window::s_touch_listener = {
 
         TouchEvent event{ id, tx, ty, TouchPhase::Motion, time };
 
-        if (self->m_popup_view) {
-            if (self->m_touch_consumed_by_view) {
-                if (self->m_popup_view->on_touch(event, self->m_popup_bounds)) {
-                    self->schedule_redraw();
-                }
-            } else {
-                if (self->m_popup_view->on_mouse_move(tx, ty, self->m_popup_bounds)) {
-                    self->schedule_redraw();
+        if (!self->m_popup_stack.empty()) {
+            auto entry = self->m_popup_stack.back();
+            if (entry.view) {
+                if (self->m_touch_consumed_by_view) {
+                    if (entry.view->on_touch(event, entry.bounds)) {
+                        self->schedule_redraw();
+                    }
+                } else {
+                    if (entry.view->on_mouse_move(tx, ty, entry.bounds)) {
+                        self->schedule_redraw();
+                    }
                 }
             }
         } else if (self->m_root_view) {
@@ -586,11 +677,14 @@ const struct wl_touch_listener Window::s_touch_listener = {
         auto keep_alive = self->shared_from_this();
         TouchEvent event{ self->m_primary_touch_id, self->m_last_x, self->m_last_y, TouchPhase::Cancel, 0 };
 
-        if (self->m_popup_view) {
-            if (self->m_touch_consumed_by_view) {
-                self->m_popup_view->on_touch(event, self->m_popup_bounds);
-            } else {
-                self->m_popup_view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, self->m_popup_bounds);
+        if (!self->m_popup_stack.empty()) {
+            auto entry = self->m_popup_stack.back();
+            if (entry.view) {
+                if (self->m_touch_consumed_by_view) {
+                    entry.view->on_touch(event, entry.bounds);
+                } else {
+                    entry.view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, entry.bounds);
+                }
             }
         } else if (self->m_root_view) {
             if (self->m_touch_consumed_by_view) {
@@ -898,9 +992,11 @@ void Window::render_frame() {
         m_focused_view->draw_focus_ring(buf->cr, m_focused_view->get_bounds());
     }
 
-    // 3. Draw Active Popup Overlay on top of scene
-    if (m_popup_view && m_popup_view->is_visible()) {
-        m_popup_view->draw(buf->cr, m_popup_bounds);
+    // 3. Draw Active Popup Overlays on top of scene (root to top submenu)
+    for (const auto& entry : m_popup_stack) {
+        if (entry.view && entry.view->is_visible()) {
+            entry.view->draw(buf->cr, entry.bounds);
+        }
     }
 
     // 4. Draw Active Tooltip Overlay on top of everything
@@ -923,54 +1019,95 @@ void Window::render_frame() {
 }
 
 void Window::show_popup(std::shared_ptr<PopupWindow> popup) {
-    if (m_active_popup && m_active_popup != popup) {
-        auto old_popup = m_active_popup;
-        m_active_popup = nullptr;
-        m_popup_view = nullptr;
-        old_popup->notify_dismissed();
-    }
-    m_active_popup = popup;
-    if (m_active_popup) {
-        m_popup_view = m_active_popup->get_container_view();
-        m_popup_bounds = m_active_popup->get_bounds();
-        if (m_popup_view) {
-            m_popup_view->set_window(this);
-            m_popup_view->set_bounds(m_popup_bounds);
+    if (m_popup_stack.size() == 1 && m_popup_stack[0].popup == popup) {
+        if (popup) {
+            m_popup_stack[0].view = popup->get_container_view();
+            m_popup_stack[0].bounds = popup->get_bounds();
+            if (m_popup_stack[0].view) {
+                m_popup_stack[0].view->set_window(this);
+                m_popup_stack[0].view->set_bounds(m_popup_stack[0].bounds);
+            }
         }
-    } else {
-        m_popup_view = nullptr;
+        schedule_redraw();
+        return;
+    }
+    dismiss_popup();
+    if (popup) {
+        push_popup(std::move(popup));
+    }
+}
+
+void Window::show_popup(std::shared_ptr<View> popup, const Rect& bounds) {
+    dismiss_popup();
+    if (popup) {
+        popup->set_window(this);
+        popup->set_bounds(bounds);
+        m_popup_stack.push_back(PopupEntry{nullptr, std::move(popup), bounds});
+        schedule_redraw();
+    }
+}
+
+void Window::push_popup(std::shared_ptr<PopupWindow> popup) {
+    if (!popup) return;
+    for (const auto& entry : m_popup_stack) {
+        if (entry.popup == popup) return;
+    }
+    auto view = popup->get_container_view();
+    Rect bounds = popup->get_bounds();
+    if (view) {
+        view->set_window(this);
+        view->set_bounds(bounds);
+    }
+    m_popup_stack.push_back(PopupEntry{std::move(popup), std::move(view), bounds});
+    schedule_redraw();
+}
+
+void Window::pop_popup() {
+    if (m_popup_stack.empty()) return;
+    auto entry = std::move(m_popup_stack.back());
+    m_popup_stack.pop_back();
+    if (entry.popup) {
+        entry.popup->notify_dismissed();
     }
     schedule_redraw();
 }
 
-void Window::show_popup(std::shared_ptr<View> popup, const Rect& bounds) {
-    if (m_active_popup) {
-        auto old_popup = m_active_popup;
-        m_active_popup = nullptr;
-        m_popup_view = nullptr;
-        old_popup->notify_dismissed();
+void Window::dismiss_popup_from(const std::shared_ptr<PopupWindow>& popup) {
+    if (!popup || m_popup_stack.empty()) return;
+    size_t idx = m_popup_stack.size();
+    for (size_t i = 0; i < m_popup_stack.size(); ++i) {
+        if (m_popup_stack[i].popup == popup) {
+            idx = i;
+            break;
+        }
     }
-    m_popup_view = popup;
-    m_popup_bounds = bounds;
-    if (m_popup_view) {
-        m_popup_view->set_window(this);
-        m_popup_view->set_bounds(bounds);
+    if (idx >= m_popup_stack.size()) return;
+
+    std::vector<PopupEntry> removed;
+    removed.reserve(m_popup_stack.size() - idx);
+    for (size_t i = m_popup_stack.size(); i > idx; --i) {
+        removed.push_back(std::move(m_popup_stack[i - 1]));
+        m_popup_stack.pop_back();
+    }
+    for (auto& entry : removed) {
+        if (entry.popup) {
+            entry.popup->notify_dismissed();
+        }
     }
     schedule_redraw();
 }
 
 void Window::dismiss_popup() {
-    auto old_popup = m_active_popup;
-    auto old_view = m_popup_view;
-    m_active_popup = nullptr;
-    m_popup_view = nullptr;
+    if (m_popup_stack.empty()) return;
+    auto old_stack = std::move(m_popup_stack);
+    m_popup_stack.clear();
 
-    if (old_popup) {
-        old_popup->notify_dismissed();
+    for (auto it = old_stack.rbegin(); it != old_stack.rend(); ++it) {
+        if (it->popup) {
+            it->popup->notify_dismissed();
+        }
     }
-    if (old_view) {
-        schedule_redraw();
-    }
+    schedule_redraw();
 }
 
 void Window::show_tooltip_overlay(std::shared_ptr<View> tooltip, const Rect& bounds) {
@@ -1368,14 +1505,15 @@ bool Window::focus_direction(FocusDirection dir) {
 }
 
 void Window::dispatch_key_event(const KeyPressEvent& event) {
-    if (m_popup_view) {
-        if (m_popup_view->on_key(event)) {
+    if (!m_popup_stack.empty()) {
+        auto top = m_popup_stack.back();
+        if (top.view && top.view->on_key(event)) {
             schedule_redraw();
             return;
         }
         if (event.pressed && event.keysym == XKB_KEY_Escape) {
-            if (!m_active_popup || m_active_popup->is_dismiss_on_escape()) {
-                dismiss_popup();
+            if (!top.popup || top.popup->is_dismiss_on_escape()) {
+                pop_popup();
                 return;
             }
         }

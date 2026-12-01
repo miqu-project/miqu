@@ -1,12 +1,12 @@
 #include "explorer_view.hpp"
 #include "preview_common.hpp"
+#include <miqutoolkit/core/thread_pool.hpp>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -93,14 +93,42 @@ void ExplorerView::setup_ui() {
     auto config = Config::get();
     int inner_rad = get_inner_radius(config);
 
-    // 1. Left Places Sidebar
+    // 1. Left Places Sidebar (Bookmarks)
     m_sidebar_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->padding(8, 8)
+        ->padding(0, 0, 0, 10)
         ->spacing(4)
         ->cornerRadius(inner_rad)
         ->backgroundColor(Color::transparent())
         ->build();
+
+    m_sidebar_header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
+        ->spacing(8)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_sidebar_header_title = TextViewBuilder::create()
+        ->text("Bookmarks")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
+        ->build();
+    m_sidebar_header_title->set_bold(true);
+
+    m_sidebar_header->add_view(m_sidebar_header_title, LayoutParams(0, 28, 1.0f));
+    m_sidebar_pillar->add_view(m_sidebar_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_sidebar_header_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_sidebar_header_divider->set_margin(10, 0, 10, 0);
+    m_sidebar_pillar->add_view(m_sidebar_header_divider, LayoutParams(MATCH_PARENT, 1));
 
     m_sidebar_list = ListViewBuilder::create()
         ->itemHeight(34)
@@ -110,13 +138,14 @@ void ExplorerView::setup_ui() {
         ->selectionMode(SelectionMode::Single)
         ->keyboardNavigation(true)
         ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
-            set_sidebar_focused(false);
+            set_active_pillar(ActivePillar::Left);
             if (idx < m_places.size()) {
                 navigate_to_dir(m_places[idx].path, true);
             }
         })
         ->build();
     m_sidebar_list->set_focusable(false);
+    m_sidebar_list->set_margin(10, 0, 10, 0);
 
     for (const auto& place : m_places) {
         m_sidebar_list->add_item(create_sidebar_row(place, config));
@@ -132,21 +161,22 @@ void ExplorerView::setup_ui() {
         ->build();
     add_view(m_sidebar_divider, LayoutParams(1, MATCH_PARENT));
 
-    // 2. Center Content Area (Details Header + Grid/List + Status Bar)
+    // 2. Center Content Area (Sort Header + Grid/List + Status Bar)
     m_content_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->padding(10, 6)
+        ->padding(0, 0, 0, 10)
         ->spacing(4)
         ->cornerRadius(inner_rad)
         ->backgroundColor(Color::transparent())
         ->build();
 
-    // Details column header
+    // Details column header (visible only in Details view)
     m_details_header = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
-        ->padding(10, 4)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
         ->spacing(8)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.28f))
+        ->backgroundColor(Color::transparent())
         ->cornerRadius(inner_rad)
         ->build();
 
@@ -157,6 +187,7 @@ void ExplorerView::setup_ui() {
             ->caption(true)
             ->bold(true)
             ->textAlignment(align)
+            ->verticalAlignment(TextVerticalAlignment::Center)
             ->textColor(config->colors.on_surface_variant)
             ->build();
 
@@ -170,7 +201,7 @@ void ExplorerView::setup_ui() {
         btn->set_focusable(false);
         btn->set_on_click_listener([this, field]() { set_sort(field); });
 
-        LayoutParams lp(width, WRAP_CONTENT, Gravity::CenterVertical);
+        LayoutParams lp(width, 28, Gravity::CenterVertical);
         lp.weight = weight;
         m_details_header->add_view(btn, lp);
     };
@@ -179,9 +210,20 @@ void ExplorerView::setup_ui() {
     make_hdr_col(m_hdr_type_lbl, "Kind", SortField::Type, TextAlignment::Left, 110, 0.0f);
     make_hdr_col(m_hdr_size_lbl, "Size", SortField::Size, TextAlignment::Right, 85, 0.0f);
     make_hdr_col(m_hdr_mod_lbl, "Modified", SortField::Modified, TextAlignment::Right, 140, 0.0f);
-    m_details_header->set_visibility(Visibility::Visible);
-    m_content_pillar->add_view(m_details_header, LayoutParams(MATCH_PARENT, 28));
+    const Visibility details_hdr_vis =
+        (m_view_mode == ExplorerViewMode::Details) ? Visibility::Visible : Visibility::Gone;
+    m_details_header->set_visibility(details_hdr_vis);
+    m_content_pillar->add_view(m_details_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
     update_details_header();
+
+    m_content_header_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_content_header_divider->set_margin(10, 0, 10, 0);
+    m_content_header_divider->set_visibility(details_hdr_vis);
+    m_content_pillar->add_view(m_content_header_divider, LayoutParams(MATCH_PARENT, 1));
 
     auto on_selection_cb = [this](const std::unordered_set<int>&) {
         update_status_bar();
@@ -192,10 +234,12 @@ void ExplorerView::setup_ui() {
         schedule_preview_rebuild();
     };
     auto on_item_click_cb = [this](size_t, std::shared_ptr<View>) {
+        set_active_pillar(ActivePillar::Middle);
         update_status_bar();
         schedule_preview_rebuild();
     };
     auto on_item_dbl_cb = [this](size_t idx, std::shared_ptr<View>) {
+        set_active_pillar(ActivePillar::Middle);
         if (idx < m_displayed_items.size()) {
             open_item(m_displayed_items[idx]);
         }
@@ -216,6 +260,7 @@ void ExplorerView::setup_ui() {
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
     m_grid_view->set_visibility(Visibility::Gone);
+    m_grid_view->set_margin(10, 0, 10, 0);
 
     // List / Details View
     m_list_view = ListViewBuilder::create()
@@ -232,6 +277,7 @@ void ExplorerView::setup_ui() {
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
     m_list_view->set_visibility(Visibility::Visible);
+    m_list_view->set_margin(10, 0, 10, 0);
 
     m_content_pillar->add_view(m_grid_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
     m_content_pillar->add_view(m_list_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
@@ -253,6 +299,7 @@ void ExplorerView::setup_ui() {
         ->padding(6, 2)
         ->gravity(Gravity::CenterVertical)
         ->build();
+    m_status_bar->set_margin(10, 0, 10, 0);
     m_status_bar->add_view(m_status_label, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
     m_status_bar->add_view(status_hint, LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
     m_content_pillar->add_view(m_status_bar, LayoutParams(MATCH_PARENT, 22));
@@ -269,14 +316,44 @@ void ExplorerView::setup_ui() {
 
     m_preview_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->padding(10, 10)
+        ->padding(0, 0, 0, 10)
+        ->spacing(4)
+        ->cornerRadius(inner_rad)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_preview_header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
         ->spacing(8)
         ->backgroundColor(Color::transparent())
         ->build();
 
+    m_preview_header_title = TextViewBuilder::create()
+        ->text("Preview")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
+        ->build();
+    m_preview_header_title->set_bold(true);
+
+    m_preview_header->add_view(m_preview_header_title, LayoutParams(0, 28, 1.0f));
+    m_preview_pillar->add_view(m_preview_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_preview_header_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_preview_header_divider->set_margin(10, 0, 10, 0);
+    m_preview_pillar->add_view(m_preview_header_divider, LayoutParams(MATCH_PARENT, 1));
+
     m_preview_content = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
+        ->padding(10, 4, 10, 10)
         ->backgroundColor(Color::transparent())
         ->build();
 
@@ -288,6 +365,8 @@ void ExplorerView::setup_ui() {
 
     m_preview_pillar->add_view(m_preview_scroll, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
     add_view(m_preview_pillar, LayoutParams(280, MATCH_PARENT));
+
+    set_active_pillar(ActivePillar::Middle);
 }
 
 std::shared_ptr<View> ExplorerView::create_sidebar_row(const PlaceEntry& place, const std::shared_ptr<Config>& config) {
@@ -298,11 +377,7 @@ std::shared_ptr<View> ExplorerView::create_sidebar_row(const PlaceEntry& place, 
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source(place.icon)
-        ->targetSize(18)
-        ->fitMode(FitMode::Contain)
-        ->build();
+    auto icon = make_themed_icon(place.icon, 18);
     row->add_view(icon, LayoutParams(18, 18, Gravity::CenterVertical));
 
     auto label = TextViewBuilder::create()
@@ -318,17 +393,41 @@ std::shared_ptr<View> ExplorerView::create_sidebar_row(const PlaceEntry& place, 
 }
 
 std::shared_ptr<View> ExplorerView::create_grid_tile(size_t /*idx*/, const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config) {
-    bool is_img = (!item->is_dir && item->category == FileCategory::Image && fs::exists(item->path));
-    std::string src = is_img ? item->path.string() : item->icon;
+    std::error_code ec;
+    bool is_img = (!item->is_dir && item->category == FileCategory::Image && fs::exists(item->path, ec));
+    if (is_img) {
+        return GridItemViewBuilder::create()
+            ->title(item->title)
+            ->iconSource(item->path.string())
+            ->isImage(true)
+            ->qualityMode(ImageQuality::ThumbnailFast)
+            ->cornerRadius(get_inner_radius(config))
+            ->padding(8, 8)
+            ->build();
+    }
 
-    return GridItemViewBuilder::create()
-        ->title(item->title)
-        ->iconSource(src)
-        ->isImage(is_img)
-        ->qualityMode(is_img ? ImageQuality::ThumbnailFast : ImageQuality::FullOriginal)
-        ->cornerRadius(get_inner_radius(config))
+    auto tile = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->gravity(Gravity::Center)
         ->padding(8, 8)
+        ->spacing(8)
         ->build();
+
+    std::string icon_name = item->icon.empty() ? "text-x-generic" : item->icon;
+    auto icon = make_themed_icon(icon_name, 48);
+    tile->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
+
+    auto title = TextViewBuilder::create()
+        ->text(item->title)
+        ->textSize(config ? config->metrics.font_size : 11)
+        ->textColor(config ? config->colors.on_surface : Color(0.92f, 0.92f, 0.95f))
+        ->center(true)
+        ->ellipsize(true)
+        ->maxLines(2)
+        ->build();
+    tile->add_view(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity::CenterHorizontal));
+
+    return tile;
 }
 
 std::shared_ptr<View> ExplorerView::create_list_row(const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config) {
@@ -339,11 +438,7 @@ std::shared_ptr<View> ExplorerView::create_list_row(const std::shared_ptr<FileIt
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source(item->icon)
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->build();
+    auto icon = make_themed_icon(item->icon, 20);
     row->add_view(icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
     auto title = TextViewBuilder::create()
@@ -375,11 +470,7 @@ std::shared_ptr<View> ExplorerView::create_details_row(const std::shared_ptr<Fil
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source(item->icon)
-        ->targetSize(22)
-        ->fitMode(FitMode::Contain)
-        ->build();
+    auto icon = make_themed_icon(item->icon, 22);
     row->add_view(icon, LayoutParams(22, 22, Gravity::CenterVertical));
 
     auto name_lbl = TextViewBuilder::create()
@@ -454,7 +545,7 @@ void ExplorerView::start_directory_load(const fs::path& dir, const std::string& 
         return;
     }
 
-    std::thread([this, alive, gen, dir, show_hidden, select_path]() {
+    ThreadPool::get().enqueue([this, alive, gen, dir, show_hidden, select_path]() {
         auto items = FilesModel::scan_directory(dir, show_hidden);
         if (auto* app = AppEngine::instance()) {
             app->post([this, alive, gen, items = std::move(items), select_path]() mutable {
@@ -465,7 +556,7 @@ void ExplorerView::start_directory_load(const fs::path& dir, const std::string& 
                 notify_state_changed();
             });
         }
-    }).detach();
+    });
 }
 
 void ExplorerView::navigate_to_dir(const fs::path& dir, bool push_history, const std::string& select_path) {
@@ -545,19 +636,35 @@ void ExplorerView::set_view_mode(ExplorerViewMode mode) {
     if (m_view_mode == mode) return;
     m_view_mode = mode;
 
-    if (m_details_header) {
-        m_details_header->set_visibility(mode == ExplorerViewMode::Details ? Visibility::Visible : Visibility::Gone);
+    // Hide outgoing views before rebuilding items, since set_visibility(Visible)
+    // can trigger a synchronous redraw before rebuild_active_items() completes.
+    if (mode != ExplorerViewMode::Details) {
+        if (m_details_header) m_details_header->set_visibility(Visibility::Gone);
+        if (m_content_header_divider) m_content_header_divider->set_visibility(Visibility::Gone);
     }
-    if (m_grid_view) {
-        m_grid_view->set_visibility(mode == ExplorerViewMode::Grid ? Visibility::Visible : Visibility::Gone);
+    if (mode != ExplorerViewMode::Grid && m_grid_view) {
+        m_grid_view->set_visibility(Visibility::Gone);
+    }
+    if (mode == ExplorerViewMode::Grid && m_list_view) {
+        m_list_view->set_visibility(Visibility::Gone);
     }
     if (m_list_view) {
-        m_list_view->set_visibility(mode != ExplorerViewMode::Grid ? Visibility::Visible : Visibility::Gone);
         m_list_view->set_item_height(mode == ExplorerViewMode::Details ? 44 : 38);
     }
 
     update_details_header();
     rebuild_active_items();
+
+    if (mode == ExplorerViewMode::Details) {
+        if (m_details_header) m_details_header->set_visibility(Visibility::Visible);
+        if (m_content_header_divider) m_content_header_divider->set_visibility(Visibility::Visible);
+    }
+    if (mode == ExplorerViewMode::Grid && m_grid_view) {
+        m_grid_view->set_visibility(Visibility::Visible);
+    } else if (mode != ExplorerViewMode::Grid && m_list_view) {
+        m_list_view->set_visibility(Visibility::Visible);
+    }
+
     notify_state_changed();
     request_redraw();
 }
@@ -565,6 +672,9 @@ void ExplorerView::set_view_mode(ExplorerViewMode mode) {
 void ExplorerView::set_preview_visible(bool visible) {
     if (m_preview_visible == visible) return;
     m_preview_visible = visible;
+    if (!visible && m_active_pillar == ActivePillar::Right) {
+        set_active_pillar(ActivePillar::Middle);
+    }
     Visibility vis = visible ? Visibility::Visible : Visibility::Gone;
     if (m_preview_divider) m_preview_divider->set_visibility(vis);
     if (m_preview_pillar) m_preview_pillar->set_visibility(vis);
@@ -576,6 +686,9 @@ void ExplorerView::set_preview_visible(bool visible) {
 void ExplorerView::set_sidebar_visible(bool visible) {
     if (m_sidebar_visible == visible) return;
     m_sidebar_visible = visible;
+    if (!visible && m_active_pillar == ActivePillar::Left) {
+        set_active_pillar(ActivePillar::Middle);
+    }
     Visibility vis = visible ? Visibility::Visible : Visibility::Gone;
     if (m_sidebar_pillar) m_sidebar_pillar->set_visibility(vis);
     if (m_sidebar_divider) m_sidebar_divider->set_visibility(vis);
@@ -592,6 +705,15 @@ void ExplorerView::set_sort(SortField field) {
     }
     update_details_header();
     apply_sort_and_filter();
+    notify_state_changed();
+}
+
+void ExplorerView::set_sort_direction(bool ascending) {
+    if (m_sort_ascending == ascending) return;
+    m_sort_ascending = ascending;
+    update_details_header();
+    apply_sort_and_filter();
+    notify_state_changed();
 }
 
 void ExplorerView::set_search_query(const std::string& query) {
@@ -672,7 +794,7 @@ void ExplorerView::rebuild_active_items() {
         m_grid_tiles.resize(m_displayed_items.size());
         if (m_grid_view) {
             m_grid_view->set_item_provider(m_displayed_items.size(), [this, config](size_t idx) -> std::shared_ptr<View> {
-                if (idx >= m_displayed_items.size()) return nullptr;
+                if (idx >= m_displayed_items.size() || idx >= m_grid_tiles.size()) return nullptr;
                 if (!m_grid_tiles[idx]) {
                     m_grid_tiles[idx] = create_grid_tile(idx, m_displayed_items[idx], config);
                 }
@@ -735,6 +857,7 @@ void ExplorerView::update_status_bar() {
     }
 
     m_status_label->set_text(text);
+    notify_selection_changed();
 }
 
 void ExplorerView::sync_sidebar_selection() {
@@ -852,47 +975,85 @@ void ExplorerView::rebuild_preview_pane() {
     request_redraw();
 }
 
-void ExplorerView::set_sidebar_focused(bool focused) {
-    if (!m_sidebar_visible) focused = false;
-    m_sidebar_focused = focused;
+void ExplorerView::set_active_pillar(ActivePillar pillar, bool auto_select) {
+    if (!m_sidebar_visible && pillar == ActivePillar::Left) {
+        pillar = ActivePillar::Middle;
+    }
+    if (!m_preview_visible && pillar == ActivePillar::Right) {
+        pillar = ActivePillar::Middle;
+    }
+    if (m_active_pillar == pillar) return;
+    m_active_pillar = pillar;
+
     auto config = Config::get();
     if (config) {
         Color active_col = config->colors.primary.with_alpha(0.55f);
         if (m_sidebar_pillar) {
-            m_sidebar_pillar->set_stroke(focused ? 1 : 0, focused ? active_col : Color::transparent());
+            bool active = (m_active_pillar == ActivePillar::Left);
+            m_sidebar_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
         }
         if (m_content_pillar) {
-            m_content_pillar->set_stroke(!focused ? 1 : 0, !focused ? active_col : Color::transparent());
+            bool active = (m_active_pillar == ActivePillar::Middle);
+            m_content_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
+        }
+        if (m_preview_pillar) {
+            bool active = (m_active_pillar == ActivePillar::Right);
+            m_preview_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
         }
     }
-    if (focused && m_sidebar_list && m_sidebar_list->get_selected_index() < 0 && !m_places.empty()) {
-        m_sidebar_list->set_selected_index(0);
-    } else if (!focused && get_cursor_index() < 0 && !m_displayed_items.empty()) {
-        set_cursor_index(0);
-        update_status_bar();
-        rebuild_preview_pane();
+    if (auto_select) {
+        if (m_active_pillar == ActivePillar::Left && m_sidebar_list && m_sidebar_list->get_selected_index() < 0 && !m_places.empty()) {
+            m_sidebar_list->set_selected_index(0);
+        } else if (m_active_pillar == ActivePillar::Middle && get_cursor_index() < 0 && !m_displayed_items.empty()) {
+            set_cursor_index(0);
+            update_status_bar();
+            rebuild_preview_pane();
+        }
     }
     request_redraw();
+    notify_state_changed();
+}
+
+void ExplorerView::cycle_active_pillar(bool reverse) {
+    ActivePillar next = m_active_pillar;
+    if (!reverse) {
+        if (m_active_pillar == ActivePillar::Left) {
+            next = ActivePillar::Middle;
+        } else if (m_active_pillar == ActivePillar::Middle) {
+            next = m_preview_visible ? ActivePillar::Right : (m_sidebar_visible ? ActivePillar::Left : ActivePillar::Middle);
+        } else {
+            next = m_sidebar_visible ? ActivePillar::Left : ActivePillar::Middle;
+        }
+    } else {
+        if (m_active_pillar == ActivePillar::Left) {
+            next = m_preview_visible ? ActivePillar::Right : ActivePillar::Middle;
+        } else if (m_active_pillar == ActivePillar::Middle) {
+            next = m_sidebar_visible ? ActivePillar::Left : (m_preview_visible ? ActivePillar::Right : ActivePillar::Middle);
+        } else {
+            next = ActivePillar::Middle;
+        }
+    }
+    set_active_pillar(next);
 }
 
 bool ExplorerView::handle_key(const KeyPressEvent& event) {
     if (!event.pressed) return false;
 
-    // Tab switches focus between Places Sidebar and Main Folder View
+    // Tab / Shift+Tab switches active pillar (Places Sidebar <-> Content <-> Preview)
     if (event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab) {
-        if (m_sidebar_visible) {
-            set_sidebar_focused(!m_sidebar_focused);
-            return true;
-        }
+        bool reverse = event.has_shift() || event.keysym == XKB_KEY_ISO_Left_Tab;
+        cycle_active_pillar(reverse);
+        return true;
     }
 
     // View mode & pane shortcuts
     if (event.has_alt() && (event.keysym == XKB_KEY_p || event.keysym == XKB_KEY_P)) {
+        if (m_active_pillar == ActivePillar::Right) set_active_pillar(ActivePillar::Middle);
         toggle_preview();
         return true;
     }
     if (event.has_ctrl() && (event.keysym == XKB_KEY_b || event.keysym == XKB_KEY_B)) {
-        if (m_sidebar_visible && m_sidebar_focused) set_sidebar_focused(false);
+        if (m_active_pillar == ActivePillar::Left) set_active_pillar(ActivePillar::Middle);
         toggle_sidebar();
         return true;
     }
@@ -917,17 +1078,15 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
         return navigate_forward();
     }
 
-    // Sidebar-focused keyboard navigation
-    if (m_sidebar_focused && m_sidebar_visible && m_sidebar_list) {
+    // Sidebar-focused keyboard navigation (Left Pillar)
+    if (m_active_pillar == ActivePillar::Left && m_sidebar_visible && m_sidebar_list) {
         if (event.keysym == XKB_KEY_Escape) {
-            set_sidebar_focused(false);
+            set_active_pillar(ActivePillar::Middle);
             return true;
         }
-        if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter ||
-            event.keysym == XKB_KEY_Right || event.keysym == XKB_KEY_l || event.keysym == XKB_KEY_L) {
+        if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
             if (event.is_repeat) return true;
             int sel = m_sidebar_list->get_selected_index();
-            set_sidebar_focused(false);
             if (sel >= 0 && sel < static_cast<int>(m_places.size())) {
                 navigate_to_dir(m_places[sel].path, true);
             }
@@ -935,6 +1094,57 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
         }
         if (m_sidebar_list->on_key(event)) {
             return true;
+        }
+        return false;
+    }
+
+    // Preview-focused keyboard navigation (Right Pillar)
+    if (m_active_pillar == ActivePillar::Right && m_preview_visible) {
+        if (event.keysym == XKB_KEY_Escape) {
+            set_active_pillar(ActivePillar::Middle);
+            return true;
+        }
+        if (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_j || event.keysym == XKB_KEY_J) {
+            if (m_preview_scroll) {
+                m_preview_scroll->on_scroll(1.5);
+                request_redraw();
+                return true;
+            }
+        }
+        if (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_k || event.keysym == XKB_KEY_K) {
+            if (m_preview_scroll) {
+                m_preview_scroll->on_scroll(-1.5);
+                request_redraw();
+                return true;
+            }
+        }
+        if (event.keysym == XKB_KEY_Page_Down) {
+            if (m_preview_scroll) {
+                m_preview_scroll->on_scroll(8.0);
+                request_redraw();
+                return true;
+            }
+        }
+        if (event.keysym == XKB_KEY_Page_Up) {
+            if (m_preview_scroll) {
+                m_preview_scroll->on_scroll(-8.0);
+                request_redraw();
+                return true;
+            }
+        }
+        if (event.keysym == XKB_KEY_Home) {
+            if (m_preview_scroll) {
+                m_preview_scroll->set_scroll_y(0);
+                request_redraw();
+                return true;
+            }
+        }
+        if (event.keysym == XKB_KEY_End) {
+            if (m_preview_scroll) {
+                m_preview_scroll->set_scroll_y(m_preview_scroll->get_max_scroll());
+                request_redraw();
+                return true;
+            }
         }
         return false;
     }
@@ -954,31 +1164,15 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
 
     // File management shortcuts
     if (event.has_ctrl() && event.has_shift() && (event.keysym == XKB_KEY_N || event.keysym == XKB_KEY_n)) {
-        if (!m_current_dir.empty()) {
-            show_text_input_dialog("New Folder", "New Folder", "Create", [this](const std::string& name) {
-                if (name.empty()) return;
-                std::error_code ec;
-                fs::path target = m_current_dir / name;
-                if (fs::create_directory(target, ec)) {
-                    reload_current_directory(target.string());
-                }
-            });
+        if (can_create_in_current_dir()) {
+            create_new_folder();
             return true;
         }
     }
 
     if (event.keysym == XKB_KEY_F2) {
-        auto item = get_preview_target_item();
-        if (item && !item->path.empty()) {
-            show_text_input_dialog("Rename", item->title, "Rename", [this, item](const std::string& new_name) {
-                if (new_name.empty() || new_name == item->title) return;
-                std::error_code ec;
-                fs::path target = item->path.parent_path() / new_name;
-                if (!fs::exists(target, ec)) {
-                    fs::rename(item->path, target, ec);
-                    if (!ec) reload_current_directory(target.string());
-                }
-            });
+        if (get_selection_count() == 1) {
+            trigger_rename();
             return true;
         }
     }
@@ -1035,12 +1229,19 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
 }
 
 void ExplorerView::sync_theme() {
+    invalidate_monochrome_icon_cache();
     auto config = Config::get();
     if (!config) return;
 
     if (m_sidebar_divider) m_sidebar_divider->set_color(config->colors.outline.with_alpha(0.25f));
     if (m_preview_divider) m_preview_divider->set_color(config->colors.outline.with_alpha(0.25f));
-    if (m_details_header) m_details_header->set_background_color(config->colors.surface_variant.with_alpha(0.28f));
+    Color div_col = config->colors.outline.with_alpha(0.20f);
+    if (m_sidebar_header_divider) m_sidebar_header_divider->set_color(div_col);
+    if (m_content_header_divider) m_content_header_divider->set_color(div_col);
+    if (m_preview_header_divider) m_preview_header_divider->set_color(div_col);
+    if (m_sidebar_header_title) m_sidebar_header_title->set_text_color(config->colors.on_surface_variant);
+    if (m_preview_header_title) m_preview_header_title->set_text_color(config->colors.on_surface_variant);
+    if (m_details_header) m_details_header->set_background_color(Color::transparent());
     if (m_status_label) m_status_label->set_text_color(config->colors.on_surface_variant);
 
     if (m_sidebar_list) {
@@ -1054,6 +1255,20 @@ void ExplorerView::sync_theme() {
     update_details_header();
     rebuild_active_items();
     rebuild_preview_pane();
+
+    Color active_col = config->colors.primary.with_alpha(0.55f);
+    if (m_sidebar_pillar) {
+        bool active = (m_active_pillar == ActivePillar::Left);
+        m_sidebar_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
+    }
+    if (m_content_pillar) {
+        bool active = (m_active_pillar == ActivePillar::Middle);
+        m_content_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
+    }
+    if (m_preview_pillar) {
+        bool active = (m_active_pillar == ActivePillar::Right);
+        m_preview_pillar->set_stroke(active ? 1 : 0, active ? active_col : Color::transparent());
+    }
 }
 
 bool ExplorerView::check_and_update_click_debounce() {
@@ -1065,8 +1280,29 @@ bool ExplorerView::check_and_update_click_debounce() {
     return true;
 }
 
+bool ExplorerView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
+    if (!is_visible() || !is_enabled()) return false;
+
+    if (button == MouseButton::Left && pressed) {
+        Point pt(lx, ly);
+        if (m_preview_pillar && m_preview_visible && m_preview_pillar->get_bounds().contains(pt)) {
+            set_active_pillar(ActivePillar::Right, false);
+        } else if (m_content_pillar && m_content_pillar->get_bounds().contains(pt)) {
+            set_active_pillar(ActivePillar::Middle, false);
+        } else if (m_sidebar_pillar && m_sidebar_visible && m_sidebar_pillar->get_bounds().contains(pt)) {
+            set_active_pillar(ActivePillar::Left, false);
+        }
+    }
+
+    return LinearLayout::on_mouse_button(lx, ly, button, pressed, bounds);
+}
+
 void ExplorerView::notify_state_changed() {
     if (m_on_state_changed) m_on_state_changed();
+}
+
+void ExplorerView::notify_selection_changed() {
+    if (m_on_selection_changed) m_on_selection_changed();
 }
 
 } // namespace miqu

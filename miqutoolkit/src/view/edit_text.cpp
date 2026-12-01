@@ -67,6 +67,9 @@ void EditText::on_focus_changed(bool focused) {
         if (focused) {
             m_needs_scroll_to_cursor = true;
         }
+        if (m_on_focus_changed) {
+            m_on_focus_changed(focused);
+        }
         request_redraw();
     }
 }
@@ -480,6 +483,9 @@ bool EditText::on_key(const KeyPressEvent& event) {
             m_on_submit(m_text);
             handled = true;
         }
+    } else if (event.keysym == XKB_KEY_Escape) {
+        clear_focus();
+        return true;
     } else if (event.keysym == XKB_KEY_BackSpace) {
         if (!m_text.empty() && m_cursor_pos > 0) {
             m_text.erase(m_cursor_pos - 1, 1);
@@ -579,7 +585,12 @@ bool EditText::on_key(const KeyPressEvent& event) {
 }
 
 bool EditText::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
-    if (!m_editable) return false;
+    if (!m_editable) {
+        if (button == MouseButton::Left && pressed && bounds.contains(lx, ly) && m_on_click) {
+            m_on_click();
+        }
+        if (!m_editable) return false;
+    }
     if (button == MouseButton::Left && pressed) {
         int draw_x = bounds.x;
         int draw_y = bounds.y;

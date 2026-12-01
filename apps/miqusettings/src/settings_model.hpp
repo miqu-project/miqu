@@ -348,19 +348,16 @@ struct LoginScreenConfig {
     bool is_loaded = false;
 };
 
-struct AutostartConfig {
+struct ConfigFileConfig {
+    std::string filename;
     std::string file_path;
     std::string raw_content;
     std::string edit_backup_content;
+    std::string hint;
     bool loaded = false;
     bool is_editing = false;
 };
-
-struct KeybindingEntry {
-    std::string action;
-    std::string description;
-    std::vector<std::string> keys;
-};
+using AutostartConfig = ConfigFileConfig;
 
 class SettingItem {
 public:
@@ -460,11 +457,10 @@ public:
 
     bool is_autostart_config = false;
     std::shared_ptr<AutostartConfig> autostart_cfg = std::make_shared<AutostartConfig>();
+    std::shared_ptr<ConfigFileConfig> config_file_cfg;
 
-    bool is_keybinding_group = false;
     bool is_bindings_keys = false;
     bool is_bindings_gestures = false;
-    std::vector<KeybindingEntry> keybindings;
 
     bool is_input_keyboards = false;
     bool is_input_repeat = false;

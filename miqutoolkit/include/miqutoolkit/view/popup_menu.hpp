@@ -19,7 +19,10 @@ enum class MenuItemType {
     Separator,          ///< Horizontal divider line separating groups
     SectionHeader,      ///< Non-clickable category title
     DestructiveAction,  ///< Danger/destructive action styled with error color
+    Submenu,            ///< Item that opens a cascading child PopupMenu
 };
+
+class PopupMenu;
 
 /**
  * @brief Represents a single row item inside a PopupMenu.
@@ -70,6 +73,16 @@ public:
     void set_on_toggled(std::function<void(bool)> cb) { m_on_toggled = std::move(cb); }
     const std::function<void(bool)>& get_on_toggled() const { return m_on_toggled; }
 
+    void set_submenu(std::shared_ptr<PopupMenu> submenu) { m_submenu = std::move(submenu); }
+    const std::shared_ptr<PopupMenu>& get_submenu() const { return m_submenu; }
+
+    void set_submenu_builder(std::function<std::shared_ptr<PopupMenu>()> builder) {
+        m_submenu_builder = std::move(builder);
+    }
+    const std::function<std::shared_ptr<PopupMenu>()>& get_submenu_builder() const {
+        return m_submenu_builder;
+    }
+
     void trigger();
 
 private:
@@ -83,6 +96,8 @@ private:
     int m_group_id = 0;
     std::function<void()> m_on_click;
     std::function<void(bool)> m_on_toggled;
+    std::shared_ptr<PopupMenu> m_submenu;
+    std::function<std::shared_ptr<PopupMenu>()> m_submenu_builder;
 };
 
 class PopupMenuBuilder;
@@ -105,6 +120,8 @@ public:
     void add_checkable_item(std::string title, bool checked, std::function<void(bool)> on_toggled);
     void add_radio_item(std::string title, int group_id, bool checked, std::function<void(bool)> on_toggled);
     void add_destructive_item(std::string title, std::string icon, std::function<void()> on_click);
+    void add_submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu);
+    void add_submenu(std::string title, std::string icon, std::function<std::shared_ptr<PopupMenu>()> builder);
     void add_separator();
     void add_section_header(std::string title);
     void clear_items();
@@ -144,11 +161,17 @@ public:
                           PopupGravity gravity = PopupGravity::BottomStart,
                           int x_offset = 0, int y_offset = 4);
     void show_at_location(Window* window, int x, int y);
+    void show_as_submenu(Window* window, const Rect& anchor_rect, std::weak_ptr<PopupMenu> parent = {});
     void dismiss();
+    void dismiss_chain();
     bool is_showing() const;
 
     // Internal invocation from MenuView
     void handle_item_triggered(int index);
+    void open_submenu_for(int index, const Rect& item_rect);
+    void close_active_submenu();
+    int get_active_submenu_index() const { return m_active_submenu_index; }
+    bool has_parent_menu() const { return !m_parent_menu.expired(); }
 
 private:
     void ensure_popup_window(Window* win);
@@ -165,6 +188,10 @@ private:
     std::shared_ptr<PopupWindow> m_popup_window;
     std::shared_ptr<View> m_menu_view;
     std::shared_ptr<PopupMenu> m_self_ref;
+    std::weak_ptr<PopupMenu> m_parent_menu;
+    std::shared_ptr<PopupMenu> m_active_submenu;
+    int m_active_submenu_index = -1;
+    Window* m_host_window = nullptr;
 };
 
 using ActionMenu = PopupMenu;
@@ -183,6 +210,8 @@ public:
     std::shared_ptr<PopupMenuBuilder> checkable(std::string title, bool checked, std::function<void(bool)> on_toggled);
     std::shared_ptr<PopupMenuBuilder> radio(std::string title, int group_id, bool checked, std::function<void(bool)> on_toggled);
     std::shared_ptr<PopupMenuBuilder> destructive(std::string title, std::string icon, std::function<void()> on_click);
+    std::shared_ptr<PopupMenuBuilder> submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu);
+    std::shared_ptr<PopupMenuBuilder> submenu(std::string title, std::string icon, std::function<std::shared_ptr<PopupMenu>()> builder);
     std::shared_ptr<PopupMenuBuilder> separator();
     std::shared_ptr<PopupMenuBuilder> section(std::string title);
 

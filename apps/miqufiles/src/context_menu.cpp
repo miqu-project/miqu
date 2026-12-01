@@ -116,6 +116,9 @@ bool spawn_in_dir(const fs::path& dir, const std::vector<std::string>& argv) {
     if (pid < 0) return false;
     if (pid == 0) {
         setsid();
+        pid_t grandchild = fork();
+        if (grandchild < 0) _exit(127);
+        if (grandchild > 0) _exit(0);
         if (!dir.empty()) {
             (void)chdir(dir.c_str());
         }
@@ -128,6 +131,8 @@ bool spawn_in_dir(const fs::path& dir, const std::vector<std::string>& argv) {
         execvp(c_args[0], c_args.data());
         _exit(127);
     }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     return true;
 }
 
@@ -189,9 +194,12 @@ void ExplorerView::copy_text_to_clipboard(const std::string& text, const std::st
     }
     if (pid == 0) {
         close(pipefd[1]);
+        setsid();
+        pid_t grandchild = fork();
+        if (grandchild < 0) _exit(127);
+        if (grandchild > 0) _exit(0);
         dup2(pipefd[0], STDIN_FILENO);
         close(pipefd[0]);
-        setsid();
         execlp("wl-copy", "wl-copy", "--type", mime_type.c_str(), nullptr);
         _exit(127);
     }
@@ -200,11 +208,16 @@ void ExplorerView::copy_text_to_clipboard(const std::string& text, const std::st
     size_t written = 0;
     while (written < text.size()) {
         ssize_t n = write(pipefd[1], text.data() + written, text.size() - written);
-        if (n <= 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
         written += static_cast<size_t>(n);
     }
     close(pipefd[1]);
-    (void)waitpid(pid, nullptr, WNOHANG);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
 void ExplorerView::setup_context_menus() {
@@ -324,10 +337,9 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
                 m_open_with_menu->show_at_location(m_window.get(), lx, ly);
             }
         });
-        builder->item("Open With...", "system-run", [this, item, lx, ly]() {
-            if (item->path.empty() || !m_window) return;
-            m_open_with_menu = FileOpener::build_open_with_menu(item->path);
-            m_open_with_menu->show_at_location(m_window.get(), lx, ly);
+        builder->submenu("Open With", "system-run", [path = item->path]() -> std::shared_ptr<PopupMenu> {
+            if (path.empty()) return nullptr;
+            return FileOpener::build_open_with_menu(path);
         });
     }
 
@@ -375,16 +387,7 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
     }
 
     builder->item("Rename...", "edit-rename", [this, item]() {
-        show_text_input_dialog("Rename", item->title, "Rename", [this, item](const std::string& new_name) {
-            if (new_name.empty() || new_name == item->title || new_name.find('/') != std::string::npos) return;
-            fs::path dst = item->path.parent_path() / new_name;
-            std::error_code ec;
-            if (fs::exists(dst, ec)) return;
-            fs::rename(item->path, dst, ec);
-            if (!ec) {
-                reload_current_directory(dst.string());
-            }
-        });
+        rename_item(item);
     });
 
     builder->separator()
@@ -436,17 +439,15 @@ void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) 
 
     if (has_dir) {
         builder->item("New Folder...", "folder-new", [this, dir]() {
-            show_text_input_dialog("New Folder", "New Folder", "Create", [this, dir](const std::string& name) {
-                if (name.empty() || name.find('/') != std::string::npos) return;
-                fs::path target = dir / name;
-                std::error_code create_ec;
-                if (fs::create_directory(target, create_ec)) {
-                    reload_current_directory(target.string());
-                }
-            });
+            create_new_folder_in(dir);
         })
-        ->item("New File...", "document-new", [this, dir, lx, ly]() {
-            show_new_file_menu(dir, lx, ly);
+        ->submenu("New File", "document-new", [this, dir]() -> std::shared_ptr<PopupMenu> {
+            auto nb = ActionMenuBuilder::create()
+                ->minWidth(210)
+                ->maxVisibleItems(10)
+                ->itemHeight(34);
+            populate_new_file_items(nb, dir);
+            return nb->build();
         });
 
         if (!m_clipboard.paths.empty()) {
@@ -457,20 +458,52 @@ void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) 
         }
 
         builder->separator()
+            ->item("Copy Folder Path", "edit-copy", "Ctrl+Shift+C", [dir]() {
+                copy_text_to_clipboard(dir.string());
+            })
             ->item("Open Terminal Here", "utilities-terminal", [dir]() {
                 open_terminal_in(dir);
-            })
-            ->item("Copy Folder Path", "edit-copy", [dir]() {
-                copy_text_to_clipboard(dir.string());
             });
     }
 
     builder->separator()
-        ->checkable("Show Hidden Files", m_show_hidden, [this](bool checked) {
-            set_show_hidden(checked);
+        ->submenu("Sort by", "view-sort-ascending", [this]() -> std::shared_ptr<PopupMenu> {
+            SortField cur = get_sort_field();
+            bool asc = is_sort_ascending();
+            return ActionMenuBuilder::create()
+                ->minWidth(190)
+                ->maxVisibleItems(10)
+                ->itemHeight(34)
+                ->radio("Name", 1, cur == SortField::Name, [this](bool) { set_sort(SortField::Name); })
+                ->radio("Kind", 1, cur == SortField::Type, [this](bool) { set_sort(SortField::Type); })
+                ->radio("Size", 1, cur == SortField::Size, [this](bool) { set_sort(SortField::Size); })
+                ->radio("Modified", 1, cur == SortField::Modified, [this](bool) { set_sort(SortField::Modified); })
+                ->separator()
+                ->radio("Ascending", 2, asc, [this](bool) { set_sort_direction(true); })
+                ->radio("Descending", 2, !asc, [this](bool) { set_sort_direction(false); })
+                ->build();
         })
-        ->item("Refresh", "view-refresh", [this]() {
+        ->submenu("View", "view-list-icons", [this]() -> std::shared_ptr<PopupMenu> {
+            ExplorerViewMode mode = get_view_mode();
+            return ActionMenuBuilder::create()
+                ->minWidth(210)
+                ->maxVisibleItems(10)
+                ->itemHeight(34)
+                ->section("Layout")
+                ->radio("Details", 1, mode == ExplorerViewMode::Details, [this](bool) { set_view_mode(ExplorerViewMode::Details); })
+                ->radio("Grid", 1, mode == ExplorerViewMode::Grid, [this](bool) { set_view_mode(ExplorerViewMode::Grid); })
+                ->radio("List", 1, mode == ExplorerViewMode::List, [this](bool) { set_view_mode(ExplorerViewMode::List); })
+                ->separator()
+                ->checkable("Show Hidden Files", m_show_hidden, [this](bool checked) { set_show_hidden(checked); })
+                ->checkable("Preview Pane", is_preview_visible(), [this](bool checked) { set_preview_visible(checked); })
+                ->build();
+        })
+        ->separator()
+        ->item("Refresh", "view-refresh", "F5", [this]() {
             reload_current_directory();
+        })
+        ->item("Select All", "edit-select-all", "Ctrl+A", [this]() {
+            trigger_select_all();
         });
 
     if (has_dir) {
@@ -487,8 +520,8 @@ void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) 
     m_context_menu->show_at_location(m_window.get(), lx, ly);
 }
 
-void ExplorerView::show_new_file_menu(const fs::path& dir, int lx, int ly) {
-    if (!m_window || dir.empty()) return;
+void ExplorerView::populate_new_file_items(const std::shared_ptr<PopupMenuBuilder>& builder, const fs::path& dir) {
+    if (!builder || dir.empty()) return;
 
     struct FileTemplate {
         const char* label;
@@ -507,12 +540,6 @@ void ExplorerView::show_new_file_menu(const fs::path& dir, int lx, int ly) {
         {"JSON (.json)",        "application-json","data.json",     "{\n}\n"},
         {"Custom File...",      "document-new",    "newfile",       ""},
     };
-
-    auto builder = ActionMenuBuilder::create()
-        ->minWidth(210)
-        ->maxVisibleItems(10)
-        ->itemHeight(34)
-        ->section("New File");
 
     for (const auto& tmpl : templates) {
         std::string label = tmpl.label;
@@ -534,9 +561,32 @@ void ExplorerView::show_new_file_menu(const fs::path& dir, int lx, int ly) {
             });
         });
     }
+}
 
-    m_context_menu = builder->build();
-    m_context_menu->show_at_location(m_window.get(), lx, ly);
+void ExplorerView::create_new_folder_in(const fs::path& dir) {
+    if (dir.empty()) return;
+    show_text_input_dialog("New Folder", "New Folder", "Create", [this, dir](const std::string& name) {
+        if (name.empty() || name.find('/') != std::string::npos) return;
+        fs::path target = dir / name;
+        std::error_code ec;
+        if (fs::create_directory(target, ec)) {
+            reload_current_directory(target.string());
+        }
+    });
+}
+
+void ExplorerView::rename_item(const std::shared_ptr<FileItem>& item) {
+    if (!item || item->path.empty()) return;
+    show_text_input_dialog("Rename", item->title, "Rename", [this, item](const std::string& new_name) {
+        if (new_name.empty() || new_name == item->title || new_name.find('/') != std::string::npos) return;
+        fs::path dst = item->path.parent_path() / new_name;
+        std::error_code ec;
+        if (fs::exists(dst, ec)) return;
+        fs::rename(item->path, dst, ec);
+        if (!ec) {
+            reload_current_directory(dst.string());
+        }
+    });
 }
 
 void ExplorerView::show_text_input_dialog(const std::string& title, const std::string& initial_value,
@@ -740,6 +790,7 @@ void ExplorerView::action_copy_items(const std::vector<std::shared_ptr<FileItem>
     if (!uri_list.empty()) {
         copy_text_to_clipboard(uri_list, "text/uri-list");
     }
+    notify_selection_changed();
 }
 
 void ExplorerView::action_paste_into(const fs::path& target_dir) {
@@ -775,6 +826,7 @@ void ExplorerView::action_paste_into(const fs::path& target_dir) {
     if (m_clipboard.is_cut) {
         m_clipboard.paths.clear();
         m_clipboard.is_cut = false;
+        notify_selection_changed();
     }
 
     reload_current_directory(last_pasted);
@@ -847,6 +899,198 @@ void ExplorerView::action_add_to_desktop(const std::shared_ptr<FileItem>& item) 
 void ExplorerView::action_set_as_wallpaper(const std::shared_ptr<FileItem>& item) {
     if (!item || item->path.empty()) return;
     FileOpener::spawn_detached({"miqubg", "img", item->path.string()});
+}
+
+bool ExplorerView::has_selection() const {
+    return !get_selected_or_cursor_items().empty();
+}
+
+size_t ExplorerView::get_selection_count() const {
+    return get_selected_or_cursor_items().size();
+}
+
+bool ExplorerView::can_create_in_current_dir() const {
+    if (m_current_dir.empty()) return false;
+    std::error_code ec;
+    return fs::exists(m_current_dir, ec) && fs::is_directory(m_current_dir, ec);
+}
+
+void ExplorerView::create_new_folder() {
+    if (can_create_in_current_dir()) {
+        create_new_folder_in(m_current_dir);
+    }
+}
+
+void ExplorerView::show_new_menu_dropdown(const std::shared_ptr<View>& anchor) {
+    if (!anchor || !can_create_in_current_dir()) return;
+
+    auto builder = ActionMenuBuilder::create()
+        ->minWidth(210)
+        ->maxVisibleItems(12)
+        ->itemHeight(34)
+        ->item("New Folder...", "folder-new", "Ctrl+Shift+N", [this]() {
+            create_new_folder();
+        })
+        ->separator()
+        ->section("New File");
+    populate_new_file_items(builder, m_current_dir);
+
+    m_context_menu = builder->build();
+    m_context_menu->show_as_dropdown(anchor, PopupGravity::BottomStart, 0, 4);
+}
+
+void ExplorerView::trigger_cut() {
+    auto items = get_selected_or_cursor_items();
+    if (!items.empty()) action_copy_items(items, true);
+}
+
+void ExplorerView::trigger_copy() {
+    auto items = get_selected_or_cursor_items();
+    if (!items.empty()) action_copy_items(items, false);
+}
+
+void ExplorerView::trigger_paste() {
+    if (can_paste()) action_paste_into(m_current_dir);
+}
+
+void ExplorerView::trigger_rename() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() == 1) rename_item(items.front());
+}
+
+void ExplorerView::trigger_trash() {
+    auto items = get_selected_or_cursor_items();
+    if (!items.empty()) action_trash_items(items);
+}
+
+void ExplorerView::trigger_select_all() {
+    if (!m_selection_model || m_displayed_items.empty()) return;
+    m_selection_model->select_all(m_displayed_items.size());
+    update_status_bar();
+    schedule_preview_rebuild();
+    request_redraw();
+}
+
+void ExplorerView::show_properties_for_current() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() == 1) {
+        show_file_info_popup(items.front());
+    } else if (!m_current_dir.empty()) {
+        auto dir_item = FilesModel::create_file_item(m_current_dir);
+        if (dir_item) show_file_info_popup(dir_item);
+    }
+}
+
+bool ExplorerView::can_open_selection() const {
+    return get_selected_or_cursor_items().size() == 1;
+}
+
+bool ExplorerView::can_open_with_selection() const {
+    auto items = get_selected_or_cursor_items();
+    return items.size() == 1 && !items.front()->is_dir;
+}
+
+bool ExplorerView::can_run_python_selection() const {
+    auto items = get_selected_or_cursor_items();
+    return items.size() == 1 && !items.front()->is_dir && to_lower_ext(items.front()->path) == ".py";
+}
+
+bool ExplorerView::can_set_wallpaper_selection() const {
+    auto items = get_selected_or_cursor_items();
+    return items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Image;
+}
+
+bool ExplorerView::can_add_to_desktop_selection() const {
+    return get_selected_or_cursor_items().size() == 1;
+}
+
+void ExplorerView::trigger_open(const std::shared_ptr<View>& anchor) {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() != 1) return;
+    const auto& item = items.front();
+    if (item->is_dir) {
+        navigate_to_dir(item->path, true);
+        return;
+    }
+    if (item->path.empty()) return;
+    if (FileOpener::is_executable_file(item->path) || !FileOpener::launch_default(item->path)) {
+        trigger_open_with(anchor);
+    }
+}
+
+void ExplorerView::trigger_open_with(const std::shared_ptr<View>& anchor) {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() != 1 || items.front()->is_dir || items.front()->path.empty()) return;
+    m_open_with_menu = FileOpener::build_open_with_menu(items.front()->path);
+    if (!m_open_with_menu) return;
+    if (anchor) {
+        m_open_with_menu->show_as_dropdown(anchor, PopupGravity::BottomStart, 0, 4);
+    } else if (m_window) {
+        m_open_with_menu->show_at_location(m_window.get(), 40, 80);
+    }
+}
+
+void ExplorerView::trigger_run_python() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() != 1 || items.front()->is_dir || items.front()->path.empty()) return;
+    const auto& path = items.front()->path;
+    if (to_lower_ext(path) != ".py") return;
+    std::string quoted = "'";
+    for (char c : path.string()) {
+        if (c == '\'') quoted += "'\\''";
+        else quoted += c;
+    }
+    quoted += "'";
+    run_in_terminal(path.parent_path(), "python3 " + quoted);
+}
+
+void ExplorerView::trigger_set_wallpaper() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Image) {
+        action_set_as_wallpaper(items.front());
+    }
+}
+
+void ExplorerView::trigger_add_to_desktop() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() == 1) {
+        action_add_to_desktop(items.front());
+    }
+}
+
+void ExplorerView::trigger_copy_path() {
+    auto items = get_selected_or_cursor_items();
+    if (!items.empty()) {
+        std::string joined;
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (i > 0) joined += '\n';
+            joined += items[i]->path.string();
+        }
+        copy_text_to_clipboard(joined);
+    } else if (!m_current_dir.empty()) {
+        copy_text_to_clipboard(m_current_dir.string());
+    }
+}
+
+void ExplorerView::trigger_open_terminal() {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() == 1) {
+        fs::path target = items.front()->is_dir ? items.front()->path : items.front()->path.parent_path();
+        if (!target.empty()) open_terminal_in(target);
+    } else if (!m_current_dir.empty()) {
+        open_terminal_in(m_current_dir);
+    }
+}
+
+void ExplorerView::trigger_delete_permanently() {
+    auto items = get_selected_or_cursor_items();
+    if (items.empty()) return;
+    std::string msg = (items.size() == 1)
+        ? ("Permanently delete \"" + items.front()->title + "\"? This cannot be undone.")
+        : ("Permanently delete " + std::to_string(items.size()) + " selected items? This cannot be undone.");
+    show_confirm_dialog("Delete Permanently?", msg, "Delete", true, [this, items]() {
+        action_delete_items(items);
+    });
 }
 
 } // namespace miqu

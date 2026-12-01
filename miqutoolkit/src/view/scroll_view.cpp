@@ -258,6 +258,13 @@ bool ScrollView::on_scroll(double delta, uint32_t axis_source) {
     return false;
 }
 
+bool ScrollView::on_scroll_2d(double dx, double dy, uint32_t axis_source) {
+    if (ViewGroup::on_scroll_2d(dx, dy, axis_source)) {
+        return true;
+    }
+    return on_scroll(dy, axis_source);
+}
+
 bool ScrollView::on_scroll_stop(uint32_t /*axis_source*/) {
     return false;
 }

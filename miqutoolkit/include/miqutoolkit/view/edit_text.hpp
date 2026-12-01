@@ -29,6 +29,10 @@ public:
         m_on_submit = std::move(cb);
     }
 
+    void set_on_focus_changed_listener(std::function<void(bool)> cb) {
+        m_on_focus_changed = std::move(cb);
+    }
+
     void set_password_mode(bool enable) {
         if (m_password_mode != enable) { m_password_mode = enable; m_layout_dirty = true; }
     }
@@ -131,6 +135,7 @@ private:
 
     std::function<void(std::shared_ptr<EditText>, const std::string&)> m_on_text_changed;
     std::function<void(const std::string&)> m_on_submit;
+    std::function<void(bool)> m_on_focus_changed;
 };
 
 class EditTextBuilder : public ViewBuilder<EditTextBuilder, EditText> {
@@ -208,6 +213,11 @@ public:
 
     std::shared_ptr<EditTextBuilder> onSubmit(std::function<void(const std::string&)> cb) {
         m_view->set_on_submit_listener(std::move(cb));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<EditTextBuilder> onFocusChanged(std::function<void(bool)> cb) {
+        m_view->set_on_focus_changed_listener(std::move(cb));
         return shared_from_this();
     }
 };

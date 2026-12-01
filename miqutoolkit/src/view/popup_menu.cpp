@@ -7,6 +7,8 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
 
 namespace miqu {
 
@@ -18,6 +20,61 @@ using PangoFontDescPtr = std::unique_ptr<PangoFontDescription, decltype(&pango_f
 const Color DANGER_COLOR(0.92f, 0.26f, 0.26f, 1.0f);
 constexpr int SEPARATOR_HEIGHT = 9;
 constexpr int SECTION_HEADER_HEIGHT = 24;
+
+bool detect_monochrome_menu_icon(const std::string& cache_key, ImageView& img, int size) {
+    if (cache_key.find("symbolic") != std::string::npos) {
+        return true;
+    }
+    static std::mutex s_mutex;
+    static std::unordered_map<std::string, bool> s_cache;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        auto it = s_cache.find(cache_key);
+        if (it != s_cache.end()) {
+            return it->second;
+        }
+    }
+
+    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
+    cairo_t* test_cr = cairo_create(surf);
+    img.draw(test_cr, Rect(0, 0, size, size));
+    cairo_destroy(test_cr);
+    cairo_surface_flush(surf);
+
+    const unsigned char* data = cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf);
+    int visible = 0;
+    int max_chroma = 0;
+    int min_r = 255, max_r = 0;
+    int min_g = 255, max_g = 0;
+    int min_b = 255, max_b = 0;
+
+    for (int y = 0; y < size; ++y) {
+        const uint32_t* row = reinterpret_cast<const uint32_t*>(data + y * stride);
+        for (int x = 0; x < size; ++x) {
+            uint32_t px = row[x];
+            int a = (px >> 24) & 0xFF;
+            if (a < 24) continue;
+            int r = std::min(255, static_cast<int>(((px >> 16) & 0xFF) * 255 / a));
+            int g = std::min(255, static_cast<int>(((px >> 8) & 0xFF) * 255 / a));
+            int b = std::min(255, static_cast<int>((px & 0xFF) * 255 / a));
+            ++visible;
+            max_chroma = std::max(max_chroma, std::max({r, g, b}) - std::min({r, g, b}));
+            min_r = std::min(min_r, r); max_r = std::max(max_r, r);
+            min_g = std::min(min_g, g); max_g = std::max(max_g, g);
+            min_b = std::min(min_b, b); max_b = std::max(max_b, b);
+        }
+    }
+    cairo_surface_destroy(surf);
+
+    bool is_mono = (visible == 0) ||
+                   (max_chroma <= 28 && (max_r - min_r) <= 40 && (max_g - min_g) <= 40 && (max_b - min_b) <= 40);
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_cache[cache_key] = is_mono;
+    }
+    return is_mono;
+}
 
 /**
  * @brief Internal view rendering the menu list, keyboard navigation,
@@ -81,6 +138,7 @@ public:
         int max_shortcut_chars = 0;
         bool any_icon = false;
         bool any_check = false;
+        bool any_submenu = false;
 
         for (const auto& item : menu_sp->get_items()) {
             max_title_chars = std::max(max_title_chars, static_cast<int>(item.get_title().size()));
@@ -91,21 +149,25 @@ public:
             if (item.get_type() == MenuItemType::Checkable || item.get_type() == MenuItemType::Radio || item.is_checked()) {
                 any_check = true;
             }
+            if (item.get_type() == MenuItemType::Submenu) {
+                any_submenu = true;
+            }
         }
 
         int approx_title_w = max_title_chars * (font_size * 0.7);
         int approx_shortcut_w = max_shortcut_chars > 0 ? (max_shortcut_chars * (font_size * 0.65) + 16) : 0;
         int icon_col_w = any_icon ? 28 : 0;
         int check_col_w = any_check ? 24 : 0;
+        int sub_col_w = any_submenu ? 18 : 0;
         int pad_w = 32;
 
-        int calculated_w = icon_col_w + approx_title_w + approx_shortcut_w + check_col_w + pad_w;
+        int calculated_w = icon_col_w + approx_title_w + approx_shortcut_w + check_col_w + sub_col_w + pad_w;
         max_w = std::max(max_w, calculated_w);
 
-        // Height calculation for visible rows
-        int total_rows = static_cast<int>(menu_sp->get_items().size());
-        int visible_rows = std::min(total_rows, m_max_visible_items);
-        int approx_h = (visible_rows * m_item_height) + 8;
+        // Height calculation using actual row heights (separators and section headers are shorter)
+        int total_content_h = get_total_content_height();
+        int max_visible_h = (m_max_visible_items * m_item_height) + 8;
+        int approx_h = std::min(total_content_h, max_visible_h);
 
         return Size(max_w, approx_h);
     }
@@ -157,19 +219,28 @@ public:
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override {
         auto menu_sp = m_menu.lock();
         if (!menu_sp) return false;
-        int idx = hit_test_item(ly, bounds);
+        bool inside = bounds.contains(lx, ly);
+        int idx = hit_test_item(lx, ly, bounds);
         if (idx >= 0 && idx < static_cast<int>(menu_sp->get_items().size())) {
             if (!menu_sp->get_items()[idx].is_actionable()) {
                 idx = -1;
             }
         }
 
-        if (idx != m_hovered_index) {
+        bool changed = (idx != m_hovered_index);
+        if (changed) {
             m_hovered_index = idx;
+            if (inside && idx >= 0) {
+                const auto& item = menu_sp->get_items()[idx];
+                if (item.get_type() == MenuItemType::Submenu && item.is_enabled()) {
+                    menu_sp->open_submenu_for(idx, compute_item_rect(idx, bounds));
+                } else {
+                    menu_sp->close_active_submenu();
+                }
+            }
             request_redraw();
-            return true;
         }
-        return false;
+        return changed;
     }
 
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override {
@@ -177,9 +248,14 @@ public:
         auto menu_sp = m_menu.lock();
         if (!menu_sp) return false;
 
-        int idx = hit_test_item(ly, bounds);
+        int idx = hit_test_item(lx, ly, bounds);
         if (idx >= 0 && idx < static_cast<int>(menu_sp->get_items().size())) {
-            if (menu_sp->get_items()[idx].is_actionable()) {
+            const auto& item = menu_sp->get_items()[idx];
+            if (item.get_type() == MenuItemType::Submenu && item.is_enabled()) {
+                menu_sp->open_submenu_for(idx, compute_item_rect(idx, bounds));
+                return true;
+            }
+            if (item.is_actionable()) {
                 menu_sp->handle_item_triggered(idx);
                 return true;
             }
@@ -188,7 +264,9 @@ public:
     }
 
     bool on_scroll(double delta, uint32_t axis_source = 0) override {
-        int max_scroll = std::max(0, get_total_content_height() - (m_max_visible_items * m_item_height));
+        int content_h = get_total_content_height() - 8;
+        int visible_h = m_max_visible_items * m_item_height;
+        int max_scroll = std::max(0, content_h - visible_h);
         if (max_scroll <= 0) return false;
 
         // For touchpad (finger), delta is in surface pixels — a small divisor
@@ -244,9 +322,27 @@ public:
                 request_redraw();
                 return true;
             }
+        } else if (event.keysym == XKB_KEY_Right) {
+            if (m_hovered_index >= 0 && m_hovered_index < static_cast<int>(menu_sp->get_items().size())) {
+                const auto& item = menu_sp->get_items()[m_hovered_index];
+                if (item.get_type() == MenuItemType::Submenu && item.is_enabled()) {
+                    menu_sp->open_submenu_for(m_hovered_index, compute_item_rect(m_hovered_index, get_bounds()));
+                    return true;
+                }
+            }
+        } else if (event.keysym == XKB_KEY_Left) {
+            if (menu_sp->has_parent_menu()) {
+                menu_sp->dismiss();
+                return true;
+            }
         } else if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
             if (m_hovered_index >= 0 && m_hovered_index < static_cast<int>(menu_sp->get_items().size())) {
-                if (menu_sp->get_items()[m_hovered_index].is_actionable()) {
+                const auto& item = menu_sp->get_items()[m_hovered_index];
+                if (item.get_type() == MenuItemType::Submenu && item.is_enabled()) {
+                    menu_sp->open_submenu_for(m_hovered_index, compute_item_rect(m_hovered_index, get_bounds()));
+                    return true;
+                }
+                if (item.is_actionable()) {
                     menu_sp->handle_item_triggered(m_hovered_index);
                     return true;
                 }
@@ -302,7 +398,7 @@ private:
                           const std::shared_ptr<Config>& config,
                           const std::shared_ptr<PopupMenu>& menu,
                           bool any_icon) const {
-        bool is_hovered = (index == m_hovered_index);
+        bool is_hovered = (index == m_hovered_index) || (index == menu->get_active_submenu_index());
         bool is_selected = (index == menu->get_selected_index()) || item.is_checked();
         bool is_destructive = (item.get_type() == MenuItemType::DestructiveAction);
         bool is_enabled = item.is_enabled();
@@ -352,12 +448,13 @@ private:
             if (is_img_icon) {
                 int icon_sz = 16;
                 int icon_y = rect.y + (rect.height - icon_sz) / 2;
-                bool is_symbolic = (item.get_icon().find("symbolic") != std::string::npos);
+                std::string resolved_source = !res_path.empty() ? res_path : item.get_icon();
 
-                ImageView temp_img(!res_path.empty() ? res_path : item.get_icon());
+                ImageView temp_img(resolved_source);
                 temp_img.set_target_size(icon_sz);
+                bool is_mono = detect_monochrome_menu_icon(resolved_source, temp_img, icon_sz);
 
-                if (is_symbolic) {
+                if (is_mono) {
                     cairo_save(cr);
                     cairo_push_group(cr);
                     temp_img.draw(cr, Rect(curr_x, icon_y, icon_sz, icon_sz));
@@ -366,6 +463,13 @@ private:
                     cairo_set_source_rgba(cr, text_col.r, text_col.g, text_col.b, text_col.a);
                     cairo_mask(cr, icon_pattern);
                     cairo_pattern_destroy(icon_pattern);
+                    cairo_restore(cr);
+                } else if (!is_enabled) {
+                    cairo_save(cr);
+                    cairo_push_group(cr);
+                    temp_img.draw(cr, Rect(curr_x, icon_y, icon_sz, icon_sz));
+                    cairo_pop_group_to_source(cr);
+                    cairo_paint_with_alpha(cr, 0.38);
                     cairo_restore(cr);
                 } else {
                     temp_img.draw(cr, Rect(curr_x, icon_y, icon_sz, icon_sz));
@@ -382,9 +486,10 @@ private:
 
                 int iw = 0, ih = 0;
                 pango_layout_get_pixel_size(icon_layout.get(), &iw, &ih);
+                int icon_x = curr_x + std::max(0, (16 - iw) / 2);
                 int icon_y = rect.y + (rect.height - ih) / 2;
 
-                cairo_move_to(cr, curr_x, icon_y);
+                cairo_move_to(cr, icon_x, icon_y);
                 cairo_set_source_rgba(cr, text_col.r, text_col.g, text_col.b, text_col.a);
                 pango_cairo_show_layout(cr, icon_layout.get());
                 curr_x += 24;
@@ -460,8 +565,22 @@ private:
 
         int right_x = rect.x + rect.width - 12;
 
-        // 4. Shortcut Text (Right-aligned if present)
-        if (!item.get_shortcut().empty()) {
+        // 4. Submenu Chevron OR Shortcut Text (Right-aligned)
+        if (item.get_type() == MenuItemType::Submenu) {
+            double cx = right_x - 4.0;
+            double cy = rect.y + rect.height / 2.0;
+            cairo_save(cr);
+            cairo_set_source_rgba(cr, text_col.r, text_col.g, text_col.b, text_col.a * 0.85f);
+            cairo_set_line_width(cr, 1.5);
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            cairo_move_to(cr, cx - 3.5, cy - 4.0);
+            cairo_line_to(cr, cx + 1.0, cy);
+            cairo_line_to(cr, cx - 3.5, cy + 4.0);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+            right_x -= 16;
+        } else if (!item.get_shortcut().empty()) {
             PangoLayoutPtr sc_layout(pango_cairo_create_layout(cr), g_object_unref);
             pango_layout_set_text(sc_layout.get(), item.get_shortcut().c_str(), -1);
 
@@ -505,9 +624,27 @@ private:
         pango_cairo_show_layout(cr, title_layout.get());
     }
 
-    int hit_test_item(int ly, const Rect& bounds) const {
+    Rect compute_item_rect(int index, const Rect& bounds) const {
+        auto menu_sp = m_menu.lock();
+        if (!menu_sp || index < 0 || index >= static_cast<int>(menu_sp->get_items().size())) {
+            return bounds;
+        }
+        int curr_y = bounds.y + 4;
+        const auto& items = menu_sp->get_items();
+        for (int i = 0; i < index; ++i) {
+            curr_y += get_row_height(items[i]);
+        }
+        int row_h = get_row_height(items[index]);
+        return Rect(bounds.x + 4, curr_y - m_scroll_offset, bounds.width - 8, row_h);
+    }
+
+    int hit_test_item(int lx, int ly, const Rect& bounds) const {
         auto menu_sp = m_menu.lock();
         if (!menu_sp) return -1;
+        if (lx < bounds.x || lx >= bounds.x + bounds.width ||
+            ly < bounds.y || ly >= bounds.y + bounds.height) {
+            return -1;
+        }
         int rel_y = ly - (bounds.y + 4) + m_scroll_offset;
         if (rel_y < 0) return -1;
 
@@ -647,6 +784,20 @@ void PopupMenu::add_destructive_item(std::string title, std::string icon, std::f
     m_items.push_back(std::move(item));
 }
 
+void PopupMenu::add_submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu) {
+    MenuItem item(std::move(title), std::move(icon), nullptr);
+    item.set_type(MenuItemType::Submenu);
+    item.set_submenu(std::move(submenu));
+    m_items.push_back(std::move(item));
+}
+
+void PopupMenu::add_submenu(std::string title, std::string icon, std::function<std::shared_ptr<PopupMenu>()> builder) {
+    MenuItem item(std::move(title), std::move(icon), nullptr);
+    item.set_type(MenuItemType::Submenu);
+    item.set_submenu_builder(std::move(builder));
+    m_items.push_back(std::move(item));
+}
+
 void PopupMenu::add_separator() {
     MenuItem item;
     item.set_type(MenuItemType::Separator);
@@ -703,9 +854,46 @@ void PopupMenu::handle_item_triggered(int index) {
     }
 
     if (m_dismiss_on_select && item.get_type() != MenuItemType::Checkable) {
-        dismiss();
+        dismiss_chain();
     } else if (m_menu_view) {
         m_menu_view->request_redraw();
+    }
+}
+
+void PopupMenu::open_submenu_for(int index, const Rect& item_rect) {
+    if (index < 0 || index >= static_cast<int>(m_items.size())) return;
+    const auto& item = m_items[index];
+    if (item.get_type() != MenuItemType::Submenu || !item.is_enabled()) return;
+
+    if (m_active_submenu_index == index && m_active_submenu && m_active_submenu->is_showing()) {
+        return;
+    }
+    close_active_submenu();
+
+    std::shared_ptr<PopupMenu> sub = item.get_submenu();
+    if (!sub && item.get_submenu_builder()) {
+        sub = item.get_submenu_builder()();
+    }
+    if (!sub || sub->get_items().empty() || !m_host_window) return;
+
+    m_active_submenu = sub;
+    m_active_submenu_index = index;
+    sub->show_as_submenu(m_host_window, item_rect, weak_from_this());
+    if (m_menu_view) {
+        m_menu_view->request_redraw();
+    }
+}
+
+void PopupMenu::close_active_submenu() {
+    if (m_active_submenu) {
+        auto sub = std::move(m_active_submenu);
+        m_active_submenu_index = -1;
+        sub->dismiss();
+        if (m_menu_view) {
+            m_menu_view->request_redraw();
+        }
+    } else {
+        m_active_submenu_index = -1;
     }
 }
 
@@ -729,6 +917,18 @@ void PopupMenu::ensure_popup_window(Window* win) {
                 self->m_self_ref = nullptr;
                 self->m_popup_window = nullptr;
                 self->m_menu_view = nullptr;
+                self->m_active_submenu = nullptr;
+                self->m_active_submenu_index = -1;
+                self->m_host_window = nullptr;
+                if (auto parent = self->m_parent_menu.lock()) {
+                    if (parent->m_active_submenu == self) {
+                        parent->m_active_submenu = nullptr;
+                        parent->m_active_submenu_index = -1;
+                        if (parent->m_menu_view) {
+                            parent->m_menu_view->request_redraw();
+                        }
+                    }
+                }
                 if (self->m_on_dismiss) {
                     auto cb = std::move(self->m_on_dismiss);
                     self->m_on_dismiss = nullptr;
@@ -759,6 +959,8 @@ void PopupMenu::show_as_dropdown(View* anchor,
         m_min_width = anchor_rect.width;
     }
 
+    m_host_window = win;
+    m_parent_menu.reset();
     ensure_popup_window(win);
     m_self_ref = shared_from_this();
     m_popup_window->show_as_dropdown(anchor, gravity, x_offset, y_offset);
@@ -766,19 +968,40 @@ void PopupMenu::show_as_dropdown(View* anchor,
 
 void PopupMenu::show_at_location(Window* window, int x, int y) {
     if (!window || m_items.empty()) return;
+    m_host_window = window;
+    m_parent_menu.reset();
     ensure_popup_window(window);
     m_self_ref = shared_from_this();
     m_popup_window->show_at_location(window, x, y);
 }
 
+void PopupMenu::show_as_submenu(Window* window, const Rect& anchor_rect, std::weak_ptr<PopupMenu> parent) {
+    if (!window || m_items.empty()) return;
+    m_host_window = window;
+    m_parent_menu = std::move(parent);
+    ensure_popup_window(window);
+    m_self_ref = shared_from_this();
+    m_popup_window->show_as_submenu(window, anchor_rect);
+}
+
 void PopupMenu::dismiss() {
+    close_active_submenu();
     m_self_ref = nullptr;
+    m_host_window = nullptr;
     if (m_popup_window) {
         auto win = m_popup_window;
         m_popup_window = nullptr;
         m_menu_view = nullptr;
         win->dismiss();
     }
+}
+
+void PopupMenu::dismiss_chain() {
+    auto root = shared_from_this();
+    while (auto parent = root->m_parent_menu.lock()) {
+        root = parent;
+    }
+    root->dismiss();
 }
 
 bool PopupMenu::is_showing() const {
@@ -823,6 +1046,16 @@ std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::radio(std::string title, int
 
 std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::destructive(std::string title, std::string icon, std::function<void()> on_click) {
     m_menu->add_destructive_item(std::move(title), std::move(icon), std::move(on_click));
+    return shared_from_this();
+}
+
+std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu) {
+    m_menu->add_submenu(std::move(title), std::move(icon), std::move(submenu));
+    return shared_from_this();
+}
+
+std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::submenu(std::string title, std::string icon, std::function<std::shared_ptr<PopupMenu>()> builder) {
+    m_menu->add_submenu(std::move(title), std::move(icon), std::move(builder));
     return shared_from_this();
 }
 

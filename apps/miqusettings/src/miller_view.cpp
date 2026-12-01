@@ -6,10 +6,249 @@
 #include <iomanip>
 #include <sstream>
 #include <filesystem>
+#include <cmath>
 
 namespace fs = std::filesystem;
 
 namespace miqu {
+
+namespace {
+
+class EditSaveIconView : public View {
+public:
+    explicit EditSaveIconView(std::function<bool()> is_editing)
+        : m_is_editing(std::move(is_editing)) {}
+
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        bool editing = m_is_editing ? m_is_editing() : false;
+        Color col = editing ? config->colors.primary : config->colors.on_surface_variant;
+
+        double cx = bounds.x + bounds.width / 2.0;
+        double cy = bounds.y + bounds.height / 2.0;
+
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
+        cairo_set_line_width(cr, 1.4);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+        if (!editing) {
+            // Draw clean diagonal pencil/pen (tilted at -45 deg)
+            cairo_save(cr);
+            cairo_translate(cr, cx, cy);
+            cairo_rotate(cr, -M_PI / 4.0);
+            double hw = 2.0;
+            double top_y = -6.0;
+            double body_bottom_y = 3.5;
+            double tip_y = 6.5;
+
+            // Pen body & tip outline
+            cairo_move_to(cr, -hw, top_y);
+            cairo_line_to(cr, hw, top_y);
+            cairo_line_to(cr, hw, body_bottom_y);
+            cairo_line_to(cr, 0.0, tip_y);
+            cairo_line_to(cr, -hw, body_bottom_y);
+            cairo_close_path(cr);
+            cairo_stroke(cr);
+
+            // Divider separating tip
+            cairo_move_to(cr, -hw, body_bottom_y);
+            cairo_line_to(cr, hw, body_bottom_y);
+            cairo_stroke(cr);
+
+            cairo_restore(cr);
+        } else {
+            // Draw clean floppy disk / save icon
+            double s = 5.5;
+            cairo_move_to(cr, cx - s, cy - s);
+            cairo_line_to(cr, cx + s - 2.5, cy - s);
+            cairo_line_to(cr, cx + s, cy - s + 2.5);
+            cairo_line_to(cr, cx + s, cy + s);
+            cairo_line_to(cr, cx - s, cy + s);
+            cairo_close_path(cr);
+            cairo_stroke(cr);
+
+            // Shutter slider at top
+            cairo_rectangle(cr, cx - 2.5, cy - s, 4.5, 3.5);
+            cairo_stroke(cr);
+
+            // Label area at bottom
+            cairo_rectangle(cr, cx - 3.5, cy + 0.5, 7.0, 4.0);
+            cairo_stroke(cr);
+        }
+
+        cairo_restore(cr);
+    }
+
+    Size measure_size() const override { return Size(28, 28); }
+    Size measure_size(int) const override { return Size(28, 28); }
+
+private:
+    std::function<bool()> m_is_editing;
+};
+
+class ExternalLaunchIconView : public View {
+public:
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        Color col = config->colors.on_surface_variant;
+        double cx = bounds.x + bounds.width / 2.0;
+        double cy = bounds.y + bounds.height / 2.0;
+
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
+        cairo_set_line_width(cr, 1.4);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+        double x1 = cx - 5.5;
+        double y1 = cy - 5.5;
+        double x2 = cx + 5.5;
+        double y2 = cy + 5.5;
+        double gap_x = cx + 0.5;
+        double gap_y = cy - 0.5;
+
+        // Box outline with gap at top-right
+        cairo_move_to(cr, gap_x, y1);
+        cairo_line_to(cr, x1 + 1.5, y1);
+        cairo_arc(cr, x1 + 1.5, y1 + 1.5, 1.5, -M_PI / 2.0, M_PI);
+        cairo_line_to(cr, x1, y2 - 1.5);
+        cairo_arc(cr, x1 + 1.5, y2 - 1.5, 1.5, M_PI, M_PI / 2.0);
+        cairo_line_to(cr, x2 - 1.5, y2);
+        cairo_arc(cr, x2 - 1.5, y2 - 1.5, 1.5, M_PI / 2.0, 0);
+        cairo_line_to(cr, x2, gap_y);
+        cairo_stroke(cr);
+
+        // Arrow pointing up-right
+        cairo_move_to(cr, cx - 1.0, cy + 1.0);
+        cairo_line_to(cr, x2, y1);
+        cairo_stroke(cr);
+
+        // Arrowhead at (x2, y1)
+        cairo_move_to(cr, x2 - 3.5, y1);
+        cairo_line_to(cr, x2, y1);
+        cairo_line_to(cr, x2, y1 + 3.5);
+        cairo_stroke(cr);
+
+        cairo_restore(cr);
+    }
+
+    Size measure_size() const override { return Size(28, 28); }
+    Size measure_size(int) const override { return Size(28, 28); }
+};
+
+class RibbonRefreshIconView : public View {
+public:
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        Color col = config->colors.on_surface_variant;
+        double cx = bounds.x + bounds.width / 2.0;
+        double cy = bounds.y + bounds.height / 2.0;
+        double r = 5.2;
+
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
+        cairo_set_line_width(cr, 1.4);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+        // Circular arc leaving gap at top-right
+        double start_angle = -M_PI / 2.0 + 0.7;
+        double end_angle = 3 * M_PI / 2.0 - 0.7;
+        cairo_arc(cr, cx, cy, r, start_angle, end_angle);
+        cairo_stroke(cr);
+
+        // Arrowhead at end of arc
+        double ax = cx + r * std::cos(end_angle);
+        double ay = cy + r * std::sin(end_angle);
+        cairo_move_to(cr, ax - 1.0, ay - 3.5);
+        cairo_line_to(cr, ax, ay);
+        cairo_line_to(cr, ax + 3.5, ay - 0.5);
+        cairo_stroke(cr);
+
+        cairo_restore(cr);
+    }
+
+    Size measure_size() const override { return Size(28, 28); }
+    Size measure_size(int) const override { return Size(28, 28); }
+};
+
+class RibbonExpandToggleIconView : public View {
+public:
+    explicit RibbonExpandToggleIconView(std::function<bool()> is_expanded)
+        : m_is_expanded(std::move(is_expanded)) {}
+
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        bool expanded = m_is_expanded ? m_is_expanded() : false;
+        Color col = config->colors.on_surface_variant;
+        double cx = bounds.x + bounds.width / 2.0;
+        double cy = bounds.y + bounds.height / 2.0;
+
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
+        cairo_set_line_width(cr, 1.4);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+
+        if (!expanded) {
+            // Expand: two diagonal corner arrows pointing outward (top-right & bottom-left)
+            // Top-right arrow
+            cairo_move_to(cr, cx + 0.5, cy - 0.5);
+            cairo_line_to(cr, cx + 5.5, cy - 5.5);
+            cairo_move_to(cr, cx + 2.5, cy - 5.5);
+            cairo_line_to(cr, cx + 5.5, cy - 5.5);
+            cairo_line_to(cr, cx + 5.5, cy - 2.5);
+
+            // Bottom-left arrow
+            cairo_move_to(cr, cx - 0.5, cy + 0.5);
+            cairo_line_to(cr, cx - 5.5, cy + 5.5);
+            cairo_move_to(cr, cx - 2.5, cy + 5.5);
+            cairo_line_to(cr, cx - 5.5, cy + 5.5);
+            cairo_line_to(cr, cx - 5.5, cy + 2.5);
+            cairo_stroke(cr);
+        } else {
+            // Collapse: two diagonal arrows pointing inward
+            // Top-right pointing inward
+            cairo_move_to(cr, cx + 5.5, cy - 5.5);
+            cairo_line_to(cr, cx + 1.2, cy - 1.2);
+            cairo_move_to(cr, cx + 4.2, cy - 1.2);
+            cairo_line_to(cr, cx + 1.2, cy - 1.2);
+            cairo_line_to(cr, cx + 1.2, cy - 4.2);
+
+            // Bottom-left pointing inward
+            cairo_move_to(cr, cx - 5.5, cy + 5.5);
+            cairo_line_to(cr, cx - 1.2, cy + 1.2);
+            cairo_move_to(cr, cx - 4.2, cy + 1.2);
+            cairo_line_to(cr, cx - 1.2, cy + 1.2);
+            cairo_line_to(cr, cx - 1.2, cy + 4.2);
+            cairo_stroke(cr);
+        }
+
+        cairo_restore(cr);
+    }
+
+    Size measure_size() const override { return Size(28, 28); }
+    Size measure_size(int) const override { return Size(28, 28); }
+
+private:
+    std::function<bool()> m_is_expanded;
+};
+
+} // anonymous namespace
 
 constexpr int MATCH_PARENT = static_cast<int>(LayoutDimension::MatchParent);
 constexpr int WRAP_CONTENT = static_cast<int>(LayoutDimension::WrapContent);
@@ -73,20 +312,51 @@ void MillerView::init() {
     }
 
     set_orientation(Orientation::Horizontal);
-    set_padding(12, 4, 12, 12);
+    set_padding(12, 0, 12, 12);
     set_divider_spacing(10);
     set_background_color(Color::transparent());
 
     auto config = Config::get();
     int inner_rad = get_inner_radius(config);
 
+    constexpr int kRibbonItemH = 28;
+    int btn_rad = get_btn_radius(config);
+
     // 1. Column 1: Left Pillar - Main Categories (width 280)
     m_parent_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(4)
-        ->padding(10, 10)
+        ->padding(0, 0, 0, 10)
         ->backgroundColor(Color::transparent())
         ->build();
+
+    m_parent_header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
+        ->spacing(8)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_parent_header_title = TextViewBuilder::create()
+        ->text("Categories")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
+        ->build();
+    m_parent_header_title->set_bold(true);
+
+    m_parent_header->add_view(m_parent_header_title, LayoutParams(0, kRibbonItemH, 1.0f));
+    m_parent_pillar->add_view(m_parent_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_parent_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_parent_divider->set_margin(10, 0, 10, 0);
+    m_parent_pillar->add_view(m_parent_divider, LayoutParams(MATCH_PARENT, 1));
 
     m_parent_list = ListViewBuilder::create()
         ->itemHeight(40)
@@ -97,6 +367,7 @@ void MillerView::init() {
     m_parent_list->set_focusable(false);
     m_parent_list->set_draw_focus_ring(false);
     m_parent_list->set_keyboard_navigation_enabled(false);
+    m_parent_list->set_margin(10, 0, 10, 0);
     m_parent_list->set_on_item_click_listener([this](size_t idx, std::shared_ptr<View>) {
         set_active_pillar(ActivePillar::Left);
         handle_parent_item_click(idx);
@@ -108,12 +379,41 @@ void MillerView::init() {
     m_current_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(4)
-        ->padding(10, 10)
+        ->padding(0, 0, 0, 10)
         ->backgroundColor(Color::transparent())
         ->build();
 
+    m_current_header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
+        ->spacing(8)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_current_header_title = TextViewBuilder::create()
+        ->text(!m_path.empty() ? m_path.back()->title : "Settings")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
+        ->build();
+    m_current_header_title->set_bold(true);
+
+    m_current_header->add_view(m_current_header_title, LayoutParams(0, kRibbonItemH, 1.0f));
+    m_current_pillar->add_view(m_current_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_current_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_current_divider->set_margin(10, 0, 10, 0);
+    m_current_pillar->add_view(m_current_divider, LayoutParams(MATCH_PARENT, 1));
+
     m_empty_search_box = create_empty_search_box(config);
     m_empty_search_box->set_visibility(Visibility::Gone);
+    m_empty_search_box->set_margin(10, 0, 10, 0);
     m_current_pillar->add_view(m_empty_search_box, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
 
     m_current_list = ListViewBuilder::create()
@@ -125,6 +425,7 @@ void MillerView::init() {
     m_current_list->set_focusable(false);
     m_current_list->set_draw_focus_ring(false);
     m_current_list->set_keyboard_navigation_enabled(false);
+    m_current_list->set_margin(10, 0, 10, 0);
     m_current_list->set_on_item_click_listener([this](size_t idx, std::shared_ptr<View>) {
         if (!check_and_update_click_debounce()) return;
         int clicked_idx = static_cast<int>(idx);
@@ -141,14 +442,9 @@ void MillerView::init() {
             rebuild_preview_column();
             notify_state_changed();
         } else {
-            auto item = get_current_selected_item();
-            if (item) {
-                if (item->is_category) {
-                    navigate_enter();
-                } else {
-                    set_active_pillar(ActivePillar::Right);
-                    focus_first_preview_control();
-                }
+            // Already selected item clicked again: stay in Middle pillar without auto transfer
+            if (m_active_pillar != ActivePillar::Middle) {
+                set_active_pillar(ActivePillar::Middle);
             }
         }
     });
@@ -159,6 +455,7 @@ void MillerView::init() {
     m_preview_pillar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(4)
+        ->padding(0, 0, 0, 10)
         ->backgroundColor(Color::transparent())
         ->build();
 
@@ -166,89 +463,70 @@ void MillerView::init() {
     m_preview_ribbon = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->gravity(Gravity::CenterVertical)
-        ->padding(14, 2, 14, 2)
+        ->padding(12, 5, 12, 5)
         ->spacing(8)
         ->backgroundColor(Color::transparent())
         ->build();
 
-    m_preview_refresh_icon = TextViewBuilder::create()
-        ->text("↻")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.primary)
-        ->build();
-
-    auto refresh_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(8, 2)
-        ->gravity(Gravity::Center)
-        ->addView(m_preview_refresh_icon)
-        ->build();
-
+    // Refresh specifications button
+    m_preview_refresh_icon = std::make_shared<RibbonRefreshIconView>();
     m_preview_refresh_btn = CardViewBuilder::create()
         ->style(CardStyle::Filled)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
+        ->cornerRadius(btn_rad)
         ->tooltip("Refresh specifications")
-        ->addView(refresh_box)
+        ->addView(m_preview_refresh_icon)
         ->build();
+    m_preview_refresh_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_preview_refresh_btn->set_on_click_listener([this]() {
         if (!check_and_update_click_debounce()) return;
         rebuild_preview_column();
     });
     m_preview_refresh_btn->set_focusable(true);
 
-    m_preview_toggle_icon = TextViewBuilder::create()
-        ->text("|‹")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.primary)
-        ->build();
-
-    auto icon_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(8, 2)
-        ->gravity(Gravity::Center)
-        ->addView(m_preview_toggle_icon)
-        ->build();
-
+    // Expand / Collapse full width toggle button
+    m_preview_toggle_icon = std::make_shared<RibbonExpandToggleIconView>([this]() {
+        return m_preview_expanded;
+    });
     m_preview_toggle_btn = CardViewBuilder::create()
         ->style(CardStyle::Filled)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
+        ->cornerRadius(btn_rad)
         ->tooltip("Expand full width")
-        ->addView(icon_box)
+        ->addView(m_preview_toggle_icon)
         ->build();
+    m_preview_toggle_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_preview_toggle_btn->set_on_click_listener([this]() {
         if (!check_and_update_click_debounce()) return;
         set_preview_expanded(!m_preview_expanded);
     });
     m_preview_toggle_btn->set_focusable(true);
 
-    // 3a.1 Edit (Pen) / Save morphing button in ribbon
-    m_preview_edit_icon = ImageViewBuilder::create()
-        ->source("document-edit")
-        ->targetSize(16)
-        ->fitMode(FitMode::Contain)
-        ->build();
-    auto edit_icon_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(8, 2)
-        ->gravity(Gravity::Center)
-        ->addView(m_preview_edit_icon)
-        ->build();
+    // Edit (Pen) / Save morphing button in ribbon
+    m_preview_edit_icon = std::make_shared<EditSaveIconView>([this]() {
+        auto item = get_current_selected_item();
+        auto cfg = get_config_file_cfg(item);
+        return item && cfg && cfg->is_editing;
+    });
     m_preview_edit_btn = CardViewBuilder::create()
         ->style(CardStyle::Filled)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
+        ->cornerRadius(btn_rad)
         ->tooltip("Edit configuration (pen)")
-        ->addView(edit_icon_box)
+        ->addView(m_preview_edit_icon)
         ->build();
+    m_preview_edit_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_preview_edit_btn->set_on_click_listener([this]() {
         if (!check_and_update_click_debounce()) return;
         auto item = get_current_selected_item();
-        if (item && item->autostart_cfg) {
-            if (!item->autostart_cfg->is_editing) {
-                item->autostart_cfg->edit_backup_content = item->autostart_cfg->raw_content;
-                item->autostart_cfg->is_editing = true;
+        auto cfg = get_config_file_cfg(item);
+        if (item && cfg) {
+            if (!cfg->is_editing) {
+                cfg->edit_backup_content = cfg->raw_content;
+                cfg->is_editing = true;
                 item->last_action_message.clear();
                 update_preview_ribbon();
                 rebuild_preview_column();
@@ -259,80 +537,54 @@ void MillerView::init() {
     });
     m_preview_edit_btn->set_focusable(true);
 
-    // 3a.2 Open / Open With buttons for autostart config leaf
-    auto open_icon = ImageViewBuilder::create()
-        ->source("media-playback-start")
-        ->targetSize(14)
-        ->fitMode(FitMode::Contain)
-        ->build();
-    auto open_label = TextViewBuilder::create()
-        ->text("Open")
-        ->textSize(static_cast<int>(config->metrics.font_size * 0.85f))
-        ->textColor(config->colors.on_surface_variant)
-        ->build();
-    auto open_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(8, 2)
-        ->spacing(4)
-        ->gravity(Gravity::Center)
-        ->addView(open_icon)
-        ->addView(open_label)
-        ->build();
+    // Open in external editor / Open With button
+    m_preview_open_icon = std::make_shared<ExternalLaunchIconView>();
     m_preview_open_btn = CardViewBuilder::create()
         ->style(CardStyle::Filled)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->elevation(0)
-        ->tooltip("Open with default application")
-        ->addView(open_box)
+        ->cornerRadius(btn_rad)
+        ->tooltip("Open with external application...")
+        ->addView(m_preview_open_icon)
         ->build();
+    m_preview_open_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_preview_open_btn->set_on_click_listener([this]() {
         if (!check_and_update_click_debounce()) return;
         auto item = get_current_selected_item();
-        if (!item || !item->autostart_cfg || item->autostart_cfg->file_path.empty()) return;
-        FileOpener::open_or_show_menu(item->autostart_cfg->file_path, m_preview_open_btn, m_open_with_menu);
+        auto cfg = get_config_file_cfg(item);
+        if (!item || !cfg || cfg->file_path.empty()) return;
+        m_open_with_menu = FileOpener::build_open_with_menu(cfg->file_path);
+        if (m_open_with_menu) {
+            m_open_with_menu->show_as_dropdown(m_preview_open_btn, PopupGravity::BottomStart, 0, 4);
+        }
     });
     m_preview_open_btn->set_focusable(true);
 
-    auto open_with_label = TextViewBuilder::create()
-        ->text("▾")
-        ->textSize(static_cast<int>(config->metrics.font_size * 0.85f))
-        ->textColor(config->colors.on_surface_variant)
-        ->build();
-    auto open_with_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(6, 2)
-        ->gravity(Gravity::Center)
-        ->addView(open_with_label)
-        ->build();
-    m_preview_open_with_btn = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->tooltip("Open with...")
-        ->addView(open_with_box)
-        ->build();
-    m_preview_open_with_btn->set_on_click_listener([this]() {
-        if (!check_and_update_click_debounce()) return;
-        auto item = get_current_selected_item();
-        if (!item || !item->autostart_cfg || item->autostart_cfg->file_path.empty()) return;
-        m_open_with_menu = FileOpener::build_open_with_menu(item->autostart_cfg->file_path);
-        m_open_with_menu->show_as_dropdown(m_preview_open_with_btn, PopupGravity::BottomStart, 0, 4);
-    });
-    m_preview_open_with_btn->set_focusable(true);
-
     m_preview_title = TextViewBuilder::create()
         ->text("")
-        ->textSize(config->metrics.font_size)
+        ->caption(true)
         ->textColor(config->colors.on_surface_variant)
         ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
         ->build();
-    m_preview_ribbon->add_view(m_preview_title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
-    m_preview_ribbon->add_view(m_preview_edit_btn, LayoutParams(WRAP_CONTENT, 26, Gravity::CenterVertical));
-    m_preview_ribbon->add_view(m_preview_open_btn, LayoutParams(WRAP_CONTENT, 26, Gravity::CenterVertical));
-    m_preview_ribbon->add_view(m_preview_open_with_btn, LayoutParams(WRAP_CONTENT, 26, Gravity::CenterVertical));
-    m_preview_ribbon->add_view(m_preview_refresh_btn, LayoutParams(WRAP_CONTENT, 26, Gravity::CenterVertical));
-    m_preview_ribbon->add_view(m_preview_toggle_btn, LayoutParams(WRAP_CONTENT, 26, Gravity::CenterVertical));
-    m_preview_pillar->add_view(m_preview_ribbon, LayoutParams(MATCH_PARENT, 30));
+    m_preview_title->set_bold(true);
+
+    LayoutParams title_params(0, kRibbonItemH, 1.0f);
+    title_params.gravity = Gravity::CenterVertical;
+    m_preview_ribbon->add_view(m_preview_title, title_params);
+    m_preview_ribbon->add_view(m_preview_edit_btn, LayoutParams(kRibbonItemH, kRibbonItemH, Gravity::CenterVertical));
+    m_preview_ribbon->add_view(m_preview_open_btn, LayoutParams(kRibbonItemH, kRibbonItemH, Gravity::CenterVertical));
+    m_preview_ribbon->add_view(m_preview_refresh_btn, LayoutParams(kRibbonItemH, kRibbonItemH, Gravity::CenterVertical));
+    m_preview_ribbon->add_view(m_preview_toggle_btn, LayoutParams(kRibbonItemH, kRibbonItemH, Gravity::CenterVertical));
+    m_preview_pillar->add_view(m_preview_ribbon, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_preview_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_preview_divider->set_margin(10, 0, 10, 0);
+    m_preview_pillar->add_view(m_preview_divider, LayoutParams(MATCH_PARENT, 1));
 
     // 3b. Category Overview ListView
     m_category_list = ListViewBuilder::create()
@@ -396,17 +648,43 @@ void MillerView::sync_theme() {
         if (m_preview_toggle_btn) {
             m_preview_toggle_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
         }
+        if (m_preview_toggle_icon) {
+            m_preview_toggle_icon->request_redraw();
+        }
         if (m_preview_refresh_btn) {
             m_preview_refresh_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
         }
         if (m_preview_refresh_icon) {
-            m_preview_refresh_icon->set_text_color(config->colors.primary);
+            m_preview_refresh_icon->request_redraw();
+        }
+        if (m_preview_open_btn) {
+            m_preview_open_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        }
+        if (m_preview_open_icon) {
+            m_preview_open_icon->request_redraw();
         }
         if (m_preview_edit_btn) {
             auto item = get_current_selected_item();
-            bool editing = item && item->autostart_cfg && item->autostart_cfg->is_editing;
+            auto cfg = get_config_file_cfg(item);
+            bool editing = item && cfg && cfg->is_editing;
             m_preview_edit_btn->set_card_background_color(editing ? config->colors.primary.with_alpha(0.35f)
                                                                   : config->colors.surface_variant.with_alpha(0.35f));
+            if (m_preview_edit_icon) {
+                m_preview_edit_icon->request_redraw();
+            }
+        }
+        Color div_col = config->colors.outline.with_alpha(0.20f);
+        if (m_parent_divider) m_parent_divider->set_color(div_col);
+        if (m_current_divider) m_current_divider->set_color(div_col);
+        if (m_preview_divider) m_preview_divider->set_color(div_col);
+        if (m_parent_header_title) {
+            m_parent_header_title->set_text_color(config->colors.on_surface_variant);
+        }
+        if (m_current_header_title) {
+            m_current_header_title->set_text_color(config->colors.on_surface_variant);
+        }
+        if (m_preview_title) {
+            m_preview_title->set_text_color(config->colors.on_surface_variant);
         }
     }
     m_displayed_parent_items.clear();
@@ -458,13 +736,10 @@ void MillerView::update_preview_ribbon() {
     auto config = Config::get();
     auto item = get_current_selected_item();
 
-    // Only show the ribbon for leaf items (which have dedicated interactive pages)
-    if (!item || item->is_category) {
-        m_preview_ribbon->set_visibility(Visibility::Gone);
-        return;
-    }
-
     m_preview_ribbon->set_visibility(Visibility::Visible);
+    if (m_preview_divider) {
+        m_preview_divider->set_visibility(Visibility::Visible);
+    }
 
     if (m_preview_title) {
         std::string title_str = item ? item->title : "";
@@ -480,8 +755,8 @@ void MillerView::update_preview_ribbon() {
             title_str = "Login Screen";
         } else if (item && item->is_plugin) {
             title_str = !item->plugin_info.display_name.empty() ? item->plugin_info.display_name : item->title;
-        } else if (item && (item->id == "startup_autostart" || item->is_autostart_config)) {
-            title_str = "Autostart";
+        } else if (item && get_config_file_cfg(item)) {
+            title_str = item->title;
             if (!item->last_action_message.empty()) {
                 title_str += " (" + item->last_action_message + ")";
             }
@@ -492,49 +767,56 @@ void MillerView::update_preview_ribbon() {
         }
     }
 
-    bool is_autostart = item && (item->is_autostart_config || item->id == "startup_autostart");
+    bool is_leaf = item && !item->is_category;
+
+    auto config_file_cfg = is_leaf ? get_config_file_cfg(item) : nullptr;
+    bool is_config_file = (config_file_cfg != nullptr);
     if (m_preview_edit_btn) {
-        m_preview_edit_btn->set_visibility(is_autostart ? Visibility::Visible : Visibility::Gone);
-        if (is_autostart && item->autostart_cfg) {
-            bool editing = item->autostart_cfg->is_editing;
-            if (m_preview_edit_icon) {
-                m_preview_edit_icon->set_image_resource(editing ? "document-save" : "document-edit");
-            }
+        m_preview_edit_btn->set_visibility(is_config_file ? Visibility::Visible : Visibility::Gone);
+        if (is_config_file && config_file_cfg) {
+            bool editing = config_file_cfg->is_editing;
             m_preview_edit_btn->set_card_background_color(editing ? config->colors.primary.with_alpha(0.35f)
                                                                   : config->colors.surface_variant.with_alpha(0.35f));
-            m_preview_edit_btn->set_tooltip(editing ? "Save configuration" : "Edit configuration (pen)");
+            m_preview_edit_btn->set_tooltip(editing ? "Save configuration (Ctrl+S)" : "Edit configuration (pen)");
+            if (m_preview_edit_icon) {
+                m_preview_edit_icon->request_redraw();
+            }
         }
     }
-    bool has_autostart_file = is_autostart && item->autostart_cfg && !item->autostart_cfg->file_path.empty();
+    bool has_config_file = is_config_file && config_file_cfg && !config_file_cfg->file_path.empty();
     if (m_preview_open_btn) {
-        m_preview_open_btn->set_visibility(has_autostart_file ? Visibility::Visible : Visibility::Gone);
+        m_preview_open_btn->set_visibility(has_config_file ? Visibility::Visible : Visibility::Gone);
+        if (m_preview_open_icon) {
+            m_preview_open_icon->request_redraw();
+        }
     }
     if (m_preview_open_with_btn) {
-        m_preview_open_with_btn->set_visibility(has_autostart_file ? Visibility::Visible : Visibility::Gone);
+        m_preview_open_with_btn->set_visibility(Visibility::Gone);
     }
 
-    bool is_spec = item && (item->is_hardware_spec || item->id.rfind("spec_", 0) == 0);
+    bool is_spec = is_leaf && (item->is_hardware_spec || item->id.rfind("spec_", 0) == 0);
     if (m_preview_refresh_btn) {
         m_preview_refresh_btn->set_visibility(is_spec ? Visibility::Visible : Visibility::Gone);
-    }
-
-    if (m_preview_toggle_icon) {
-        m_preview_toggle_icon->set_text(m_preview_expanded ? "|›" : "|‹");
-        if (config) {
-            m_preview_toggle_icon->set_text_color(config->colors.primary);
+        if (m_preview_refresh_icon) {
+            m_preview_refresh_icon->request_redraw();
         }
     }
 
     if (m_preview_toggle_btn) {
+        m_preview_toggle_btn->set_visibility(is_leaf ? Visibility::Visible : Visibility::Gone);
         m_preview_toggle_btn->set_tooltip(m_preview_expanded ? "Collapse to 3 pillars" : "Expand full width");
         m_preview_toggle_btn->set_tooltip_shortcut(m_preview_expanded ? "Esc" : "");
+    }
+    if (m_preview_toggle_icon) {
+        m_preview_toggle_icon->request_redraw();
     }
 }
 
 bool MillerView::on_key(const KeyPressEvent& event) {
     if (event.pressed && event.has_ctrl() && (event.keysym == XKB_KEY_s || event.keysym == XKB_KEY_S)) {
         auto item = get_current_selected_item();
-        if (item && item->autostart_cfg && item->autostart_cfg->is_editing) {
+        auto cfg = get_config_file_cfg(item);
+        if (item && cfg && cfg->is_editing) {
             save_editing();
             return true;
         }
@@ -833,6 +1115,17 @@ void MillerView::rebuild_parent_column() {
 
 void MillerView::rebuild_current_column() {
     auto config = Config::get();
+    if (m_current_header_title) {
+        std::string middle_title;
+        if (!m_search_query.empty()) {
+            middle_title = "Search Results";
+        } else if (!m_path.empty()) {
+            middle_title = m_path.back()->title;
+        } else {
+            middle_title = "Settings";
+        }
+        m_current_header_title->set_text(middle_title);
+    }
     const auto& list = get_current_list();
 
     if (list.empty()) {
@@ -984,7 +1277,7 @@ void MillerView::rebuild_preview_column() {
         render_gaps_border_preview(item, config);
     } else if (item->is_login_screen || item->id == "ws_login_screen") {
         render_login_screen_preview(item, config);
-    } else if (item->is_bindings_keys || item->id == "bind_keys" || item->is_keybinding_group) {
+    } else if (item->is_bindings_keys || item->id == "bind_keys") {
         render_keybindings_preview(item, config);
     } else if (item->is_bindings_gestures || item->id == "bind_gestures") {
         render_gesture_bindings_preview(item, config);
@@ -1134,7 +1427,7 @@ bool MillerView::navigate_enter() {
         if (m_left_index >= 0 && m_left_index < static_cast<int>(m_root_tree.size())) {
             m_last_navigate_enter_time_ms = now_ms;
             execute_sibling_swap(m_root_tree[m_left_index], static_cast<size_t>(m_left_index));
-            set_active_pillar(ActivePillar::Middle);
+            // No auto focus transfer! Focus stays on Left pillar.
             return true;
         }
         return false;
@@ -1154,12 +1447,12 @@ bool MillerView::navigate_enter() {
             }
         }
         execute_sibling_swap(item, root_idx);
-        set_active_pillar(ActivePillar::Middle);
         return true;
-    } else {
-        set_active_pillar(ActivePillar::Right);
-        return focus_first_preview_control();
+    } else if (item->has_action) {
+        return trigger_active_action();
     }
+    // No auto focus transfer to Right pillar! Focus stays on Middle pillar.
+    return true;
 }
 
 void MillerView::set_search_query(const std::string& query) {
@@ -1267,9 +1560,6 @@ void MillerView::collect_preview_focusable_views(std::vector<View*>& out) {
     if (m_preview_open_btn && m_preview_open_btn->is_visible() && m_preview_open_btn->is_focusable()) {
         out.push_back(m_preview_open_btn.get());
     }
-    if (m_preview_open_with_btn && m_preview_open_with_btn->is_visible() && m_preview_open_with_btn->is_focusable()) {
-        out.push_back(m_preview_open_with_btn.get());
-    }
     if (m_preview_refresh_btn && m_preview_refresh_btn->is_visible() && m_preview_refresh_btn->is_focusable()) {
         out.push_back(m_preview_refresh_btn.get());
     }
@@ -1332,17 +1622,19 @@ bool MillerView::is_editor_focused() const {
         return true;
     }
     auto item = get_current_selected_item();
-    return item && item->autostart_cfg && item->autostart_cfg->is_editing;
+    auto cfg = get_config_file_cfg(item);
+    return item && cfg && cfg->is_editing;
 }
 
 void MillerView::save_editing() {
     auto item = get_current_selected_item();
-    if (item && item->autostart_cfg && item->autostart_cfg->is_editing) {
-        bool ok = save_autostart_config(item->autostart_cfg->raw_content);
+    auto cfg = get_config_file_cfg(item);
+    if (item && cfg && cfg->is_editing) {
+        bool ok = save_config_file(*cfg);
         if (ok) {
             item->last_action_message = "Saved";
-            item->autostart_cfg->edit_backup_content.clear();
-            item->autostart_cfg->is_editing = false;
+            cfg->edit_backup_content.clear();
+            cfg->is_editing = false;
         } else {
             item->last_action_message = "Error saving";
         }
@@ -1354,10 +1646,11 @@ void MillerView::save_editing() {
 
 void MillerView::cancel_editing() {
     auto item = get_current_selected_item();
-    if (item && item->autostart_cfg && item->autostart_cfg->is_editing) {
-        item->autostart_cfg->raw_content = std::move(item->autostart_cfg->edit_backup_content);
-        item->autostart_cfg->edit_backup_content.clear();
-        item->autostart_cfg->is_editing = false;
+    auto cfg = get_config_file_cfg(item);
+    if (item && cfg && cfg->is_editing) {
+        cfg->raw_content = std::move(cfg->edit_backup_content);
+        cfg->edit_backup_content.clear();
+        cfg->is_editing = false;
         update_preview_ribbon();
         rebuild_preview_column();
         notify_state_changed();

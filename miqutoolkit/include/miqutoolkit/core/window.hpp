@@ -113,11 +113,21 @@ public:
     // Popup overlay support
     void show_popup(std::shared_ptr<PopupWindow> popup);
     void show_popup(std::shared_ptr<View> popup, const Rect& bounds);
+    void push_popup(std::shared_ptr<PopupWindow> popup);
+    void pop_popup();
+    void dismiss_popup_from(const std::shared_ptr<PopupWindow>& popup);
     void dismiss_popup();
-    bool has_popup() const { return m_popup_view != nullptr || m_active_popup != nullptr; }
-    std::shared_ptr<PopupWindow> get_active_popup() const { return m_active_popup; }
-    std::shared_ptr<View> get_popup() const { return m_popup_view; }
-    const Rect& get_popup_bounds() const { return m_popup_bounds; }
+    bool has_popup() const { return !m_popup_stack.empty(); }
+    std::shared_ptr<PopupWindow> get_active_popup() const {
+        return m_popup_stack.empty() ? nullptr : m_popup_stack.back().popup;
+    }
+    std::shared_ptr<View> get_popup() const {
+        return m_popup_stack.empty() ? nullptr : m_popup_stack.back().view;
+    }
+    const Rect& get_popup_bounds() const {
+        static const Rect empty;
+        return m_popup_stack.empty() ? empty : m_popup_stack.back().bounds;
+    }
 
     // Tooltip overlay support
     void show_tooltip_overlay(std::shared_ptr<View> tooltip, const Rect& bounds);
@@ -233,9 +243,12 @@ private:
 
     std::unique_ptr<ShmPool> m_shm_pool;
     std::shared_ptr<View> m_root_view;
-    std::shared_ptr<PopupWindow> m_active_popup;
-    std::shared_ptr<View> m_popup_view;
-    Rect m_popup_bounds;
+    struct PopupEntry {
+        std::shared_ptr<PopupWindow> popup;
+        std::shared_ptr<View> view;
+        Rect bounds;
+    };
+    std::vector<PopupEntry> m_popup_stack;
     std::shared_ptr<View> m_tooltip_view;
     Rect m_tooltip_bounds;
 

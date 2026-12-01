@@ -1,6 +1,7 @@
 #pragma once
 
 #include "files_model.hpp"
+#include "icon_utils.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <algorithm>
 #include <memory>
@@ -49,9 +50,18 @@ public:
         update_visual_state();
     }
 
+    void set_enabled(bool enabled) {
+        if (m_enabled == enabled) return;
+        m_enabled = enabled;
+        if (!m_enabled) m_hovered = false;
+        update_visual_state();
+        request_redraw();
+    }
+    bool is_enabled() const { return m_enabled; }
+
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override {
         bool was_hovered = m_hovered;
-        m_hovered = bounds.contains(Point(lx, ly));
+        m_hovered = m_enabled && bounds.contains(Point(lx, ly));
         if (m_hovered != was_hovered) {
             update_visual_state();
             request_redraw();
@@ -67,7 +77,7 @@ private:
             set_card_background_color(m_selected_bg);
             set_stroke(m_selected_stroke_w, m_selected_stroke_col);
             set_style(m_selected_stroke_w > 0 ? CardStyle::Outlined : CardStyle::Filled);
-        } else if (m_hovered) {
+        } else if (m_enabled && m_hovered) {
             Color hover_col = config ? config->colors.on_surface.with_alpha(0.08f) : Color(1, 1, 1, 0.08f);
             set_card_background_color(hover_col);
             set_stroke(0, Color::transparent());
@@ -79,6 +89,7 @@ private:
         }
     }
 
+    bool m_enabled = true;
     bool m_selected = false;
     bool m_hovered = false;
     Color m_default_bg = Color::transparent();
@@ -102,6 +113,26 @@ public:
 
     std::shared_ptr<HoverCardViewBuilder> padding(int h, int v) {
         m_view->set_padding(h, v);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> elevation(double elev) {
+        m_view->set_elevation(elev);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> defaultBackground(const Color& bg) {
+        m_view->set_default_background(bg);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> tooltip(std::string text) {
+        m_view->set_tooltip(std::move(text));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> tooltipShortcut(std::string shortcut) {
+        m_view->set_tooltip_shortcut(std::move(shortcut));
         return shared_from_this();
     }
 
