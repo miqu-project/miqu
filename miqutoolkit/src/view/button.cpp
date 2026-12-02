@@ -6,9 +6,109 @@
 #include "miqutoolkit/core/app_engine.hpp"
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <pango/pangocairo.h>
+#include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <unordered_map>
 
 namespace miqu {
+
+namespace {
+
+bool detect_monochrome_button_icon(ImageView& image, int sz, const std::string& icon_name,
+                                   const std::string& icon_theme, bool& checked_mono) {
+    if (icon_name.empty()) {
+        checked_mono = true;
+        return false;
+    }
+    if (icon_name.find("symbolic") != std::string::npos) {
+        checked_mono = true;
+        return true;
+    }
+
+    static std::unordered_map<std::string, bool> cache;
+    std::string cache_key = icon_theme + ":" + icon_name;
+    if (auto it = cache.find(cache_key); it != cache.end()) {
+        checked_mono = true;
+        return it->second;
+    }
+
+    int probe_sz = std::clamp(sz, 16, 48);
+    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, probe_sz, probe_sz);
+    if (!surf || cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+        if (surf) cairo_surface_destroy(surf);
+        return false;
+    }
+
+    cairo_t* pcr = cairo_create(surf);
+    cairo_set_operator(pcr, CAIRO_OPERATOR_CLEAR);
+    cairo_paint(pcr);
+    cairo_set_operator(pcr, CAIRO_OPERATOR_OVER);
+    image.set_alpha(1.0f);
+    image.draw(pcr, Rect(0, 0, probe_sz, probe_sz));
+    cairo_destroy(pcr);
+    cairo_surface_flush(surf);
+
+    const uint8_t* data = cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf);
+    int max_chroma = 0;
+    int opaque_count = 0;
+
+    if (data) {
+        for (int y = 0; y < probe_sz; ++y) {
+            const uint32_t* row = reinterpret_cast<const uint32_t*>(data + y * stride);
+            for (int x = 0; x < probe_sz; ++x) {
+                uint32_t px = row[x];
+                uint8_t a = (px >> 24) & 0xFF;
+                if (a < 24) continue;
+                opaque_count++;
+                uint8_t r = static_cast<uint8_t>(std::min<uint32_t>(255u, (((px >> 16) & 0xFFu) * 255u) / a));
+                uint8_t g = static_cast<uint8_t>(std::min<uint32_t>(255u, (((px >> 8) & 0xFFu) * 255u) / a));
+                uint8_t b = static_cast<uint8_t>(std::min<uint32_t>(255u, ((px & 0xFFu) * 255u) / a));
+                int hi = std::max({r, g, b});
+                int lo = std::min({r, g, b});
+                max_chroma = std::max(max_chroma, hi - lo);
+            }
+        }
+    }
+
+    cairo_surface_destroy(surf);
+    if (opaque_count == 0) {
+        return false;
+    }
+
+    bool mono = (max_chroma <= 28);
+    if (cache.size() >= 512) {
+        cache.clear();
+    }
+    cache[cache_key] = mono;
+    checked_mono = true;
+    return mono;
+}
+
+void draw_themed_button_icon(cairo_t* cr, ImageView& image, const Rect& dst,
+                             const std::string& icon_name, const std::string& icon_theme,
+                             bool& checked_mono, bool& is_mono, const Color& tint_color) {
+    if (!checked_mono) {
+        is_mono = detect_monochrome_button_icon(
+            image, std::max(16, std::min(dst.width, dst.height)), icon_name, icon_theme, checked_mono);
+    }
+
+    if (is_mono) {
+        cairo_push_group(cr);
+        image.set_alpha(1.0f);
+        image.draw(cr, dst);
+        cairo_pattern_t* mask = cairo_pop_group(cr);
+        cairo_set_source_rgba(cr, tint_color.r, tint_color.g, tint_color.b, tint_color.a);
+        cairo_mask(cr, mask);
+        cairo_pattern_destroy(mask);
+    } else {
+        image.set_alpha(1.0f);
+        image.draw(cr, dst);
+    }
+}
+
+} // namespace
 
 Size Button::measure_size() const {
     cairo_surface_t* temp_surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
@@ -245,9 +345,16 @@ void Button::draw(cairo_t* cr, const Rect& bounds) {
         int icon_y = draw_y + (draw_h - icon_size) / 2;
         Rect icon_rect(icon_x, icon_y, icon_size, icon_size);
 
-        ImageView img(m_icon);
-        img.set_target_size(icon_size);
-        img.draw(cr, icon_rect);
+        if (m_cached_icon_theme != config->metrics.icon_theme) {
+            m_cached_icon_theme = config->metrics.icon_theme;
+            m_icon_checked_mono = false;
+            m_icon_is_mono = false;
+            m_icon_image.invalidate_surface_cache();
+        }
+        m_icon_image.set_fit_mode(FitMode::Contain);
+        m_icon_image.set_target_size(icon_size);
+        draw_themed_button_icon(cr, m_icon_image, icon_rect, m_icon, config->metrics.icon_theme,
+                                m_icon_checked_mono, m_icon_is_mono, fg_color);
 
         content_start_x += icon_w + gap;
     }

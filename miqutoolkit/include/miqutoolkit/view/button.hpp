@@ -2,6 +2,7 @@
 
 #include "miqutoolkit/view/view.hpp"
 #include "miqutoolkit/view/view_builder.hpp"
+#include "miqutoolkit/view/image_view.hpp"
 #include <string>
 #include <functional>
 
@@ -30,6 +31,10 @@ public:
     void set_icon(std::string icon) {
         if (m_icon != icon) {
             m_icon = std::move(icon);
+            m_icon_checked_mono = false;
+            m_icon_is_mono = false;
+            m_icon_image.set_image_resource(m_icon);
+            m_icon_image.set_fit_mode(FitMode::Contain);
             request_redraw();
         }
     }
@@ -73,6 +78,9 @@ public:
     void set_icon_size(int size) {
         if (m_icon_size != size) {
             m_icon_size = size;
+            if (m_icon_size > 0) {
+                m_icon_image.set_target_size(m_icon_size);
+            }
             request_redraw();
         }
     }
@@ -149,6 +157,10 @@ private:
     std::string m_text;
     std::string m_icon;
     int m_icon_size = -1;
+    ImageView m_icon_image;
+    bool m_icon_checked_mono = false;
+    bool m_icon_is_mono = false;
+    std::string m_cached_icon_theme;
     std::string m_font_family = "";
     int m_font_size = -1;
     bool m_font_bold = false;
