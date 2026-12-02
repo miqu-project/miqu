@@ -2,12 +2,14 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -22,6 +24,10 @@ public:
 
     void set_on_zoom_changed(std::function<void(double)> cb) {
         m_on_zoom_changed = std::move(cb);
+    }
+
+    void set_on_context_menu(std::function<void(int, int)> cb) {
+        m_on_context_menu = std::move(cb);
     }
 
     void set_intrinsic_size(int w, int h) {
@@ -45,6 +51,13 @@ public:
         if (!is_visible() || !is_enabled()) return false;
         m_last_lx = lx;
         m_last_ly = ly;
+
+        if (button == MouseButton::Right && pressed) {
+            if (bounds.contains(Point(lx, ly)) && m_on_context_menu) {
+                m_on_context_menu(lx, ly);
+                return true;
+            }
+        }
 
         if (button == MouseButton::Left) {
             if (pressed) {
@@ -295,7 +308,201 @@ private:
     double m_pinch_accum_dy = 0.0;
 
     std::function<void(double)> m_on_zoom_changed;
+    std::function<void(int, int)> m_on_context_menu;
 };
+
+class HoverCardView : public CardView {
+public:
+    HoverCardView() {
+        update_visual_state();
+    }
+    ~HoverCardView() override = default;
+
+    void set_default_background(const Color& bg) {
+        m_default_bg = bg;
+        update_visual_state();
+    }
+
+    void set_enabled(bool enabled) {
+        if (m_enabled == enabled) return;
+        m_enabled = enabled;
+        if (!m_enabled) m_hovered = false;
+        update_visual_state();
+        request_redraw();
+    }
+    bool is_enabled() const { return m_enabled; }
+
+    bool on_mouse_move(int lx, int ly, const Rect& bounds) override {
+        bool was_hovered = m_hovered;
+        m_hovered = m_enabled && bounds.contains(Point(lx, ly));
+        if (m_hovered != was_hovered) {
+            update_visual_state();
+            request_redraw();
+        }
+        CardView::on_mouse_move(lx, ly, bounds);
+        return (m_hovered != was_hovered) || m_hovered;
+    }
+
+private:
+    void update_visual_state() {
+        auto config = Config::get();
+        if (m_enabled && m_hovered) {
+            Color hover_col = config ? config->colors.on_surface.with_alpha(0.08f) : Color(1, 1, 1, 0.08f);
+            set_card_background_color(hover_col);
+            set_stroke(0, Color::transparent());
+            set_style(CardStyle::Filled);
+        } else {
+            set_card_background_color(m_default_bg);
+            set_stroke(0, Color::transparent());
+            set_style(CardStyle::Filled);
+        }
+    }
+
+    bool m_enabled = true;
+    bool m_hovered = false;
+    Color m_default_bg = Color::transparent();
+};
+
+class HoverCardViewBuilder : public std::enable_shared_from_this<HoverCardViewBuilder> {
+public:
+    HoverCardViewBuilder() : m_view(std::make_shared<HoverCardView>()) {}
+
+    static std::shared_ptr<HoverCardViewBuilder> create() {
+        return std::make_shared<HoverCardViewBuilder>();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> cornerRadius(int radius) {
+        m_view->set_radius(radius);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> elevation(double elev) {
+        m_view->set_elevation(elev);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> defaultBackground(const Color& bg) {
+        m_view->set_default_background(bg);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> tooltip(std::string text) {
+        m_view->set_tooltip(std::move(text));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> tooltipShortcut(std::string shortcut) {
+        m_view->set_tooltip_shortcut(std::move(shortcut));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardViewBuilder> addView(std::shared_ptr<View> child) {
+        m_view->add_view(std::move(child));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<HoverCardView> build() {
+        return m_view;
+    }
+
+private:
+    std::shared_ptr<HoverCardView> m_view;
+};
+
+class CommandIconView : public View {
+public:
+    explicit CommandIconView(std::string icon_name)
+        : m_icon_name(std::move(icon_name)) {
+        m_image.set_image_resource(m_icon_name);
+        m_image.set_target_size(20);
+        m_image.set_fit_mode(FitMode::Contain);
+        m_image.set_auto_tint(true);
+    }
+
+    void set_enabled(bool enabled) {
+        if (m_enabled == enabled) return;
+        m_enabled = enabled;
+        m_image.set_alpha(m_enabled ? 1.0f : 0.32f);
+        request_redraw();
+    }
+
+    void set_active(bool active) {
+        if (m_active == active) return;
+        m_active = active;
+        request_redraw();
+    }
+
+    void invalidate_cache() {
+        m_image.invalidate_surface_cache();
+        request_redraw();
+    }
+
+    void draw(cairo_t* cr, const Rect& bounds) override {
+        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
+        auto config = Config::get();
+        if (!config) return;
+
+        Color tint = config->colors.on_surface.with_alpha(0.88f);
+        if (!m_enabled) {
+            tint = config->colors.on_surface_variant.with_alpha(0.32f);
+        } else if (m_active) {
+            tint = config->colors.primary;
+        }
+        m_image.set_tint_color(tint);
+        m_image.set_alpha(m_enabled ? 1.0f : 0.32f);
+
+        constexpr int kSz = 20;
+        int ix = bounds.x + (bounds.width - kSz) / 2;
+        int iy = bounds.y + (bounds.height - kSz) / 2;
+        m_image.draw(cr, Rect(ix, iy, kSz, kSz));
+    }
+
+    Size measure_size() const override { return Size(20, 20); }
+    Size measure_size(int) const override { return measure_size(); }
+
+private:
+    bool m_enabled = true;
+    bool m_active = false;
+    std::string m_icon_name;
+    ImageView m_image;
+};
+
+static void copy_text_to_clipboard(const std::string& text) {
+    if (text.empty()) return;
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return;
+    }
+    if (pid == 0) {
+        close(pipefd[1]);
+        setsid();
+        pid_t grandchild = fork();
+        if (grandchild < 0) _exit(127);
+        if (grandchild > 0) _exit(0);
+        dup2(pipefd[0], STDIN_FILENO);
+        close(pipefd[0]);
+        execlp("wl-copy", "wl-copy", "--type", "text/plain;charset=utf-8", nullptr);
+        _exit(127);
+    }
+
+    close(pipefd[0]);
+    size_t written = 0;
+    while (written < text.size()) {
+        ssize_t n = write(pipefd[1], text.data() + written, text.size() - written);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
+        written += static_cast<size_t>(n);
+    }
+    close(pipefd[1]);
+}
 
 static std::string format_bytes(uintmax_t bytes) {
     static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
@@ -325,6 +532,20 @@ static std::string format_mtime(const fs::path& p) {
     return buf;
 }
 
+static std::string format_perms(fs::perms p) {
+    std::string s(9, '-');
+    if ((p & fs::perms::owner_read)   != fs::perms::none) s[0] = 'r';
+    if ((p & fs::perms::owner_write)  != fs::perms::none) s[1] = 'w';
+    if ((p & fs::perms::owner_exec)   != fs::perms::none) s[2] = 'x';
+    if ((p & fs::perms::group_read)   != fs::perms::none) s[3] = 'r';
+    if ((p & fs::perms::group_write)  != fs::perms::none) s[4] = 'w';
+    if ((p & fs::perms::group_exec)   != fs::perms::none) s[5] = 'x';
+    if ((p & fs::perms::others_read)  != fs::perms::none) s[6] = 'r';
+    if ((p & fs::perms::others_write) != fs::perms::none) s[7] = 'w';
+    if ((p & fs::perms::others_exec)  != fs::perms::none) s[8] = 'x';
+    return s;
+}
+
 GalleryApp::GalleryApp(std::shared_ptr<AppEngine> engine, const std::string& image_path)
     : m_engine(std::move(engine)) {
     if (!image_path.empty()) {
@@ -334,6 +555,8 @@ GalleryApp::GalleryApp(std::shared_ptr<AppEngine> engine, const std::string& ima
         m_image_path = ec ? p : can;
     }
 }
+
+GalleryApp::~GalleryApp() = default;
 
 bool GalleryApp::init() {
     if (!m_engine) return false;
@@ -359,8 +582,16 @@ bool GalleryApp::init() {
         })
         ->onKey([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
-            if (ev.keysym == XKB_KEY_i || ev.keysym == XKB_KEY_I) {
-                toggle_hud();
+            bool ctrl = (m_window && m_window->has_ctrl());
+            bool shift = (m_window && m_window->has_shift());
+            bool alt = (m_window && m_window->has_alt());
+            if ((alt && (ev.keysym == XKB_KEY_Return || ev.keysym == XKB_KEY_KP_Enter)) ||
+                ev.keysym == XKB_KEY_i || ev.keysym == XKB_KEY_I) {
+                show_properties_popup();
+                return true;
+            }
+            if (ctrl && shift && (ev.keysym == XKB_KEY_C || ev.keysym == XKB_KEY_c)) {
+                copy_image_path();
                 return true;
             }
             if (!m_image_view) return false;
@@ -383,9 +614,17 @@ bool GalleryApp::init() {
                     m_image_view->zoom_to_native();
                     return true;
                 case XKB_KEY_Left:
+                    if (ctrl) {
+                        rotate_by(-90);
+                        return true;
+                    }
                     m_image_view->pan_by(48.0, 0.0);
                     return true;
                 case XKB_KEY_Right:
+                    if (ctrl) {
+                        rotate_by(90);
+                        return true;
+                    }
                     m_image_view->pan_by(-48.0, 0.0);
                     return true;
                 case XKB_KEY_Up:
@@ -445,6 +684,13 @@ void GalleryApp::setup_ui() {
     m_app_logo_box->set_focusable(false);
     m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
+    m_title_label = TextViewBuilder::create("Gallery")
+        ->bold(true)
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->build();
+    m_top_bar->add_view(m_title_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+
     auto top_spacer = LinearLayoutBuilder::create()->build();
     m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
 
@@ -471,6 +717,97 @@ void GalleryApp::setup_ui() {
         ->build();
     m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
 
+    // 2. Command Bar (Zoom | Rotate | Set Wallpaper & Copy Path ... Info)
+    constexpr int kCmdBtnH = 32;
+    constexpr int kCmdIconBtnW = 36;
+
+    m_command_bar = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->padding(12, 6, 12, 6)
+        ->spacing(6)
+        ->gravity(Gravity::CenterVertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+    m_root_layout->add_view(m_command_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    auto make_cmd_icon_btn = [&](std::shared_ptr<HoverCardView>& card_out,
+                                 std::shared_ptr<CommandIconView>& icon_out,
+                                 const std::string& icon_name,
+                                 const std::string& tooltip,
+                                 const std::string& shortcut,
+                                 std::function<void()> on_click) {
+        icon_out = std::make_shared<CommandIconView>(icon_name);
+        card_out = HoverCardViewBuilder::create()
+            ->cornerRadius(btn_rad)
+            ->elevation(0)
+            ->defaultBackground(Color::transparent())
+            ->tooltip(tooltip)
+            ->tooltipShortcut(shortcut)
+            ->addView(icon_out)
+            ->build();
+        icon_out->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
+        card_out->set_focusable(false);
+        card_out->set_on_click_listener([card_out, cb = std::move(on_click)]() {
+            if (card_out && card_out->is_enabled() && cb) cb();
+        });
+        card_out->set_layout_params(LayoutParams(kCmdIconBtnW, kCmdBtnH, Gravity::CenterVertical));
+        m_command_bar->add_view(card_out);
+    };
+
+    auto make_cmd_sep = [&](std::shared_ptr<DividerView>& sep_out) {
+        sep_out = DividerViewBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->thickness(1)
+            ->color(config->colors.outline.with_alpha(0.25f))
+            ->build();
+        sep_out->set_margin(4, 0, 4, 0);
+        m_command_bar->add_view(sep_out, LayoutParams(1, 18, Gravity::CenterVertical));
+    };
+
+    make_cmd_icon_btn(m_zoom_out_btn, m_zoom_out_icon, "zoom-out", "Zoom Out", "-", [this]() {
+        if (m_image_view) m_image_view->zoom_by(1.0 / 1.25);
+    });
+    make_cmd_icon_btn(m_zoom_in_btn, m_zoom_in_icon, "zoom-in", "Zoom In", "+", [this]() {
+        if (m_image_view) m_image_view->zoom_by(1.25);
+    });
+    make_cmd_icon_btn(m_zoom_fit_btn, m_zoom_fit_icon, "zoom-fit-best", "Fit to Window", "0", [this]() {
+        if (m_image_view) m_image_view->zoom_to_fit();
+    });
+    make_cmd_icon_btn(m_zoom_native_btn, m_zoom_native_icon, "zoom-original", "Actual Size (1:1)", "1", [this]() {
+        if (m_image_view) m_image_view->zoom_to_native();
+    });
+
+    make_cmd_sep(m_cmd_sep1);
+
+    make_cmd_icon_btn(m_rotate_left_btn, m_rotate_left_icon, "object-rotate-left", "Rotate Left", "Ctrl+Left", [this]() {
+        rotate_by(-90);
+    });
+    make_cmd_icon_btn(m_rotate_right_btn, m_rotate_right_icon, "object-rotate-right", "Rotate Right", "Ctrl+Right", [this]() {
+        rotate_by(90);
+    });
+
+    make_cmd_sep(m_cmd_sep2);
+
+    make_cmd_icon_btn(m_wallpaper_btn, m_wallpaper_icon, "preferences-desktop-wallpaper", "Set as Wallpaper", "", [this]() {
+        set_as_wallpaper();
+    });
+    make_cmd_icon_btn(m_copy_path_btn, m_copy_path_icon, "edit-copy", "Copy Image Path", "Ctrl+Shift+C", [this]() {
+        copy_image_path();
+    });
+    make_cmd_icon_btn(m_properties_btn, m_properties_icon, "dialog-information", "Properties", "Alt+Enter", [this]() {
+        show_properties_popup();
+    });
+
+    auto cmd_spacer = LinearLayoutBuilder::create()->build();
+    m_command_bar->add_view(cmd_spacer, LayoutParams(0, kCmdBtnH, 1.0f));
+
+    m_command_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(m_command_divider, LayoutParams(MATCH_PARENT, 1));
+
     m_canvas_frame = FrameLayoutBuilder::create()
         ->padding(12, 12)
         ->backgroundColor(Color::transparent())
@@ -485,14 +822,11 @@ void GalleryApp::load_image() {
 
     m_canvas_frame->clear_views();
     m_image_view.reset();
-    m_hud_card.reset();
-    m_meta_view.reset();
-    m_base_meta_line.clear();
 
     int card_rad = config->metrics.corner_radius;
 
     std::error_code ec;
-    if (m_image_path.empty() || !fs::exists(m_image_path, ec) || fs::is_directory(m_image_path, ec)) {
+    if (!has_valid_image()) {
         auto empty_box = LinearLayoutBuilder::create()
             ->orientation(Orientation::Vertical)
             ->gravity(Gravity::Center)
@@ -526,6 +860,8 @@ void GalleryApp::load_image() {
         empty_box->add_view(hint);
 
         m_canvas_frame->add_view(empty_box, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::Center));
+        update_title();
+        update_command_bar_state();
         return;
     }
 
@@ -536,89 +872,287 @@ void GalleryApp::load_image() {
     m_image_view->set_quality_mode(ImageQuality::FullOriginal);
     m_image_view->set_corner_radius(card_rad);
     m_image_view->set_padding(4, 4);
-    m_image_view->set_on_zoom_changed([this](double) {
-        update_hud_text();
+    m_image_view->set_rotation_angle(static_cast<double>(m_rotation_deg));
+    m_image_view->set_on_context_menu([this](int lx, int ly) {
+        show_context_menu(lx, ly);
     });
 
-    // 2. Metadata HUD pill (dimensions • size • modified • zoom)
     int img_w = 0, img_h = 0;
-    std::string meta_line;
     if (gdk_pixbuf_get_file_info(m_image_path.c_str(), &img_w, &img_h) != nullptr && img_w > 0 && img_h > 0) {
         m_image_view->set_intrinsic_size(img_w, img_h);
-        meta_line = std::to_string(img_w) + " × " + std::to_string(img_h);
     }
 
     m_canvas_frame->add_view(m_image_view, LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
+    update_title();
+    update_command_bar_state();
+}
+
+bool GalleryApp::has_valid_image() const {
+    if (m_image_path.empty()) return false;
+    std::error_code ec;
+    return fs::exists(m_image_path, ec) && !fs::is_directory(m_image_path, ec);
+}
+
+void GalleryApp::update_title() {
+    std::string title = "Gallery";
+    if (!m_image_path.empty() && !m_image_path.filename().empty()) {
+        title = m_image_path.filename().string();
+    }
+    if (m_title_label) m_title_label->set_text(title);
+    if (m_window) m_window->set_title(title);
+}
+
+void GalleryApp::update_command_bar_state() {
+    bool has_img = has_valid_image() && m_image_view != nullptr;
+    auto set_btn = [](const std::shared_ptr<HoverCardView>& btn,
+                      const std::shared_ptr<CommandIconView>& icon,
+                      bool enabled) {
+        if (btn) btn->set_enabled(enabled);
+        if (icon) icon->set_enabled(enabled);
+    };
+    set_btn(m_zoom_out_btn, m_zoom_out_icon, has_img);
+    set_btn(m_zoom_in_btn, m_zoom_in_icon, has_img);
+    set_btn(m_zoom_fit_btn, m_zoom_fit_icon, has_img);
+    set_btn(m_zoom_native_btn, m_zoom_native_icon, has_img);
+    set_btn(m_rotate_left_btn, m_rotate_left_icon, has_img);
+    set_btn(m_rotate_right_btn, m_rotate_right_icon, has_img);
+    set_btn(m_wallpaper_btn, m_wallpaper_icon, has_img);
+    set_btn(m_copy_path_btn, m_copy_path_icon, has_img);
+    set_btn(m_properties_btn, m_properties_icon, has_img);
+}
+
+void GalleryApp::rotate_by(int delta_degrees) {
+    if (!m_image_view) return;
+    m_rotation_deg = ((m_rotation_deg + delta_degrees) % 360 + 360) % 360;
+    m_image_view->set_rotation_angle(static_cast<double>(m_rotation_deg));
+}
+
+void GalleryApp::set_as_wallpaper() {
+    if (!has_valid_image()) return;
+    FileOpener::spawn_detached({"miqubg", "img", m_image_path.string()});
+}
+
+void GalleryApp::copy_image_path() {
+    if (m_image_path.empty()) return;
+    copy_text_to_clipboard(m_image_path.string());
+}
+
+void GalleryApp::show_properties_popup() {
+    auto config = Config::get();
+    if (!config || !m_window || !has_valid_image()) return;
+
+    if (m_properties_popup && m_properties_popup->is_showing()) {
+        m_properties_popup->dismiss();
+        m_properties_popup = nullptr;
+    }
+
+    int card_rad = config->metrics.corner_radius;
+    auto popup_col = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 16)
+        ->spacing(12)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.35f))
+        ->cornerRadius(card_rad)
+        ->build();
+
+    auto header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(12)
+        ->gravity(Gravity::CenterVertical)
+        ->build();
+
+    auto icon = ImageViewBuilder::create()
+        ->source("image-x-generic")
+        ->targetSize(40)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
+        ->build();
+    header->add_view(icon, LayoutParams(40, 40));
+
+    auto title_col = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->spacing(2)
+        ->build();
+
+    std::string fname = m_image_path.filename().string();
+    auto title_view = TextViewBuilder::create()
+        ->text(fname.empty() ? "Image" : fname)
+        ->bold(true)
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->ellipsize(true)
+        ->build();
+    title_col->add_view(title_view);
+
+    std::string ext = m_image_path.extension().string();
+    if (!ext.empty() && ext[0] == '.') ext = ext.substr(1);
+    for (char& c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    std::string type_label = ext.empty() ? "Image" : (ext + " Image");
+    auto type_view = TextViewBuilder::create()
+        ->text(type_label)
+        ->caption(true)
+        ->textColor(config->colors.primary)
+        ->build();
+    title_col->add_view(type_view);
+
+    header->add_view(title_col, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    popup_col->add_view(header);
+
+    auto div = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.2f))
+        ->build();
+    popup_col->add_view(div, LayoutParams(MATCH_PARENT, 1));
+
+    auto add_row = [&](const std::string& label, const std::string& val) {
+        if (val.empty()) return;
+        auto row = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Horizontal)
+            ->spacing(10)
+            ->gravity(Gravity::CenterVertical)
+            ->build();
+
+        auto lbl = TextViewBuilder::create()
+            ->text(label)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant)
+            ->build();
+        row->add_view(lbl, LayoutParams(72, WRAP_CONTENT));
+
+        auto v = TextViewBuilder::create()
+            ->text(val)
+            ->caption(true)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->build();
+        row->add_view(v, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+
+        popup_col->add_view(row);
+    };
+
+    std::error_code ec;
     uintmax_t sz = fs::file_size(m_image_path, ec);
     if (!ec) {
-        if (!meta_line.empty()) meta_line += "  •  ";
-        meta_line += format_bytes(sz);
+        add_row("Size", format_bytes(sz) + " (" + std::to_string(sz) + " B)");
+    }
+    add_row("Location", m_image_path.string());
+    add_row("Modified", format_mtime(m_image_path));
+    auto st = fs::symlink_status(m_image_path, ec);
+    if (!ec) {
+        add_row("Perms", format_perms(st.permissions()));
+        if (fs::is_symlink(st)) {
+            fs::path target = fs::read_symlink(m_image_path, ec);
+            if (!ec && !target.empty()) {
+                add_row("Target", target.string());
+            }
+        }
+    }
+    int img_w = 0, img_h = 0;
+    if (gdk_pixbuf_get_file_info(m_image_path.c_str(), &img_w, &img_h) != nullptr && img_w > 0 && img_h > 0) {
+        add_row("Dimensions", std::to_string(img_w) + " × " + std::to_string(img_h) + " px");
     }
 
-    std::string mtime = format_mtime(m_image_path);
-    if (!mtime.empty()) {
-        if (!meta_line.empty()) meta_line += "  •  ";
-        meta_line += mtime;
-    }
+    constexpr int kPopupW = 320;
+    m_properties_popup = PopupWindowBuilder::create()
+        ->content(popup_col)
+        ->width(kPopupW)
+        ->elevation(6)
+        ->cornerRadius(card_rad)
+        ->dismissOnOutsideClick(true)
+        ->dismissOnEscape(true)
+        ->onDismiss([this]() {
+            m_properties_popup = nullptr;
+        })
+        ->build();
 
-    m_base_meta_line = meta_line;
-
-    if (!meta_line.empty()) {
-        m_hud_card = LinearLayoutBuilder::create()
-            ->orientation(Orientation::Horizontal)
-            ->padding(16, 8)
-            ->gravity(Gravity::Center)
-            ->backgroundColor(config->colors.surface.with_alpha(0.85f))
-            ->stroke(1, config->colors.outline.with_alpha(0.35f))
-            ->cornerRadius(card_rad)
-            ->margin(0, 0, 0, 16)
-            ->build();
-
-        m_meta_view = TextViewBuilder::create()
-            ->text(meta_line)
-            ->caption(true)
-            ->textColor(config->colors.on_surface_variant.with_alpha(0.9f))
-            ->center(true)
-            ->build();
-        m_hud_card->add_view(m_meta_view, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::Center));
-        m_hud_card->set_visibility(m_hud_visible ? Visibility::Visible : Visibility::Gone);
-
-        m_canvas_frame->add_view(m_hud_card, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterHorizontal | Gravity::Bottom));
-    }
+    Size measured = popup_col->measure_size(kPopupW);
+    int popup_h = std::max(160, measured.height);
+    int px = std::max(16, (m_window->get_width() - kPopupW) / 2);
+    int py = std::max(16, (m_window->get_height() - popup_h) / 2);
+    m_properties_popup->show_at_location(m_window.get(), px, py);
 }
 
-void GalleryApp::update_hud_text() {
-    if (!m_meta_view) return;
-    std::string text = m_base_meta_line;
-    if (m_image_view && m_image_view->get_zoom() > 1.005) {
-        int pct = static_cast<int>(std::round(m_image_view->get_zoom() * 100.0));
-        if (!text.empty()) text += "  •  ";
-        text += std::to_string(pct) + "%";
-    }
-    m_meta_view->set_text(text);
-}
+void GalleryApp::show_context_menu(int lx, int ly) {
+    if (!m_window || !has_valid_image() || !m_image_view) return;
 
-void GalleryApp::toggle_hud() {
-    m_hud_visible = !m_hud_visible;
-    if (m_hud_card) {
-        m_hud_card->set_visibility(m_hud_visible ? Visibility::Visible : Visibility::Gone);
-    }
+    auto builder = PopupMenuBuilder::create()
+        ->minWidth(220)
+        ->maxVisibleItems(18)
+        ->itemHeight(34);
+
+    builder->item("Zoom In", "zoom-in", "+", [this]() {
+        if (m_image_view) m_image_view->zoom_by(1.25);
+    });
+    builder->item("Zoom Out", "zoom-out", "-", [this]() {
+        if (m_image_view) m_image_view->zoom_by(1.0 / 1.25);
+    });
+    builder->item("Fit to Window", "zoom-fit-best", "0", [this]() {
+        if (m_image_view) m_image_view->zoom_to_fit();
+    });
+    builder->item("Actual Size (1:1)", "zoom-original", "1", [this]() {
+        if (m_image_view) m_image_view->zoom_to_native();
+    });
+
+    builder->separator();
+
+    builder->item("Rotate Left", "object-rotate-left", "Ctrl+Left", [this]() {
+        rotate_by(-90);
+    });
+    builder->item("Rotate Right", "object-rotate-right", "Ctrl+Right", [this]() {
+        rotate_by(90);
+    });
+
+    builder->separator();
+
+    builder->item("Set as Wallpaper", "preferences-desktop-wallpaper", [this]() {
+        set_as_wallpaper();
+    });
+    builder->item("Copy Image Path", "edit-copy", "Ctrl+Shift+C", [this]() {
+        copy_image_path();
+    });
+
+    builder->separator();
+
+    builder->item("Properties", "dialog-information", "Alt+Enter", [this]() {
+        show_properties_popup();
+    });
+
+    m_context_menu = builder->build();
+    m_context_menu->show_at_location(m_window.get(), lx, ly);
 }
 
 void GalleryApp::sync_theme() {
     auto config = Config::get();
     if (config) {
+        Color div_col = config->colors.outline.with_alpha(0.25f);
         if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
-        if (m_top_divider) m_top_divider->set_color(config->colors.outline.with_alpha(0.25f));
+        if (m_command_bar) m_command_bar->set_background_color(Color::transparent());
+        if (m_top_divider) m_top_divider->set_color(div_col);
+        if (m_command_divider) m_command_divider->set_color(div_col);
+        if (m_cmd_sep1) m_cmd_sep1->set_color(div_col);
+        if (m_cmd_sep2) m_cmd_sep2->set_color(div_col);
+        if (m_title_label) m_title_label->set_text_color(config->colors.on_surface);
         if (m_app_icon) {
             m_app_icon->invalidate_surface_cache();
             m_app_icon->request_redraw();
+        }
+        for (const auto& icon : {m_zoom_out_icon, m_zoom_in_icon, m_zoom_fit_icon, m_zoom_native_icon,
+                                 m_rotate_left_icon, m_rotate_right_icon,
+                                 m_wallpaper_icon, m_copy_path_icon, m_properties_icon}) {
+            if (icon) icon->invalidate_cache();
         }
         int rad = std::max(0, config->metrics.corner_radius - 6);
         if (m_app_logo_box) {
             m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
             m_app_logo_box->set_corner_radius(rad);
+        }
+        for (const auto& btn : {m_zoom_out_btn, m_zoom_in_btn, m_zoom_fit_btn, m_zoom_native_btn,
+                                m_rotate_left_btn, m_rotate_right_btn,
+                                m_wallpaper_btn, m_copy_path_btn, m_properties_btn}) {
+            if (btn) btn->set_corner_radius(rad);
         }
         if (m_close_btn) {
             m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));

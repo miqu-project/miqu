@@ -416,10 +416,16 @@ void ExplorerView::show_file_info_popup(const std::shared_ptr<FileItem>& item, i
         ->build();
 
     if (lx >= 0 && ly >= 0) {
-        m_info_popup->show_at_location(m_window.get(), lx, ly);
-    } else {
-        m_info_popup->show_at_location(m_window.get(), 240, 140);
+        // Always center the Properties popup in the window
+        (void)lx;
+        (void)ly;
     }
+    constexpr int kPopupW = 320;
+    Size measured = popup_col->measure_size(kPopupW);
+    int popup_h = std::max(160, measured.height);
+    int px = std::max(16, (m_window->get_width() - kPopupW) / 2);
+    int py = std::max(16, (m_window->get_height() - popup_h) / 2);
+    m_info_popup->show_at_location(m_window.get(), px, py);
 }
 
 } // namespace miqu
