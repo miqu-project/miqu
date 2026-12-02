@@ -2996,7 +2996,7 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         }).detach();
     };
 
-    // 1. Unified Private DNS Card (Chrome-style: single dropdown + conditional custom hostname input)
+    // 1. Unified Private DNS Card (Chrome-style: simple dropdown + conditional custom hostname input)
     auto cfg_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
@@ -3005,54 +3005,6 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         ->stroke(1, config->colors.outline.with_alpha(0.3f))
         ->cornerRadius(get_card_radius(config))
         ->build();
-
-    auto hdr_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(12)
-        ->gravity(Gravity::CenterVertical)
-        ->build();
-
-    bool is_encrypted = item->private_dns_cfg.dot_engine_active && item->private_dns_cfg.selected_option != "Off";
-    auto dns_icon = ImageViewBuilder::create()
-        ->source("security-high")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(is_encrypted ? 1.0f : 0.6f)
-        ->build();
-    LayoutParams icon_lp;
-    icon_lp.width = 24;
-    icon_lp.height = 24;
-    icon_lp.gravity = Gravity::CenterVertical;
-    hdr_row->add_view(dns_icon, icon_lp);
-
-    auto lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto hdr_title = TextViewBuilder::create()
-        ->text("Private DNS (DNS-over-TLS)")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    lbl_box->add_view(hdr_title);
-
-    std::string status_hint = is_encrypted
-        ? ("Encrypted (" + item->private_dns_cfg.selected_option + ") • Port 853")
-        : "Off • Using automatic router / DHCP DNS";
-    auto hdr_sub = TextViewBuilder::create()
-        ->text(status_hint)
-        ->caption(true)
-        ->textColor(is_encrypted ? config->colors.primary : config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    lbl_box->add_view(hdr_sub);
-
-    LayoutParams lbl_lp;
-    lbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    lbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    lbl_lp.weight = 1.0f;
-    hdr_row->add_view(lbl_box, lbl_lp);
-    cfg_card->add_view(hdr_row);
 
     const auto& presets = item->private_dns_cfg.presets;
     const PrivateDnsPreset* active_preset = &presets[0];
