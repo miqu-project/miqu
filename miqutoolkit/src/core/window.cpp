@@ -21,6 +21,12 @@
 
 namespace miqu {
 
+uint32_t Window::s_last_global_input_serial = 0;
+uint32_t Window::s_last_grab_serial = 0;
+struct wl_surface* Window::s_last_grab_surface = nullptr;
+bool Window::s_pointer_button_down = false;
+bool Window::s_touch_down = false;
+
 const struct ext_session_lock_surface_v1_listener Window::s_lock_surface_listener = {
     .configure = [](void* data, struct ext_session_lock_surface_v1* surface, uint32_t serial, uint32_t width, uint32_t height) {
         auto* self = static_cast<Window*>(data);
@@ -75,6 +81,24 @@ const struct xdg_toplevel_listener Window::s_xdg_toplevel_listener = {
     },
     .configure_bounds = [](void*, struct xdg_toplevel*, int32_t, int32_t) {},
     .wm_capabilities = [](void*, struct xdg_toplevel*, struct wl_array*) {}
+};
+
+const struct xdg_popup_listener Window::s_xdg_popup_listener = {
+    .configure = [](void* data, struct xdg_popup*, int32_t /*x*/, int32_t /*y*/, int32_t width, int32_t height) {
+        auto* self = static_cast<Window*>(data);
+        if (width > 0 && height > 0) {
+            self->m_width = width;
+            self->m_height = height;
+        }
+    },
+    .popup_done = [](void* data, struct xdg_popup*) {
+        auto* self = static_cast<Window*>(data);
+        if (self->m_on_close) {
+            self->m_on_close();
+        }
+        self->close();
+    },
+    .repositioned = [](void*, struct xdg_popup*, uint32_t) {}
 };
 
 const struct zwlr_layer_surface_v1_listener Window::s_layer_surface_listener = {
@@ -227,10 +251,17 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
             }
         }
     },
-    .button = [](void* data, struct wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    .button = [](void* data, struct wl_pointer*, uint32_t serial, uint32_t, uint32_t button, uint32_t state) {
         auto* self = static_cast<Window*>(data);
         if (!self) return;
+        self->m_last_input_serial = serial;
+        Window::s_last_global_input_serial = serial;
         bool pressed = (state == WL_POINTER_BUTTON_STATE_PRESSED);
+        Window::s_pointer_button_down = pressed;
+        if (pressed) {
+            Window::s_last_grab_serial = serial;
+            Window::s_last_grab_surface = self->m_surface;
+        }
         if (pressed && !self->m_pointer_inside) return;
         auto keep_alive = self->shared_from_this();
         TooltipManager::get()->on_pointer_button(self);
@@ -270,7 +301,11 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
             return;
         }
 
-        if (pressed && self->m_close_on_click_outside && !self->m_allocated_content_bounds.contains(self->m_last_x, self->m_last_y)) {
+        if (pressed && self->m_role != WindowRole::Popup && PopupWindow::dismiss_active_on_outside_click(self)) {
+            return;
+        }
+
+        if (pressed && self->m_role != WindowRole::Popup && self->m_close_on_click_outside && !self->m_allocated_content_bounds.contains(self->m_last_x, self->m_last_y)) {
             if (self->m_on_close) self->m_on_close();
             self->close();
             return;
@@ -473,15 +508,17 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
             if (self->m_on_keyboard_leave) {
                 self->m_on_keyboard_leave();
             }
-            if (self->m_close_on_click_outside) {
+            if (self->m_role != WindowRole::Popup && self->m_close_on_click_outside) {
                 if (self->m_on_close) self->m_on_close();
                 self->close();
             }
         }
     },
-    .key = [](void* data, struct wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+    .key = [](void* data, struct wl_keyboard*, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
         auto* self = static_cast<Window*>(data);
         if (!self) return;
+        self->m_last_input_serial = serial;
+        Window::s_last_global_input_serial = serial;
         auto keep_alive = self->shared_from_this();
         uint32_t keycode = key + 8;
         bool pressed = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
@@ -508,9 +545,14 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
 };
 
 const struct wl_touch_listener Window::s_touch_listener = {
-    .down = [](void* data, struct wl_touch*, uint32_t, uint32_t time, struct wl_surface*, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    .down = [](void* data, struct wl_touch*, uint32_t serial, uint32_t time, struct wl_surface*, int32_t id, wl_fixed_t x, wl_fixed_t y) {
         auto* self = static_cast<Window*>(data);
         if (!self) return;
+        self->m_last_input_serial = serial;
+        Window::s_last_global_input_serial = serial;
+        Window::s_touch_down = true;
+        Window::s_last_grab_serial = serial;
+        Window::s_last_grab_surface = self->m_surface;
         auto keep_alive = self->shared_from_this();
         double tx = wl_fixed_to_double(x);
         double ty = wl_fixed_to_double(y);
@@ -564,6 +606,10 @@ const struct wl_touch_listener Window::s_touch_listener = {
             return;
         }
 
+        if (self->m_role != WindowRole::Popup && PopupWindow::dismiss_active_on_outside_click(self)) {
+            return;
+        }
+
         // 2. Close on click outside
         if (self->m_close_on_click_outside && !self->m_allocated_content_bounds.contains(tx, ty)) {
             if (self->m_on_close) self->m_on_close();
@@ -600,6 +646,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
     },
     .up = [](void* data, struct wl_touch*, uint32_t serial, uint32_t time, int32_t id) {
         auto* self = static_cast<Window*>(data);
+        Window::s_touch_down = false;
         if (!self) return;
         auto keep_alive = self->shared_from_this();
         TouchEvent event{ id, self->m_last_x, self->m_last_y, TouchPhase::Up, time };
@@ -765,6 +812,9 @@ bool Window::init() {
         }
 
         engine->register_window(shared_from_this());
+        if (m_configured && m_needs_redraw) {
+            render_frame();
+        }
         return true;
     }
 
@@ -796,6 +846,89 @@ bool Window::init() {
         }
 
         engine->register_window(shared_from_this());
+        if (m_configured && m_needs_redraw) {
+            render_frame();
+        }
+        return true;
+    }
+
+    if (m_role == WindowRole::Popup) {
+        if (!engine->get_xdg_wm_base() || !m_popup_parent) {
+            std::cerr << "[miqutoolkit] xdg_wm_base or parent window missing for Popup window." << std::endl;
+            return false;
+        }
+
+        m_xdg_surface = xdg_wm_base_get_xdg_surface(engine->get_xdg_wm_base(), m_surface);
+        if (!m_xdg_surface) return false;
+        xdg_surface_add_listener(m_xdg_surface, &s_xdg_surface_listener, this);
+
+        struct xdg_positioner* positioner = xdg_wm_base_create_positioner(engine->get_xdg_wm_base());
+        if (!positioner) return false;
+
+        int pw = std::max(1, (m_content_w > 0) ? m_content_w : m_width);
+        int ph = std::max(1, (m_content_h > 0) ? m_content_h : m_height);
+        m_width = pw;
+        m_height = ph;
+        xdg_positioner_set_size(positioner, pw, ph);
+
+        Rect ar = m_popup_anchor_rect;
+        if (ar.width <= 0) ar.width = 1;
+        if (ar.height <= 0) ar.height = 1;
+        xdg_positioner_set_anchor_rect(positioner, ar.x, ar.y, ar.width, ar.height);
+        xdg_positioner_set_anchor(
+            positioner,
+            m_popup_anchor_top_right ? XDG_POSITIONER_ANCHOR_TOP_RIGHT : XDG_POSITIONER_ANCHOR_TOP_LEFT);
+        xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+        xdg_positioner_set_constraint_adjustment(
+            positioner,
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X |
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
+
+        if (m_popup_parent->get_xdg_surface()) {
+            m_xdg_popup = xdg_surface_get_popup(m_xdg_surface, m_popup_parent->get_xdg_surface(), positioner);
+        } else if (m_popup_parent->get_layer_surface()) {
+            m_xdg_popup = xdg_surface_get_popup(m_xdg_surface, nullptr, positioner);
+            if (m_xdg_popup) {
+                zwlr_layer_surface_v1_get_popup(m_popup_parent->get_layer_surface(), m_xdg_popup);
+            }
+        }
+        xdg_positioner_destroy(positioner);
+
+        if (!m_xdg_popup) {
+            std::cerr << "[miqutoolkit] Failed to create xdg_popup." << std::endl;
+            return false;
+        }
+
+        xdg_popup_add_listener(m_xdg_popup, &s_xdg_popup_listener, this);
+        if (m_popup_parent) {
+            m_popup_parent->m_child_popups.push_back(weak_from_this());
+        }
+
+        if (m_popup_grab && engine->get_seat() && (s_pointer_button_down || s_touch_down) &&
+            s_last_grab_serial != 0 && s_last_grab_surface != nullptr &&
+            m_popup_parent->m_surface == s_last_grab_surface) {
+            xdg_popup_grab(m_xdg_popup, engine->get_seat(), s_last_grab_serial);
+        }
+
+        if (engine->get_seat() && engine->get_seat_capabilities() != 0) {
+            update_seat_capabilities(engine->get_seat_capabilities());
+        }
+
+        wl_surface_commit(m_surface);
+        if (wl_display_roundtrip(engine->get_display()) < 0) {
+            std::cerr << "[miqutoolkit] Failed roundtrip after popup surface commit." << std::endl;
+            return false;
+        }
+        if (!m_surface) {
+            return false;
+        }
+
+        engine->register_window(shared_from_this());
+        if (m_configured && m_needs_redraw) {
+            render_frame();
+        }
         return true;
     }
 
@@ -1139,6 +1272,12 @@ void Window::close() {
     dismiss_popup();
     dismiss_tooltip_overlay();
     TooltipManager::get()->on_window_destroyed(this);
+    if (m_surface && m_surface == s_last_grab_surface) {
+        s_last_grab_serial = 0;
+        s_last_grab_surface = nullptr;
+        s_pointer_button_down = false;
+        s_touch_down = false;
+    }
     auto* engine = AppEngine::instance();
     if (engine) {
         engine->unregister_window(this);
@@ -1167,6 +1306,24 @@ void Window::close() {
         wl_cursor_theme_destroy(m_cursor_theme);
         m_cursor_theme = nullptr;
     }
+    auto children = std::move(m_child_popups);
+    m_child_popups.clear();
+    for (auto it = children.rbegin(); it != children.rend(); ++it) {
+        if (auto child = it->lock()) {
+            if (child->m_on_close) {
+                auto on_close = std::move(child->m_on_close);
+                child->m_on_close = nullptr;
+                on_close();
+            }
+            child->close();
+        }
+    }
+
+    if (m_xdg_popup) {
+        xdg_popup_destroy(m_xdg_popup);
+        m_xdg_popup = nullptr;
+    }
+    m_popup_parent = nullptr;
     if (m_xdg_toplevel) {
         xdg_toplevel_destroy(m_xdg_toplevel);
         m_xdg_toplevel = nullptr;
@@ -1505,6 +1662,15 @@ bool Window::focus_direction(FocusDirection dir) {
 }
 
 void Window::dispatch_key_event(const KeyPressEvent& event) {
+    if (m_role != WindowRole::Popup) {
+        if (Window* active_popup_win = PopupWindow::get_active_popup_window_for(this)) {
+            if (active_popup_win != this && !active_popup_win->m_has_keyboard_focus) {
+                active_popup_win->dispatch_key_event(event);
+                return;
+            }
+        }
+    }
+
     if (!m_popup_stack.empty()) {
         auto top = m_popup_stack.back();
         if (top.view && top.view->on_key(event)) {

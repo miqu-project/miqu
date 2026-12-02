@@ -4,6 +4,8 @@
 #include "core/server.hpp"
 #include "core/output.hpp"
 #include "core/config/config.hpp"
+#include "core/common/border_paint.hpp"
+#include <cmath>
 
 namespace miquland {
 
@@ -113,6 +115,8 @@ Popup::~Popup() {
         wlr_scene_node_destroy(&m_xdg_surface_tree->node);
         m_xdg_surface_tree = nullptr;
     }
+    m_blur_node = nullptr;
+    m_shadow_node = nullptr;
 }
 
 void Popup::update_position() {
@@ -172,10 +176,139 @@ void Popup::unconstrain() {
     }
 }
 
+void Popup::update_corner_radius() {
+    if (!m_xdg_surface_tree) return;
+    const auto& cfg = Config::get();
+    int r = (cfg.get_blur_popups_corner_radius() >= 0)
+        ? cfg.get_blur_popups_corner_radius()
+        : cfg.get_window_border_radius();
+    wlr_scene_node_for_each_buffer(&m_xdg_surface_tree->node,
+        [](struct wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* user_data) {
+            int radius = *static_cast<int*>(user_data);
+            wlr_scene_buffer_set_corner_radius(buffer, radius);
+        }, &r);
+}
+
+void Popup::update_blur() {
+    const auto& cfg = Config::get();
+    if (!cfg.is_blur_enabled() || !cfg.is_blur_popups_enabled() ||
+        !m_xdg_surface_tree || !m_popup || !m_popup->base ||
+        !m_popup->base->surface || !m_popup->base->surface->mapped) {
+        if (m_blur_node) {
+            wlr_scene_node_set_enabled(&m_blur_node->node, false);
+        }
+        update_corner_radius();
+        return;
+    }
+
+    int w = m_popup->base->surface->current.width;
+    int h = m_popup->base->surface->current.height;
+    if (w <= 0 || h <= 0) return;
+
+    if (!m_blur_node) {
+        m_blur_node = wlr_scene_blur_create(m_xdg_surface_tree, w, h);
+        if (m_blur_node) {
+            wlr_scene_node_lower_to_bottom(&m_blur_node->node);
+        }
+    }
+
+    if (m_blur_node) {
+        wlr_scene_blur_set_size(m_blur_node, w, h);
+        wlr_scene_node_set_enabled(&m_blur_node->node, true);
+
+        int r = (cfg.get_blur_popups_corner_radius() >= 0)
+            ? cfg.get_blur_popups_corner_radius()
+            : cfg.get_window_border_radius();
+        wlr_scene_blur_set_corner_radius(m_blur_node, r);
+
+        if (!cfg.is_blur_popups_ignore_opacity()) {
+            struct wlr_scene_buffer* surf_buf = nullptr;
+            wlr_scene_node_for_each_buffer(&m_xdg_surface_tree->node,
+                [](struct wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* user_data) {
+                    auto** out = static_cast<struct wlr_scene_buffer**>(user_data);
+                    if (!*out) *out = buffer;
+                }, &surf_buf);
+            wlr_scene_blur_set_transparency_mask_source(m_blur_node, surf_buf);
+        } else {
+            wlr_scene_blur_set_transparency_mask_source(m_blur_node, nullptr);
+        }
+    }
+
+    update_corner_radius();
+}
+
+void Popup::update_shadow() {
+    const auto& cfg = Config::get();
+    if (!cfg.is_shadow_enabled() || !cfg.is_shadow_popups_enabled() ||
+        !m_xdg_surface_tree || !m_popup || !m_popup->base ||
+        !m_popup->base->surface || !m_popup->base->surface->mapped) {
+        if (m_shadow_node) {
+            wlr_scene_node_set_enabled(&m_shadow_node->node, false);
+        }
+        return;
+    }
+
+    int w = m_popup->base->surface->current.width;
+    int h = m_popup->base->surface->current.height;
+    if (w <= 0 || h <= 0) return;
+
+    float sigma = cfg.get_shadow_blur_sigma();
+    if (sigma <= 0.0f) {
+        if (m_shadow_node) {
+            wlr_scene_node_set_enabled(&m_shadow_node->node, false);
+        }
+        return;
+    }
+
+    int radius = (cfg.get_blur_popups_corner_radius() >= 0)
+        ? cfg.get_blur_popups_corner_radius()
+        : cfg.get_window_border_radius();
+    double ox = cfg.get_shadow_offset_x();
+    double oy = cfg.get_shadow_offset_y();
+    const std::string& col_str = cfg.get_shadow_color_active();
+
+    if (!m_shadow_node) {
+        float initial_color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        BorderPaint::parse_hex_color(col_str, initial_color[0], initial_color[1], initial_color[2], initial_color[3]);
+        m_shadow_node = wlr_scene_shadow_create(m_xdg_surface_tree, w, h, radius, sigma, initial_color);
+        if (m_shadow_node) {
+            wlr_scene_node_lower_to_bottom(&m_shadow_node->node);
+        }
+    }
+
+    if (!m_shadow_node) return;
+
+    int pad = static_cast<int>(std::ceil(std::max(4.0f, sigma * 2.5f)));
+    int int_ox = static_cast<int>(std::round(ox));
+    int int_oy = static_cast<int>(std::round(oy));
+
+    wlr_scene_node_set_position(&m_shadow_node->node, -pad + int_ox, -pad + int_oy);
+    wlr_scene_shadow_set_size(m_shadow_node, w + 2 * pad, h + 2 * pad);
+    wlr_scene_shadow_set_blur_sigma(m_shadow_node, sigma);
+    wlr_scene_shadow_set_corner_radius(m_shadow_node, radius);
+
+    struct clipped_region cr = clipped_region_get_default();
+    cr.area.x = pad - int_ox;
+    cr.area.y = pad - int_oy;
+    cr.area.width = w;
+    cr.area.height = h;
+    cr.corners = corner_radii_all(radius);
+    wlr_scene_shadow_set_clipped_region(m_shadow_node, cr);
+
+    float final_col[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    BorderPaint::parse_hex_color(col_str, final_col[0], final_col[1], final_col[2], final_col[3]);
+    wlr_scene_shadow_set_color(m_shadow_node, final_col);
+    wlr_scene_node_set_enabled(&m_shadow_node->node, true);
+}
+
 void Popup::handle_commit(struct wl_listener* listener, void* data) {
     Popup* popup = wl_container_of(listener, popup, m_commit_listener);
-    if (popup->m_popup && popup->m_popup->base && popup->m_popup->base->initial_commit) {
-        popup->unconstrain();
+    if (popup->m_popup && popup->m_popup->base) {
+        if (popup->m_popup->base->initial_commit) {
+            popup->unconstrain();
+        }
+        popup->update_blur();
+        popup->update_shadow();
     }
 }
 

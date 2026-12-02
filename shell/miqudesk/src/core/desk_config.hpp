@@ -34,8 +34,8 @@ struct DeskConfig {
     int double_click_time_ms = 400;
 
     // Desktop Shortcuts Grid Layout
-    int shortcuts_start_x = 480;
-    int shortcuts_start_y = 80;
+    int shortcuts_start_x = 24;
+    int shortcuts_start_y = 24;
     int col_spacing = 96;
     int row_spacing = 104;
     int items_per_col = 5;

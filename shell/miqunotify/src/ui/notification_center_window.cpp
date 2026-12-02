@@ -1,5 +1,6 @@
 #include "notification_center_window.hpp"
 #include "../config/notify_config.hpp"
+#include <miqutoolkit/core/app_engine.hpp>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/view/divider_view.hpp>
 #include <miqutoolkit/view/image_view.hpp>
@@ -51,6 +52,7 @@ void NotificationCenterWindow::open() {
     if (m_on_open) {
         m_on_open();
     }
+    refresh_history(m_cached_history, m_dnd_active);
 }
 
 void NotificationCenterWindow::close() {
@@ -125,6 +127,9 @@ void NotificationCenterWindow::refresh_history(const std::vector<Notification>& 
         m_history_list->clear_views();
 
         if (m_cached_history.empty()) {
+            if (m_scroll_view) {
+                m_scroll_view->set_scroll_y(0.0);
+            }
             auto empty_box = std::make_shared<miqu::LinearLayout>(miqu::Orientation::Vertical);
             empty_box->set_gravity(miqu::Gravity::Center);
             empty_box->set_padding(32);
@@ -210,9 +215,9 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
     auto tk = miqu::Config::get();
 
     auto card = std::make_shared<miqu::CardView>();
-    card->set_style(miqu::CardStyle::Elevated);
-    card->set_elevation(1.5);
-    card->set_radius(tk->metrics.corner_radius > 0 ? std::min(tk->metrics.corner_radius, 10) : 8);
+    card->set_style(miqu::CardStyle::Outlined);
+    card->set_elevation(0);
+    card->set_radius(tk->metrics.corner_radius > 0 ? std::min(tk->metrics.corner_radius, 12) : 10);
     card->set_margin(2, 2, 2, 2);
 
     if (!notif.is_read) {
@@ -255,16 +260,24 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
         time_text->set_text_color(tk->colors.on_surface_variant);
         header->add_view(time_text, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::WrapContent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
 
-        auto dismiss_btn = std::make_shared<miqu::Button>("✕");
+        auto dismiss_btn = std::make_shared<miqu::Button>();
+        dismiss_btn->set_icon("window-close-symbolic");
+        dismiss_btn->set_icon_size(14);
         dismiss_btn->set_flat(true);
+        dismiss_btn->set_radius(6);
         dismiss_btn->set_padding(2, 2);
-        dismiss_btn->set_text_size(9);
         dismiss_btn->set_text_color(tk->colors.on_surface_variant);
         dismiss_btn->set_tooltip("Dismiss");
         dismiss_btn->set_on_click_listener([this, notif_id]() {
-            if (m_on_dismiss) m_on_dismiss(notif_id);
+            if (auto engine = miqu::AppEngine::instance()) {
+                engine->post([this, notif_id]() {
+                    if (m_on_dismiss) m_on_dismiss(notif_id);
+                });
+            } else if (m_on_dismiss) {
+                m_on_dismiss(notif_id);
+            }
         });
-        header->add_view(dismiss_btn, miqu::LayoutParams(18, 18));
+        header->add_view(dismiss_btn, miqu::LayoutParams(20, 20));
 
         box->add_view(header, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
 
@@ -297,16 +310,24 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
         time_text->set_text_color(tk->colors.on_surface_variant);
         header->add_view(time_text, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::WrapContent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
 
-        auto dismiss_btn = std::make_shared<miqu::Button>("✕");
+        auto dismiss_btn = std::make_shared<miqu::Button>();
+        dismiss_btn->set_icon("window-close-symbolic");
+        dismiss_btn->set_icon_size(14);
         dismiss_btn->set_flat(true);
+        dismiss_btn->set_radius(6);
         dismiss_btn->set_padding(2, 2);
-        dismiss_btn->set_text_size(9);
         dismiss_btn->set_text_color(tk->colors.on_surface_variant);
         dismiss_btn->set_tooltip("Dismiss");
         dismiss_btn->set_on_click_listener([this, notif_id]() {
-            if (m_on_dismiss) m_on_dismiss(notif_id);
+            if (auto engine = miqu::AppEngine::instance()) {
+                engine->post([this, notif_id]() {
+                    if (m_on_dismiss) m_on_dismiss(notif_id);
+                });
+            } else if (m_on_dismiss) {
+                m_on_dismiss(notif_id);
+            }
         });
-        header->add_view(dismiss_btn, miqu::LayoutParams(18, 18));
+        header->add_view(dismiss_btn, miqu::LayoutParams(20, 20));
 
         box->add_view(header, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
     }
@@ -338,7 +359,13 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
 
             std::string key = act.key;
             btn->set_on_click_listener([this, notif_id, key]() {
-                if (m_on_action) m_on_action(notif_id, key);
+                if (auto engine = miqu::AppEngine::instance()) {
+                    engine->post([this, notif_id, key]() {
+                        if (m_on_action) m_on_action(notif_id, key);
+                    });
+                } else if (m_on_action) {
+                    m_on_action(notif_id, key);
+                }
             });
             actions_row->add_view(btn, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::WrapContent), 22));
         }
@@ -356,6 +383,7 @@ void NotificationCenterWindow::create_window() {
     m_root_card = std::make_shared<miqu::CardView>();
     m_root_card->set_style(miqu::CardStyle::Outlined);
     m_root_card->set_radius(tk->metrics.corner_radius);
+    m_root_card->set_stroke(tk->metrics.border_width > 0 ? tk->metrics.border_width : 1, tk->colors.outline_variant);
     m_root_card->set_elevation(0);
 
     auto root_layout = std::make_shared<miqu::LinearLayout>(miqu::Orientation::Vertical);
@@ -393,6 +421,8 @@ void NotificationCenterWindow::create_window() {
     m_history_list->set_divider_spacing(8);
 
     m_scroll_view = std::make_shared<miqu::ScrollView>(m_history_list);
+    m_scroll_view->set_scrollbar_visible(true);
+    m_scroll_view->set_focusable(true);
     root_layout->add_view(m_scroll_view, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), 0, 1.0f));
 
     // Bottom Divider
@@ -499,7 +529,6 @@ void NotificationCenterWindow::create_window() {
 
     if (m_window) {
         m_window->show();
-        refresh_history(m_cached_history, m_dnd_active);
     }
 }
 

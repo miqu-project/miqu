@@ -577,16 +577,7 @@ void ExplorerView::create_new_folder_in(const fs::path& dir) {
 
 void ExplorerView::rename_item(const std::shared_ptr<FileItem>& item) {
     if (!item || item->path.empty()) return;
-    show_text_input_dialog("Rename", item->title, "Rename", [this, item](const std::string& new_name) {
-        if (new_name.empty() || new_name == item->title || new_name.find('/') != std::string::npos) return;
-        fs::path dst = item->path.parent_path() / new_name;
-        std::error_code ec;
-        if (fs::exists(dst, ec)) return;
-        fs::rename(item->path, dst, ec);
-        if (!ec) {
-            reload_current_directory(dst.string());
-        }
-    });
+    start_inline_rename(item);
 }
 
 void ExplorerView::show_text_input_dialog(const std::string& title, const std::string& initial_value,
@@ -653,11 +644,12 @@ void ExplorerView::show_text_input_dialog(const std::string& title, const std::s
         ->cornerRadius(btn_rad)
         ->onClick([this, input, on_confirm = std::move(on_confirm)]() {
             std::string val = input->get_text();
+            auto cb = on_confirm;
             if (m_dialog_popup) {
                 m_dialog_popup->dismiss();
                 m_dialog_popup = nullptr;
             }
-            if (on_confirm) on_confirm(val);
+            if (cb) cb(val);
         })
         ->build();
     ok_btn->set_background_color(config->colors.primary);
@@ -745,11 +737,12 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
         ->padding(14, 6)
         ->cornerRadius(btn_rad)
         ->onClick([this, on_confirm = std::move(on_confirm)]() {
+            auto cb = on_confirm;
             if (m_dialog_popup) {
                 m_dialog_popup->dismiss();
                 m_dialog_popup = nullptr;
             }
-            if (on_confirm) on_confirm();
+            if (cb) cb();
         })
         ->build();
     ok_btn->set_background_color(config->colors.primary);

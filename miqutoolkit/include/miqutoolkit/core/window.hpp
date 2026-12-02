@@ -16,6 +16,8 @@ struct xdg_surface;
 struct xdg_surface_listener;
 struct xdg_toplevel;
 struct xdg_toplevel_listener;
+struct xdg_popup;
+struct xdg_popup_listener;
 struct wl_cursor_theme;
 struct ext_session_lock_surface_v1;
 struct ext_session_lock_surface_v1_listener;
@@ -29,6 +31,7 @@ class PopupWindow;
 
 enum class WindowRole {
     Toplevel,        // Standard desktop app window (xdg-shell)
+    Popup,           // Floating popup window (xdg-shell xdg_popup)
     LayerOverlay,    // Modal overlays
     LayerTop,        // Top bar, panel
     LayerBottom,     // Bottom bar, dock
@@ -57,6 +60,16 @@ public:
     const std::string& get_app_id() const { return m_app_id; }
     void set_layer_namespace(std::string ns) { m_layer_namespace = std::move(ns); }
     const std::string& get_layer_namespace() const { return m_layer_namespace; }
+
+    // Popup (xdg_popup) configuration
+    void set_popup_parent(Window* parent) { m_popup_parent = parent; }
+    Window* get_popup_parent() const { return m_popup_parent; }
+    void set_popup_anchor_rect(const Rect& rect) { m_popup_anchor_rect = rect; }
+    void set_popup_anchor_top_right(bool top_right) { m_popup_anchor_top_right = top_right; }
+    void set_popup_grab(bool grab) { m_popup_grab = grab; }
+    struct xdg_surface* get_xdg_surface() const { return m_xdg_surface; }
+    struct zwlr_layer_surface_v1* get_layer_surface() const { return m_layer_surface; }
+    uint32_t get_last_input_serial() const { return m_last_input_serial; }
 
     void set_keyboard_interactive(bool interactive) { m_kb_interactive = interactive; }
     void set_exclusive_zone(int32_t zone) { m_exclusive_zone = zone; }
@@ -172,6 +185,7 @@ private:
     static const struct ::zwlr_layer_surface_v1_listener s_layer_surface_listener;
     static const struct ::xdg_surface_listener s_xdg_surface_listener;
     static const struct ::xdg_toplevel_listener s_xdg_toplevel_listener;
+    static const struct ::xdg_popup_listener s_xdg_popup_listener;
     static const struct wl_pointer_listener s_pointer_listener;
     static const struct wl_keyboard_listener s_keyboard_listener;
     static const struct wl_touch_listener s_touch_listener;
@@ -214,6 +228,17 @@ private:
     struct ext_session_lock_surface_v1* m_session_lock_surface = nullptr;
     struct xdg_surface* m_xdg_surface = nullptr;
     struct xdg_toplevel* m_xdg_toplevel = nullptr;
+    struct xdg_popup* m_xdg_popup = nullptr;
+    Window* m_popup_parent = nullptr;
+    Rect m_popup_anchor_rect{};
+    bool m_popup_anchor_top_right = false;
+    bool m_popup_grab = true;
+    uint32_t m_last_input_serial = 0;
+    static uint32_t s_last_global_input_serial;
+    static uint32_t s_last_grab_serial;
+    static struct wl_surface* s_last_grab_surface;
+    static bool s_pointer_button_down;
+    static bool s_touch_down;
     static const struct ::ext_session_lock_surface_v1_listener s_lock_surface_listener;
     struct wl_pointer* m_pointer = nullptr;
     struct zwp_pointer_gesture_pinch_v1* m_pinch_gesture = nullptr;
@@ -249,6 +274,7 @@ private:
         Rect bounds;
     };
     std::vector<PopupEntry> m_popup_stack;
+    std::vector<std::weak_ptr<Window>> m_child_popups;
     std::shared_ptr<View> m_tooltip_view;
     Rect m_tooltip_bounds;
 
@@ -298,6 +324,26 @@ public:
 
     std::shared_ptr<WindowBuilder> layerNamespace(std::string ns) {
         m_window->set_layer_namespace(std::move(ns));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<WindowBuilder> popupParent(Window* parent) {
+        m_window->set_popup_parent(parent);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<WindowBuilder> popupAnchorRect(const Rect& rect) {
+        m_window->set_popup_anchor_rect(rect);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<WindowBuilder> popupAnchorTopRight(bool top_right = true) {
+        m_window->set_popup_anchor_top_right(top_right);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<WindowBuilder> popupGrab(bool grab = true) {
+        m_window->set_popup_grab(grab);
         return shared_from_this();
     }
 

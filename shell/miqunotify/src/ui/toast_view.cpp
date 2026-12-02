@@ -29,7 +29,11 @@ ToastView::ToastView(
     // CardView style
     set_radius(tk->metrics.corner_radius > 0 ? tk->metrics.corner_radius : 12);
     set_card_background_color(tk->colors.surface);
-    set_stroke(1, tk->colors.outline.with_alpha(0.25f));
+    if (m_notif.urgency == Urgency::Critical) {
+        set_stroke(1.5, miqu::Color(0.9f, 0.25f, 0.25f, 0.7f));
+    } else {
+        set_stroke(tk->metrics.border_width > 0 ? tk->metrics.border_width : 1, tk->colors.outline_variant);
+    }
     set_elevation(0);
     set_padding(14, 12, 14, 16);
 
@@ -56,11 +60,13 @@ ToastView::ToastView(
     app_title->set_bold(true);
     header_layout->add_view(app_title, miqu::LayoutParams(0, static_cast<int>(miqu::LayoutDimension::WrapContent), 1.0f));
 
-    // Close button (✕)
-    m_close_btn = std::make_shared<miqu::Button>("✕");
+    // Close button
+    m_close_btn = std::make_shared<miqu::Button>();
+    m_close_btn->set_icon("window-close-symbolic");
+    m_close_btn->set_icon_size(14);
     m_close_btn->set_flat(true);
+    m_close_btn->set_radius(6);
     m_close_btn->set_padding(4, 2);
-    m_close_btn->set_text_size(11);
     m_close_btn->set_text_color(tk->colors.on_surface_variant);
     m_close_btn->set_tooltip("Dismiss");
     m_close_btn->set_on_click_listener([this]() {
@@ -188,10 +194,12 @@ void ToastView::draw(cairo_t* cr, const miqu::Rect& bounds) {
     // Draw bottom progress bar if timed notification
     if (m_total_timeout_ms > 0 && m_remaining_ms > 0) {
         double progress = static_cast<double>(m_remaining_ms) / static_cast<double>(m_total_timeout_ms);
-        double bar_w = (bounds.width - 24.0) * progress;
+        double inset = std::max(14.0, static_cast<double>(get_corner_radius()));
+        double max_bar_w = std::max(0.0, bounds.width - 2.0 * inset);
+        double bar_w = max_bar_w * progress;
         double bar_h = 2.0;
-        double bar_x = bounds.x + 12.0;
-        double bar_y = bounds.y + bounds.height - 4.0;
+        double bar_x = bounds.x + inset;
+        double bar_y = bounds.y + bounds.height - 5.0;
 
         auto tk = miqu::Config::get();
         miqu::Color bar_col = (m_notif.urgency == Urgency::Critical) ? miqu::Color(0.9f, 0.2f, 0.2f, 0.8f) : tk->colors.primary.with_alpha(0.6f);

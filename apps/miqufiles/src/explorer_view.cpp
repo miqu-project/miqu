@@ -233,12 +233,16 @@ void ExplorerView::setup_ui() {
         update_status_bar();
         schedule_preview_rebuild();
     };
-    auto on_item_click_cb = [this](size_t, std::shared_ptr<View>) {
+    auto on_item_click_cb = [this](size_t idx, std::shared_ptr<View>) {
+        if (m_editing_item && (idx >= m_displayed_items.size() || m_displayed_items[idx] != m_editing_item)) {
+            cancel_inline_rename();
+        }
         set_active_pillar(ActivePillar::Middle);
         update_status_bar();
         schedule_preview_rebuild();
     };
     auto on_item_dbl_cb = [this](size_t idx, std::shared_ptr<View>) {
+        cancel_inline_rename();
         set_active_pillar(ActivePillar::Middle);
         if (idx < m_displayed_items.size()) {
             open_item(m_displayed_items[idx]);
@@ -392,10 +396,138 @@ std::shared_ptr<View> ExplorerView::create_sidebar_row(const PlaceEntry& place, 
     return row;
 }
 
+std::shared_ptr<EditText> ExplorerView::create_inline_rename_edit(
+        const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config, bool centered) {
+    auto weak_self = std::weak_ptr<View>(shared_from_this());
+    auto weak_item = std::weak_ptr<FileItem>(item);
+
+    auto edit = EditTextBuilder::create()
+        ->text(item->title)
+        ->editable(true)
+        ->multiline(false)
+        ->fontSize(config ? config->metrics.font_size : 11)
+        ->textColor(config ? config->colors.on_surface : Color(0.92f, 0.92f, 0.95f))
+        ->backgroundColor(config ? config->colors.surface_variant.with_alpha(0.85f) : Color(0.2f, 0.2f, 0.24f))
+        ->padding(6, 2)
+        ->focused(true)
+        ->onSubmit([this, weak_self, weak_item](const std::string& val) {
+            if (auto* eng = AppEngine::instance()) {
+                eng->post([this, weak_self, weak_item, val]() {
+                    if (weak_self.expired()) return;
+                    auto it = weak_item.lock();
+                    if (!it || it != m_editing_item) return;
+                    commit_inline_rename(it, val);
+                });
+            }
+        })
+        ->onFocusChanged([this, weak_self, weak_item](bool focused) {
+            if (focused) return;
+            if (auto* eng = AppEngine::instance()) {
+                eng->post([this, weak_self, weak_item]() {
+                    if (weak_self.expired()) return;
+                    auto it = weak_item.lock();
+                    if (!it || it != m_editing_item) return;
+                    cancel_inline_rename();
+                });
+            }
+        })
+        ->build();
+
+    (void)centered;
+    if (m_window) {
+        edit->set_window(m_window.get());
+    }
+    m_inline_edit = edit;
+    return edit;
+}
+
+void ExplorerView::refresh_item_view(const std::shared_ptr<FileItem>& item) {
+    if (!item) return;
+    if (m_view_mode == ExplorerViewMode::Grid) {
+        auto config = Config::get();
+        for (size_t i = 0; i < m_displayed_items.size() && i < m_grid_tiles.size(); ++i) {
+            if (m_displayed_items[i] == item) {
+                m_grid_tiles[i] = create_grid_tile(i, item, config);
+                if (m_grid_view) m_grid_view->request_redraw();
+                break;
+            }
+        }
+    } else {
+        rebuild_active_items();
+    }
+}
+
+void ExplorerView::start_inline_rename(const std::shared_ptr<FileItem>& item) {
+    if (!item || item->path.empty()) return;
+    if (m_editing_item == item && item->is_editing) {
+        if (m_inline_edit && m_window) {
+            m_inline_edit->set_window(m_window.get());
+            m_inline_edit->set_focused(true);
+        }
+        return;
+    }
+    cancel_inline_rename();
+    m_editing_item = item;
+    item->is_editing = true;
+    refresh_item_view(item);
+}
+
+void ExplorerView::cancel_inline_rename() {
+    auto item = std::move(m_editing_item);
+    auto edit = std::move(m_inline_edit);
+    if (edit) {
+        edit->clear_focus();
+    }
+    if (item) {
+        item->is_editing = false;
+        refresh_item_view(item);
+    }
+}
+
+void ExplorerView::commit_inline_rename(const std::shared_ptr<FileItem>& item, const std::string& raw_name) {
+    if (!item || item != m_editing_item) return;
+
+    std::string new_name = raw_name;
+    size_t first = new_name.find_first_not_of(" \t\r\n");
+    size_t last = new_name.find_last_not_of(" \t\r\n");
+    if (first != std::string::npos) {
+        new_name = new_name.substr(first, last - first + 1);
+    } else {
+        new_name.clear();
+    }
+
+    auto edit = std::move(m_inline_edit);
+    m_editing_item.reset();
+    item->is_editing = false;
+    if (edit) {
+        edit->clear_focus();
+    }
+
+    if (new_name.empty() || new_name == item->title || new_name == "." || new_name == ".." ||
+        new_name.find('/') != std::string::npos) {
+        refresh_item_view(item);
+        return;
+    }
+
+    fs::path dst = item->path.parent_path() / new_name;
+    std::error_code ec;
+    if (fs::exists(dst, ec)) {
+        refresh_item_view(item);
+        return;
+    }
+
+    fs::rename(item->path, dst, ec);
+    if (!ec) {
+        reload_current_directory(dst.string());
+    } else {
+        refresh_item_view(item);
+    }
+}
+
 std::shared_ptr<View> ExplorerView::create_grid_tile(size_t /*idx*/, const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config) {
     std::error_code ec;
     bool is_img = (!item->is_dir && item->category == FileCategory::Image && fs::exists(item->path, ec));
-    if (is_img) {
+    if (is_img && !item->is_editing) {
         return GridItemViewBuilder::create()
             ->title(item->title)
             ->iconSource(item->path.string())
@@ -413,19 +545,34 @@ std::shared_ptr<View> ExplorerView::create_grid_tile(size_t /*idx*/, const std::
         ->spacing(8)
         ->build();
 
-    std::string icon_name = item->icon.empty() ? "text-x-generic" : item->icon;
-    auto icon = make_themed_icon(icon_name, 48);
-    tile->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
+    if (is_img) {
+        auto thumb = ImageViewBuilder::create()
+            ->imageResource(item->path.string())
+            ->fitMode(FitMode::Contain)
+            ->qualityMode(ImageQuality::ThumbnailFast)
+            ->cornerRadius(get_inner_radius(config))
+            ->build();
+        tile->add_view(thumb, LayoutParams(48, 48, Gravity::CenterHorizontal));
+    } else {
+        std::string icon_name = item->icon.empty() ? "text-x-generic" : item->icon;
+        auto icon = make_themed_icon(icon_name, 48);
+        tile->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
+    }
 
-    auto title = TextViewBuilder::create()
-        ->text(item->title)
-        ->textSize(config ? config->metrics.font_size : 11)
-        ->textColor(config ? config->colors.on_surface : Color(0.92f, 0.92f, 0.95f))
-        ->center(true)
-        ->ellipsize(true)
-        ->maxLines(2)
-        ->build();
-    tile->add_view(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity::CenterHorizontal));
+    if (item->is_editing) {
+        auto edit = create_inline_rename_edit(item, config, true);
+        tile->add_view(edit, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity::CenterHorizontal));
+    } else {
+        auto title = TextViewBuilder::create()
+            ->text(item->title)
+            ->textSize(config ? config->metrics.font_size : 11)
+            ->textColor(config ? config->colors.on_surface : Color(0.92f, 0.92f, 0.95f))
+            ->center(true)
+            ->ellipsize(true)
+            ->maxLines(2)
+            ->build();
+        tile->add_view(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity::CenterHorizontal));
+    }
 
     return tile;
 }
@@ -441,14 +588,19 @@ std::shared_ptr<View> ExplorerView::create_list_row(const std::shared_ptr<FileIt
     auto icon = make_themed_icon(item->icon, 20);
     row->add_view(icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
-    auto title = TextViewBuilder::create()
-        ->text(item->title)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->ellipsize(true)
-        ->maxLines(1)
-        ->build();
-    row->add_view(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    if (item->is_editing) {
+        auto edit = create_inline_rename_edit(item, config, false);
+        row->add_view(edit, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    } else {
+        auto title = TextViewBuilder::create()
+            ->text(item->title)
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        row->add_view(title, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    }
 
     if (!item->subtitle.empty()) {
         auto sub = TextViewBuilder::create()
@@ -473,14 +625,19 @@ std::shared_ptr<View> ExplorerView::create_details_row(const std::shared_ptr<Fil
     auto icon = make_themed_icon(item->icon, 22);
     row->add_view(icon, LayoutParams(22, 22, Gravity::CenterVertical));
 
-    auto name_lbl = TextViewBuilder::create()
-        ->text(item->title)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->ellipsize(true)
-        ->maxLines(1)
-        ->build();
-    row->add_view(name_lbl, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    if (item->is_editing) {
+        auto edit = create_inline_rename_edit(item, config, false);
+        row->add_view(edit, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    } else {
+        auto name_lbl = TextViewBuilder::create()
+            ->text(item->title)
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        row->add_view(name_lbl, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    }
 
     std::string type_str = item->is_dir ? "Folder" : item->category_label;
     auto type_lbl = TextViewBuilder::create()
@@ -517,6 +674,7 @@ std::shared_ptr<View> ExplorerView::create_details_row(const std::shared_ptr<Fil
 }
 
 void ExplorerView::start_directory_load(const fs::path& dir, const std::string& select_path) {
+    cancel_inline_rename();
     uint64_t gen = ++m_dir_load_gen;
     bool show_hidden = m_show_hidden;
     auto alive = m_alive;
@@ -634,6 +792,7 @@ std::string ExplorerView::get_current_dir_title() const {
 
 void ExplorerView::set_view_mode(ExplorerViewMode mode) {
     if (m_view_mode == mode) return;
+    cancel_inline_rename();
     m_view_mode = mode;
 
     // Hide outgoing views before rebuilding items, since set_visibility(Visible)
@@ -728,6 +887,7 @@ void ExplorerView::set_show_hidden(bool show) {
 }
 
 void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
+    cancel_inline_rename();
     std::string prev_path = select_path;
     if (prev_path.empty()) {
         int cur = get_cursor_index();

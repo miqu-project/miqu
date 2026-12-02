@@ -18,6 +18,7 @@ public:
     void on_config_reload() override;
 
     void launch();
+    const DesktopShortcut& get_shortcut() const { return m_shortcut; }
 
 private:
     DesktopShortcut m_shortcut;

@@ -176,6 +176,9 @@ void Config::set_defaults() {
     m_blur_brightness = 0.9f;
     m_blur_contrast = 0.9f;
     m_blur_saturation = 1.1f;
+    m_blur_popups = true;
+    m_blur_popups_corner_radius = -1;
+    m_blur_popups_ignore_opacity = false;
 
     m_window_border_color_active = "#ffff00 #ff0000 45deg";
     m_window_border_color_inactive = "#99c2ff";
@@ -185,6 +188,7 @@ void Config::set_defaults() {
     m_window_border_shading_strength = 0.35f;
 
     m_shadow_enabled = false;
+    m_shadow_popups = true;
     m_shadow_blur_sigma = 16.0f;
     m_shadow_color_active = "#00000055";
     m_shadow_color_inactive = "#00000033";
@@ -1555,10 +1559,18 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
             try { m_blur_contrast = std::stof(value); } catch (...) {}
         } else if (key == "saturation") {
             try { m_blur_saturation = std::stof(value); } catch (...) {}
+        } else if (key == "popups") {
+            m_blur_popups = (value == "true" || value == "1" || value == "yes");
+        } else if (key == "popups_corner_radius") {
+            try { m_blur_popups_corner_radius = std::max(-1, std::stoi(value)); } catch (...) {}
+        } else if (key == "popups_ignore_opacity") {
+            m_blur_popups_ignore_opacity = (value == "true" || value == "1" || value == "yes");
         }
     } else if (path_str == "decoration.shadow" || (top_type == "shadow" && is_in_path(stack, "decoration"))) {
         if (key == "enabled") {
             m_shadow_enabled = (value == "true" || value == "1" || value == "yes");
+        } else if (key == "popups") {
+            m_shadow_popups = (value == "true" || value == "1" || value == "yes");
         } else if (key == "range") {
             try { m_shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (...) {}
         } else if (key == "color") {
@@ -2780,9 +2792,15 @@ void Config::save() {
     file << "        brightness = " << m_blur_brightness << "\n";
     file << "        contrast = " << m_blur_contrast << "\n";
     file << "        saturation = " << m_blur_saturation << "\n";
+    file << "        popups = " << (m_blur_popups ? "true" : "false") << "\n";
+    if (m_blur_popups_corner_radius >= 0) {
+        file << "        popups_corner_radius = " << m_blur_popups_corner_radius << "\n";
+    }
+    file << "        popups_ignore_opacity = " << (m_blur_popups_ignore_opacity ? "true" : "false") << "\n";
     file << "    }\n";
     file << "    shadow {\n";
     file << "        enabled = " << (m_shadow_enabled ? "true" : "false") << "\n";
+    file << "        popups = " << (m_shadow_popups ? "true" : "false") << "\n";
     file << "        range = " << m_shadow_blur_sigma << "\n";
     file << "        color = " << m_shadow_color_active << "\n";
     file << "        color_inactive = " << m_shadow_color_inactive << "\n";

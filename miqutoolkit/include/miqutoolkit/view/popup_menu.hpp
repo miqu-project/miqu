@@ -168,6 +168,8 @@ public:
 
     // Internal invocation from MenuView
     void handle_item_triggered(int index);
+    void schedule_submenu_for(int index, const Rect& item_rect);
+    void cancel_pending_submenu();
     void open_submenu_for(int index, const Rect& item_rect);
     void close_active_submenu();
     int get_active_submenu_index() const { return m_active_submenu_index; }
@@ -191,6 +193,8 @@ private:
     std::weak_ptr<PopupMenu> m_parent_menu;
     std::shared_ptr<PopupMenu> m_active_submenu;
     int m_active_submenu_index = -1;
+    uint64_t m_submenu_timer_id = 0;
+    int m_pending_submenu_index = -1;
     Window* m_host_window = nullptr;
 };
 

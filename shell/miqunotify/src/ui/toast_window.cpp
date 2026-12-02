@@ -14,6 +14,7 @@ ToastWindow::ToastWindow() {
 }
 
 ToastWindow::~ToastWindow() {
+    *m_alive = false;
     close();
 }
 
@@ -61,15 +62,18 @@ void ToastWindow::ensure_window() {
     // Start timer loop if not running
     if (!m_timer_running) {
         m_timer_running = true;
-        m_timer_thread = std::thread([this]() {
+        auto alive = m_alive;
+        m_timer_thread = std::thread([this, alive]() {
             while (m_timer_running) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                if (!m_timer_running) break;
+                if (!m_timer_running || !*alive) break;
 
                 auto engine = miqu::AppEngine::instance();
                 if (engine) {
-                    engine->post([this]() {
-                        tick_all(50);
+                    engine->post([this, alive]() {
+                        if (*alive) {
+                            tick_all(50);
+                        }
                     });
                 }
             }

@@ -140,6 +140,7 @@ public:
     void show_properties_for_current();
 
     // Keyboard, Mouse & Theme
+    bool is_inline_renaming() const { return m_editing_item != nullptr; }
     bool handle_key(const KeyPressEvent& event);
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
     void sync_theme();
@@ -196,6 +197,12 @@ private:
     void populate_new_file_items(const std::shared_ptr<PopupMenuBuilder>& builder, const std::filesystem::path& dir);
     void create_new_folder_in(const std::filesystem::path& dir);
     void rename_item(const std::shared_ptr<FileItem>& item);
+    void start_inline_rename(const std::shared_ptr<FileItem>& item);
+    void commit_inline_rename(const std::shared_ptr<FileItem>& item, const std::string& new_name);
+    void cancel_inline_rename();
+    void refresh_item_view(const std::shared_ptr<FileItem>& item);
+    std::shared_ptr<EditText> create_inline_rename_edit(const std::shared_ptr<FileItem>& item,
+                                                        const std::shared_ptr<Config>& config, bool centered);
     void show_text_input_dialog(const std::string& title, const std::string& initial_value,
                                 const std::string& confirm_label, std::function<void(const std::string&)> on_confirm);
     void show_confirm_dialog(const std::string& title, const std::string& message,
@@ -231,6 +238,8 @@ private:
     std::vector<std::shared_ptr<FileItem>> m_displayed_items;
     std::vector<std::shared_ptr<View>> m_grid_tiles;
     std::shared_ptr<SelectionModel> m_selection_model;
+    std::shared_ptr<FileItem> m_editing_item;
+    std::shared_ptr<EditText> m_inline_edit;
 
     // UI Components
     std::shared_ptr<LinearLayout> m_sidebar_pillar;

@@ -3,11 +3,13 @@
 #include "miqutoolkit/view/image_view.hpp"
 #include "miqutoolkit/core/config.hpp"
 #include "miqutoolkit/core/window.hpp"
+#include "miqutoolkit/core/app_engine.hpp"
 #include <pango/pangocairo.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <poll.h>
 #include <unordered_map>
 
 namespace miqu {
@@ -82,6 +84,8 @@ bool detect_monochrome_menu_icon(const std::string& cache_key, ImageView& img, i
  */
 class PopupMenuView : public View {
 public:
+    int get_hovered_index() const { return m_hovered_index; }
+
     PopupMenuView(std::weak_ptr<PopupMenu> menu,
                   int item_height,
                   int max_visible_items)
@@ -233,12 +237,20 @@ public:
             if (inside && idx >= 0) {
                 const auto& item = menu_sp->get_items()[idx];
                 if (item.get_type() == MenuItemType::Submenu && item.is_enabled()) {
-                    menu_sp->open_submenu_for(idx, compute_item_rect(idx, bounds));
+                    menu_sp->schedule_submenu_for(idx, compute_item_rect(idx, bounds));
                 } else {
+                    menu_sp->cancel_pending_submenu();
                     menu_sp->close_active_submenu();
                 }
+            } else if (inside) {
+                menu_sp->cancel_pending_submenu();
+                menu_sp->close_active_submenu();
+            } else {
+                menu_sp->cancel_pending_submenu();
             }
-            request_redraw();
+            if (menu_sp->is_showing()) {
+                request_redraw();
+            }
         }
         return changed;
     }
@@ -247,6 +259,7 @@ public:
         if (button != MouseButton::Left || !pressed) return false;
         auto menu_sp = m_menu.lock();
         if (!menu_sp) return false;
+        menu_sp->cancel_pending_submenu();
 
         int idx = hit_test_item(lx, ly, bounds);
         if (idx >= 0 && idx < static_cast<int>(menu_sp->get_items().size())) {
@@ -635,7 +648,7 @@ private:
             curr_y += get_row_height(items[i]);
         }
         int row_h = get_row_height(items[index]);
-        return Rect(bounds.x + 4, curr_y - m_scroll_offset, bounds.width - 8, row_h);
+        return Rect(bounds.x, curr_y - m_scroll_offset, bounds.width, row_h);
     }
 
     int hit_test_item(int lx, int ly, const Rect& bounds) const {
@@ -830,6 +843,7 @@ void PopupMenu::set_selected_index(int index) {
 
 void PopupMenu::handle_item_triggered(int index) {
     auto self = shared_from_this();
+    cancel_pending_submenu();
     if (index < 0 || index >= static_cast<int>(m_items.size())) return;
 
     auto& item = m_items[index];
@@ -847,20 +861,74 @@ void PopupMenu::handle_item_triggered(int index) {
     }
 
     set_selected_index(index);
+    if (m_dismiss_on_select && item.get_type() != MenuItemType::Checkable) {
+        // Dismiss before triggering so actions opening another popup/dialog
+        // do not collide with this menu's active xdg_popup grab or close it mid-callback.
+        MenuItem item_copy = item;
+        auto on_selected = m_on_item_selected;
+        dismiss_chain();
+        item_copy.trigger();
+        if (on_selected) {
+            on_selected(index, item_copy);
+        }
+        return;
+    }
+
     item.trigger();
 
     if (m_on_item_selected) {
         m_on_item_selected(index, item);
     }
 
-    if (m_dismiss_on_select && item.get_type() != MenuItemType::Checkable) {
-        dismiss_chain();
-    } else if (m_menu_view) {
+    if (m_menu_view) {
         m_menu_view->request_redraw();
     }
 }
 
+void PopupMenu::cancel_pending_submenu() {
+    if (m_submenu_timer_id != 0) {
+        if (auto* engine = AppEngine::instance()) {
+            engine->cancel_delayed(m_submenu_timer_id);
+        }
+        m_submenu_timer_id = 0;
+    }
+    m_pending_submenu_index = -1;
+}
+
+void PopupMenu::schedule_submenu_for(int index, const Rect& item_rect) {
+    if (index < 0 || index >= static_cast<int>(m_items.size())) return;
+    const auto& item = m_items[index];
+    if (item.get_type() != MenuItemType::Submenu || !item.is_enabled()) return;
+
+    if (m_active_submenu_index == index && m_active_submenu && m_active_submenu->is_showing()) {
+        cancel_pending_submenu();
+        return;
+    }
+    if (m_submenu_timer_id != 0 && m_pending_submenu_index == index) {
+        return;
+    }
+
+    cancel_pending_submenu();
+    m_pending_submenu_index = index;
+
+    if (auto* engine = AppEngine::instance()) {
+        std::weak_ptr<PopupMenu> weak_self = weak_from_this();
+        m_submenu_timer_id = engine->post_delayed(300, [weak_self, index, item_rect]() {
+            auto self = weak_self.lock();
+            if (!self) return;
+            self->m_submenu_timer_id = 0;
+            if (self->m_pending_submenu_index != index || !self->is_showing()) return;
+            self->m_pending_submenu_index = -1;
+            self->open_submenu_for(index, item_rect);
+        });
+    } else {
+        open_submenu_for(index, item_rect);
+    }
+}
+
 void PopupMenu::open_submenu_for(int index, const Rect& item_rect) {
+    auto self = shared_from_this();
+    cancel_pending_submenu();
     if (index < 0 || index >= static_cast<int>(m_items.size())) return;
     const auto& item = m_items[index];
     if (item.get_type() != MenuItemType::Submenu || !item.is_enabled()) return;
@@ -874,13 +942,43 @@ void PopupMenu::open_submenu_for(int index, const Rect& item_rect) {
     if (!sub && item.get_submenu_builder()) {
         sub = item.get_submenu_builder()();
     }
-    if (!sub || sub->get_items().empty() || !m_host_window) return;
+
+    // Drain any pointer motion/click that arrived while building the submenu
+    // so we don't map a stale submenu after the cursor has already moved away.
+    if (auto* engine = AppEngine::instance(); engine && engine->get_display()) {
+        struct wl_display* dpy = engine->get_display();
+        bool prepared = false;
+        while (!(prepared = (wl_display_prepare_read(dpy) == 0))) {
+            if (wl_display_dispatch_pending(dpy) < 0) break;
+        }
+        if (prepared) {
+            struct pollfd pfd{wl_display_get_fd(dpy), POLLIN, 0};
+            if (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN)) {
+                wl_display_read_events(dpy);
+            } else {
+                wl_display_cancel_read(dpy);
+            }
+        }
+        wl_display_dispatch_pending(dpy);
+    }
+
+    if (!sub || sub->get_items().empty() || !m_host_window || !is_showing()) return;
+    if (auto* mv = dynamic_cast<PopupMenuView*>(m_menu_view.get()); !mv || mv->get_hovered_index() != index) {
+        return;
+    }
 
     m_active_submenu = sub;
     m_active_submenu_index = index;
-    sub->show_as_submenu(m_host_window, item_rect, weak_from_this());
-    if (m_menu_view) {
-        m_menu_view->request_redraw();
+    Window* parent_win = (m_popup_window && m_popup_window->get_popup_window())
+        ? m_popup_window->get_popup_window()
+        : m_host_window;
+    sub->show_as_submenu(parent_win, item_rect, weak_from_this());
+    if (is_showing()) {
+        if (auto* mv = dynamic_cast<PopupMenuView*>(m_menu_view.get()); !mv || mv->get_hovered_index() != index) {
+            close_active_submenu();
+        } else if (m_menu_view) {
+            m_menu_view->request_redraw();
+        }
     }
 }
 
@@ -914,6 +1012,8 @@ void PopupMenu::ensure_popup_window(Window* win) {
         ->autoClamp(true)
         ->onDismiss([weak_self = weak_from_this()]() {
             if (auto self = weak_self.lock()) {
+                self->cancel_pending_submenu();
+                self->close_active_submenu();
                 self->m_self_ref = nullptr;
                 self->m_popup_window = nullptr;
                 self->m_menu_view = nullptr;
@@ -937,6 +1037,14 @@ void PopupMenu::ensure_popup_window(Window* win) {
             }
         })
         ->build();
+
+    if (m_popup_window) {
+        m_popup_window->set_on_before_dismiss([weak_self = weak_from_this()]() {
+            if (auto self = weak_self.lock()) {
+                self->close_active_submenu();
+            }
+        });
+    }
 }
 
 void PopupMenu::show_as_dropdown(const std::shared_ptr<View>& anchor,
@@ -985,6 +1093,7 @@ void PopupMenu::show_as_submenu(Window* window, const Rect& anchor_rect, std::we
 }
 
 void PopupMenu::dismiss() {
+    cancel_pending_submenu();
     close_active_submenu();
     m_self_ref = nullptr;
     m_host_window = nullptr;

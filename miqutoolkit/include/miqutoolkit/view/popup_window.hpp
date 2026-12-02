@@ -116,12 +116,17 @@ public:
     bool is_showing() const { return m_is_showing; }
 
     static void dismiss_all_active();
+    static bool dismiss_active_on_outside_click(Window* clicked_window = nullptr);
+    static Window* get_active_popup_window_for(Window* parent);
+
+    void set_on_before_dismiss(std::function<void()> cb) { m_on_before_dismiss = std::move(cb); }
 
     // Target geometry in window coordinates
     const Rect& get_bounds() const { return m_bounds; }
 
     // Internal container view attached to Window overlay
     std::shared_ptr<View> get_container_view() const { return m_container_view; }
+    Window* get_popup_window() const { return m_layer_window.get(); }
 
     // Invoked by Window when dismissed
     void notify_dismissed();
@@ -131,15 +136,9 @@ private:
                                      const Size& popup_size,
                                      PopupGravity gravity,
                                      int x_offset, int y_offset) const;
-    Rect apply_boundary_flip(const Rect& raw_rect,
-                             const Rect& anchor_rect,
-                             const Size& popup_size,
-                             const Size& window_size,
-                             PopupGravity gravity,
-                             int x_offset, int y_offset) const;
-    Rect clamp_to_viewport(const Rect& rect, const Size& window_size) const;
     Size measure_popup_size(Window* window, const Rect& anchor_rect) const;
     void ensure_container_view();
+    bool show_xdg_popup(Window* parent, const Rect& anchor_rect, const Size& popup_size, bool track_as_active);
 
     std::shared_ptr<View> m_content_view;
     std::shared_ptr<View> m_container_view;
@@ -169,6 +168,7 @@ private:
     bool m_is_submenu = false;
     Rect m_bounds;
     std::string m_layer_namespace = "miqu-popup";
+    std::function<void()> m_on_before_dismiss;
     std::function<void()> m_on_dismiss;
     std::shared_ptr<Window> m_layer_window;
     static std::shared_ptr<PopupWindow> s_active_popup;

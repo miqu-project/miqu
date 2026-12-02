@@ -240,7 +240,16 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
             Rect child_bounds(child_x, child_y, child_w, child_h);
             child->set_bounds(child_bounds);
             m_child_entries.push_back({child, child_bounds});
-            child->draw(cr, child_bounds);
+            constexpr double cull_pad = 24.0;
+            bool in_clip = !has_clip || (
+                child_bounds.x + child_bounds.width >= clip_x1 - cull_pad &&
+                child_bounds.x <= clip_x2 + cull_pad &&
+                child_bounds.y + child_bounds.height >= clip_y1 - cull_pad &&
+                child_bounds.y <= clip_y2 + cull_pad
+            );
+            if (in_clip) {
+                child->draw(cr, child_bounds);
+            }
 
             current_cursor += child_w + margin.left + margin.right + m_spacing;
         } else {
@@ -284,7 +293,16 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
             Rect child_bounds(child_x, child_y, child_w, child_h);
             child->set_bounds(child_bounds);
             m_child_entries.push_back({child, child_bounds});
-            child->draw(cr, child_bounds);
+            constexpr double cull_pad = 24.0;
+            bool in_clip = !has_clip || (
+                child_bounds.x + child_bounds.width >= clip_x1 - cull_pad &&
+                child_bounds.x <= clip_x2 + cull_pad &&
+                child_bounds.y + child_bounds.height >= clip_y1 - cull_pad &&
+                child_bounds.y <= clip_y2 + cull_pad
+            );
+            if (in_clip) {
+                child->draw(cr, child_bounds);
+            }
 
             current_cursor += child_h + margin.top + margin.bottom + m_spacing;
         }

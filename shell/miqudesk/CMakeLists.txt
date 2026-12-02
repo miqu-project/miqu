@@ -19,6 +19,7 @@ add_executable(miqudesk
     src/core/desk_config.cpp
     src/core/widget_container.cpp
     src/core/desktop_canvas.cpp
+    src/core/desktop_context_menu.cpp
     src/core/desktop_scanner.cpp
     src/widgets/clock_widget.cpp
     src/widgets/system_widget.cpp

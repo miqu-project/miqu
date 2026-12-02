@@ -20,38 +20,12 @@ namespace miqudesk {
 namespace fs = std::filesystem;
 
 CanvasRootView::CanvasRootView(DesktopCanvas* canvas) : m_canvas(canvas) {
-    set_context_menu_builder([this](int, int) -> std::shared_ptr<miqu::PopupMenu> {
-        if (!m_canvas) return nullptr;
-        return miqu::ActionMenuBuilder::create()
-            ->item("Open Terminal", "utilities-terminal", []() {
-                if (fork() == 0) {
-                    execlp("kitty", "kitty", nullptr);
-                    execlp("alacritty", "alacritty", nullptr);
-                    _exit(1);
-                }
-            })
-            ->item("Open File Manager", "system-file-manager", []() {
-                if (fork() == 0) {
-                    execlp("miqufiles", "miqufiles", nullptr);
-                    _exit(1);
-                }
-            })
-            ->separator()
-            ->item(m_canvas->is_edit_mode() ? "Lock Widgets" : "Edit Widgets", "preferences-desktop", [this]() {
-                m_canvas->toggle_edit_mode();
-            })
-            ->item("Change Appearance", "preferences-desktop-wallpaper", []() {
-                if (fork() == 0) {
-                    execlp("miqusettings", "miqusettings", nullptr);
-                    _exit(1);
-                }
-            })
-            ->build();
-    });
 }
 
 void CanvasRootView::draw(cairo_t* cr, const miqu::Rect& bounds) {
     if (!cr || !m_canvas) return;
+
+    m_canvas->update_canvas_bounds(bounds.width, bounds.height);
 
     for (const auto& container : m_canvas->get_widgets()) {
         if (container) {
@@ -64,6 +38,26 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
     if (!m_canvas) return false;
 
     if (pressed) {
+        if (button == miqu::MouseButton::Right) {
+            const auto& widgets = m_canvas->get_widgets();
+            for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
+                if (*it && (*it)->contains(lx, ly)) {
+                    auto widget = *it;
+                    if (auto* shortcut_w = dynamic_cast<AppShortcutWidget*>(widget->get_widget().get())) {
+                        m_canvas->show_item_context_menu(shortcut_w->get_shortcut(), lx, ly);
+                        return true;
+                    }
+                    if (widget->handle_mouse_button(lx, ly, button, true)) {
+                        m_canvas->schedule_redraw();
+                        return true;
+                    }
+                    break;
+                }
+            }
+            m_canvas->show_empty_context_menu(lx, ly);
+            return true;
+        }
+
         // Traverse widgets in reverse order (topmost first)
         const auto& widgets = m_canvas->get_widgets();
         for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
@@ -76,12 +70,6 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
                     return true;
                 }
                 break;
-            }
-        }
-
-        if (button == miqu::MouseButton::Right) {
-            if (handle_context_click(lx, ly, bounds)) {
-                return true;
             }
         }
     } else {
@@ -307,7 +295,108 @@ void DesktopCanvas::setup_watcher() {
     });
 }
 
-void DesktopCanvas::reload_shortcuts() {
+void DesktopCanvas::update_canvas_bounds(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    if (width == m_last_canvas_width && height == m_last_canvas_height) return;
+
+    m_last_canvas_width = width;
+    m_last_canvas_height = height;
+
+    if (!m_has_initial_layout) {
+        m_has_initial_layout = true;
+        arrange_shortcuts();
+        load_config();
+    }
+}
+
+void DesktopCanvas::arrange_shortcuts() {
+    const auto& cfg = DeskConfig::get();
+
+    struct GridRect {
+        int x;
+        int y;
+        int w;
+        int h;
+    };
+    auto rects_intersect = [](const GridRect& a, const GridRect& b) -> bool {
+        return a.x < (b.x + b.w) && (a.x + a.w) > b.x &&
+               a.y < (b.y + b.h) && (a.y + a.h) > b.y;
+    };
+
+    // Reserve areas occupied by non-shortcut widgets (ClockWidget, SystemWidget, etc.)
+    constexpr int kWidgetPadding = 8;
+    std::vector<GridRect> reserved;
+    std::vector<std::shared_ptr<WidgetContainer>> shortcuts;
+
+    for (const auto& wc : m_widgets) {
+        if (!wc || !wc->get_widget()) continue;
+        if (wc->get_widget()->get_id().rfind("shortcut_", 0) == 0) {
+            shortcuts.push_back(wc);
+        } else {
+            reserved.push_back({
+                wc->get_x() - kWidgetPadding,
+                wc->get_y() - kWidgetPadding,
+                wc->get_width() + kWidgetPadding * 2,
+                wc->get_height() + kWidgetPadding * 2
+            });
+        }
+    }
+
+    if (shortcuts.empty()) return;
+
+    int canvas_h = (m_window && m_window->get_height() > 0) ? m_window->get_height() : m_last_canvas_height;
+    int start_x = cfg.shortcuts_start_x;
+    int start_y = cfg.shortcuts_start_y;
+    int col_spacing = std::max(1, cfg.col_spacing);
+    int row_spacing = std::max(1, cfg.row_spacing);
+    int item_w = cfg.shortcut_width;
+    int item_h = cfg.shortcut_height;
+
+    int rows_per_col = std::max(1, cfg.items_per_col);
+    if (canvas_h > start_y + item_h) {
+        int bottom_margin = std::min(start_y, 24);
+        int available_h = canvas_h - start_y - bottom_margin;
+        rows_per_col = std::max(1, (available_h - item_h) / row_spacing + 1);
+    }
+
+    int col = 0;
+    int row = 0;
+    for (const auto& wc : shortcuts) {
+        int placed_x = start_x + col * col_spacing;
+        int placed_y = start_y + row * row_spacing;
+
+        for (int attempts = 0; attempts < 2000; ++attempts) {
+            int cx = start_x + col * col_spacing;
+            int cy = start_y + row * row_spacing;
+            GridRect candidate{cx, cy, item_w, item_h};
+
+            bool blocked = false;
+            for (const auto& r : reserved) {
+                if (rects_intersect(candidate, r)) {
+                    blocked = true;
+                    break;
+                }
+            }
+
+            ++row;
+            if (row >= rows_per_col) {
+                row = 0;
+                ++col;
+            }
+
+            if (!blocked) {
+                placed_x = cx;
+                placed_y = cy;
+                break;
+            }
+        }
+
+        wc->set_position(placed_x, placed_y);
+        wc->set_size(item_w, item_h);
+    }
+}
+
+void DesktopCanvas::reload_shortcuts(bool apply_saved_positions) {
     const auto& cfg = DeskConfig::get();
 
     // 1. Remove existing shortcut widgets from m_widgets
@@ -320,24 +409,19 @@ void DesktopCanvas::reload_shortcuts() {
     );
 
     // 2. Scan current desktop shortcuts
-    auto shortcuts = DesktopScanner::get_shortcuts();
-    int start_x = cfg.shortcuts_start_x;
-    int start_y = cfg.shortcuts_start_y;
-    int col_spacing = cfg.col_spacing;
-    int row_spacing = cfg.row_spacing;
-    int items_per_col = cfg.items_per_col;
-
-    for (size_t i = 0; i < shortcuts.size(); ++i) {
-        int col = static_cast<int>(i / items_per_col);
-        int row = static_cast<int>(i % items_per_col);
-        int x = start_x + col * col_spacing;
-        int y = start_y + row * row_spacing;
-        auto shortcut_w = std::make_shared<AppShortcutWidget>(shortcuts[i]);
-        add_widget(shortcut_w, x, y, cfg.shortcut_width, cfg.shortcut_height);
+    auto shortcuts = DesktopScanner::get_shortcuts(m_sort_field, m_sort_ascending);
+    for (const auto& sc : shortcuts) {
+        auto shortcut_w = std::make_shared<AppShortcutWidget>(sc);
+        add_widget(shortcut_w, cfg.shortcuts_start_x, cfg.shortcuts_start_y, cfg.shortcut_width, cfg.shortcut_height);
     }
 
-    // 3. Re-apply any saved custom coordinates from desktop.conf
-    load_config();
+    // 3. Auto-arrange vertically in columns, skipping widget-reserved areas
+    arrange_shortcuts();
+
+    // 4. Re-apply any saved custom coordinates from desktop.conf unless sorting/auto-arranging
+    if (apply_saved_positions) {
+        load_config();
+    }
 }
 
 void DesktopCanvas::sync_builtin_widgets() {

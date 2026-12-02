@@ -24,6 +24,10 @@ public:
     bool is_root() const { return m_is_root; }
 
 private:
+    void update_blur();
+    void update_shadow();
+    void update_corner_radius();
+
     static void handle_commit(struct wl_listener* listener, void* data);
     static void handle_reposition(struct wl_listener* listener, void* data);
     static void handle_destroy(struct wl_listener* listener, void* data);
@@ -32,6 +36,8 @@ private:
     struct wlr_xdg_popup* m_popup = nullptr;
     struct wlr_scene_tree* m_scene_tree = nullptr;
     struct wlr_scene_tree* m_xdg_surface_tree = nullptr;
+    struct wlr_scene_blur* m_blur_node = nullptr;
+    struct wlr_scene_shadow* m_shadow_node = nullptr;
     bool m_is_root = false;
     View* m_view = nullptr;
     LayerSurface* m_layer_surface = nullptr;

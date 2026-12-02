@@ -39,7 +39,7 @@ public:
 
         auto config = Config::get();
         int radius = (m_radius_override >= 0) ? m_radius_override : config->metrics.corner_radius;
-        Color bg = m_has_bg ? m_custom_bg : config->colors.surface;
+        Color bg = m_has_bg ? m_custom_bg : config->colors.background;
         Color stroke_col = (m_border_col.a > 0.0f) ? m_border_col : config->colors.outline_variant;
         double stroke_w = (m_border_w >= 0.0) ? m_border_w : 1.0;
 
@@ -105,6 +105,29 @@ void PopupWindow::dismiss_all_active() {
         s_active_popup = nullptr;
         p->dismiss();
     }
+}
+
+bool PopupWindow::dismiss_active_on_outside_click(Window* clicked_window) {
+    if (s_active_popup && s_active_popup->is_showing() && s_active_popup->is_dismiss_on_outside_click()) {
+        if (clicked_window && s_active_popup->m_layer_window.get() == clicked_window) {
+            return false;
+        }
+        auto p = s_active_popup;
+        s_active_popup = nullptr;
+        p->dismiss();
+        return true;
+    }
+    return false;
+}
+
+Window* PopupWindow::get_active_popup_window_for(Window* parent) {
+    if (!parent || !s_active_popup || !s_active_popup->is_showing()) {
+        return nullptr;
+    }
+    if (s_active_popup->m_window != parent) {
+        return nullptr;
+    }
+    return s_active_popup->m_layer_window.get();
 }
 
 PopupWindow::PopupWindow() = default;
@@ -239,13 +262,6 @@ Size PopupWindow::measure_popup_size(Window* window, const Rect& anchor_rect) co
     if (m_max_width > 0 && w > m_max_width) w = m_max_width;
     if (m_max_height > 0 && h > m_max_height) h = m_max_height;
 
-    if (window && window->get_role() == WindowRole::Toplevel) {
-        int max_win_w = std::max(60, window->get_width() - (m_window_margin * 2));
-        int max_win_h = std::max(40, window->get_height() - (m_window_margin * 2));
-        w = std::min(w, max_win_w);
-        h = std::min(h, max_win_h);
-    }
-
     return Size(std::max(w, 20), std::max(h, 20));
 }
 
@@ -316,89 +332,59 @@ Rect PopupWindow::calculate_raw_anchor_bounds(const Rect& anchor_rect,
     return Rect(x, y, w, h);
 }
 
-Rect PopupWindow::apply_boundary_flip(const Rect& raw_rect,
-                                      const Rect& anchor_rect,
-                                      const Size& popup_size,
-                                      const Size& window_size,
-                                      PopupGravity gravity,
-                                      int x_offset, int y_offset) const {
-    Rect result = raw_rect;
-    int w = popup_size.width;
-    int h = popup_size.height;
-    int win_w = window_size.width;
-    int win_h = window_size.height;
-
-    bool is_bottom = (gravity == PopupGravity::BottomStart ||
-                      gravity == PopupGravity::BottomEnd ||
-                      gravity == PopupGravity::BottomCenter);
-    bool is_top = (gravity == PopupGravity::TopStart ||
-                   gravity == PopupGravity::TopEnd ||
-                   gravity == PopupGravity::TopCenter);
-
-    // 1. Vertical Flip: bottom -> top if overflowing bottom and space above exists
-    if (is_bottom && result.y + h > win_h - m_window_margin) {
-        int flipped_y = anchor_rect.y - h - y_offset;
-        if (flipped_y >= m_window_margin) {
-            result.y = flipped_y;
-        }
-    } else if (is_top && result.y < m_window_margin) {
-        int flipped_y = anchor_rect.y + anchor_rect.height - y_offset;
-        if (flipped_y + h <= win_h - m_window_margin) {
-            result.y = flipped_y;
-        }
-    }
-
-    // 2. Horizontal Flip for dropdowns: right overflow -> flip alignment to end
-    if (result.x + w > win_w - m_window_margin) {
-        int flipped_x = anchor_rect.x + anchor_rect.width - w + x_offset;
-        if (flipped_x >= m_window_margin) {
-            result.x = flipped_x;
-        }
-    } else if (result.x < m_window_margin) {
-        int flipped_x = anchor_rect.x + x_offset;
-        if (flipped_x + w <= win_w - m_window_margin) {
-            result.x = flipped_x;
-        }
-    }
-
-    // 3. Side alignments: Start -> End, End -> Start
-    bool is_start = (gravity == PopupGravity::StartTop ||
-                     gravity == PopupGravity::StartBottom ||
-                     gravity == PopupGravity::StartCenter);
-    bool is_end = (gravity == PopupGravity::EndTop ||
-                   gravity == PopupGravity::EndBottom ||
-                   gravity == PopupGravity::EndCenter);
-
-    if (is_start && result.x < m_window_margin) {
-        int flipped_x = anchor_rect.x + anchor_rect.width + x_offset;
-        if (flipped_x + w <= win_w - m_window_margin) {
-            result.x = flipped_x;
-        }
-    } else if (is_end && result.x + w > win_w - m_window_margin) {
-        int flipped_x = anchor_rect.x - w - x_offset;
-        if (flipped_x >= m_window_margin) {
-            result.x = flipped_x;
-        }
-    }
-
-    return result;
-}
-
-Rect PopupWindow::clamp_to_viewport(const Rect& rect, const Size& window_size) const {
-    int max_x = std::max(m_window_margin, window_size.width - rect.width - m_window_margin);
-    int max_y = std::max(m_window_margin, window_size.height - rect.height - m_window_margin);
-
-    int clamped_x = std::clamp(rect.x, m_window_margin, max_x);
-    int clamped_y = std::clamp(rect.y, m_window_margin, max_y);
-
-    return Rect(clamped_x, clamped_y, rect.width, rect.height);
-}
-
 void PopupWindow::show_as_dropdown(const std::shared_ptr<View>& anchor,
                                    PopupGravity gravity,
                                    int x_offset, int y_offset) {
     if (!anchor) return;
     show_as_dropdown(anchor.get(), gravity, x_offset, y_offset);
+}
+
+bool PopupWindow::show_xdg_popup(Window* parent, const Rect& anchor_rect, const Size& popup_size, bool track_as_active) {
+    if (!parent) return false;
+    if (m_layer_window || m_is_showing) {
+        dismiss();
+    }
+    ensure_container_view();
+    if (auto* c = dynamic_cast<PopupContainerView*>(m_container_view.get())) {
+        c->set_elevation_level(0.0);
+    }
+
+    m_layer_window = WindowBuilder::create()
+        ->role(WindowRole::Popup)
+        ->popupParent(parent)
+        ->popupAnchorRect(anchor_rect)
+        ->popupAnchorTopRight(m_is_submenu)
+        ->popupGrab(m_dismiss_on_outside)
+        ->preferredSize(popup_size.width, popup_size.height)
+        ->contentSize(popup_size.width, popup_size.height)
+        ->transparent(true)
+        ->keyboardInteractive(m_dismiss_on_escape)
+        ->closeOnEscape(m_dismiss_on_escape)
+        ->contentView(m_container_view)
+        ->onClose([weak = weak_from_this()]() {
+            auto self = weak.lock();
+            if (!self) return;
+            if (self->m_on_before_dismiss) {
+                auto before_cb = std::move(self->m_on_before_dismiss);
+                self->m_on_before_dismiss = nullptr;
+                before_cb();
+            }
+            self->m_layer_window = nullptr;
+            if (s_active_popup.get() == self.get()) s_active_popup = nullptr;
+            self->notify_dismissed();
+        })
+        ->build();
+
+    if (!m_layer_window) return false;
+
+    m_bounds = Rect(0, 0, popup_size.width, popup_size.height);
+    m_is_showing = true;
+    m_window = parent;
+    if (track_as_active) {
+        s_active_popup = shared_from_this();
+    }
+    m_layer_window->show();
+    return true;
 }
 
 void PopupWindow::show_as_dropdown(View* anchor,
@@ -465,10 +451,12 @@ void PopupWindow::show_as_dropdown(View* anchor,
             ->closeOnClickOutside(m_dismiss_on_outside)
             ->closeOnEscape(m_dismiss_on_escape)
             ->contentView(m_container_view)
-            ->onClose([this]() {
-                m_layer_window = nullptr;
-                if (s_active_popup.get() == this) s_active_popup = nullptr;
-                notify_dismissed();
+            ->onClose([weak = weak_from_this()]() {
+                auto self = weak.lock();
+                if (!self) return;
+                self->m_layer_window = nullptr;
+                if (s_active_popup.get() == self.get()) s_active_popup = nullptr;
+                self->notify_dismissed();
             })
             ->build();
 
@@ -479,33 +467,17 @@ void PopupWindow::show_as_dropdown(View* anchor,
         return;
     }
 
-    ensure_container_view();
-
     Rect anchor_rect = anchor->get_bounds();
     if (anchor_rect.width <= 0 || anchor_rect.height <= 0) {
         Size measured = anchor->measure_size();
         if (anchor_rect.width <= 0) anchor_rect.width = std::max(measured.width, 20);
         if (anchor_rect.height <= 0) anchor_rect.height = std::max(measured.height, 20);
     }
-    Size win_size(win->get_width(), win->get_height());
     Size popup_size = measure_popup_size(win, anchor_rect);
-
     Rect calculated = calculate_raw_anchor_bounds(anchor_rect, popup_size, gravity, x_offset, y_offset);
 
-    if (m_auto_flip) {
-        calculated = apply_boundary_flip(calculated, anchor_rect, popup_size, win_size, gravity, x_offset, y_offset);
-    }
-
-    if (m_auto_clamp) {
-        calculated = clamp_to_viewport(calculated, win_size);
-    }
-
-    m_bounds = calculated;
-    m_window = win;
-    m_is_showing = true;
-    s_active_popup = shared_from_this();
-
-    m_window->show_popup(shared_from_this());
+    m_is_submenu = false;
+    show_xdg_popup(win, Rect(calculated.x, calculated.y, 1, 1), popup_size, true);
 }
 
 void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity) {
@@ -515,7 +487,7 @@ void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity
         s_active_popup->dismiss();
     }
 
-    if (window->get_role() != WindowRole::Toplevel) {
+    if (window->get_role() != WindowRole::Toplevel && window->get_role() != WindowRole::Popup) {
         ensure_container_view();
         if (auto* c = dynamic_cast<PopupContainerView*>(m_container_view.get())) {
             c->set_elevation_level(0.0);
@@ -558,10 +530,12 @@ void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity
             ->closeOnClickOutside(m_dismiss_on_outside)
             ->closeOnEscape(m_dismiss_on_escape)
             ->contentView(m_container_view)
-            ->onClose([this]() {
-                m_layer_window = nullptr;
-                if (s_active_popup.get() == this) s_active_popup = nullptr;
-                notify_dismissed();
+            ->onClose([weak = weak_from_this()]() {
+                auto self = weak.lock();
+                if (!self) return;
+                self->m_layer_window = nullptr;
+                if (s_active_popup.get() == self.get()) s_active_popup = nullptr;
+                self->notify_dismissed();
             })
             ->build();
 
@@ -572,9 +546,6 @@ void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity
         return;
     }
 
-    ensure_container_view();
-
-    Size win_size(window->get_width(), window->get_height());
     Rect anchor_dummy(x, y, 0, 0);
     Size popup_size = measure_popup_size(window, anchor_dummy);
 
@@ -593,47 +564,24 @@ void PopupWindow::show_at_location(Window* window, int x, int y, Gravity gravity
         target_y = window->get_height() - popup_size.height - y;
     }
 
-    Rect calculated(target_x, target_y, popup_size.width, popup_size.height);
-    if (m_auto_clamp) {
-        calculated = clamp_to_viewport(calculated, win_size);
-    }
-
     m_is_submenu = false;
-    m_bounds = calculated;
-    m_window = window;
-    m_is_showing = true;
-    s_active_popup = shared_from_this();
-
-    m_window->show_popup(shared_from_this());
+    show_xdg_popup(window, Rect(target_x, target_y, 1, 1), popup_size, true);
 }
 
 void PopupWindow::show_as_submenu(Window* window, const Rect& anchor_rect) {
     if (!window) return;
-    ensure_container_view();
-
-    Size win_size(window->get_width(), window->get_height());
     Size popup_size = measure_popup_size(window, anchor_rect);
 
-    int target_x = anchor_rect.x + anchor_rect.width - 2;
-    if (m_auto_flip && target_x + popup_size.width > win_size.width - m_window_margin) {
-        int flipped_x = anchor_rect.x - popup_size.width + 2;
-        if (flipped_x >= m_window_margin || flipped_x >= 0) {
-            target_x = flipped_x;
-        }
-    }
-    int target_y = anchor_rect.y - 4;
-
-    Rect calculated(target_x, target_y, popup_size.width, popup_size.height);
-    if (m_auto_clamp) {
-        calculated = clamp_to_viewport(calculated, win_size);
-    }
+    constexpr int kSubmenuGap = 4;
+    Rect submenu_anchor(
+        anchor_rect.x - kSubmenuGap,
+        anchor_rect.y - 4,
+        anchor_rect.width + 2 * kSubmenuGap,
+        anchor_rect.height + 8
+    );
 
     m_is_submenu = true;
-    m_bounds = calculated;
-    m_window = window;
-    m_is_showing = true;
-
-    m_window->push_popup(shared_from_this());
+    show_xdg_popup(window, submenu_anchor, popup_size, false);
 }
 
 void PopupWindow::dismiss() {
@@ -643,10 +591,17 @@ void PopupWindow::dismiss() {
     auto self_keepalive = shared_from_this();
     auto container_keepalive = m_container_view;
 
+    if (m_on_before_dismiss) {
+        auto before_cb = std::move(m_on_before_dismiss);
+        m_on_before_dismiss = nullptr;
+        before_cb();
+    }
+
     if (s_active_popup.get() == this) {
         s_active_popup = nullptr;
     }
 
+    bool had_popup_window = (m_layer_window != nullptr);
     if (m_layer_window) {
         auto win = m_layer_window;
         m_layer_window = nullptr;
@@ -656,10 +611,12 @@ void PopupWindow::dismiss() {
     if (m_window) {
         Window* win = m_window;
         m_window = nullptr;
-        if (m_is_submenu) {
-            win->dismiss_popup_from(self_keepalive);
-        } else {
-            win->dismiss_popup();
+        if (!had_popup_window) {
+            if (m_is_submenu) {
+                win->dismiss_popup_from(self_keepalive);
+            } else {
+                win->dismiss_popup();
+            }
         }
     }
     if (m_on_dismiss) {

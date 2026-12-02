@@ -221,16 +221,16 @@ void NotificationManager::on_control(const std::string& action) {
 }
 
 void NotificationManager::open_center() {
-    m_center_window.open();
     mark_all_read();
     m_center_window.refresh_history(m_history, m_dnd_active);
+    m_center_window.open();
 }
 
 void NotificationManager::toggle_center() {
-    m_center_window.toggle();
     if (m_center_window.is_open()) {
-        mark_all_read();
-        m_center_window.refresh_history(m_history, m_dnd_active);
+        m_center_window.close();
+    } else {
+        open_center();
     }
 }
 

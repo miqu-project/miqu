@@ -32,6 +32,7 @@ private:
 
     std::thread m_timer_thread;
     std::atomic<bool> m_timer_running{false};
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqunotify

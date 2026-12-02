@@ -242,6 +242,9 @@ static DesktopShortcut create_directory_shortcut(const fs::directory_entry& entr
     s.name = name;
     s.exec = "xdg-open " + escape_shell_arg(entry.path().string());
     s.icon = DesktopScanner::get_icon_for_directory(name);
+    s.path = entry.path();
+    std::error_code ec;
+    s.modified_time = fs::last_write_time(entry.path(), ec);
     s.terminal = false;
     s.type = DesktopEntryType::Directory;
     return s;
@@ -254,27 +257,77 @@ static DesktopShortcut create_file_shortcut(const fs::directory_entry& entry) {
     s.name = name;
     s.exec = "xdg-open " + escape_shell_arg(entry.path().string());
     s.icon = DesktopScanner::get_icon_for_file(entry.path());
+    s.path = entry.path();
+    std::error_code ec;
+    s.size = fs::file_size(entry.path(), ec);
+    s.modified_time = fs::last_write_time(entry.path(), ec);
     s.terminal = false;
     s.type = DesktopEntryType::File;
     return s;
 }
 
-static bool compare_shortcuts(const DesktopShortcut& a, const DesktopShortcut& b) {
+static std::string to_lower_copy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+static int compare_by_name(const DesktopShortcut& a, const DesktopShortcut& b) {
+    std::string a_lower = to_lower_copy(a.name);
+    std::string b_lower = to_lower_copy(b.name);
+    if (a_lower != b_lower) {
+        return (a_lower < b_lower) ? -1 : 1;
+    }
+    if (a.name != b.name) {
+        return (a.name < b.name) ? -1 : 1;
+    }
+    return 0;
+}
+
+static bool compare_shortcuts(const DesktopShortcut& a, const DesktopShortcut& b,
+                              DesktopSortField field, bool ascending) {
     bool a_is_dir = (a.type == DesktopEntryType::Directory);
     bool b_is_dir = (b.type == DesktopEntryType::Directory);
     if (a_is_dir != b_is_dir) {
         return a_is_dir;
     }
 
-    std::string a_lower = a.name;
-    std::transform(a_lower.begin(), a_lower.end(), a_lower.begin(), [](unsigned char c) { return std::tolower(c); });
-    std::string b_lower = b.name;
-    std::transform(b_lower.begin(), b_lower.end(), b_lower.begin(), [](unsigned char c) { return std::tolower(c); });
-
-    if (a_lower != b_lower) {
-        return a_lower < b_lower;
+    int cmp = 0;
+    switch (field) {
+        case DesktopSortField::Name:
+            cmp = compare_by_name(a, b);
+            break;
+        case DesktopSortField::Kind: {
+            if (a.type != b.type) {
+                cmp = (static_cast<int>(a.type) < static_cast<int>(b.type)) ? -1 : 1;
+            } else {
+                std::string ext_a = to_lower_copy(a.path.extension().string());
+                std::string ext_b = to_lower_copy(b.path.extension().string());
+                if (ext_a != ext_b) {
+                    cmp = (ext_a < ext_b) ? -1 : 1;
+                } else {
+                    cmp = compare_by_name(a, b);
+                }
+            }
+            break;
+        }
+        case DesktopSortField::Size:
+            if (a.size != b.size) {
+                cmp = (a.size < b.size) ? -1 : 1;
+            } else {
+                cmp = compare_by_name(a, b);
+            }
+            break;
+        case DesktopSortField::Modified:
+            if (a.modified_time != b.modified_time) {
+                cmp = (a.modified_time < b.modified_time) ? -1 : 1;
+            } else {
+                cmp = compare_by_name(a, b);
+            }
+            break;
     }
-    return a.name < b.name;
+
+    if (cmp == 0) return false;
+    return ascending ? (cmp < 0) : (cmp > 0);
 }
 
 std::string DesktopScanner::get_desktop_dir() {
@@ -290,7 +343,7 @@ std::string DesktopScanner::get_desktop_dir() {
     return "";
 }
 
-std::vector<DesktopShortcut> DesktopScanner::get_shortcuts() {
+std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort_field, bool ascending) {
     std::vector<DesktopShortcut> shortcuts;
     std::string desktop_dir = get_desktop_dir();
     if (desktop_dir.empty()) return shortcuts;
@@ -317,6 +370,10 @@ std::vector<DesktopShortcut> DesktopScanner::get_shortcuts() {
             if (entry.path().extension() == ".desktop") {
                 DesktopShortcut s;
                 if (parse_desktop_file(entry.path().string(), s)) {
+                    s.path = entry.path();
+                    std::error_code f_ec;
+                    s.size = fs::file_size(entry.path(), f_ec);
+                    s.modified_time = fs::last_write_time(entry.path(), f_ec);
                     shortcuts.push_back(std::move(s));
                 }
             } else {
@@ -325,7 +382,9 @@ std::vector<DesktopShortcut> DesktopScanner::get_shortcuts() {
         }
     }
 
-    std::sort(shortcuts.begin(), shortcuts.end(), compare_shortcuts);
+    std::sort(shortcuts.begin(), shortcuts.end(), [sort_field, ascending](const DesktopShortcut& a, const DesktopShortcut& b) {
+        return compare_shortcuts(a, b, sort_field, ascending);
+    });
     return shortcuts;
 }
 

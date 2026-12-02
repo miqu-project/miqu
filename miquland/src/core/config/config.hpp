@@ -293,6 +293,9 @@ public:
     bool is_shadow_enabled() const { return m_shadow_enabled; }
     void set_shadow_enabled(bool enabled) { m_shadow_enabled = enabled; }
 
+    bool is_shadow_popups_enabled() const { return m_shadow_popups; }
+    void set_shadow_popups_enabled(bool enabled) { m_shadow_popups = enabled; }
+
     float get_shadow_blur_sigma() const { return m_shadow_blur_sigma; }
     void set_shadow_blur_sigma(float sigma) { m_shadow_blur_sigma = std::max(0.0f, sigma); }
 
@@ -357,6 +360,15 @@ public:
 
     float get_blur_saturation() const { return m_blur_saturation; }
     void set_blur_saturation(float s) { m_blur_saturation = s; }
+
+    bool is_blur_popups_enabled() const { return m_blur_popups; }
+    void set_blur_popups_enabled(bool enabled) { m_blur_popups = enabled; }
+
+    int get_blur_popups_corner_radius() const { return m_blur_popups_corner_radius; }
+    void set_blur_popups_corner_radius(int r) { m_blur_popups_corner_radius = r; }
+
+    bool is_blur_popups_ignore_opacity() const { return m_blur_popups_ignore_opacity; }
+    void set_blur_popups_ignore_opacity(bool ign) { m_blur_popups_ignore_opacity = ign; }
 
     bool is_layer_blur_enabled(const std::string& ns) const;
     void add_blurred_layer(const std::string& ns);
@@ -704,6 +716,9 @@ private:
     float m_blur_brightness = 0.9f;
     float m_blur_contrast = 0.9f;
     float m_blur_saturation = 1.1f;
+    bool m_blur_popups = true;
+    int m_blur_popups_corner_radius = -1;
+    bool m_blur_popups_ignore_opacity = false;
     std::vector<std::string> m_blurred_layers;
     LayoutMode m_layout_mode = LayoutMode::Dwindle;
 
@@ -716,6 +731,7 @@ private:
     bool m_prefer_server_decorations = true;
 
     bool m_shadow_enabled = false;
+    bool m_shadow_popups = true;
     float m_shadow_blur_sigma = 16.0f;
     std::string m_shadow_color_active = "#00000055";
     std::string m_shadow_color_inactive = "#00000033";
