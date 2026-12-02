@@ -18,24 +18,6 @@ namespace miqu {
 
 namespace {
 
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
-
-std::string run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr) {
-        result += buffer;
-    }
-    return result;
-}
-
 std::string format_bytes(uint64_t bytes) {
     if (bytes < 1024) {
         return std::to_string(bytes) + " B";
@@ -56,39 +38,6 @@ std::string format_bytes(uint64_t bytes) {
     std::ostringstream ss;
     ss << std::fixed << std::setprecision(2) << gb << " GB";
     return ss.str();
-}
-
-std::vector<VpnProfile> get_default_sample_profiles() {
-    std::vector<VpnProfile> samples;
-
-    VpnProfile p1;
-    p1.name = "Mullvad - Sweden (Stockholm)";
-    p1.type = "WireGuard";
-    p1.endpoint = "193.19.108.2:51820";
-    p1.client_ip = "10.64.22.4/32";
-    p1.country = "Sweden";
-    p1.city = "Stockholm";
-    samples.push_back(p1);
-
-    VpnProfile p2;
-    p2.name = "Mullvad - Switzerland (Zurich)";
-    p2.type = "WireGuard";
-    p2.endpoint = "194.242.2.2:51820";
-    p2.client_ip = "10.64.44.8/32";
-    p2.country = "Switzerland";
-    p2.city = "Zurich";
-    samples.push_back(p2);
-
-    VpnProfile p3;
-    p3.name = "ProtonVPN - WireGuard Free";
-    p3.type = "WireGuard";
-    p3.endpoint = "185.159.157.14:51820";
-    p3.client_ip = "10.2.0.2/32";
-    p3.country = "Netherlands";
-    p3.city = "Amsterdam";
-    samples.push_back(p3);
-
-    return samples;
 }
 
 } // namespace
