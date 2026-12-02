@@ -1,4 +1,5 @@
 #include "dns_backend.hpp"
+#include "process_utils.hpp"
 #include <miqutoolkit/core/string_utils.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -787,32 +788,58 @@ bool DnsBackend::apply_preset(const std::string& preset_name, const std::string&
     std::string conn = get_active_connection(&iface);
     if (conn.empty()) return false;
 
-    std::string cmd;
+    std::vector<std::string> args = {"nmcli", "connection", "modify", conn};
 
     if (preset_name == "Off") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"\" ipv4.ignore-auto-dns no "
-              "connection.dns-over-tls default connection.dnssec default 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "", "ipv4.ignore-auto-dns", "no",
+            "ipv6.dns", "", "ipv6.ignore-auto-dns", "no",
+            "connection.dns-over-tls", "default",
+            "connection.dnssec", "default"
+        });
     } else if (preset_name == "Automatic") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"\" ipv4.ignore-auto-dns no "
-              "connection.dns-over-tls opportunistic connection.dnssec allow-downgrade 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "", "ipv4.ignore-auto-dns", "no",
+            "ipv6.dns", "", "ipv6.ignore-auto-dns", "no",
+            "connection.dns-over-tls", "opportunistic",
+            "connection.dnssec", "allow-downgrade"
+        });
     } else if (preset_name == "Cloudflare (1.1.1.1)") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com\" ipv4.ignore-auto-dns yes "
-              "connection.dns-over-tls yes connection.dnssec yes 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com",
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv6.dns", "2606:4700:4700::1111#cloudflare-dns.com 2606:4700:4700::1001#cloudflare-dns.com",
+            "ipv6.ignore-auto-dns", "yes",
+            "connection.dns-over-tls", "yes",
+            "connection.dnssec", "yes"
+        });
     } else if (preset_name == "Quad9 (Malware Block)") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net\" ipv4.ignore-auto-dns yes "
-              "connection.dns-over-tls yes connection.dnssec yes 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net",
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv6.dns", "2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net",
+            "ipv6.ignore-auto-dns", "yes",
+            "connection.dns-over-tls", "yes",
+            "connection.dnssec", "yes"
+        });
     } else if (preset_name == "AdGuard (Ad & Tracker Block)") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"94.140.14.14#dns.adguard-dns.com 94.140.15.15#dns.adguard-dns.com\" ipv4.ignore-auto-dns yes "
-              "connection.dns-over-tls yes connection.dnssec yes 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "94.140.14.14#dns.adguard-dns.com 94.140.15.15#dns.adguard-dns.com",
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv6.dns", "2a10:50c0::ad1:ff#dns.adguard-dns.com 2a10:50c0::ad2:ff#dns.adguard-dns.com",
+            "ipv6.ignore-auto-dns", "yes",
+            "connection.dns-over-tls", "yes",
+            "connection.dnssec", "yes"
+        });
     } else if (preset_name == "Mullvad (Zero-Log Privacy)") {
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"194.242.2.2#dns.mullvad.net 193.19.108.2#dns.mullvad.net\" ipv4.ignore-auto-dns yes "
-              "connection.dns-over-tls yes connection.dnssec yes 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", "194.242.2.2#dns.mullvad.net 193.19.108.2#dns.mullvad.net",
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv6.dns", "2a07:e340::2#dns.mullvad.net",
+            "ipv6.ignore-auto-dns", "yes",
+            "connection.dns-over-tls", "yes",
+            "connection.dnssec", "yes"
+        });
     } else if (preset_name == "Custom Hostname") {
         std::string host = StringUtils::trim(custom_host);
         if (host.empty()) return false;
@@ -821,18 +848,21 @@ bool DnsBackend::apply_preset(const std::string& preset_name, const std::string&
         if (ip.empty()) return false;
 
         std::string dns_entry = (ip != host) ? (ip + "#" + host) : ip;
-        cmd = "nmcli connection modify \"" + conn + "\" "
-              "ipv4.dns \"" + dns_entry + "\" ipv4.ignore-auto-dns yes "
-              "connection.dns-over-tls yes connection.dnssec yes 2>/dev/null";
+        args.insert(args.end(), {
+            "ipv4.dns", dns_entry,
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv6.dns", "",
+            "ipv6.ignore-auto-dns", "yes",
+            "connection.dns-over-tls", "yes",
+            "connection.dnssec", "yes"
+        });
     } else {
         return false;
     }
 
-    int ret = std::system(cmd.c_str());
-    if (ret != 0) return false;
+    if (!exec_capture(args).ok()) return false;
 
-    std::string up_cmd = "nmcli connection up \"" + conn + "\" 2>/dev/null";
-    std::system(up_cmd.c_str());
+    exec_capture({"nmcli", "connection", "up", conn});
 
     save_state(preset_name, custom_host);
     return true;
@@ -927,7 +957,7 @@ bool DnsBackend::enable_dot_engine(bool enable) {
         script = "mkdir -p /etc/NetworkManager/conf.d && "
                  "printf '[main]\\ndns=systemd-resolved\\n' > /etc/NetworkManager/conf.d/dns.conf && "
                  "mkdir -p /etc/systemd/resolved.conf.d && "
-                 "printf '[Resolve]\\nDNSOverTLS=yes\\nDNSSEC=allow-downgrade\\n' > /etc/systemd/resolved.conf.d/dot.conf && "
+                 "printf '[Resolve]\\nDNSOverTLS=yes\\nDNSSEC=yes\\nFallbackDNS=\\n' > /etc/systemd/resolved.conf.d/dot.conf && "
                  "systemctl enable --now systemd-resolved && "
                  "systemctl restart systemd-resolved && "
                  "ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf && "
@@ -939,8 +969,7 @@ bool DnsBackend::enable_dot_engine(bool enable) {
                  "rm -f /etc/resolv.conf && "
                  "systemctl restart NetworkManager";
     }
-    std::string full_cmd = "pkexec bash -c \"" + script + "\" 2>/dev/null";
-    return (std::system(full_cmd.c_str()) == 0);
+    return exec_pkexec({"bash", "-c", script}).ok();
 }
 
 } // namespace miqu
