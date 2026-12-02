@@ -203,11 +203,6 @@ std::vector<VpnProfile> VpnBackend::scan_system_profiles() {
         }
     }
 
-    // 3. Fallback to sample presets if none configured yet
-    if (profiles.empty()) {
-        profiles = get_default_sample_profiles();
-    }
-
     return profiles;
 }
 
@@ -221,18 +216,13 @@ VpnState VpnBackend::get_state() {
     }
 
     // Check active connection in NetworkManager
-    std::string act_out = run_cmd("nmcli -t -f NAME,TYPE,DEVICE connection show --active 2>/dev/null");
+    std::string act_out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"}).stdout_str;
     std::stringstream ss(act_out);
     std::string line;
 
     while (std::getline(ss, line)) {
         if (line.empty()) continue;
-        std::vector<std::string> parts;
-        std::stringstream line_ss(line);
-        std::string part;
-        while (std::getline(line_ss, part, ':')) {
-            parts.push_back(part);
-        }
+        auto parts = split_nmcli_terse(line);
         if (parts.size() < 3) continue;
 
         const std::string& name = parts[0];
@@ -331,6 +321,9 @@ void VpnBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
 bool VpnBackend::connect_profile(const std::string& profile_name) {
     if (profile_name.empty()) return false;
 
+    // Disconnect any currently active VPN tunnel before switching
+    disconnect();
+
     // First check if connection exists in NetworkManager
     if (!exec_capture({"nmcli", "connection", "show", profile_name}).ok()) {
         // If not in NM, check if there is a saved .conf file to import
@@ -382,14 +375,16 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
         return false;
     }
 
+    std::string ext = fs::path(file_path).extension().string();
+    std::string vpn_type = (ext == ".ovpn") ? "openvpn" : "wireguard";
     std::string stem = fs::path(file_path).stem().string();
-    if (stem.empty()) stem = "wireguard-profile";
+    if (stem.empty()) stem = (vpn_type == "openvpn") ? "openvpn-profile" : "wireguard-profile";
 
-    auto res = exec_capture({"nmcli", "connection", "import", "type", "wireguard", "file", file_path});
+    auto res = exec_capture({"nmcli", "connection", "import", "type", vpn_type, "file", file_path});
 
     // Save a persistent copy in ~/.config/miqusettings/vpn_profiles/
     const char* home = getenv("HOME");
-    if (home) {
+    if (home && vpn_type == "wireguard") {
         std::string dir = std::string(home) + "/.config/miqusettings/vpn_profiles";
         fs::create_directories(dir, ec);
         fs::copy_file(file_path, dir + "/" + stem + ".conf", fs::copy_options::overwrite_existing, ec);

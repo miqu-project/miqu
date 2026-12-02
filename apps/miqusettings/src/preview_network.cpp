@@ -2600,151 +2600,154 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         }
     }
 
-    // 1. VPN Profiles & Connection Card
-    auto prof_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(10)
-        ->padding(16, 14)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
+    // 1. VPN Profiles & Connection Card (only shown when real profiles exist)
+    if (!item->vpn_cfg.profiles.empty()) {
+        auto prof_card = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->spacing(10)
+            ->padding(16, 14)
+            ->backgroundColor(config->colors.surface)
+            ->stroke(1, config->colors.outline.with_alpha(0.3f))
+            ->cornerRadius(get_card_radius(config))
+            ->build();
 
-    std::vector<std::string> profile_names;
-    int selected_prof_idx = 0;
-    for (size_t i = 0; i < item->vpn_cfg.profiles.size(); ++i) {
-        profile_names.push_back(item->vpn_cfg.profiles[i].name);
-        if (item->vpn_cfg.profiles[i].name == item->vpn_cfg.active_profile) {
-            selected_prof_idx = static_cast<int>(i);
+        std::vector<std::string> profile_names;
+        int selected_prof_idx = 0;
+        for (size_t i = 0; i < item->vpn_cfg.profiles.size(); ++i) {
+            profile_names.push_back(item->vpn_cfg.profiles[i].name);
+            if (item->vpn_cfg.profiles[i].name == item->vpn_cfg.active_profile) {
+                selected_prof_idx = static_cast<int>(i);
+            }
         }
-    }
-    if (profile_names.empty()) {
-        profile_names.push_back("(No profiles imported)");
-    }
 
-    const VpnProfile* active_prof_ptr = item->vpn_cfg.profiles.empty() ? nullptr : &item->vpn_cfg.profiles[selected_prof_idx];
+        const VpnProfile* active_prof_ptr = &item->vpn_cfg.profiles[selected_prof_idx];
 
-    auto ep_val = TextViewBuilder::create()
-        ->text(active_prof_ptr ? active_prof_ptr->endpoint : "None")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
+        auto ep_val = TextViewBuilder::create()
+            ->text(active_prof_ptr->endpoint)
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface)
+            ->build();
 
-    auto ip_val = TextViewBuilder::create()
-        ->text(active_prof_ptr ? active_prof_ptr->client_ip : "None")
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
+        auto ip_val = TextViewBuilder::create()
+            ->text(active_prof_ptr->client_ip)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+            ->build();
 
-    auto prof_spinner = SpinnerBuilder::create()
-        ->items(profile_names)
-        ->selectedIndex(selected_prof_idx)
-        ->fontSize(config->metrics.font_size)
-        ->padding(12, 6)
-        ->cornerRadius(get_inner_radius(config))
-        ->onItemSelected([item, ep_val, ip_val](int idx, const std::string& val) {
-            if (idx >= 0 && idx < static_cast<int>(item->vpn_cfg.profiles.size())) {
-                item->vpn_cfg.active_profile = val;
-                const auto& p = item->vpn_cfg.profiles[idx];
-                ep_val->set_text(p.endpoint);
-                ip_val->set_text(p.client_ip);
-                ep_val->request_redraw();
-                ip_val->request_redraw();
-            }
-        })
-        ->build();
-    LayoutParams psp_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
-    prof_card->add_view(prof_spinner, psp_lp);
-
-    // Endpoint details box
-    auto detail_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(3)
-        ->padding(10, 8)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.2f))
-        ->cornerRadius(get_inner_radius(config))
-        ->build();
-
-    auto ep_caption = TextViewBuilder::create()
-        ->text("Server Endpoint & Client Address")
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    detail_box->add_view(ep_caption);
-    detail_box->add_view(ep_val);
-    detail_box->add_view(ip_val);
-    prof_card->add_view(detail_box);
-
-    // Profile action buttons row
-    auto act_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(8)
-        ->gravity(Gravity::Right | Gravity::CenterVertical)
-        ->build();
-
-    auto conn_btn = ButtonBuilder::create()
-        ->text(item->vpn_cfg.connected ? "Disconnect" : "Connect Profile")
-        ->style(ButtonStyle::Standard)
-        ->primary(!item->vpn_cfg.connected)
-        ->textColor(item->vpn_cfg.connected ? config->colors.on_surface : config->colors.on_primary)
-        ->backgroundColor(item->vpn_cfg.connected ? config->colors.surface_variant.with_alpha(0.6f) : config->colors.primary)
-        ->padding(14, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onClick([this, item]() {
-            bool conn = !item->vpn_cfg.connected;
-            std::string prof = item->vpn_cfg.active_profile;
-            if (conn && prof.empty() && !item->vpn_cfg.profiles.empty()) {
-                prof = item->vpn_cfg.profiles[0].name;
-                item->vpn_cfg.active_profile = prof;
-            }
-            item->last_action_message = conn ? "Connecting to profile..." : "Disconnecting...";
-            rebuild_preview_column();
-            std::weak_ptr<bool> weak_alive = m_alive;
-            std::thread([this, weak_alive, item, conn, prof]() {
-                bool ok = conn ? VpnBackend::connect_profile(prof) : VpnBackend::disconnect();
-                if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(350, [this, weak_alive, item, ok, conn]() {
-                        auto a = weak_alive.lock();
-                        if (!a || !*a) return;
-                        VpnBackend::sync_item_state(item);
-                        item->last_action_message = ok
-                            ? (conn ? "Connected successfully" : "Disconnected successfully")
-                            : "Failed to update VPN connection";
-                        rebuild_preview_column();
-                        rebuild_current_column();
-                        notify_state_changed();
-                    });
+        auto prof_spinner = SpinnerBuilder::create()
+            ->items(profile_names)
+            ->selectedIndex(selected_prof_idx)
+            ->fontSize(config->metrics.font_size)
+            ->padding(12, 6)
+            ->cornerRadius(get_inner_radius(config))
+            ->onItemSelected([item, ep_val, ip_val](int idx, const std::string& val) {
+                if (idx >= 0 && idx < static_cast<int>(item->vpn_cfg.profiles.size())) {
+                    item->vpn_cfg.active_profile = val;
+                    const auto& p = item->vpn_cfg.profiles[idx];
+                    ep_val->set_text(p.endpoint);
+                    ip_val->set_text(p.client_ip);
+                    ep_val->request_redraw();
+                    ip_val->request_redraw();
                 }
-            }).detach();
-        })
-        ->build();
-    LayoutParams cb_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
-    act_row->add_view(conn_btn, cb_lp);
+            })
+            ->build();
+        LayoutParams psp_lp(static_cast<int>(LayoutDimension::MatchParent), 36);
+        prof_card->add_view(prof_spinner, psp_lp);
 
-    auto del_btn = ButtonBuilder::create()
-        ->text("Delete")
-        ->flat(true)
-        ->textColor(config->colors.on_surface_variant)
-        ->padding(10, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onClick([this, item]() {
-            std::string prof = item->vpn_cfg.active_profile;
-            if (prof.empty()) return;
-            bool ok = VpnBackend::delete_profile(prof);
-            VpnBackend::sync_item_state(item);
-            item->last_action_message = ok ? ("Deleted profile: " + prof) : ("Failed to delete profile: " + prof);
-            rebuild_preview_column();
-            rebuild_current_column();
-            notify_state_changed();
-        })
-        ->build();
-    LayoutParams db_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
-    act_row->add_view(del_btn, db_lp);
+        // Endpoint details box
+        auto detail_box = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->spacing(3)
+            ->padding(10, 8)
+            ->backgroundColor(config->colors.surface_variant.with_alpha(0.2f))
+            ->cornerRadius(get_inner_radius(config))
+            ->build();
 
-    prof_card->add_view(act_row);
-    add_preview_card(prof_card);
+        auto ep_caption = TextViewBuilder::create()
+            ->text("Server Endpoint & Client Address")
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+            ->build();
+        detail_box->add_view(ep_caption);
+        detail_box->add_view(ep_val);
+        detail_box->add_view(ip_val);
+        prof_card->add_view(detail_box);
 
-    // 3. Import / Account Link Card
+        // Profile action buttons row
+        auto act_row = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Horizontal)
+            ->spacing(8)
+            ->gravity(Gravity::Right | Gravity::CenterVertical)
+            ->build();
+
+        bool selected_is_connected = item->vpn_cfg.connected &&
+                                     active_prof_ptr->name == item->vpn_cfg.active_profile &&
+                                     active_prof_ptr->is_active;
+
+        auto conn_btn = ButtonBuilder::create()
+            ->text(selected_is_connected ? "Disconnect" : "Connect")
+            ->style(ButtonStyle::Standard)
+            ->primary(!selected_is_connected)
+            ->textColor(selected_is_connected ? config->colors.on_surface : config->colors.on_primary)
+            ->backgroundColor(selected_is_connected ? config->colors.surface_variant.with_alpha(0.6f) : config->colors.primary)
+            ->padding(14, 6)
+            ->cornerRadius(get_btn_radius(config))
+            ->onClick([this, item, selected_is_connected]() {
+                bool conn = !selected_is_connected;
+                std::string prof = item->vpn_cfg.active_profile;
+                if (conn && prof.empty() && !item->vpn_cfg.profiles.empty()) {
+                    prof = item->vpn_cfg.profiles[0].name;
+                    item->vpn_cfg.active_profile = prof;
+                }
+                item->last_action_message = conn ? ("Connecting to " + prof + "...") : "Disconnecting...";
+                rebuild_preview_column();
+                std::weak_ptr<bool> weak_alive = m_alive;
+                std::thread([this, weak_alive, item, conn, prof]() {
+                    bool ok = conn ? VpnBackend::connect_profile(prof) : VpnBackend::disconnect();
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post_delayed(350, [this, weak_alive, item, ok, conn]() {
+                            auto a = weak_alive.lock();
+                            if (!a || !*a) return;
+                            VpnBackend::sync_item_state(item);
+                            item->last_action_message = ok
+                                ? (conn ? "Connected successfully" : "Disconnected successfully")
+                                : "Failed to update VPN connection";
+                            rebuild_preview_column();
+                            rebuild_current_column();
+                            notify_state_changed();
+                        });
+                    }
+                }).detach();
+            })
+            ->build();
+        LayoutParams cb_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
+        act_row->add_view(conn_btn, cb_lp);
+
+        auto del_btn = ButtonBuilder::create()
+            ->text("Delete")
+            ->flat(true)
+            ->textColor(config->colors.on_surface_variant)
+            ->padding(10, 6)
+            ->cornerRadius(get_btn_radius(config))
+            ->onClick([this, item]() {
+                std::string prof = item->vpn_cfg.active_profile;
+                if (prof.empty()) return;
+                bool ok = VpnBackend::delete_profile(prof);
+                VpnBackend::sync_item_state(item);
+                item->last_action_message = ok ? ("Deleted profile: " + prof) : ("Failed to delete profile: " + prof);
+                rebuild_preview_column();
+                rebuild_current_column();
+                notify_state_changed();
+            })
+            ->build();
+        LayoutParams db_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
+        act_row->add_view(del_btn, db_lp);
+
+        prof_card->add_view(act_row);
+        add_preview_card(prof_card);
+    }
+
+    // 2. Import VPN Profile Card (.conf / .ovpn with Browse file picker)
     auto import_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
@@ -2755,7 +2758,9 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         ->build();
 
     auto import_title = TextViewBuilder::create()
-        ->text("Add WireGuard profile or link account")
+        ->text(item->vpn_cfg.profiles.empty()
+               ? "No VPN profiles configured — import a WireGuard (.conf) or OpenVPN (.ovpn) file"
+               : "Import VPN profile (.conf / .ovpn)")
         ->caption(true)
         ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
         ->build();
@@ -2763,7 +2768,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
 
     auto file_edit = EditTextBuilder::create()
         ->text("")
-        ->hint("Path to .conf file (e.g. ~/Downloads/mullvad-se.conf)")
+        ->hint("Path to .conf or .ovpn file")
         ->padding(12, 8)
         ->build();
     LayoutParams fe_lp;
@@ -2773,14 +2778,67 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
 
     auto import_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
+        ->spacing(8)
         ->gravity(Gravity::Right | Gravity::CenterVertical)
         ->build();
 
+    auto browse_btn = ButtonBuilder::create()
+        ->text("Browse...")
+        ->style(ButtonStyle::Outlined)
+        ->padding(12, 6)
+        ->cornerRadius(get_btn_radius(config))
+        ->onClick([this, item, file_edit]() {
+            std::weak_ptr<bool> weak_alive = m_alive;
+            uint64_t gen = m_preview_load_gen;
+            std::thread([this, weak_alive, gen, item, file_edit]() {
+                ProcessResult res;
+                if (exec_capture({"which", "zenity"}).ok()) {
+                    res = exec_capture({
+                        "zenity", "--file-selection", "--title=Select VPN Profile",
+                        "--file-filter=VPN Configs (*.conf *.ovpn) | *.conf *.ovpn",
+                        "--file-filter=All files | *"
+                    });
+                } else if (exec_capture({"which", "kdialog"}).ok()) {
+                    res = exec_capture({
+                        "kdialog", "--getopenfilename", ":",
+                        "VPN Configs (*.conf *.ovpn)"
+                    });
+                } else {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post_delayed(0, [this, weak_alive, gen, item]() {
+                            auto a = weak_alive.lock();
+                            if (!a || !*a || m_preview_load_gen != gen) return;
+                            item->last_action_message = "Install zenity or kdialog to browse files";
+                            rebuild_preview_column();
+                        });
+                    }
+                    return;
+                }
+                std::string picked = StringUtils::trim(res.stdout_str);
+                if (!picked.empty() && fs::exists(picked)) {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post_delayed(0, [this, weak_alive, gen, file_edit, picked]() {
+                            auto a = weak_alive.lock();
+                            if (!a || !*a || m_preview_load_gen != gen) return;
+                            if (file_edit) {
+                                file_edit->set_text(picked);
+                                file_edit->request_redraw();
+                            }
+                        });
+                    }
+                }
+            }).detach();
+        })
+        ->build();
+    LayoutParams br_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
+    import_row->add_view(browse_btn, br_lp);
+
     auto import_btn = ButtonBuilder::create()
-        ->text("Import Configuration")
+        ->text("Import")
         ->style(ButtonStyle::Standard)
-        ->textColor(config->colors.primary)
-        ->backgroundColor(config->colors.primary.with_alpha(0.12f))
+        ->primary(true)
+        ->textColor(config->colors.on_primary)
+        ->backgroundColor(config->colors.primary)
         ->padding(14, 6)
         ->cornerRadius(get_btn_radius(config))
         ->onClick([this, item, file_edit]() {
@@ -2792,7 +2850,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
                 }
             }
             if (path.empty()) {
-                item->last_action_message = "Please enter a valid file path";
+                item->last_action_message = "Please choose or enter a .conf / .ovpn file path";
                 rebuild_preview_column();
                 return;
             }
@@ -2801,7 +2859,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
             VpnBackend::sync_item_state(item);
             if (ok) {
                 item->vpn_cfg.active_profile = out_name;
-                item->last_action_message = "Imported WireGuard profile: " + out_name;
+                item->last_action_message = "Imported VPN profile: " + out_name;
             } else {
                 item->last_action_message = out_err.empty() ? "Import failed" : out_err;
             }
@@ -2813,59 +2871,6 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
     LayoutParams ib_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
     import_row->add_view(import_btn, ib_lp);
     import_card->add_view(import_row);
-
-    // Mullvad Account section
-    auto m_lbl = TextViewBuilder::create()
-        ->text("Mullvad Account Link")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    import_card->add_view(m_lbl);
-
-    std::string acc_status_str = item->vpn_cfg.account_status.empty() ? "Enter 16-digit account ID to link" : item->vpn_cfg.account_status;
-    auto m_sub = TextViewBuilder::create()
-        ->text(acc_status_str)
-        ->caption(true)
-        ->textColor(config->colors.primary)
-        ->build();
-    import_card->add_view(m_sub);
-
-    auto acc_edit = EditTextBuilder::create()
-        ->text(item->vpn_cfg.account_number)
-        ->hint("Enter 16-digit Mullvad Account ID")
-        ->padding(12, 8)
-        ->build();
-    LayoutParams ae_lp;
-    ae_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    ae_lp.height = 36;
-    import_card->add_view(acc_edit, ae_lp);
-
-    auto acc_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::Right | Gravity::CenterVertical)
-        ->build();
-
-    auto link_btn = ButtonBuilder::create()
-        ->text("Verify & Link Account")
-        ->style(ButtonStyle::Standard)
-        ->textColor(config->colors.on_surface)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.5f))
-        ->padding(14, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onClick([this, item, acc_edit]() {
-            std::string id = acc_edit ? acc_edit->get_text() : "";
-            std::string status;
-            bool ok = VpnBackend::check_mullvad_account(id, &status);
-            item->vpn_cfg.account_status = status;
-            item->last_action_message = (ok ? "Account verified: " : "Error: ") + status;
-            VpnBackend::sync_item_state(item);
-            rebuild_preview_column();
-            notify_state_changed();
-        })
-        ->build();
-    LayoutParams lb_lp(static_cast<int>(LayoutDimension::WrapContent), 32);
-    acc_row->add_view(link_btn, lb_lp);
-    import_card->add_view(acc_row);
 
     add_preview_card(import_card);
 
