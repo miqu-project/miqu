@@ -28,6 +28,9 @@ struct DesktopShortcut {
     uintmax_t size = 0;
     std::filesystem::file_time_type modified_time{};
     bool terminal = false;
+    bool is_symlink = false;
+    bool is_broken_symlink = false;
+    std::filesystem::path symlink_target;
     DesktopEntryType type = DesktopEntryType::Application;
 };
 

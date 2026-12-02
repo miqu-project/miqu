@@ -1520,6 +1520,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         ->source("weather-clear-night")
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
     dark_header->add_view(dark_icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
@@ -1594,6 +1595,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         ->source("preferences-desktop-theme")
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
     style_header->add_view(style_icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
@@ -1792,6 +1794,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         ->source("view-opacity-symbolic")
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
     trans_header->add_view(trans_icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
@@ -2220,6 +2223,7 @@ void MillerView::render_timeout_lock_preview(const std::shared_ptr<SettingItem>&
         ->source("help-about")
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
     LayoutParams deficon_lp;
     deficon_lp.width = 20;
@@ -3959,6 +3963,7 @@ void MillerView::render_login_screen_preview(const std::shared_ptr<SettingItem>&
         ->source("avatar-default")
         ->targetSize(scaled_avatar_size)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->alpha(0.9f)
         ->build();
     LayoutParams av_lp(scaled_avatar_size, scaled_avatar_size);

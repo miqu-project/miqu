@@ -100,7 +100,9 @@ public:
 
     // Sorting
     void set_sort(SortField field);
+    void set_sort(SortField field, bool ascending);
     void set_sort_direction(bool ascending);
+    std::shared_ptr<PopupMenu> build_sort_menu();
     SortField get_sort_field() const { return m_sort_field; }
     bool is_sort_ascending() const { return m_sort_ascending; }
 
@@ -119,7 +121,7 @@ public:
     bool can_open_with_selection() const;
     bool can_run_python_selection() const;
     bool can_set_wallpaper_selection() const;
-    bool can_add_to_desktop_selection() const;
+    bool can_send_to_selection() const;
 
     void create_new_folder();
     void show_new_menu_dropdown(const std::shared_ptr<View>& anchor);
@@ -127,7 +129,7 @@ public:
     void trigger_open_with(const std::shared_ptr<View>& anchor = nullptr);
     void trigger_run_python();
     void trigger_set_wallpaper();
-    void trigger_add_to_desktop();
+    void trigger_send_to(const std::shared_ptr<View>& anchor = nullptr);
     void trigger_cut();
     void trigger_copy();
     void trigger_copy_path();
@@ -212,8 +214,12 @@ private:
     void action_paste_into(const std::filesystem::path& target_dir);
     void action_trash_items(const std::vector<std::shared_ptr<FileItem>>& items);
     void action_delete_items(const std::vector<std::shared_ptr<FileItem>>& items);
-    void action_add_to_desktop(const std::shared_ptr<FileItem>& item);
+    void confirm_delete_items(const std::vector<std::shared_ptr<FileItem>>& items);
+    void action_add_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items);
+    void action_copy_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items);
+    void action_move_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items);
     void action_set_as_wallpaper(const std::shared_ptr<FileItem>& item);
+    std::shared_ptr<PopupMenu> build_send_to_menu(const std::vector<std::shared_ptr<FileItem>>& items);
 
     // State
     std::shared_ptr<Window> m_window;
@@ -273,6 +279,7 @@ private:
     // Popups & async guards
     std::shared_ptr<PopupMenu> m_context_menu;
     std::shared_ptr<PopupMenu> m_open_with_menu;
+    std::shared_ptr<PopupMenu> m_send_to_menu;
     std::shared_ptr<PopupWindow> m_info_popup;
     std::shared_ptr<PopupWindow> m_dialog_popup;
     FilesClipboard m_clipboard;

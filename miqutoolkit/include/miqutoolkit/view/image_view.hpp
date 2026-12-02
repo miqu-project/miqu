@@ -97,6 +97,28 @@ public:
     void set_alpha(float opacity) { m_opacity = opacity; request_redraw(); }
     float get_alpha() const { return m_opacity; }
 
+    void set_auto_tint(bool enabled) {
+        if (m_auto_tint != enabled) {
+            m_auto_tint = enabled;
+            m_checked_mono = false;
+            m_is_mono = false;
+            request_redraw();
+        }
+    }
+    bool is_auto_tint() const { return m_auto_tint; }
+
+    void set_tint_color(const Color& color) {
+        m_tint_color = color;
+        m_has_tint_color = true;
+        request_redraw();
+    }
+    void clear_tint_color() {
+        if (m_has_tint_color) {
+            m_has_tint_color = false;
+            request_redraw();
+        }
+    }
+
     void set_background_color(const Color& color) { m_bg_color = color; request_redraw(); }
     const Color& get_background_color() const { return m_bg_color; }
 
@@ -167,6 +189,11 @@ private:
     int m_cached_target_size = 0;
     float m_cached_dim_alpha = 0.0f;
     bool m_cached_full_res = false;
+    bool m_auto_tint = false;
+    bool m_has_tint_color = false;
+    Color m_tint_color = Color::transparent();
+    mutable bool m_checked_mono = false;
+    mutable bool m_is_mono = false;
 };
 
 class ImageViewBuilder : public ViewBuilder<ImageViewBuilder, ImageView> {
@@ -241,6 +268,16 @@ public:
 
     std::shared_ptr<ImageViewBuilder> alpha(float op) {
         m_view->set_alpha(op);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<ImageViewBuilder> autoTint(bool enabled = true) {
+        m_view->set_auto_tint(enabled);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<ImageViewBuilder> tintColor(const Color& color) {
+        m_view->set_tint_color(color);
         return shared_from_this();
     }
 };

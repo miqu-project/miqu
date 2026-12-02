@@ -52,7 +52,7 @@ std::shared_ptr<View> MillerView::create_sound_volume_card(
     auto icon = ImageViewBuilder::create()
         ->source(get_icon_str())
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams icon_lp;
     icon_lp.width = 24;
@@ -111,7 +111,7 @@ std::shared_ptr<View> MillerView::create_sound_volume_card(
     auto icon_dim = ImageViewBuilder::create()
         ->source(is_speaker ? "audio-volume-low" : "audio-input-microphone")
         ->targetSize(16)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(0.6f)
         ->build();
     LayoutParams idim_lp;
@@ -162,7 +162,7 @@ std::shared_ptr<View> MillerView::create_sound_volume_card(
     auto icon_bright = ImageViewBuilder::create()
         ->source(is_speaker ? "audio-volume-high" : "audio-input-microphone")
         ->targetSize(20)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams ibright_lp;
     ibright_lp.width = 20;
@@ -266,7 +266,7 @@ std::shared_ptr<View> MillerView::create_sound_mute_card(
     auto icon = ImageViewBuilder::create()
         ->source(mute_icon_str)
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams icon_lp;
     icon_lp.width = 24;
@@ -377,7 +377,7 @@ std::shared_ptr<View> MillerView::create_sound_devices_card(
         auto d_icon = ImageViewBuilder::create()
             ->source(dev_icon_str)
             ->targetSize(20)
-            ->fitMode(FitMode::Contain)
+            ->fitMode(FitMode::Contain)->autoTint(true)
             ->alpha(dev.is_default ? 1.0f : 0.7f)
             ->build();
         LayoutParams d_icon_lp;
@@ -497,7 +497,7 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
     auto icon = ImageViewBuilder::create()
         ->source("display-brightness")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams icon_lp;
     icon_lp.width = 24;
@@ -558,7 +558,7 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
     auto icon_dim = ImageViewBuilder::create()
         ->source("display-brightness")
         ->targetSize(16)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(0.6f)
         ->build();
     LayoutParams idim_lp;
@@ -598,7 +598,7 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
     auto icon_bright = ImageViewBuilder::create()
         ->source("display-brightness")
         ->targetSize(20)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams ibright_lp;
     ibright_lp.width = 20;
@@ -694,7 +694,7 @@ void MillerView::render_night_light_preview(const std::shared_ptr<SettingItem>& 
     auto nl_icon = ImageViewBuilder::create()
         ->source("preferences-desktop-display")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams nlicon_lp;
     nlicon_lp.width = 24;
@@ -844,15 +844,14 @@ static std::shared_ptr<View> create_battery_master_card(const std::shared_ptr<Se
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    std::string icon_glyph = BatteryBackend::get_battery_icon(*item->battery_cfg);
-    auto bat_icon = TextViewBuilder::create()
-        ->text(icon_glyph)
-        ->textSize(config->metrics.font_size + 4)
-        ->textColor(config->colors.primary)
+    std::string icon_name = BatteryBackend::get_battery_icon(*item->battery_cfg);
+    auto bat_icon = ImageViewBuilder::create()
+        ->source(icon_name)
+        ->targetSize(24)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
-    LayoutParams bicon_lp;
-    bicon_lp.width = 30;
-    bicon_lp.gravity = Gravity::CenterVertical;
+    LayoutParams bicon_lp(24, 24, Gravity::CenterVertical);
     hero_card->add_view(bat_icon, bicon_lp);
 
     auto lbl_box = LinearLayoutBuilder::create()

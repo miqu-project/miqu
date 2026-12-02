@@ -129,10 +129,10 @@ public:
         : m_is_active(std::move(is_active)), m_image("view-preview") {
         m_image.set_target_size(20);
         m_image.set_fit_mode(FitMode::Contain);
+        m_image.set_auto_tint(true);
     }
 
     void invalidate_cache() {
-        m_checked_mono = false;
         m_image.invalidate_surface_cache();
         request_redraw();
     }
@@ -144,11 +144,12 @@ public:
         bool active = m_is_active ? m_is_active() : true;
         Color tint = active ? config->colors.primary
                             : config->colors.on_surface_variant.with_alpha(0.65f);
+        m_image.set_tint_color(tint);
+        m_image.set_alpha(active ? 1.0f : 0.48f);
         int sz = 20;
         int ix = bounds.x + (bounds.width - sz) / 2;
         int iy = bounds.y + (bounds.height - sz) / 2;
-        draw_themed_icon(cr, m_image, Rect(ix, iy, sz, sz), "view-preview",
-                         m_checked_mono, m_is_mono, tint, active ? 1.0f : 0.48f);
+        m_image.draw(cr, Rect(ix, iy, sz, sz));
     }
 
     Size measure_size() const override { return Size(28, 28); }
@@ -157,41 +158,6 @@ public:
 private:
     std::function<bool()> m_is_active;
     ImageView m_image;
-    bool m_checked_mono = false;
-    bool m_is_mono = false;
-};
-
-class PowerIconView : public View {
-public:
-    PowerIconView() : m_image("system-shutdown") {
-        m_image.set_target_size(18);
-        m_image.set_fit_mode(FitMode::Contain);
-    }
-
-    void invalidate_cache() {
-        m_checked_mono = false;
-        m_image.invalidate_surface_cache();
-        request_redraw();
-    }
-
-    void draw(cairo_t* cr, const Rect& bounds) override {
-        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
-        auto config = Config::get();
-        if (!config) return;
-        int sz = 18;
-        int ix = bounds.x + (bounds.width - sz) / 2;
-        int iy = bounds.y + (bounds.height - sz) / 2;
-        draw_themed_icon(cr, m_image, Rect(ix, iy, sz, sz), "system-shutdown",
-                         m_checked_mono, m_is_mono, config->colors.on_surface.with_alpha(0.90f), 1.0f);
-    }
-
-    Size measure_size() const override { return Size(28, 28); }
-    Size measure_size(int) const override { return Size(28, 28); }
-
-private:
-    ImageView m_image;
-    bool m_checked_mono = false;
-    bool m_is_mono = false;
 };
 
 enum class CommandIconKind {
@@ -215,7 +181,7 @@ enum class CommandIconKind {
     OpenWith,
     RunPython,
     SetWallpaper,
-    AddToDesktop,
+    SendTo,
     DeletePermanently,
     More,
     ChevronDown
@@ -243,7 +209,7 @@ static const char* command_icon_name(CommandIconKind kind) {
         case CommandIconKind::OpenWith:          return "system-run";
         case CommandIconKind::RunPython:         return "media-playback-start";
         case CommandIconKind::SetWallpaper:      return "preferences-desktop-wallpaper";
-        case CommandIconKind::AddToDesktop:      return "emblem-symbolic-link";
+        case CommandIconKind::SendTo:            return "document-send";
         case CommandIconKind::DeletePermanently: return "edit-delete";
         case CommandIconKind::More:              return "view-more-symbolic";
         case CommandIconKind::ChevronDown:       return "pan-down-symbolic";
@@ -259,7 +225,7 @@ public:
         m_image.set_image_resource(m_icon_name);
         m_image.set_target_size(sz);
         m_image.set_fit_mode(FitMode::Contain);
-        m_is_symbolic = (m_icon_name.find("symbolic") != std::string::npos);
+        m_image.set_auto_tint(true);
     }
 
     void set_enabled(bool enabled) {
@@ -276,7 +242,6 @@ public:
     }
 
     void invalidate_cache() {
-        m_checked_mono = false;
         m_image.invalidate_surface_cache();
         request_redraw();
     }
@@ -292,12 +257,13 @@ public:
         } else if (m_active || m_accent) {
             tint = config->colors.primary;
         }
+        m_image.set_tint_color(tint);
+        m_image.set_alpha(m_enabled ? 1.0f : 0.32f);
 
         int sz = icon_size();
         int ix = bounds.x + (bounds.width - sz) / 2;
         int iy = bounds.y + (bounds.height - sz) / 2;
-        draw_themed_icon(cr, m_image, Rect(ix, iy, sz, sz), m_icon_name,
-                         m_checked_mono, m_is_mono, tint, m_enabled ? 1.0f : 0.32f);
+        m_image.draw(cr, Rect(ix, iy, sz, sz));
     }
 
     Size measure_size() const override {
@@ -316,9 +282,6 @@ private:
     bool m_enabled = true;
     bool m_active = false;
     std::string m_icon_name;
-    bool m_is_symbolic = false;
-    bool m_checked_mono = false;
-    bool m_is_mono = false;
     ImageView m_image;
 };
 
@@ -488,6 +451,7 @@ void FilesApp::setup_ui() {
         ->source("system-file-manager")
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     m_app_logo_box = CardViewBuilder::create()
@@ -507,27 +471,25 @@ void FilesApp::setup_ui() {
     m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
 
     // Power / Close Button (in top bar)
-    m_close_icon = std::make_shared<PowerIconView>();
-    m_close_btn = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
+    m_close_btn = ImageButtonBuilder::create()
+        ->icon("system-shutdown")
+        ->iconSize(18)
+        ->circle(false)
         ->cornerRadius(get_btn_radius(config))
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Files")
         ->tooltipShortcut("Ctrl+Q")
-        ->addView(m_close_icon)
+        ->onClick([this]() {
+            if (auto* eng = AppEngine::instance()) {
+                eng->quit(0);
+            } else if (m_window) {
+                m_window->request_close();
+            }
+        })
         ->build();
-    m_close_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_close_btn->set_focusable(false);
-    m_close_btn->set_on_click_listener([this]() {
-        if (auto* eng = AppEngine::instance()) {
-            eng->quit(0);
-        } else if (m_window) {
-            m_window->request_close();
-        }
-    });
-    m_close_btn->set_layout_params(LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-    m_top_bar->add_view(m_close_btn);
+    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -778,8 +740,8 @@ void FilesApp::setup_ui() {
     make_cmd_icon_btn(m_wallpaper_btn, m_wallpaper_icon, CommandIconKind::SetWallpaper, "Set as Wallpaper", "", [this]() {
         if (m_explorer_view) m_explorer_view->trigger_set_wallpaper();
     });
-    make_cmd_icon_btn(m_desktop_shortcut_btn, m_desktop_shortcut_icon, CommandIconKind::AddToDesktop, "Add to Desktop (Shortcut)", "", [this]() {
-        if (m_explorer_view) m_explorer_view->trigger_add_to_desktop();
+    make_cmd_icon_btn(m_send_to_btn, m_send_to_icon, CommandIconKind::SendTo, "Send To...", "", [this]() {
+        if (m_explorer_view) m_explorer_view->trigger_send_to(m_send_to_btn);
     });
 
     make_cmd_sep(m_item_sep);
@@ -868,7 +830,7 @@ void FilesApp::setup_ui() {
         {m_open_with_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_open_with_selection(); }},
         {m_run_python_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_run_python_selection(); }},
         {m_wallpaper_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_set_wallpaper_selection(); }},
-        {m_desktop_shortcut_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_add_to_desktop_selection(); }},
+        {m_send_to_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_send_to_selection(); }},
         {m_item_sep, true, {}},
         {m_refresh_btn, false, {}},
         {m_select_all_btn, false, {}},
@@ -1023,36 +985,10 @@ void FilesApp::toggle_preview_pane() {
 void FilesApp::show_sort_menu(const std::shared_ptr<View>& anchor) {
     auto target_anchor = anchor ? anchor : std::static_pointer_cast<View>(m_sort_btn);
     if (!m_explorer_view || !target_anchor) return;
-    SortField cur = m_explorer_view->get_sort_field();
-    bool asc = m_explorer_view->is_sort_ascending();
-
-    auto builder = ActionMenuBuilder::create()
-        ->minWidth(190)
-        ->maxVisibleItems(10)
-        ->itemHeight(34)
-        ->section("Sort by")
-        ->radio("Name", 1, cur == SortField::Name, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort(SortField::Name);
-        })
-        ->radio("Kind", 1, cur == SortField::Type, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort(SortField::Type);
-        })
-        ->radio("Size", 1, cur == SortField::Size, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort(SortField::Size);
-        })
-        ->radio("Modified", 1, cur == SortField::Modified, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort(SortField::Modified);
-        })
-        ->separator()
-        ->radio("Ascending", 2, asc, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort_direction(true);
-        })
-        ->radio("Descending", 2, !asc, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_sort_direction(false);
-        });
-
-    m_ribbon_menu = builder->build();
-    m_ribbon_menu->show_as_dropdown(target_anchor, PopupGravity::BottomStart, 0, 4);
+    m_ribbon_menu = m_explorer_view->build_sort_menu();
+    if (m_ribbon_menu) {
+        m_ribbon_menu->show_as_dropdown(target_anchor, PopupGravity::BottomStart, 0, 4);
+    }
 }
 
 void FilesApp::show_view_menu(const std::shared_ptr<View>& anchor) {
@@ -1166,9 +1102,9 @@ void FilesApp::show_more_menu() {
     bool ov_open_with = is_overflowed(m_open_with_btn) && m_explorer_view->can_open_with_selection();
     bool ov_python = is_overflowed(m_run_python_btn) && m_explorer_view->can_run_python_selection();
     bool ov_wallpaper = is_overflowed(m_wallpaper_btn) && m_explorer_view->can_set_wallpaper_selection();
-    bool ov_desktop = is_overflowed(m_desktop_shortcut_btn) && m_explorer_view->can_add_to_desktop_selection();
+    bool ov_send_to = is_overflowed(m_send_to_btn) && m_explorer_view->can_send_to_selection();
 
-    if (ov_open || ov_open_with || ov_python || ov_wallpaper || ov_desktop) {
+    if (ov_open || ov_open_with || ov_python || ov_wallpaper || ov_send_to) {
         add_sep_if_needed();
         if (ov_open) {
             add_action("Open", "document-open", "Enter", true, [this]() {
@@ -1190,9 +1126,9 @@ void FilesApp::show_more_menu() {
                 if (m_explorer_view) m_explorer_view->trigger_set_wallpaper();
             });
         }
-        if (ov_desktop) {
-            add_action("Add to Desktop (Shortcut)", "emblem-symbolic-link", "", true, [this]() {
-                if (m_explorer_view) m_explorer_view->trigger_add_to_desktop();
+        if (ov_send_to) {
+            add_action("Send To...", "document-send", "", true, [this]() {
+                if (m_explorer_view) m_explorer_view->trigger_send_to(m_more_btn);
             });
         }
     }
@@ -1261,12 +1197,11 @@ void FilesApp::sync_theme() {
                              m_view_mode_icon, m_view_mode_chev, m_refresh_icon,
                              m_select_all_icon, m_terminal_icon, m_copy_path_icon,
                              m_properties_icon, m_open_icon, m_open_with_icon,
-                             m_run_python_icon, m_wallpaper_icon, m_desktop_shortcut_icon,
+                             m_run_python_icon, m_wallpaper_icon, m_send_to_icon,
                              m_delete_perm_icon, m_more_icon}) {
         if (icon) icon->invalidate_cache();
     }
     if (m_preview_icon) m_preview_icon->invalidate_cache();
-    if (m_close_icon) m_close_icon->invalidate_cache();
 
     int rad = get_btn_radius(config);
     if (m_app_logo_box) {
@@ -1286,13 +1221,15 @@ void FilesApp::sync_theme() {
                             m_sort_btn, m_view_mode_btn,
                             m_refresh_btn, m_select_all_btn, m_terminal_btn, m_copy_path_btn, m_properties_btn,
                             m_open_btn, m_open_with_btn, m_run_python_btn, m_wallpaper_btn,
-                            m_desktop_shortcut_btn, m_delete_perm_btn,
+                            m_send_to_btn, m_delete_perm_btn,
                             m_more_btn, m_preview_btn}) {
         if (btn) btn->set_corner_radius(rad);
     }
     if (m_close_btn) {
-        m_close_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
         m_close_btn->set_corner_radius(rad);
+        m_close_btn->request_redraw();
     }
     if (m_explorer_view) m_explorer_view->sync_theme();
     update_header();

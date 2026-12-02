@@ -137,6 +137,7 @@ void NotificationCenterWindow::refresh_history(const std::vector<Notification>& 
 
             auto empty_icon = std::make_shared<miqu::ImageView>("dialog-information");
             empty_icon->set_target_size(44);
+            empty_icon->set_auto_tint(true);
             empty_box->add_view(empty_icon, miqu::LayoutParams(44, 44));
 
             auto empty_title = std::make_shared<miqu::TextView>("No Notifications");
@@ -177,6 +178,7 @@ void NotificationCenterWindow::refresh_history(const std::vector<Notification>& 
                     ? group_items.front().app_icon : "dialog-information";
                 auto icon_view = std::make_shared<miqu::ImageView>(app_icon);
                 icon_view->set_target_size(16);
+                icon_view->set_auto_tint(true);
                 group_header->add_view(icon_view, miqu::LayoutParams(16, 16));
 
                 auto group_title = std::make_shared<miqu::TextView>(app_name);
@@ -243,6 +245,7 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
         std::string icon_src = !notif.app_icon.empty() ? notif.app_icon : "dialog-information";
         auto icon_view = std::make_shared<miqu::ImageView>(icon_src);
         icon_view->set_target_size(18);
+        icon_view->set_auto_tint(true);
         header->add_view(icon_view, miqu::LayoutParams(18, 18));
 
         std::string title_str = !notif.app_name.empty() ? notif.app_name : "Notification";

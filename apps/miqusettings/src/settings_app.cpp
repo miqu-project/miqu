@@ -2,46 +2,8 @@
 #include "preview_common.hpp"
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <iostream>
-#include <cmath>
 
 namespace miqu {
-
-namespace {
-
-class PowerIconView : public View {
-public:
-    void draw(cairo_t* cr, const Rect& bounds) override {
-        if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
-        auto config = Config::get();
-        if (!config) return;
-
-        Color col = config->colors.on_surface_variant;
-        double cx = bounds.x + bounds.width / 2.0;
-        double cy = bounds.y + bounds.height / 2.0 + 0.5;
-        double radius = 5.5;
-
-        cairo_save(cr);
-        cairo_set_source_rgba(cr, col.r, col.g, col.b, col.a);
-        cairo_set_line_width(cr, 1.4);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-
-        // Circle arc leaving the top ~70 degrees open
-        cairo_arc(cr, cx, cy, radius, -M_PI / 2.0 + 0.65, 3 * M_PI / 2.0 - 0.65);
-        cairo_stroke(cr);
-
-        // Vertical line through the top
-        cairo_move_to(cr, cx, cy - radius - 1.5);
-        cairo_line_to(cr, cx, cy - 0.5);
-        cairo_stroke(cr);
-
-        cairo_restore(cr);
-    }
-
-    Size measure_size() const override { return Size(28, 28); }
-    Size measure_size(int) const override { return Size(28, 28); }
-};
-
-} // anonymous namespace
 
 SettingsApp::SettingsApp(std::shared_ptr<AppEngine> engine)
     : m_engine(std::move(engine)) {}
@@ -220,8 +182,9 @@ void SettingsApp::setup_ui() {
     // Corner App Logo Box
     m_app_icon = ImageViewBuilder::create()
         ->source("preferences-system")
-        ->targetSize(18)
+        ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     m_app_logo_box = CardViewBuilder::create()
@@ -232,7 +195,7 @@ void SettingsApp::setup_ui() {
         ->tooltip("Settings")
         ->addView(m_app_icon)
         ->build();
-    m_app_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
+    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
     m_app_logo_box->set_focusable(false);
     m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
@@ -269,38 +232,37 @@ void SettingsApp::setup_ui() {
         )
         ->build();
     m_search_view->set_focused(false);
-    m_search_view->set_layout_params(LayoutParams(200, kToolbarItemH, Gravity::CenterVertical));
+    m_search_view->set_layout_params(LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
     m_top_bar->add_view(m_search_view);
 
     // Power / Close Button
-    auto close_icon = std::make_shared<PowerIconView>();
-    m_close_btn = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
+    m_close_btn = ImageButtonBuilder::create()
+        ->icon("system-shutdown")
+        ->iconSize(18)
+        ->circle(false)
         ->cornerRadius(get_btn_radius(config))
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Settings")
         ->tooltipShortcut("Ctrl+Q")
-        ->addView(close_icon)
+        ->onClick([this]() {
+            if (auto* eng = AppEngine::instance()) {
+                eng->quit(0);
+            } else if (m_window) {
+                m_window->request_close();
+            }
+        })
         ->build();
-    close_icon->set_layout_params(LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity::Center));
     m_close_btn->set_focusable(false);
-    m_close_btn->set_on_click_listener([this]() {
-        if (auto* eng = AppEngine::instance()) {
-            eng->quit(0);
-        } else if (m_window) {
-            m_window->request_close();
-        }
-    });
     m_top_bar->add_view(m_close_btn, LayoutParams(28, kToolbarItemH, Gravity::CenterVertical));
 
     // Divider separating top bar from MillerView
-    auto top_div = DividerViewBuilder::create()
+    m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->thickness(1)
         ->color(config->colors.outline.with_alpha(0.25f))
         ->build();
-    m_root_layout->add_view(top_div, LayoutParams(MATCH_PARENT, 1));
+    m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
 
     // 2. Main Content: MillerView
     m_miller_view = std::make_shared<MillerView>();
@@ -338,8 +300,13 @@ void SettingsApp::sync_theme() {
         m_search_view->set_stroke(0, Color::transparent());
     }
     if (m_close_btn) {
-        m_close_btn->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
         m_close_btn->set_corner_radius(get_btn_radius(config));
+        m_close_btn->request_redraw();
+    }
+    if (m_top_divider) {
+        m_top_divider->set_color(config->colors.outline.with_alpha(0.25f));
     }
 
     if (m_miller_view) {

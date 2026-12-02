@@ -130,7 +130,7 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
     auto app_icon = ImageViewBuilder::create()
         ->source(item->icon.empty() ? "application-x-executable" : item->icon)
         ->targetSize(32)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams aicon_lp;
     aicon_lp.width = 32;
@@ -347,7 +347,7 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
     auto net_icon = ImageViewBuilder::create()
         ->source("security-high")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams nico_lp;
     nico_lp.width = 24;
@@ -603,7 +603,7 @@ static std::shared_ptr<View> create_role_header_card(const std::shared_ptr<Setti
     auto role_icon = ImageViewBuilder::create()
         ->source(item->icon.empty() ? "preferences-desktop-default-applications" : item->icon)
         ->targetSize(30)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams ricon_lp;
     ricon_lp.width = 30;
@@ -676,7 +676,7 @@ static std::shared_ptr<View> create_candidate_row_card(const DefaultAppCandidate
     auto c_icon = ImageViewBuilder::create()
         ->source(cand.icon.empty() ? "application-x-executable" : cand.icon)
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams cicon_lp;
     cicon_lp.width = 24;

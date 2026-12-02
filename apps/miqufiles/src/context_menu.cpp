@@ -268,6 +268,57 @@ void ExplorerView::reload_current_directory(const std::string& select_path) {
     start_directory_load(m_current_dir, target_path);
 }
 
+std::shared_ptr<PopupMenu> ExplorerView::build_send_to_menu(const std::vector<std::shared_ptr<FileItem>>& target_items) {
+    auto confirm_desktop_transfer = [this, target_items](
+            const std::string& verb,
+            bool is_move,
+            std::function<void()> on_proceed) {
+        if (target_items.empty()) return;
+        std::string title;
+        std::string msg;
+        if (target_items.size() == 1) {
+            const auto& it = target_items.front();
+            std::string name = it ? it->title : "item";
+            bool is_dir = it && it->is_dir;
+            title = verb + " \"" + name + "\" to Desktop?";
+            if (is_move) {
+                msg = is_dir
+                    ? "This moves the actual folder and its contents from its current location onto Desktop."
+                    : "This moves the file from its current location onto Desktop.";
+            } else {
+                msg = is_dir
+                    ? "This duplicates the entire folder on Desktop (consider \"Desktop (Create Shortcut)\" instead)."
+                    : "This creates a duplicate copy of the file on Desktop (the original stays here).";
+            }
+        } else {
+            std::string count_str = std::to_string(target_items.size()) + " items";
+            title = verb + " " + count_str + " to Desktop?";
+            msg = is_move
+                ? ("This moves " + count_str + " from their current location onto Desktop.")
+                : ("This duplicates " + count_str + " onto Desktop (consider \"Desktop (Create Shortcut)\" instead).");
+        }
+        show_confirm_dialog(title, msg, verb + " to Desktop", false, std::move(on_proceed));
+    };
+
+    auto sb = ActionMenuBuilder::create()
+        ->minWidth(220)
+        ->itemHeight(34)
+        ->item("Desktop (Create Shortcut)", "emblem-symbolic-link", [this, target_items]() {
+            action_add_to_desktop(target_items);
+        })
+        ->item("Desktop (Copy)", "user-desktop", [this, target_items, confirm_desktop_transfer]() {
+            confirm_desktop_transfer("Copy", false, [this, target_items]() {
+                action_copy_to_desktop(target_items);
+            });
+        })
+        ->item("Desktop (Move)", "edit-cut", [this, target_items, confirm_desktop_transfer]() {
+            confirm_desktop_transfer("Move", true, [this, target_items]() {
+                action_move_to_desktop(target_items);
+            });
+        });
+    return sb->build();
+}
+
 void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item, int lx, int ly) {
     if (!item || !m_window) return;
 
@@ -297,23 +348,18 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
                 }
                 copy_text_to_clipboard(joined);
             })
-            ->separator();
+            ->separator()
+            ->submenu("Send To", "document-send", [this, selected]() -> std::shared_ptr<PopupMenu> {
+                return build_send_to_menu(selected);
+            });
 
         auto menu = builder->build();
-        MenuItem send_to("Send To", "document-send", nullptr);
-        send_to.set_enabled(false);
-        menu->add_item(send_to);
         menu->add_separator();
         menu->add_item("Move to Trash (" + count_str + ")", "user-trash", [this, selected]() {
             action_trash_items(selected);
         });
         menu->add_destructive_item("Delete Permanently (" + count_str + ")", "edit-delete", [this, selected]() {
-            show_confirm_dialog(
-                "Delete Permanently?",
-                "Permanently delete " + std::to_string(selected.size()) + " selected items? This cannot be undone.",
-                "Delete", true, [this, selected]() {
-                    action_delete_items(selected);
-                });
+            confirm_delete_items(selected);
         });
 
         m_context_menu = menu;
@@ -340,6 +386,18 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
         builder->submenu("Open With", "system-run", [path = item->path]() -> std::shared_ptr<PopupMenu> {
             if (path.empty()) return nullptr;
             return FileOpener::build_open_with_menu(path);
+        });
+    }
+
+    if (item->is_symlink && !item->symlink_target.empty()) {
+        builder->item("Open Target Location", "folder-open", [this, item]() {
+            fs::path target(item->symlink_target);
+            fs::path resolved = target.is_absolute() ? target : (item->path.parent_path() / target);
+            fs::path parent = resolved.parent_path();
+            std::error_code ec;
+            if (!parent.empty() && fs::exists(parent, ec) && fs::is_directory(parent, ec)) {
+                navigate_to_dir(parent, true);
+            }
         });
     }
 
@@ -395,27 +453,18 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
             fs::path target_dir = item->is_dir ? item->path : item->path.parent_path();
             open_terminal_in(target_dir);
         })
-        ->item("Add to Desktop (Shortcut)", "emblem-symbolic-link", [this, item]() {
-            action_add_to_desktop(item);
+        ->submenu("Send To", "document-send", [this, single_vec]() -> std::shared_ptr<PopupMenu> {
+            return build_send_to_menu(single_vec);
         });
 
     auto menu = builder->build();
-
-    MenuItem send_to("Send To", "document-send", nullptr);
-    send_to.set_enabled(false);
-    menu->add_item(send_to);
 
     menu->add_separator();
     menu->add_item("Move to Trash", "user-trash", [this, single_vec]() {
         action_trash_items(single_vec);
     });
-    menu->add_destructive_item("Delete Permanently", "edit-delete", [this, item, single_vec]() {
-        show_confirm_dialog(
-            "Delete Permanently?",
-            "Permanently delete \"" + item->title + "\"? This cannot be undone.",
-            "Delete", true, [this, single_vec]() {
-                action_delete_items(single_vec);
-            });
+    menu->add_destructive_item("Delete Permanently", "edit-delete", [this, single_vec]() {
+        confirm_delete_items(single_vec);
     });
     menu->add_separator();
     menu->add_item("Properties", "dialog-information", [this, item, lx, ly]() {
@@ -424,6 +473,43 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
 
     m_context_menu = menu;
     m_context_menu->show_at_location(m_window.get(), lx, ly);
+}
+
+std::shared_ptr<PopupMenu> ExplorerView::build_sort_menu() {
+    SortField cur = get_sort_field();
+    bool asc = is_sort_ascending();
+
+    auto builder = ActionMenuBuilder::create()
+        ->minWidth(210)
+        ->maxVisibleItems(10)
+        ->itemHeight(34);
+
+    auto add_sort_field = [&](const std::string& label, SortField field,
+                              const std::string& opt1, bool opt1_asc,
+                              const std::string& opt2, bool opt2_asc) {
+        std::string item_label = label;
+        if (cur == field) {
+            item_label += " (" + (asc == opt1_asc ? opt1 : opt2) + ")";
+        }
+        builder->submenu(item_label, "", [this, cur, asc, field, opt1, opt1_asc, opt2, opt2_asc]() -> std::shared_ptr<PopupMenu> {
+            return ActionMenuBuilder::create()
+                ->minWidth(170)
+                ->itemHeight(34)
+                ->radio(opt1, 1, cur == field && asc == opt1_asc, [this, field, opt1_asc](bool) {
+                    set_sort(field, opt1_asc);
+                })
+                ->radio(opt2, 1, cur == field && asc == opt2_asc, [this, field, opt2_asc](bool) {
+                    set_sort(field, opt2_asc);
+                })
+                ->build();
+        });
+    };
+
+    add_sort_field("Name", SortField::Name, "A → Z", true, "Z → A", false);
+    add_sort_field("Kind", SortField::Type, "A → Z", true, "Z → A", false);
+    add_sort_field("Size", SortField::Size, "Large → Small", false, "Small → Large", true);
+    add_sort_field("Modified", SortField::Modified, "Latest → Oldest", false, "Oldest → Latest", true);
+    return builder->build();
 }
 
 void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) {
@@ -468,20 +554,7 @@ void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) 
 
     builder->separator()
         ->submenu("Sort by", "view-sort-ascending", [this]() -> std::shared_ptr<PopupMenu> {
-            SortField cur = get_sort_field();
-            bool asc = is_sort_ascending();
-            return ActionMenuBuilder::create()
-                ->minWidth(190)
-                ->maxVisibleItems(10)
-                ->itemHeight(34)
-                ->radio("Name", 1, cur == SortField::Name, [this](bool) { set_sort(SortField::Name); })
-                ->radio("Kind", 1, cur == SortField::Type, [this](bool) { set_sort(SortField::Type); })
-                ->radio("Size", 1, cur == SortField::Size, [this](bool) { set_sort(SortField::Size); })
-                ->radio("Modified", 1, cur == SortField::Modified, [this](bool) { set_sort(SortField::Modified); })
-                ->separator()
-                ->radio("Ascending", 2, asc, [this](bool) { set_sort_direction(true); })
-                ->radio("Descending", 2, !asc, [this](bool) { set_sort_direction(false); })
-                ->build();
+            return build_sort_menu();
         })
         ->submenu("View", "view-list-icons", [this]() -> std::shared_ptr<PopupMenu> {
             ExplorerViewMode mode = get_view_mode();
@@ -876,8 +949,18 @@ void ExplorerView::action_delete_items(const std::vector<std::shared_ptr<FileIte
     reload_current_directory();
 }
 
-void ExplorerView::action_add_to_desktop(const std::shared_ptr<FileItem>& item) {
-    if (!item || item->path.empty()) return;
+static void notify_desktop_action(const std::string& title, const std::string& icon,
+                                size_t count, const std::string& single_name,
+                                const std::string& single_verb, const std::string& multi_verb) {
+    if (count == 0) return;
+    std::string body = (count == 1)
+        ? (single_verb + " \"" + single_name + "\"")
+        : (std::to_string(count) + " " + multi_verb);
+    FileOpener::spawn_detached({"notify-send", "-a", "Files", "-i", icon, title, body});
+}
+
+void ExplorerView::action_add_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items) {
+    if (items.empty()) return;
     fs::path desktop = get_desktop_dir();
     if (desktop.empty()) return;
 
@@ -885,8 +968,112 @@ void ExplorerView::action_add_to_desktop(const std::shared_ptr<FileItem>& item) 
     fs::create_directories(desktop, ec);
     if (ec) return;
 
-    fs::path link_path = make_unique_path(desktop, item->path.filename().string(), "shortcut");
-    fs::create_symlink(item->path, link_path, ec);
+    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
+    size_t created_count = 0;
+    std::string last_name;
+    for (const auto& item : items) {
+        if (!item || item->path.empty()) continue;
+        std::error_code item_ec;
+        fs::path item_canon = fs::weakly_canonical(item->path, item_ec);
+        fs::path parent_canon = fs::weakly_canonical(item->path.parent_path(), item_ec);
+        if (!desktop_canon.empty() && (item_canon == desktop_canon || parent_canon == desktop_canon)) {
+            continue;
+        }
+        fs::path link_path = make_unique_path(desktop, item->path.filename().string(), "shortcut");
+        fs::create_symlink(item->path, link_path, item_ec);
+        if (!item_ec) {
+            ++created_count;
+            last_name = item->path.filename().string();
+        }
+    }
+
+    if (created_count > 0) {
+        notify_desktop_action("Shortcut Created on Desktop", "emblem-symbolic-link",
+                              created_count, last_name, "Created shortcut for", "shortcuts created on Desktop");
+        if (!m_current_dir.empty() && fs::weakly_canonical(m_current_dir, ec) == desktop_canon) {
+            reload_current_directory();
+        }
+    }
+}
+
+void ExplorerView::action_copy_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items) {
+    if (items.empty()) return;
+    fs::path desktop = get_desktop_dir();
+    if (desktop.empty()) return;
+
+    std::error_code ec;
+    fs::create_directories(desktop, ec);
+    if (ec) return;
+
+    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
+    size_t copied_count = 0;
+    std::string last_name;
+    for (const auto& item : items) {
+        if (!item || item->path.empty()) continue;
+        std::error_code item_ec;
+        if (!fs::exists(item->path, item_ec) && !fs::is_symlink(item->path, item_ec)) continue;
+        if (item->is_dir && is_subpath_of(desktop, item->path)) continue;
+
+        fs::path dst = make_unique_path(desktop, item->path.filename().string(), "copy");
+        fs::copy(item->path, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, item_ec);
+        if (!item_ec) {
+            ++copied_count;
+            last_name = item->path.filename().string();
+        }
+    }
+
+    if (copied_count > 0) {
+        notify_desktop_action("Copied to Desktop", "user-desktop",
+                              copied_count, last_name, "Copied", "items copied to Desktop");
+        if (!m_current_dir.empty() && fs::weakly_canonical(m_current_dir, ec) == desktop_canon) {
+            reload_current_directory();
+        }
+    }
+}
+
+void ExplorerView::action_move_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items) {
+    if (items.empty()) return;
+    fs::path desktop = get_desktop_dir();
+    if (desktop.empty()) return;
+
+    std::error_code ec;
+    fs::create_directories(desktop, ec);
+    if (ec) return;
+
+    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
+    size_t moved_count = 0;
+    std::string last_name;
+    for (const auto& item : items) {
+        if (!item || item->path.empty()) continue;
+        std::error_code item_ec;
+        if (!fs::exists(item->path, item_ec) && !fs::is_symlink(item->path, item_ec)) continue;
+        fs::path item_canon = fs::weakly_canonical(item->path, item_ec);
+        fs::path parent_canon = fs::weakly_canonical(item->path.parent_path(), item_ec);
+        if (!desktop_canon.empty() && (item_canon == desktop_canon || parent_canon == desktop_canon)) {
+            continue;
+        }
+        if (item->is_dir && is_subpath_of(desktop, item->path)) continue;
+
+        fs::path dst = make_unique_path(desktop, item->path.filename().string());
+        fs::rename(item->path, dst, item_ec);
+        if (item_ec) {
+            item_ec.clear();
+            fs::copy(item->path, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, item_ec);
+            if (!item_ec) {
+                fs::remove_all(item->path, item_ec);
+            }
+        }
+        if (!item_ec) {
+            ++moved_count;
+            last_name = item->path.filename().string();
+        }
+    }
+
+    if (moved_count > 0) {
+        notify_desktop_action("Moved to Desktop", "edit-cut",
+                              moved_count, last_name, "Moved", "items moved to Desktop");
+        reload_current_directory();
+    }
 }
 
 void ExplorerView::action_set_as_wallpaper(const std::shared_ptr<FileItem>& item) {
@@ -993,8 +1180,8 @@ bool ExplorerView::can_set_wallpaper_selection() const {
     return items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Image;
 }
 
-bool ExplorerView::can_add_to_desktop_selection() const {
-    return get_selected_or_cursor_items().size() == 1;
+bool ExplorerView::can_send_to_selection() const {
+    return !get_selected_or_cursor_items().empty();
 }
 
 void ExplorerView::trigger_open(const std::shared_ptr<View>& anchor) {
@@ -1044,10 +1231,15 @@ void ExplorerView::trigger_set_wallpaper() {
     }
 }
 
-void ExplorerView::trigger_add_to_desktop() {
+void ExplorerView::trigger_send_to(const std::shared_ptr<View>& anchor) {
     auto items = get_selected_or_cursor_items();
-    if (items.size() == 1) {
-        action_add_to_desktop(items.front());
+    if (items.empty()) return;
+    m_send_to_menu = build_send_to_menu(items);
+    if (!m_send_to_menu) return;
+    if (anchor) {
+        m_send_to_menu->show_as_dropdown(anchor, PopupGravity::BottomStart, 0, 4);
+    } else if (m_window) {
+        m_send_to_menu->show_at_location(m_window.get(), 40, 80);
     }
 }
 
@@ -1075,15 +1267,48 @@ void ExplorerView::trigger_open_terminal() {
     }
 }
 
-void ExplorerView::trigger_delete_permanently() {
-    auto items = get_selected_or_cursor_items();
+void ExplorerView::confirm_delete_items(const std::vector<std::shared_ptr<FileItem>>& items) {
     if (items.empty()) return;
-    std::string msg = (items.size() == 1)
-        ? ("Permanently delete \"" + items.front()->title + "\"? This cannot be undone.")
-        : ("Permanently delete " + std::to_string(items.size()) + " selected items? This cannot be undone.");
-    show_confirm_dialog("Delete Permanently?", msg, "Delete", true, [this, items]() {
+
+    bool all_symlinks = true;
+    for (const auto& it : items) {
+        if (!it || !it->is_symlink) {
+            all_symlinks = false;
+            break;
+        }
+    }
+
+    std::string title;
+    std::string msg;
+    std::string btn;
+    if (items.size() == 1) {
+        const auto& it = items.front();
+        if (all_symlinks) {
+            title = "Remove Shortcut?";
+            msg = "Remove shortcut \"" + it->title + "\"? The original target will not be deleted.";
+            btn = "Remove";
+        } else {
+            title = "Delete Permanently?";
+            msg = "Permanently delete \"" + it->title + "\"? This cannot be undone.";
+            btn = "Delete";
+        }
+    } else if (all_symlinks) {
+        title = "Remove Shortcuts?";
+        msg = "Remove " + std::to_string(items.size()) + " selected shortcuts? Their original targets will not be deleted.";
+        btn = "Remove";
+    } else {
+        title = "Delete Permanently?";
+        msg = "Permanently delete " + std::to_string(items.size()) + " selected items? This cannot be undone.";
+        btn = "Delete";
+    }
+
+    show_confirm_dialog(title, msg, btn, true, [this, items]() {
         action_delete_items(items);
     });
+}
+
+void ExplorerView::trigger_delete_permanently() {
+    confirm_delete_items(get_selected_or_cursor_items());
 }
 
 } // namespace miqu

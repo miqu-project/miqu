@@ -901,6 +901,8 @@ void ImageView::invalidate_surface_cache() {
     m_cached_target_size = 0;
     m_cached_dim_alpha = 0.0f;
     m_cached_full_res = false;
+    m_checked_mono = false;
+    m_is_mono = false;
 }
 
 void ImageView::draw(cairo_t* cr, const Rect& bounds) {
@@ -1053,6 +1055,51 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
         m_source_w = surf_w;
         m_source_h = surf_h;
 
+        bool apply_tint = false;
+        Color tint_col;
+        if (m_auto_tint) {
+            if (!m_checked_mono) {
+                if (m_source.find("symbolic") != std::string::npos) {
+                    m_is_mono = true;
+                } else if (cairo_image_surface_get_format(surf) == CAIRO_FORMAT_ARGB32) {
+                    cairo_surface_flush(surf);
+                    const uint8_t* data = cairo_image_surface_get_data(surf);
+                    int stride = cairo_image_surface_get_stride(surf);
+                    int max_chroma = 0;
+                    int opaque_count = 0;
+                    if (data) {
+                        for (int y = 0; y < surf_h; ++y) {
+                            const uint32_t* row = reinterpret_cast<const uint32_t*>(data + y * stride);
+                            for (int x = 0; x < surf_w; ++x) {
+                                uint32_t px = row[x];
+                                uint8_t a = (px >> 24) & 0xFF;
+                                if (a < 24) continue;
+                                opaque_count++;
+                                uint8_t r = static_cast<uint8_t>(std::min<uint32_t>(255u, (((px >> 16) & 0xFFu) * 255u) / a));
+                                uint8_t g = static_cast<uint8_t>(std::min<uint32_t>(255u, (((px >> 8) & 0xFFu) * 255u) / a));
+                                uint8_t b = static_cast<uint8_t>(std::min<uint32_t>(255u, ((px & 0xFFu) * 255u) / a));
+                                int hi = std::max({r, g, b});
+                                int lo = std::min({r, g, b});
+                                max_chroma = std::max(max_chroma, hi - lo);
+                            }
+                        }
+                    }
+                    m_is_mono = (opaque_count > 0) && (max_chroma <= 28);
+                }
+                m_checked_mono = true;
+            }
+            if (m_is_mono) {
+                if (m_has_tint_color) {
+                    tint_col = m_tint_color;
+                } else {
+                    auto cfg = Config::get();
+                    Color base = cfg ? cfg->colors.on_surface : Color(0.92f, 0.92f, 0.95f);
+                    tint_col = base.with_alpha(0.92f * m_opacity);
+                }
+                apply_tint = true;
+            }
+        }
+
         bool is_identity_view = (std::abs(m_zoom - 1.0) < 1e-6 &&
                                   std::abs(m_pan_x) < 1e-6 &&
                                   std::abs(m_pan_y) < 1e-6);
@@ -1060,11 +1107,16 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
             double img_x = draw_x + (draw_w - surf_w) / 2.0;
             double img_y = draw_y + (draw_h - surf_h) / 2.0;
 
-            cairo_set_source_surface(cr, surf, img_x, img_y);
-            if (m_opacity < 1.0f) {
-                cairo_paint_with_alpha(cr, m_opacity);
+            if (apply_tint) {
+                cairo_set_source_rgba(cr, tint_col.r, tint_col.g, tint_col.b, tint_col.a);
+                cairo_mask_surface(cr, surf, img_x, img_y);
             } else {
-                cairo_paint(cr);
+                cairo_set_source_surface(cr, surf, img_x, img_y);
+                if (m_opacity < 1.0f) {
+                    cairo_paint_with_alpha(cr, m_opacity);
+                } else {
+                    cairo_paint(cr);
+                }
             }
         } else if (surf_w > 0 && surf_h > 0) {
             double scale_x = static_cast<double>(draw_w) / surf_w;
@@ -1091,12 +1143,17 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
             cairo_save(cr);
             cairo_translate(cr, img_x, img_y);
             cairo_scale(cr, scale_x, scale_y);
-            cairo_set_source_surface(cr, surf, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-            if (m_opacity < 1.0f) {
-                cairo_paint_with_alpha(cr, m_opacity);
+            if (apply_tint) {
+                cairo_set_source_rgba(cr, tint_col.r, tint_col.g, tint_col.b, tint_col.a);
+                cairo_mask_surface(cr, surf, 0, 0);
             } else {
-                cairo_paint(cr);
+                cairo_set_source_surface(cr, surf, 0, 0);
+                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+                if (m_opacity < 1.0f) {
+                    cairo_paint_with_alpha(cr, m_opacity);
+                } else {
+                    cairo_paint(cr);
+                }
             }
             cairo_restore(cr);
         }

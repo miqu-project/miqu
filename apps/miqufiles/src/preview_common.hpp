@@ -1,7 +1,6 @@
 #pragma once
 
 #include "files_model.hpp"
-#include "icon_utils.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <algorithm>
 #include <memory>
@@ -9,6 +8,16 @@
 #include <vector>
 
 namespace miqu {
+
+inline std::shared_ptr<ImageView> make_themed_icon(const std::string& source, int size, float alpha = 1.0f) {
+    return ImageViewBuilder::create()
+        ->source(source)
+        ->targetSize(size)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
+        ->alpha(alpha)
+        ->build();
+}
 
 inline int get_card_radius(const std::shared_ptr<Config>& config = nullptr) {
     auto cfg = config ? config : Config::get();

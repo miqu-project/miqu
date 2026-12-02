@@ -10,7 +10,6 @@ namespace miqu {
 class HoverCardView;
 class CommandIconView;
 class PreviewToggleIconView;
-class PowerIconView;
 class ActionRibbonLayout;
 
 class FilesApp {
@@ -110,8 +109,8 @@ private:
     std::shared_ptr<CommandIconView> m_run_python_icon;
     std::shared_ptr<HoverCardView> m_wallpaper_btn;
     std::shared_ptr<CommandIconView> m_wallpaper_icon;
-    std::shared_ptr<HoverCardView> m_desktop_shortcut_btn;
-    std::shared_ptr<CommandIconView> m_desktop_shortcut_icon;
+    std::shared_ptr<HoverCardView> m_send_to_btn;
+    std::shared_ptr<CommandIconView> m_send_to_icon;
     std::shared_ptr<HoverCardView> m_delete_perm_btn;
     std::shared_ptr<CommandIconView> m_delete_perm_icon;
 
@@ -121,8 +120,7 @@ private:
     std::shared_ptr<HoverCardView> m_preview_btn;
     std::shared_ptr<PreviewToggleIconView> m_preview_icon;
     std::shared_ptr<TextView> m_preview_label;
-    std::shared_ptr<CardView> m_close_btn;
-    std::shared_ptr<PowerIconView> m_close_icon;
+    std::shared_ptr<ImageButton> m_close_btn;
 
     std::shared_ptr<PopupMenu> m_ribbon_menu;
     std::shared_ptr<ExplorerView> m_explorer_view;

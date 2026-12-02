@@ -424,7 +424,7 @@ public:
         int blur_corner_radius = -1;
         float blur_alpha = -1.0f;
         float blur_strength = -1.0f;
-        bool blur_ignore_opacity = false;
+        bool blur_ignore_opacity = true;
         bool blur_ignore_opacity_specified = false;
     };
 
@@ -718,7 +718,7 @@ private:
     float m_blur_saturation = 1.1f;
     bool m_blur_popups = true;
     int m_blur_popups_corner_radius = -1;
-    bool m_blur_popups_ignore_opacity = false;
+    bool m_blur_popups_ignore_opacity = true;
     std::vector<std::string> m_blurred_layers;
     LayoutMode m_layout_mode = LayoutMode::Dwindle;
 

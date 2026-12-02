@@ -58,26 +58,33 @@ void ImageButton::draw(cairo_t* cr, const Rect& bounds) {
         }
     }
 
-    // Draw Image resource or Font Icon
-    if (!m_image_resource.empty()) {
+    auto draw_icon_image = [&](const std::string& res) {
         int icon_s = m_icon_size > 0 ? m_icon_size : 20;
         int ix = draw_x + (draw_w - icon_s) / 2;
         int iy = draw_y + (draw_h - icon_s) / 2;
+        Color fg = m_custom_icon_color ? m_icon_color : config->colors.on_surface.with_alpha(0.90f);
+        if (m_pressed) fg = config->colors.primary;
 
-        m_image_view.set_image_resource(m_image_resource);
+        if (m_cached_icon_theme != config->metrics.icon_theme) {
+            m_cached_icon_theme = config->metrics.icon_theme;
+            m_image_view.invalidate_surface_cache();
+        }
+        m_image_view.set_image_resource(res);
         m_image_view.set_target_size(icon_s);
+        m_image_view.set_fit_mode(FitMode::Contain);
+        m_image_view.set_auto_tint(true);
+        m_image_view.set_tint_color(fg);
         m_image_view.draw(cr, Rect(ix, iy, icon_s, icon_s));
+    };
+
+    // Draw Image resource or Font Icon
+    if (!m_image_resource.empty()) {
+        draw_icon_image(m_image_resource);
     } else if (!m_icon.empty()) {
         std::string res_path = ImageView::resolve_icon_path(m_icon);
         bool is_img_icon = !res_path.empty() || m_icon.starts_with('/') || m_icon.ends_with(".png") || m_icon.ends_with(".svg");
         if (is_img_icon) {
-            int icon_s = m_icon_size > 0 ? m_icon_size : 20;
-            int ix = draw_x + (draw_w - icon_s) / 2;
-            int iy = draw_y + (draw_h - icon_s) / 2;
-
-            m_image_view.set_image_resource(!res_path.empty() ? res_path : m_icon);
-            m_image_view.set_target_size(icon_s);
-            m_image_view.draw(cr, Rect(ix, iy, icon_s, icon_s));
+            draw_icon_image(!res_path.empty() ? res_path : m_icon);
         } else {
             Color fg = m_custom_icon_color ? m_icon_color : config->colors.on_surface;
             if (m_pressed) fg = config->colors.primary;

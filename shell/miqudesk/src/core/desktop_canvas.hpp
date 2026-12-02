@@ -54,6 +54,7 @@ public:
     DesktopSortField get_sort_field() const { return m_sort_field; }
     bool is_sort_ascending() const { return m_sort_ascending; }
     void set_sort(DesktopSortField field);
+    void set_sort(DesktopSortField field, bool ascending);
     void set_sort_direction(bool ascending);
 
     void show_empty_context_menu(int lx, int ly);

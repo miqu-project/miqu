@@ -524,10 +524,47 @@ void ExplorerView::commit_inline_rename(const std::shared_ptr<FileItem>& item, c
     }
 }
 
+static std::shared_ptr<View> wrap_with_symlink_badge(
+        const std::shared_ptr<View>& base_icon,
+        const std::shared_ptr<FileItem>& item,
+        int icon_size,
+        const std::shared_ptr<Config>& config) {
+    if (!item || !item->is_symlink) return base_icon;
+
+    std::error_code ec;
+    bool broken = !fs::exists(item->path, ec);
+    int badge_size = std::max(10, icon_size / 3);
+    int pad = (icon_size >= 32) ? 2 : 1;
+
+    auto badge_icon = ImageViewBuilder::create()
+        ->imageResource(broken ? "emblem-unreadable" : "emblem-symbolic-link")
+        ->targetSize(badge_size)
+        ->build();
+
+    Color badge_bg = (config && config->colors.surface.a > 0.05f)
+        ? config->colors.surface.with_alpha(0.90f)
+        : Color::rgba(0.08f, 0.09f, 0.11f, 0.88f);
+
+    auto badge_card = CardViewBuilder::create()
+        ->backgroundColor(badge_bg)
+        ->cornerRadius(badge_size / 2 + pad)
+        ->padding(pad, pad)
+        ->addView(badge_icon)
+        ->build();
+
+    auto lp = LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+    lp.gravity = Gravity::Bottom | Gravity::Right;
+
+    return FrameLayoutBuilder::create()
+        ->addView(base_icon)
+        ->addView(badge_card, lp)
+        ->build();
+}
+
 std::shared_ptr<View> ExplorerView::create_grid_tile(size_t /*idx*/, const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config) {
     std::error_code ec;
     bool is_img = (!item->is_dir && item->category == FileCategory::Image && fs::exists(item->path, ec));
-    if (is_img && !item->is_editing) {
+    if (is_img && !item->is_editing && !item->is_symlink) {
         return GridItemViewBuilder::create()
             ->title(item->title)
             ->iconSource(item->path.string())
@@ -552,10 +589,10 @@ std::shared_ptr<View> ExplorerView::create_grid_tile(size_t /*idx*/, const std::
             ->qualityMode(ImageQuality::ThumbnailFast)
             ->cornerRadius(get_inner_radius(config))
             ->build();
-        tile->add_view(thumb, LayoutParams(48, 48, Gravity::CenterHorizontal));
+        tile->add_view(wrap_with_symlink_badge(thumb, item, 48, config), LayoutParams(48, 48, Gravity::CenterHorizontal));
     } else {
         std::string icon_name = item->icon.empty() ? "text-x-generic" : item->icon;
-        auto icon = make_themed_icon(icon_name, 48);
+        auto icon = wrap_with_symlink_badge(make_themed_icon(icon_name, 48), item, 48, config);
         tile->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
     }
 
@@ -585,7 +622,7 @@ std::shared_ptr<View> ExplorerView::create_list_row(const std::shared_ptr<FileIt
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = make_themed_icon(item->icon, 20);
+    auto icon = wrap_with_symlink_badge(make_themed_icon(item->icon, 20), item, 20, config);
     row->add_view(icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
     if (item->is_editing) {
@@ -622,7 +659,7 @@ std::shared_ptr<View> ExplorerView::create_details_row(const std::shared_ptr<Fil
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = make_themed_icon(item->icon, 22);
+    auto icon = wrap_with_symlink_badge(make_themed_icon(item->icon, 22), item, 22, config);
     row->add_view(icon, LayoutParams(22, 22, Gravity::CenterVertical));
 
     if (item->is_editing) {
@@ -862,6 +899,14 @@ void ExplorerView::set_sort(SortField field) {
         m_sort_field = field;
         m_sort_ascending = true;
     }
+    update_details_header();
+    apply_sort_and_filter();
+    notify_state_changed();
+}
+
+void ExplorerView::set_sort(SortField field, bool ascending) {
+    m_sort_field = field;
+    m_sort_ascending = ascending;
     update_details_header();
     apply_sort_and_filter();
     notify_state_changed();
@@ -1389,7 +1434,6 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
 }
 
 void ExplorerView::sync_theme() {
-    invalidate_monochrome_icon_cache();
     auto config = Config::get();
     if (!config) return;
 

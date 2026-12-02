@@ -48,7 +48,7 @@ std::shared_ptr<View> create_keyboards_list_card(
         auto kb_icon = ImageViewBuilder::create()
             ->source("input-keyboard")
             ->targetSize(20)
-            ->fitMode(FitMode::Contain)
+            ->fitMode(FitMode::Contain)->autoTint(true)
             ->alpha(kb.is_primary ? 1.0f : 0.6f)
             ->build();
         row_card->add_view(kb_icon, LayoutParams(20, 20, Gravity::CenterVertical));
@@ -609,7 +609,7 @@ std::shared_ptr<View> create_pointers_list_card(
         auto icon = ImageViewBuilder::create()
             ->source(icon_str)
             ->targetSize(20)
-            ->fitMode(FitMode::Contain)
+            ->fitMode(FitMode::Contain)->autoTint(true)
             ->build();
         row->add_view(icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
@@ -685,7 +685,7 @@ std::shared_ptr<View> create_touch_devices_card(
             auto icon = ImageViewBuilder::create()
                 ->source("input-touchpad")
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->build();
             row->add_view(icon, LayoutParams(20, 20, Gravity::CenterVertical));
 

@@ -14,17 +14,13 @@ find_package(Threads REQUIRED)
 if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
 endif()
-pkg_check_modules(LIBMPDCLIENT REQUIRED IMPORTED_TARGET libmpdclient)
+pkg_check_modules(MPDCLIENT REQUIRED IMPORTED_TARGET libmpdclient)
 
 add_executable(miqumusic
     src/main.cpp
     src/music_app.cpp
-    src/miller_view.cpp
-    src/music_model.cpp
-    src/preview_music.cpp
+    src/mpd_backend.cpp
     src/visualizer_view.cpp
-    src/mpd_client.cpp
-    src/art_loader.cpp
 )
 
 target_include_directories(miqumusic PRIVATE
@@ -33,7 +29,7 @@ target_include_directories(miqumusic PRIVATE
 
 target_link_libraries(miqumusic PRIVATE
     PkgConfig::MIQUTOOLKIT
-    PkgConfig::LIBMPDCLIENT
+    PkgConfig::MPDCLIENT
     Threads::Threads
     stdc++fs
 )

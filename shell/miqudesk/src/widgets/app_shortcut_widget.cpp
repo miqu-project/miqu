@@ -22,7 +22,32 @@ AppShortcutWidget::AppShortcutWidget(DesktopShortcut shortcut)
     m_icon_view = miqu::ImageViewBuilder::create()
         ->imageResource(m_shortcut.icon)
         ->targetSize(cfg.icon_size)
+        ->autoTint(true)
         ->build();
+
+    std::shared_ptr<miqu::View> icon_container = m_icon_view;
+    if (m_shortcut.is_symlink) {
+        int badge_size = std::max(14, cfg.icon_size / 3);
+        auto badge_icon = miqu::ImageViewBuilder::create()
+            ->imageResource(m_shortcut.is_broken_symlink ? "emblem-unreadable" : "emblem-symbolic-link")
+            ->targetSize(badge_size)
+            ->autoTint(true)
+            ->build();
+        auto badge_card = miqu::CardViewBuilder::create()
+            ->backgroundColor(miqu::Color::rgba(0.08f, 0.09f, 0.11f, 0.85f))
+            ->cornerRadius(badge_size / 2 + 2)
+            ->padding(2, 2)
+            ->addView(badge_icon)
+            ->build();
+        auto lp = miqu::LayoutParams(
+            static_cast<int>(miqu::LayoutDimension::WrapContent),
+            static_cast<int>(miqu::LayoutDimension::WrapContent));
+        lp.gravity = miqu::Gravity::Bottom | miqu::Gravity::Right;
+        icon_container = miqu::FrameLayoutBuilder::create()
+            ->addView(m_icon_view)
+            ->addView(badge_card, lp)
+            ->build();
+    }
 
     m_title_view = miqu::TextViewBuilder::create()
         ->text(truncate_label(m_shortcut.name, cfg.desktop_max_chars))
@@ -39,7 +64,7 @@ AppShortcutWidget::AppShortcutWidget(DesktopShortcut shortcut)
         ->gravity(miqu::Gravity::Center)
         ->spacing(6)
         ->padding(8, 6)
-        ->addView(m_icon_view)
+        ->addView(icon_container)
         ->addView(m_title_view)
         ->build();
 
@@ -69,7 +94,7 @@ AppShortcutWidget::AppShortcutWidget(DesktopShortcut shortcut)
 }
 
 void AppShortcutWidget::launch() {
-    if (m_shortcut.exec.empty()) return;
+    if (m_shortcut.is_broken_symlink || m_shortcut.exec.empty()) return;
 
     std::string cmd = m_shortcut.exec;
     if (m_shortcut.terminal) {

@@ -1,50 +1,60 @@
 #pragma once
 
-#include <miqutoolkit/view/view.hpp>
-#include <vector>
-#include <cmath>
+#include <miqutoolkit/miqutoolkit.hpp>
+#include <array>
+#include <cstdint>
+#include <string>
 
-namespace miqumusic {
+namespace miqu {
 
 enum class VisualizerMode {
-    SpectrumBars,
-    WaveformScope,
-    GlowPeaks
+    Bars,
+    Mirrored,
+    Waveform,
 };
 
-class VisualizerView : public miqu::View {
+class VisualizerView : public View {
 public:
-    VisualizerView();
-    ~VisualizerView() override = default;
+    explicit VisualizerView(std::string fifo_path = "/tmp/mpd.fifo");
+    ~VisualizerView() override;
 
     void set_playing(bool playing);
     bool is_playing() const { return m_playing; }
+    bool has_residual_energy() const;
 
-    void set_mode(VisualizerMode mode);
-    VisualizerMode get_mode() const { return m_mode; }
     void cycle_mode();
+    VisualizerMode get_mode() const { return m_mode; }
+    const char* get_mode_name() const;
 
-    void tick(double delta_time);
+    // Advances audio read + smoothing; returns true if redraw was requested.
+    bool tick();
 
-    void draw(cairo_t* cr, const miqu::Rect& bounds) override;
-    miqu::Size measure_size() const override;
-
-    bool on_mouse_button(int lx, int ly, miqu::MouseButton button, bool pressed, const miqu::Rect& bounds) override;
+    void draw(cairo_t* cr, const Rect& bounds) override;
+    bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
+    Size measure_size() const override { return Size(320, 110); }
+    Size measure_size(int) const override { return Size(320, 110); }
 
 private:
-    void draw_spectrum_bars(cairo_t* cr, const miqu::Rect& bounds);
-    void draw_waveform_scope(cairo_t* cr, const miqu::Rect& bounds);
-    void draw_glow_peaks(cairo_t* cr, const miqu::Rect& bounds);
+    static constexpr int kFftSize = 512;
+    static constexpr int kBandCount = 36;
 
+    void ensure_fifo_open();
+    void close_fifo();
+    void read_fifo_samples();
+    void compute_spectrum();
+    void decay_bands();
+
+    std::string m_fifo_path;
+    int m_fifo_fd = -1;
     bool m_playing = false;
-    VisualizerMode m_mode = VisualizerMode::SpectrumBars;
+    VisualizerMode m_mode = VisualizerMode::Bars;
 
-    static constexpr size_t NUM_BANDS = 36;
-    std::vector<float> m_levels;
-    std::vector<float> m_peak_levels;
-    std::vector<float> m_target_levels;
-
-    double m_phase = 0.0;
+    std::array<float, kFftSize> m_pcm_ring{};
+    int m_ring_pos = 0;
+    std::array<float, kBandCount> m_bands{};
+    std::array<float, kBandCount> m_peaks{};
+    std::array<float, kBandCount> m_peak_vel{};
+    bool m_got_audio_this_tick = false;
 };
 
-} // namespace miqumusic
+} // namespace miqu

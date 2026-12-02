@@ -29,7 +29,8 @@ private:
     std::shared_ptr<ImageView> m_app_icon;
     std::shared_ptr<CardView> m_app_logo_box;
     std::shared_ptr<SearchView> m_search_view;
-    std::shared_ptr<CardView> m_close_btn;
+    std::shared_ptr<ImageButton> m_close_btn;
+    std::shared_ptr<DividerView> m_top_divider;
     std::shared_ptr<MillerView> m_miller_view;
 };
 

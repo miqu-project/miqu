@@ -1009,6 +1009,7 @@ std::shared_ptr<View> MillerView::create_empty_search_box(const std::shared_ptr<
         ->source("system-search")
         ->targetSize(40)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->alpha(0.5f)
         ->build();
     empty_box->add_view(empty_icon, LayoutParams(40, 40, Gravity::CenterHorizontal));
@@ -1042,6 +1043,7 @@ std::shared_ptr<View> MillerView::create_list_row_item(const std::shared_ptr<Set
         ->source(item->icon.empty() ? "preferences-system" : item->icon)
         ->targetSize(20)
         ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
     item_row->add_view(icon_view, LayoutParams(20, 20, Gravity::CenterVertical));
 

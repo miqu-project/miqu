@@ -641,6 +641,7 @@ void TaskbarView::show_group_popup(TaskbarItemButton* anchor) {
     if (!icon_path.empty()) {
         auto icon_view = std::make_shared<miqu::ImageView>(icon_path);
         icon_view->set_target_size(20);
+        icon_view->set_auto_tint(true);
         icon_view->set_layout_params(miqu::LayoutParams(20, 20));
         header->add_view(icon_view);
     }

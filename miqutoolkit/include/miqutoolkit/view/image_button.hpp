@@ -13,10 +13,22 @@ public:
     ImageButton() { m_focusable = true; }
     explicit ImageButton(std::string icon) : m_icon(std::move(icon)) { m_focusable = true; }
 
-    void set_icon(std::string icon) { m_icon = std::move(icon); }
+    void set_icon(std::string icon) {
+        if (m_icon != icon) {
+            m_icon = std::move(icon);
+            m_image_view.invalidate_surface_cache();
+            request_redraw();
+        }
+    }
     const std::string& get_icon() const { return m_icon; }
 
-    void set_image_resource(std::string res) { m_image_resource = std::move(res); }
+    void set_image_resource(std::string res) {
+        if (m_image_resource != res) {
+            m_image_resource = std::move(res);
+            m_image_view.invalidate_surface_cache();
+            request_redraw();
+        }
+    }
     const std::string& get_image_resource() const { return m_image_resource; }
 
     void set_font_family(std::string font) { m_font_family = std::move(font); }
@@ -62,6 +74,7 @@ private:
     bool m_hovered = false;
     bool m_pressed = false;
 
+    std::string m_cached_icon_theme;
     ImageView m_image_view;
 };
 

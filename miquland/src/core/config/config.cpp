@@ -178,7 +178,7 @@ void Config::set_defaults() {
     m_blur_saturation = 1.1f;
     m_blur_popups = true;
     m_blur_popups_corner_radius = -1;
-    m_blur_popups_ignore_opacity = false;
+    m_blur_popups_ignore_opacity = true;
 
     m_window_border_color_active = "#ffff00 #ff0000 45deg";
     m_window_border_color_inactive = "#99c2ff";

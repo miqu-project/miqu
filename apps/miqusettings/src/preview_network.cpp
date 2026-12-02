@@ -56,7 +56,7 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
     auto wifi_icon = ImageViewBuilder::create()
         ->source(wifi_top_icon)
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha((!item->switch_val || connected_ssid.empty()) ? 0.6f : 1.0f)
         ->build();
     LayoutParams wicon_lp;
@@ -217,7 +217,7 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
             auto sig_view = ImageViewBuilder::create()
                 ->source(net.icon.empty() ? "network-wireless" : net.icon)
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->alpha(is_conn ? 1.0f : 0.7f)
                 ->build();
             LayoutParams sig_lp;
@@ -304,7 +304,7 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
                 auto lock_view = ImageViewBuilder::create()
                     ->source("system-lock-screen")
                     ->targetSize(16)
-                    ->fitMode(FitMode::Contain)
+                    ->fitMode(FitMode::Contain)->autoTint(true)
                     ->alpha(0.6f)
                     ->build();
                 LayoutParams lk_lp;
@@ -677,7 +677,7 @@ void MillerView::show_numeric_comparison_dialog(
     auto icon = ImageViewBuilder::create()
         ->source("bluetooth")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     hdr->add_view(icon, LayoutParams(24, 24, Gravity::CenterVertical));
 
@@ -1094,7 +1094,7 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
     auto bt_icon = ImageViewBuilder::create()
         ->source("bluetooth")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(item->switch_val ? 1.0f : 0.6f)
         ->build();
     LayoutParams bicon_lp;
@@ -1321,7 +1321,7 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
             auto icon_view = ImageViewBuilder::create()
                 ->source(dev.icon.empty() ? "bluetooth" : dev.icon)
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->alpha(is_conn ? 1.0f : 0.7f)
                 ->build();
             LayoutParams icon_lp;
@@ -1651,7 +1651,7 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
     auto eth_icon_view = ImageViewBuilder::create()
         ->source(eth_icon)
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(is_conn ? 1.0f : 0.6f)
         ->build();
     LayoutParams eicon_lp;
@@ -2090,7 +2090,7 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
             auto conn_icon = ImageViewBuilder::create()
                 ->source("network-wired")
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->build();
             LayoutParams cicon_lp;
             cicon_lp.width = 20;
@@ -2192,7 +2192,7 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
             auto conn_icon = ImageViewBuilder::create()
                 ->source("network-wired")
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->build();
             LayoutParams cicon_lp;
             cicon_lp.width = 20;
@@ -2276,7 +2276,7 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
             auto u_icon = ImageViewBuilder::create()
                 ->source("network-wired-disconnected")
                 ->targetSize(20)
-                ->fitMode(FitMode::Contain)
+                ->fitMode(FitMode::Contain)->autoTint(true)
                 ->alpha(0.6f)
                 ->build();
             LayoutParams uicon_lp;
@@ -2344,7 +2344,7 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
     auto plane_icon = ImageViewBuilder::create()
         ->source("airplane-mode")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(state.is_airplane_mode ? 1.0f : 0.6f)
         ->build();
     LayoutParams picon_lp;
@@ -2443,7 +2443,7 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
         auto r_icon = ImageViewBuilder::create()
             ->source(sub.icon)
             ->targetSize(20)
-            ->fitMode(FitMode::Contain)
+            ->fitMode(FitMode::Contain)->autoTint(true)
             ->alpha(sub.is_blocked ? 0.5f : 1.0f)
             ->build();
         LayoutParams ricon_lp;
@@ -2598,7 +2598,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
     auto vpn_icon = ImageViewBuilder::create()
         ->source("network-vpn")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(item->vpn_cfg.connected ? 1.0f : 0.6f)
         ->build();
     LayoutParams vicon_lp;
@@ -2982,7 +2982,7 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
     auto engine_icon = ImageViewBuilder::create()
         ->source("security-high")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(item->private_dns_cfg.dot_engine_active ? 1.0f : 0.6f)
         ->build();
     LayoutParams eicon_lp;
@@ -3447,7 +3447,7 @@ void MillerView::render_firewall_preview(const std::shared_ptr<SettingItem>& ite
     auto fw_icon = ImageViewBuilder::create()
         ->source("security-high")
         ->targetSize(24)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->alpha(item->firewall_cfg.enabled ? 1.0f : 0.6f)
         ->build();
     LayoutParams fwicon_lp;
@@ -4146,7 +4146,7 @@ void MillerView::render_firewall_preview(const std::shared_ptr<SettingItem>& ite
         auto mon_icon = ImageViewBuilder::create()
             ->source("security-high")
             ->targetSize(20)
-            ->fitMode(FitMode::Contain)
+            ->fitMode(FitMode::Contain)->autoTint(true)
             ->alpha(item->firewall_cfg.monitor_enabled ? 1.0f : 0.6f)
             ->build();
         LayoutParams mico_lp;
@@ -4303,7 +4303,7 @@ void MillerView::render_app_network_preview(const std::shared_ptr<SettingItem>& 
     auto icon = ImageViewBuilder::create()
         ->source("help-about")
         ->targetSize(20)
-        ->fitMode(FitMode::Contain)
+        ->fitMode(FitMode::Contain)->autoTint(true)
         ->build();
     LayoutParams icon_lp;
     icon_lp.width = 20;

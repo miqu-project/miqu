@@ -287,6 +287,14 @@ void DesktopCanvas::set_sort(DesktopSortField field) {
     schedule_redraw();
 }
 
+void DesktopCanvas::set_sort(DesktopSortField field, bool ascending) {
+    m_sort_field = field;
+    m_sort_ascending = ascending;
+    reload_shortcuts(false);
+    save_config();
+    schedule_redraw();
+}
+
 void DesktopCanvas::set_sort_direction(bool ascending) {
     m_sort_ascending = ascending;
     reload_shortcuts(false);
@@ -349,18 +357,37 @@ void DesktopCanvas::show_empty_context_menu(int lx, int ly) {
         ->submenu("Sort by", "view-sort-ascending", [this]() -> std::shared_ptr<miqu::PopupMenu> {
             DesktopSortField cur = m_sort_field;
             bool asc = m_sort_ascending;
-            return miqu::ActionMenuBuilder::create()
-                ->minWidth(190)
+            auto sb = miqu::ActionMenuBuilder::create()
+                ->minWidth(210)
                 ->maxVisibleItems(10)
-                ->itemHeight(34)
-                ->radio("Name", 1, cur == DesktopSortField::Name, [this](bool) { set_sort(DesktopSortField::Name); })
-                ->radio("Kind", 1, cur == DesktopSortField::Kind, [this](bool) { set_sort(DesktopSortField::Kind); })
-                ->radio("Size", 1, cur == DesktopSortField::Size, [this](bool) { set_sort(DesktopSortField::Size); })
-                ->radio("Modified", 1, cur == DesktopSortField::Modified, [this](bool) { set_sort(DesktopSortField::Modified); })
-                ->separator()
-                ->radio("Ascending", 2, asc, [this](bool) { set_sort_direction(true); })
-                ->radio("Descending", 2, !asc, [this](bool) { set_sort_direction(false); })
-                ->build();
+                ->itemHeight(34);
+
+            auto add_sort_field = [&](const std::string& label, DesktopSortField field,
+                                      const std::string& opt1, bool opt1_asc,
+                                      const std::string& opt2, bool opt2_asc) {
+                std::string item_label = label;
+                if (cur == field) {
+                    item_label += " (" + (asc == opt1_asc ? opt1 : opt2) + ")";
+                }
+                sb->submenu(item_label, "", [this, cur, asc, field, opt1, opt1_asc, opt2, opt2_asc]() -> std::shared_ptr<miqu::PopupMenu> {
+                    return miqu::ActionMenuBuilder::create()
+                        ->minWidth(170)
+                        ->itemHeight(34)
+                        ->radio(opt1, 1, cur == field && asc == opt1_asc, [this, field, opt1_asc](bool) {
+                            set_sort(field, opt1_asc);
+                        })
+                        ->radio(opt2, 1, cur == field && asc == opt2_asc, [this, field, opt2_asc](bool) {
+                            set_sort(field, opt2_asc);
+                        })
+                        ->build();
+                });
+            };
+
+            add_sort_field("Name", DesktopSortField::Name, "A → Z", true, "Z → A", false);
+            add_sort_field("Kind", DesktopSortField::Kind, "A → Z", true, "Z → A", false);
+            add_sort_field("Size", DesktopSortField::Size, "Large → Small", false, "Small → Large", true);
+            add_sort_field("Modified", DesktopSortField::Modified, "Latest → Oldest", false, "Oldest → Latest", true);
+            return sb->build();
         })
         ->item("Auto Arrange", "view-grid", [this]() {
             reload_shortcuts(false);
@@ -402,67 +429,81 @@ void DesktopCanvas::show_item_context_menu(const DesktopShortcut& item, int lx, 
     bool is_app = (item.type == DesktopEntryType::Application);
     bool has_path = !item.path.empty();
 
-    if (is_dir) {
-        builder->item("Open", "folder-open", [item]() {
-            if (!item.path.empty()) {
-                miqu::FileOpener::spawn_detached({"miqufiles", item.path.string()});
-            }
-        });
-    } else if (is_app) {
-        builder->item("Open", "document-open", [item]() {
-            if (item.exec.empty()) return;
-            std::string cmd = item.exec;
-            if (item.terminal) {
-                std::string term = resolve_terminal_emulator();
-                cmd = term + " -e " + cmd;
-            }
-            pid_t pid = fork();
-            if (pid == 0) {
-                setsid();
-                execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
-                _exit(1);
-            }
-        });
-        if (has_path) {
-            builder->submenu("Open With", "system-run", [path = item.path]() -> std::shared_ptr<miqu::PopupMenu> {
-                return miqu::FileOpener::build_open_with_menu(path);
-            });
-        }
-    } else {
-        builder->item("Open", "document-open", [this, item, lx, ly]() {
-            if (item.path.empty()) return;
-            if (miqu::FileOpener::is_executable_file(item.path) || !miqu::FileOpener::launch_default(item.path)) {
-                if (!m_window) return;
-                m_open_with_menu = miqu::FileOpener::build_open_with_menu(item.path);
-                if (m_open_with_menu) {
-                    m_open_with_menu->show_at_location(m_window.get(), lx, ly);
+    if (!item.is_broken_symlink) {
+        if (is_dir) {
+            builder->item("Open", "folder-open", [item]() {
+                if (!item.path.empty()) {
+                    miqu::FileOpener::spawn_detached({"miqufiles", item.path.string()});
                 }
+            });
+        } else if (is_app) {
+            builder->item("Open", "document-open", [item]() {
+                if (item.exec.empty()) return;
+                std::string cmd = item.exec;
+                if (item.terminal) {
+                    std::string term = resolve_terminal_emulator();
+                    cmd = term + " -e " + cmd;
+                }
+                pid_t pid = fork();
+                if (pid == 0) {
+                    setsid();
+                    execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
+                    _exit(1);
+                }
+            });
+            if (has_path) {
+                builder->submenu("Open With", "system-run", [path = item.path]() -> std::shared_ptr<miqu::PopupMenu> {
+                    return miqu::FileOpener::build_open_with_menu(path);
+                });
             }
-        });
-        if (has_path) {
-            builder->submenu("Open With", "system-run", [path = item.path]() -> std::shared_ptr<miqu::PopupMenu> {
-                return miqu::FileOpener::build_open_with_menu(path);
+        } else {
+            builder->item("Open", "document-open", [this, item, lx, ly]() {
+                if (item.path.empty()) return;
+                if (miqu::FileOpener::is_executable_file(item.path) || !miqu::FileOpener::launch_default(item.path)) {
+                    if (!m_window) return;
+                    m_open_with_menu = miqu::FileOpener::build_open_with_menu(item.path);
+                    if (m_open_with_menu) {
+                        m_open_with_menu->show_at_location(m_window.get(), lx, ly);
+                    }
+                }
+            });
+            if (has_path) {
+                builder->submenu("Open With", "system-run", [path = item.path]() -> std::shared_ptr<miqu::PopupMenu> {
+                    return miqu::FileOpener::build_open_with_menu(path);
+                });
+            }
+        }
+
+        if (item.is_symlink && !item.symlink_target.empty()) {
+            builder->item("Open Target Location", "folder-open", [item]() {
+                fs::path resolved = item.symlink_target.is_absolute()
+                    ? item.symlink_target
+                    : (item.path.parent_path() / item.symlink_target);
+                fs::path parent = resolved.parent_path();
+                if (!parent.empty()) {
+                    miqu::FileOpener::spawn_detached({"miqufiles", parent.string()});
+                }
             });
         }
-    }
 
-    if (!is_dir && has_path && to_lower_str(item.path.extension().string()) == ".py") {
-        builder->item("Run in Python", "media-playback-start", [item]() {
-            if (item.path.empty()) return;
-            std::string quoted = "'";
-            for (char c : item.path.string()) {
-                if (c == '\'') quoted += "'\\''";
-                else quoted += c;
-            }
-            quoted += "'";
-            run_in_terminal(item.path.parent_path(), "python3 " + quoted);
-        });
-    }
+        if (!is_dir && has_path && to_lower_str(item.path.extension().string()) == ".py") {
+            builder->item("Run in Python", "media-playback-start", [item]() {
+                if (item.path.empty()) return;
+                std::string quoted = "'";
+                for (char c : item.path.string()) {
+                    if (c == '\'') quoted += "'\\''";
+                    else quoted += c;
+                }
+                quoted += "'";
+                run_in_terminal(item.path.parent_path(), "python3 " + quoted);
+            });
+        }
 
-    if (!is_dir && has_path && is_image_extension(item.path)) {
-        builder->item("Set as Wallpaper", "preferences-desktop-wallpaper", [item]() {
-            miqu::FileOpener::spawn_detached({"miqubg", "img", item.path.string()});
-        });
+        if (!is_dir && has_path && is_image_extension(item.path)) {
+            builder->item("Set as Wallpaper", "preferences-desktop-wallpaper", [item]() {
+                miqu::FileOpener::spawn_detached({"miqubg", "img", item.path.string()});
+            });
+        }
     }
 
     if (has_path) {
@@ -513,10 +554,13 @@ void DesktopCanvas::show_item_context_menu(const DesktopShortcut& item, int lx, 
             action_trash_item(item);
         });
         menu->add_destructive_item("Delete Permanently", "edit-delete", [this, item]() {
+            std::string title = item.is_symlink ? "Remove Shortcut?" : "Delete Permanently?";
+            std::string msg = item.is_symlink
+                ? ("Remove shortcut \"" + item.name + "\" from Desktop? The original target will not be deleted.")
+                : ("Permanently delete \"" + item.name + "\"? This cannot be undone.");
+            std::string btn = item.is_symlink ? "Remove" : "Delete";
             show_confirm_dialog(
-                "Delete Permanently?",
-                "Permanently delete \"" + item.name + "\"? This cannot be undone.",
-                "Delete", true, [this, item]() {
+                title, msg, btn, true, [this, item]() {
                     action_delete_item(item);
                 });
         });
@@ -912,6 +956,7 @@ void DesktopCanvas::show_properties_popup(const fs::path& path, const std::strin
     auto icon = miqu::ImageViewBuilder::create()
         ->imageResource(icon_name.empty() ? "text-x-generic" : icon_name)
         ->targetSize(40)
+        ->autoTint(true)
         ->build();
     header->add_view(icon, miqu::LayoutParams(40, 40));
 

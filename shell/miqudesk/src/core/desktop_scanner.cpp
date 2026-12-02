@@ -64,13 +64,26 @@ std::string DesktopScanner::clean_exec(const std::string& raw) {
     return result;
 }
 
+static std::string escape_shell_arg(const std::string& arg) {
+    std::string res = "'";
+    for (char c : arg) {
+        if (c == '\'') {
+            res += "'\\''";
+        } else {
+            res += c;
+        }
+    }
+    res += "'";
+    return res;
+}
+
 static bool parse_desktop_file(const std::string& file_path, DesktopShortcut& out) {
     std::ifstream f(file_path);
     if (!f.is_open()) return false;
 
     std::string line;
     bool in_entry = false;
-    std::string name, exec, icon;
+    std::string name, exec, icon, type, url;
     bool terminal = false;
     bool nodisplay = false;
 
@@ -99,11 +112,19 @@ static bool parse_desktop_file(const std::string& file_path, DesktopShortcut& ou
             exec = val;
         } else if (key == "Icon" && icon.empty()) {
             icon = val;
+        } else if (key == "Type" && type.empty()) {
+            type = val;
+        } else if (key == "URL" && url.empty()) {
+            url = val;
         } else if (key == "Terminal") {
             terminal = (val == "true" || val == "1");
         } else if (key == "NoDisplay") {
             nodisplay = (val == "true" || val == "1");
         }
+    }
+
+    if (exec.empty() && type == "Link" && !url.empty()) {
+        exec = "xdg-open " + escape_shell_arg(url);
     }
 
     if (nodisplay || name.empty() || exec.empty()) {
@@ -120,19 +141,6 @@ static bool parse_desktop_file(const std::string& file_path, DesktopShortcut& ou
     out.terminal = terminal;
     out.type = DesktopEntryType::Application;
     return true;
-}
-
-static std::string escape_shell_arg(const std::string& arg) {
-    std::string res = "'";
-    for (char c : arg) {
-        if (c == '\'') {
-            res += "'\\''";
-        } else {
-            res += c;
-        }
-    }
-    res += "'";
-    return res;
 }
 
 std::string DesktopScanner::get_icon_for_directory(const std::string& name) {
@@ -361,8 +369,36 @@ std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort
             continue;
         }
 
+        std::error_code link_ec;
+        auto lstatus = fs::symlink_status(entry.path(), link_ec);
+        bool is_link = !link_ec && fs::is_symlink(lstatus);
+        fs::path link_target;
+        if (is_link) {
+            std::error_code read_ec;
+            link_target = fs::read_symlink(entry.path(), read_ec);
+        }
+
+        if (is_link && !fs::exists(entry.path(), link_ec)) {
+            DesktopShortcut s;
+            s.id = "link_" + filename;
+            s.name = filename;
+            s.icon = "emblem-unreadable";
+            s.path = entry.path();
+            std::error_code m_ec;
+            s.modified_time = fs::last_write_time(entry.path(), m_ec);
+            s.type = DesktopEntryType::File;
+            s.is_symlink = true;
+            s.is_broken_symlink = true;
+            s.symlink_target = link_target;
+            shortcuts.push_back(std::move(s));
+            continue;
+        }
+
         if (fs::is_directory(entry.path(), ec)) {
-            shortcuts.push_back(create_directory_shortcut(entry));
+            DesktopShortcut s = create_directory_shortcut(entry);
+            s.is_symlink = is_link;
+            s.symlink_target = link_target;
+            shortcuts.push_back(std::move(s));
             continue;
         }
 
@@ -374,10 +410,15 @@ std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort
                     std::error_code f_ec;
                     s.size = fs::file_size(entry.path(), f_ec);
                     s.modified_time = fs::last_write_time(entry.path(), f_ec);
+                    s.is_symlink = is_link;
+                    s.symlink_target = link_target;
                     shortcuts.push_back(std::move(s));
                 }
             } else {
-                shortcuts.push_back(create_file_shortcut(entry));
+                DesktopShortcut s = create_file_shortcut(entry);
+                s.is_symlink = is_link;
+                s.symlink_target = link_target;
+                shortcuts.push_back(std::move(s));
             }
         }
     }

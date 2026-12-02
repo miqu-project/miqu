@@ -50,6 +50,7 @@ ToastView::ToastView(
     std::string icon_src = !m_notif.app_icon.empty() ? m_notif.app_icon : "dialog-information";
     auto icon_view = std::make_shared<miqu::ImageView>(icon_src);
     icon_view->set_target_size(22);
+    icon_view->set_auto_tint(true);
     header_layout->add_view(icon_view, miqu::LayoutParams(22, 22));
 
     // App name
