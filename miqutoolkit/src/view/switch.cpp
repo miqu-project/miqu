@@ -126,21 +126,21 @@ void Switch::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
 
     Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
 
-    // 1. Ambient outer focus glow
-    double halo_offset = 3.5;
+    // 1. Subtle ambient outer focus glow
+    double halo_offset = 2.5;
     CardView::draw_rounded_rect(cr, tx - halo_offset, ty - halo_offset,
                                 track_w + (halo_offset * 2.0), track_h + (halo_offset * 2.0),
                                 radius + halo_offset);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.25f);
+    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.12f);
     cairo_fill(cr);
 
-    // 2. High-contrast crisp outer focus ring
-    double ring_offset = 2.0;
+    // 2. Crisp thin outer focus ring
+    double ring_offset = 1.5;
     CardView::draw_rounded_rect(cr, tx - ring_offset, ty - ring_offset,
                                 track_w + (ring_offset * 2.0), track_h + (ring_offset * 2.0),
                                 radius + ring_offset);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.95f);
-    cairo_set_line_width(cr, 2.0);
+    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.65f);
+    cairo_set_line_width(cr, 1.25);
     cairo_stroke(cr);
 
     cairo_restore(cr);

@@ -155,6 +155,7 @@ void GridItemView::draw(cairo_t* cr, const Rect& bounds) {
         Rect img_rect(bounds.x + pad_x, bounds.y + pad_top, img_w, img_h);
         m_icon_view.set_target_size(std::max(img_w, img_h));
         m_icon_view.set_fit_mode(FitMode::Cover);
+        m_icon_view.set_auto_tint(false);
         m_icon_view.set_quality_mode(m_quality);
         m_icon_view.set_corner_radius(m_corner_radius);
         m_icon_view.draw(cr, img_rect);
@@ -171,6 +172,8 @@ void GridItemView::draw(cairo_t* cr, const Rect& bounds) {
 
         Rect icon_rect(bounds.x + (bounds.width - icon_size) / 2, bounds.y + top_offset, icon_size, icon_size);
         m_icon_view.set_target_size(icon_size);
+        m_icon_view.set_fit_mode(FitMode::Contain);
+        m_icon_view.set_auto_tint(true);
         m_icon_view.set_quality_mode(m_quality);
         m_icon_view.draw(cr, icon_rect);
 

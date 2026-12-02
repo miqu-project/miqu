@@ -172,6 +172,9 @@ public:
 
     // Focus Ring Customization
     virtual void draw_focus_ring(cairo_t* cr, const Rect& bounds);
+    static void draw_focus_ring_rect(cairo_t* cr, const Rect& bounds, double radius,
+                                     double inset = 0.75, double line_width = 1.25,
+                                     float stroke_alpha = 0.50f, float fill_alpha = 0.06f);
     void set_draw_focus_ring(bool draw) { m_draw_focus_ring = draw; }
     bool should_draw_focus_ring() const { return m_draw_focus_ring; }
     void set_focus_ring_radius(int radius) { m_focus_ring_radius = radius; }

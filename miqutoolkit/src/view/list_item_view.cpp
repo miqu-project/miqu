@@ -29,6 +29,7 @@ void ListItemView::draw(cairo_t* cr, const Rect& bounds) {
         ImageView img_view(m_icon_source);
         img_view.set_target_size(icon_s);
         img_view.set_fit_mode(m_is_image ? FitMode::Cover : FitMode::Contain);
+        img_view.set_auto_tint(!m_is_image);
         img_view.set_quality_mode(m_quality);
         img_view.set_corner_radius(m_icon_radius);
         img_view.draw(cr, icon_rect);

@@ -17,6 +17,8 @@ ActionCard::ActionCard(
     m_icon_view = ImageViewBuilder::create()
         ->source(icon_name)
         ->targetSize(40)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     // 2. Action Title (with comfortable line height and no vertical truncation)

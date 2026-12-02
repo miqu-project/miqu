@@ -33,6 +33,8 @@ void AuthDialogManager::show_dialog(
     auto iconView = ImageViewBuilder::create()
         ->source(resolved_icon)
         ->targetSize(icon_sz)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     // 2. Centered Title
@@ -63,6 +65,8 @@ void AuthDialogManager::show_dialog(
     auto userIcon = ImageViewBuilder::create()
         ->source("avatar-default")
         ->targetSize(16)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->margin(0, 0, 6, 0)
         ->build();
 

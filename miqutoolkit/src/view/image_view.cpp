@@ -54,7 +54,7 @@ static std::string get_icon_path_cache_file(const std::string& theme) {
     std::string dir = base + "/miqutoolkit";
     std::error_code ec;
     fs::create_directories(dir, ec);
-    return dir + "/icon_paths_" + sanitize_theme_name(theme) + ".cache";
+    return dir + "/icon_paths_v2_" + sanitize_theme_name(theme) + ".cache";
 }
 
 static std::unordered_set<std::string> s_loaded_icon_cache_themes;
@@ -325,12 +325,29 @@ std::string ImageView::resolve_icon_path(const std::string& icon_name) {
             add_theme("breeze");
 
             const std::vector<std::string> fallback_subdirs = {
-                "scalable/apps", "48x48/apps", "64x64/apps", "32x32/apps", "128x128/apps", "256x256/apps", "512x512/apps",
-                "24x24/apps", "22x22/apps", "16x16/apps", "16/apps", "22/apps", "24/apps", "32/apps", "48/apps", "64/apps", "128/apps", "apps",
-                "scalable/categories", "48x48/categories", "scalable/devices", "48x48/devices",
-                "scalable/places", "48x48/places", "scalable/mimetypes", "48x48/mimetypes",
-                "scalable/actions", "48x48/actions", "scalable/status", "48x48/status",
-                "symbolic/apps", "symbolic",
+                // Scalable & large/medium (>=32px) full-color icons first (both <size>/<cat> and <cat>/<size>)
+                "scalable/apps", "apps/scalable", "48x48/apps", "48/apps", "64x64/apps", "64/apps",
+                "32x32/apps", "32/apps", "128x128/apps", "128/apps", "256x256/apps", "256/apps", "512x512/apps", "512/apps", "apps",
+                "scalable/places", "places/scalable", "48x48/places", "48/places", "64x64/places", "64/places",
+                "32x32/places", "32/places", "128x128/places", "128/places",
+                "scalable/mimetypes", "mimetypes/scalable", "mimes/scalable",
+                "48x48/mimetypes", "48/mimetypes", "mimes/48", "64x64/mimetypes", "64/mimetypes", "mimes/64",
+                "32x32/mimetypes", "32/mimetypes", "mimes/32", "128x128/mimetypes", "128/mimetypes",
+                "scalable/categories", "categories/scalable", "48x48/categories", "48/categories", "32x32/categories", "categories/32",
+                "scalable/devices", "devices/scalable", "48x48/devices", "48/devices", "32x32/devices", "devices/32",
+                "scalable/preferences", "preferences/scalable", "preferences/48", "preferences/32",
+                // Smaller non-symbolic sizes
+                "24x24/apps", "22x22/apps", "16x16/apps", "24/apps", "22/apps", "16/apps", "apps/24", "apps/22", "apps/16",
+                "24x24/places", "22x22/places", "16x16/places", "places/24", "places/22", "places/16",
+                "24x24/mimetypes", "22x22/mimetypes", "16x16/mimetypes", "mimes/24", "mimes/22", "mimes/16",
+                "24x24/devices", "22x22/devices", "16x16/devices", "devices/24", "devices/22", "devices/16",
+                "categories/22", "categories/16",
+                // Actions & status
+                "scalable/actions", "48x48/actions", "actions/scalable", "actions/32", "actions/24", "actions/22", "actions/16",
+                "scalable/status", "48x48/status", "status/scalable", "status/32", "status/24", "status/22", "status/16",
+                // Symbolic directories last
+                "symbolic/apps", "apps/symbolic", "places/symbolic", "mimes/symbolic", "mimetypes/symbolic",
+                "categories/symbolic", "devices/symbolic", "actions/symbolic", "status/symbolic", "symbolic",
                 "48x48", "64x64", "32x32", "scalable", ""
             };
 
@@ -344,11 +361,17 @@ std::string ImageView::resolve_icon_path(const std::string& icon_name) {
                     parse_index_theme(theme_dir, inherits, theme_subdirs);
 
                     std::vector<std::string> subdirs_to_check = fallback_subdirs;
+                    std::vector<std::string> extra_symbolic;
                     for (const auto& d : theme_subdirs) {
                         if (std::find(subdirs_to_check.begin(), subdirs_to_check.end(), d) == subdirs_to_check.end()) {
-                            subdirs_to_check.push_back(d);
+                            if (d.find("symbolic") != std::string::npos) {
+                                extra_symbolic.push_back(d);
+                            } else {
+                                subdirs_to_check.push_back(d);
+                            }
                         }
                     }
+                    subdirs_to_check.insert(subdirs_to_check.end(), extra_symbolic.begin(), extra_symbolic.end());
 
                     for (const auto& sub : subdirs_to_check) {
                         std::string search_dir = sub.empty() ? theme_dir : (theme_dir + "/" + sub);

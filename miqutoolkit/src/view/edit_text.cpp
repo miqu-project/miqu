@@ -544,8 +544,8 @@ void EditText::draw(cairo_t* cr, const Rect& bounds) {
             cairo_set_source_rgba(cr, config->colors.primary.r,
                                       config->colors.primary.g,
                                       config->colors.primary.b,
-                                      0.9f);
-            cairo_set_line_width(cr, 1.5);
+                                      0.65f);
+            cairo_set_line_width(cr, 1.25);
             cairo_stroke(cr);
             if (m_window) m_window->notify_focus_ring_drawn();
         }

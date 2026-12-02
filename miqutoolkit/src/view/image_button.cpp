@@ -128,13 +128,15 @@ void ImageButton::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
         auto config = Config::get();
         Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
         cairo_save(cr);
-        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.90f);
-        cairo_set_line_width(cr, 2.0);
         double cx = bounds.x + bounds.width / 2.0;
         double cy = bounds.y + bounds.height / 2.0;
-        double r = (std::min(bounds.width, bounds.height) / 2.0) - 1.0;
+        double r = (std::min(bounds.width, bounds.height) / 2.0) - 0.75;
         if (r > 0.0) {
             cairo_arc(cr, cx, cy, r, 0, 2.0 * M_PI);
+            cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.06f);
+            cairo_fill_preserve(cr);
+            cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.50f);
+            cairo_set_line_width(cr, 1.25);
             cairo_stroke(cr);
         }
         cairo_restore(cr);

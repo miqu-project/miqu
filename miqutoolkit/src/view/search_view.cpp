@@ -201,25 +201,9 @@ void SearchView::draw(cairo_t* cr, const Rect& bounds) {
 
 void SearchView::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
     if (!should_draw_focus_ring() || !m_focus_border || !cr || bounds.width <= 0 || bounds.height <= 0) return;
-    auto config = Config::get();
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
-
-    cairo_save(cr);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.90f);
-    cairo_set_line_width(cr, 2.0);
-
-    // Floating focus ring with 2.5px outset breathing gap outside the search pill
-    double gap = 2.5;
-    double x = bounds.x - gap;
-    double y = bounds.y - gap;
-    double w = bounds.width + (gap * 2.0);
-    double h = bounds.height + (gap * 2.0);
+    double gap = 1.5;
     double base_r = (m_corner_radius >= 0) ? static_cast<double>(m_corner_radius) : (bounds.height / 2.0);
-    double r = base_r + gap;
-
-    CardView::draw_rounded_rect(cr, x, y, w, h, r);
-    cairo_stroke(cr);
-    cairo_restore(cr);
+    View::draw_focus_ring_rect(cr, bounds, base_r + gap, -gap, 1.25, 0.60f, 0.0f);
 
     if (m_window) {
         m_window->notify_focus_ring_drawn();

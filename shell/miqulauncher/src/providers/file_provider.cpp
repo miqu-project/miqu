@@ -38,7 +38,28 @@ std::string FileProvider::url_decode(const std::string& str) {
 }
 
 std::string FileProvider::detect_icon(const std::string& path, bool is_dir) {
-    if (is_dir) return "folder";
+    if (is_dir) {
+        std::string fname = fs::path(path).filename().string();
+        std::string lower = to_lower(fname);
+        if (lower == "download" || lower == "downloads") return "folder-download";
+        if (lower == "document" || lower == "documents") return "folder-documents";
+        if (lower == "picture" || lower == "pictures" || lower == "photos" || lower == "images") return "folder-pictures";
+        if (lower == "music" || lower == "audio") return "folder-music";
+        if (lower == "video" || lower == "videos" || lower == "movies") return "folder-videos";
+        if (lower == "desktop") return "user-desktop";
+        if (lower == "public") return "folder-publicshare";
+        if (lower == "templates") return "folder-templates";
+        if (lower == "home" || fname == "~") return "user-home";
+        if (path == "/" || fname == "File System") return "drive-harddisk";
+        if (lower == ".git") return "folder-git";
+        return "folder";
+    }
+
+    std::string lower_fname = to_lower(fs::path(path).filename().string());
+    if (lower_fname.ends_with(".tar.gz") || lower_fname.ends_with(".tar.xz") ||
+        lower_fname.ends_with(".tar.bz2") || lower_fname.ends_with(".tar.zst")) {
+        return "application-x-tar";
+    }
 
     size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) return "text-x-generic";
@@ -47,21 +68,22 @@ std::string FileProvider::detect_icon(const std::string& path, bool is_dir) {
 
     // Images
     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" ||
-        ext == ".webp" || ext == ".bmp" || ext == ".svg") {
+        ext == ".webp" || ext == ".bmp" || ext == ".svg" || ext == ".ico" || ext == ".tiff") {
         return "image-x-generic";
     }
     // Audio
     if (ext == ".mp3" || ext == ".flac" || ext == ".wav" || ext == ".ogg" ||
-        ext == ".m4a" || ext == ".opus" || ext == ".aac") {
+        ext == ".m4a" || ext == ".opus" || ext == ".aac" || ext == ".wma") {
         return "audio-x-generic";
     }
     // Video
     if (ext == ".mp4" || ext == ".mkv" || ext == ".avi" || ext == ".mov" ||
-        ext == ".webm" || ext == ".flv") {
+        ext == ".webm" || ext == ".flv" || ext == ".wmv" || ext == ".m4v") {
         return "video-x-generic";
     }
     // Documents
     if (ext == ".pdf") return "application-pdf";
+    if (ext == ".epub") return "application-epub+zip";
     if (ext == ".odt" || ext == ".doc" || ext == ".docx" || ext == ".rtf") {
         return "x-office-document";
     }
@@ -72,17 +94,34 @@ std::string FileProvider::detect_icon(const std::string& path, bool is_dir) {
         return "x-office-presentation";
     }
     // Archives
-    if (ext == ".zip" || ext == ".tar" || ext == ".gz" || ext == ".xz" ||
-        ext == ".7z" || ext == ".bz2" || ext == ".rar") {
-        return "package-x-generic";
+    if (ext == ".tar" || ext == ".tgz") return "application-x-tar";
+    if (ext == ".zip") return "application-zip";
+    if (ext == ".7z" || ext == ".rar") return "application-x-7z-compressed";
+    if (ext == ".gz" || ext == ".xz" || ext == ".bz2" || ext == ".zst") {
+        return "application-x-compressed-tar";
     }
-    // Code & Scripts
-    if (ext == ".cpp" || ext == ".c" || ext == ".hpp" || ext == ".h" ||
-        ext == ".py" || ext == ".js" || ext == ".ts" || ext == ".rs" ||
-        ext == ".go" || ext == ".sh" || ext == ".bash" || ext == ".json" ||
-        ext == ".xml" || ext == ".html" || ext == ".css" || ext == ".conf") {
-        return "text-x-script";
-    }
+    // Code & Text
+    if (ext == ".py") return "text-x-python";
+    if (ext == ".cpp" || ext == ".cxx" || ext == ".cc") return "text-x-c++src";
+    if (ext == ".hpp" || ext == ".hxx" || ext == ".hh") return "text-x-c++hdr";
+    if (ext == ".c") return "text-x-csrc";
+    if (ext == ".h") return "text-x-chdr";
+    if (ext == ".rs") return "text-x-rust";
+    if (ext == ".js" || ext == ".ts" || ext == ".mjs" || ext == ".cjs" || ext == ".tsx") return "text-x-javascript";
+    if (ext == ".json") return "application-json";
+    if (ext == ".html" || ext == ".htm") return "text-html";
+    if (ext == ".css" || ext == ".scss" || ext == ".sass" || ext == ".less") return "text-css";
+    if (ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".fish") return "application-x-shellscript";
+    if (ext == ".lua") return "text-x-lua";
+    if (ext == ".go") return "text-x-go";
+    if (ext == ".java") return "text-x-java";
+    if (ext == ".md" || ext == ".markdown") return "text-markdown";
+    if (ext == ".txt") return "text-plain";
+    if (ext == ".xml") return "application-xml";
+    if (ext == ".patch" || ext == ".diff") return "text-x-patch";
+    if (ext == ".service") return "system-run";
+    if (ext == ".desktop") return "application-x-desktop";
+    if (ext == ".conf") return "text-x-script";
 
     return "text-x-generic";
 }

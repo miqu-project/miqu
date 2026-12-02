@@ -255,19 +255,20 @@ std::shared_ptr<View> GridView::get_item_at(size_t index) const {
 }
 
 int GridView::compute_columns(int bounds_w, int& out_cell_w) const {
-    if (bounds_w <= 0) {
+    int avail_w = std::max(0, bounds_w - m_padding.left - m_padding.right);
+    if (avail_w <= 0) {
         out_cell_w = m_cell_w;
         return m_auto_fit ? std::max(1, m_effective_cols) : std::max(1, m_cols);
     }
 
     int cols = m_cols;
     if (m_auto_fit) {
-        cols = std::max(1, (bounds_w + m_space_x) / (m_min_col_w + m_space_x));
+        cols = std::max(1, (avail_w + m_space_x) / (m_min_col_w + m_space_x));
     }
 
     if (m_stretch_mode == StretchMode::ColumnWidth && cols > 0) {
         int total_spacing = (cols - 1) * m_space_x;
-        out_cell_w = std::max(20, (bounds_w - total_spacing) / cols);
+        out_cell_w = std::max(20, (avail_w - total_spacing) / cols);
     } else {
         out_cell_w = m_cell_w;
     }
@@ -283,8 +284,8 @@ void GridView::ensure_visible(int viewport_height, int cols, int row_stride) {
     if (cur < 0 || cur >= static_cast<int>(get_item_count())) return;
 
     int row = cur / cols;
-    double item_top = row * row_stride;
-    double item_bottom = item_top + m_cell_h;
+    double item_top = (row == 0) ? 0.0 : (m_padding.top + row * row_stride);
+    double item_bottom = m_padding.top + row * row_stride + m_cell_h;
 
     if (item_top < m_scroll_y) {
         m_scroll_y = item_top;
@@ -293,7 +294,7 @@ void GridView::ensure_visible(int viewport_height, int cols, int row_stride) {
     }
 
     int total_rows = (static_cast<int>(get_item_count()) + cols - 1) / cols;
-    double content_h = total_rows * row_stride - m_space_y;
+    double content_h = m_padding.top + std::max(0, total_rows * row_stride - m_space_y) + std::max(m_bottom_padding, m_padding.bottom);
     double max_scroll = std::max(0.0, content_h - viewport_height);
     m_scroll_y = std::clamp(m_scroll_y, 0.0, max_scroll);
 }
@@ -301,11 +302,12 @@ void GridView::ensure_visible(int viewport_height, int cols, int row_stride) {
 int GridView::item_at(int lx, int ly, const Rect& bounds) const {
     int cell_w = m_effective_cell_w;
     int cols = compute_columns(bounds.width, cell_w);
+    int avail_w = std::max(0, bounds.width - m_padding.left - m_padding.right);
 
-    int rel_x = lx - bounds.x;
-    int rel_y = ly - bounds.y + static_cast<int>(std::floor(m_scroll_y));
+    int rel_x = lx - (bounds.x + m_padding.left);
+    int rel_y = ly - (bounds.y + m_padding.top) + static_cast<int>(std::floor(m_scroll_y));
 
-    if (rel_x < 0 || rel_x >= bounds.width || rel_y < 0) {
+    if (rel_x < 0 || rel_x >= avail_w || rel_y < 0) {
         return -1;
     }
 
@@ -334,7 +336,7 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
     size_t count = get_item_count();
     int total_rows = (static_cast<int>(count) + cols - 1) / cols;
     int row_stride = m_cell_h + m_space_y;
-    double content_h = std::max(0, total_rows * row_stride - m_space_y) + m_bottom_padding;
+    double content_h = m_padding.top + std::max(0, total_rows * row_stride - m_space_y) + std::max(m_bottom_padding, m_padding.bottom);
     double max_scroll = std::max(0.0, content_h - bounds.height);
 
     m_scroll_y = std::clamp(m_scroll_y, 0.0, max_scroll);
@@ -347,8 +349,8 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
     cairo_clip(cr);
     cairo_translate(cr, 0.0, -scroll_frac);
 
-    int start_row = std::max(0, static_cast<int>(scroll_floor / row_stride));
-    int end_row = std::min(total_rows, static_cast<int>((scroll_floor + bounds.height) / row_stride) + 2);
+    int start_row = std::max(0, static_cast<int>((scroll_floor - m_padding.top) / row_stride));
+    int end_row = std::min(total_rows, static_cast<int>((scroll_floor - m_padding.top + bounds.height) / row_stride) + 2);
 
     int start_idx = start_row * cols;
     int end_idx = std::min(end_row * cols, static_cast<int>(count));
@@ -360,8 +362,8 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
         int grid_row = i / cols;
         int grid_col = i % cols;
 
-        int cell_x = bounds.x + grid_col * (cell_w + m_space_x);
-        double cell_y = bounds.y + grid_row * row_stride - scroll_floor;
+        int cell_x = bounds.x + m_padding.left + grid_col * (cell_w + m_space_x);
+        double cell_y = bounds.y + m_padding.top + grid_row * row_stride - scroll_floor;
         Rect cell_rect(cell_x, static_cast<int>(cell_y), cell_w, m_cell_h);
 
         bool is_cursor = (m_selection_model && m_selection_model->is_cursor(i));
@@ -386,8 +388,8 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
                 cairo_set_source_rgba(cr, config->colors.primary.r,
                                           config->colors.primary.g,
                                           config->colors.primary.b,
-                                          0.85f);
-                cairo_set_line_width(cr, 1.5);
+                                          0.45f);
+                cairo_set_line_width(cr, 1.0);
                 cairo_stroke(cr);
             }
         } else if (in_multi_select) {
@@ -550,7 +552,7 @@ bool GridView::on_scroll(double delta, uint32_t axis_source) {
     int cols = compute_columns(m_last_width, cell_w);
     int total_rows = (static_cast<int>(get_item_count()) + cols - 1) / cols;
     int row_stride = m_cell_h + m_space_y;
-    double content_h = std::max(0, total_rows * row_stride - m_space_y) + m_bottom_padding;
+    double content_h = m_padding.top + std::max(0, total_rows * row_stride - m_space_y) + std::max(m_bottom_padding, m_padding.bottom);
     double max_scroll = std::max(0.0, content_h - m_last_height);
     if (max_scroll <= 0.0) return false;
 

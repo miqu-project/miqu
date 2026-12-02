@@ -130,17 +130,7 @@ void TabItemView::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
     int inner_radius = (m_parent_bar && m_parent_bar->get_style() == TabBarStyle::Underline)
                        ? 4 : std::max(2, radius - 2);
 
-    cairo_save(cr);
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.90f);
-    cairo_set_line_width(cr, 2.0);
-
-    double offset = 1.0;
-    CardView::draw_rounded_rect(cr, bounds.x + offset, bounds.y + offset,
-                                bounds.width - (offset * 2.0), bounds.height - (offset * 2.0),
-                                inner_radius);
-    cairo_stroke(cr);
-    cairo_restore(cr);
+    View::draw_focus_ring_rect(cr, bounds, inner_radius);
 
     if (m_window) {
         m_window->notify_focus_ring_drawn();

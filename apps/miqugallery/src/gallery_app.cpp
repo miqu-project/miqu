@@ -413,23 +413,63 @@ void GalleryApp::setup_ui() {
         ->backgroundColor(Color::transparent())
         ->build();
 
-    std::string title = "Gallery";
-    if (!m_image_path.empty() && !m_image_path.filename().empty()) {
-        title = m_image_path.filename().string();
-    }
+    constexpr int kToolbarItemH = 28;
+    const int btn_rad = std::max(0, config->metrics.corner_radius - 6);
 
-    m_toolbar = ToolbarBuilder::create()
-        ->title(title)
-        ->iconResource("image-x-generic")
-        ->titleAlignment(TitleAlignment::Center)
-        ->showDivider(false)
-        ->onClose([this]() {
-            if (m_engine) m_engine->quit(0);
-        })
-        ->closeTooltip("Close Gallery")
+    // 1. Top Bar (Horizontal header: Logo + Spacer + Power)
+    m_top_bar = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->padding(12, 6, 12, 6)
+        ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_app_icon = ImageViewBuilder::create()
+        ->source("image-x-generic")
+        ->targetSize(20)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
-    m_root_layout->add_view(m_toolbar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    m_app_logo_box = CardViewBuilder::create()
+        ->style(CardStyle::Filled)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->elevation(0)
+        ->cornerRadius(btn_rad)
+        ->tooltip("Gallery")
+        ->addView(m_app_icon)
+        ->build();
+    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
+    m_app_logo_box->set_focusable(false);
+    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+
+    auto top_spacer = LinearLayoutBuilder::create()->build();
+    m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
+
+    m_close_btn = ImageButtonBuilder::create()
+        ->icon("system-shutdown")
+        ->iconSize(18)
+        ->circle(false)
+        ->cornerRadius(btn_rad)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Quit Gallery")
+        ->tooltipShortcut("Ctrl+Q")
+        ->onClick([this]() {
+            if (m_engine) m_engine->quit(0);
+        })
+        ->build();
+    m_close_btn->set_focusable(false);
+    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+
+    m_top_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
 
     m_canvas_frame = FrameLayoutBuilder::create()
         ->padding(12, 12)
@@ -567,6 +607,25 @@ void GalleryApp::toggle_hud() {
 }
 
 void GalleryApp::sync_theme() {
+    auto config = Config::get();
+    if (config) {
+        if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
+        if (m_top_divider) m_top_divider->set_color(config->colors.outline.with_alpha(0.25f));
+        if (m_app_icon) {
+            m_app_icon->invalidate_surface_cache();
+            m_app_icon->request_redraw();
+        }
+        int rad = std::max(0, config->metrics.corner_radius - 6);
+        if (m_app_logo_box) {
+            m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+            m_app_logo_box->set_corner_radius(rad);
+        }
+        if (m_close_btn) {
+            m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+            m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
+            m_close_btn->set_corner_radius(rad);
+        }
+    }
     load_image();
     if (m_canvas_frame) m_canvas_frame->request_redraw();
 }

@@ -224,6 +224,8 @@ std::shared_ptr<View> PowerWindow::create_warning_page(PowerAction action, const
     auto iconView = ImageViewBuilder::create()
         ->source("dialog-warning-symbolic")
         ->targetSize(38)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     auto titleView = TextViewBuilder::create()
@@ -267,6 +269,8 @@ std::shared_ptr<View> PowerWindow::create_warning_page(PowerAction action, const
         auto appIcon = ImageViewBuilder::create()
             ->source(icon_name)
             ->targetSize(26)
+            ->fitMode(FitMode::Contain)
+            ->autoTint(true)
             ->build();
 
         std::string display_title = app.title.empty() ? (app.app_id.empty() ? "Application Window" : app.app_id) : app.title;
@@ -407,6 +411,8 @@ std::shared_ptr<View> PowerWindow::create_progress_page(PowerAction action) {
     auto iconView = ImageViewBuilder::create()
         ->source(icon_name)
         ->targetSize(48)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
         ->build();
 
     m_progress_title = TextViewBuilder::create()

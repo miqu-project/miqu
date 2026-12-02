@@ -53,6 +53,11 @@ bool detect_monochrome_button_icon(ImageView& image, int sz, const std::string& 
     int stride = cairo_image_surface_get_stride(surf);
     int max_chroma = 0;
     int opaque_count = 0;
+    int min_luma_all = 255;
+    int max_luma_all = 0;
+    int min_luma_solid = 255;
+    int max_luma_solid = 0;
+    int solid_count = 0;
 
     if (data) {
         for (int y = 0; y < probe_sz; ++y) {
@@ -68,6 +73,14 @@ bool detect_monochrome_button_icon(ImageView& image, int sz, const std::string& 
                 int hi = std::max({r, g, b});
                 int lo = std::min({r, g, b});
                 max_chroma = std::max(max_chroma, hi - lo);
+                int luma = (r * 299 + g * 587 + b * 114) / 1000;
+                min_luma_all = std::min(min_luma_all, luma);
+                max_luma_all = std::max(max_luma_all, luma);
+                if (a >= 96) {
+                    solid_count++;
+                    min_luma_solid = std::min(min_luma_solid, luma);
+                    max_luma_solid = std::max(max_luma_solid, luma);
+                }
             }
         }
     }
@@ -77,7 +90,10 @@ bool detect_monochrome_button_icon(ImageView& image, int sz, const std::string& 
         return false;
     }
 
-    bool mono = (max_chroma <= 28);
+    int luma_span = (solid_count > 0)
+        ? (max_luma_solid - min_luma_solid)
+        : (max_luma_all - min_luma_all);
+    bool mono = (max_chroma <= 28) && (luma_span <= 48);
     if (cache.size() >= 512) {
         cache.clear();
     }
@@ -377,34 +393,16 @@ void Button::draw(cairo_t* cr, const Rect& bounds) {
 void Button::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
     if (!should_draw_focus_ring() || !cr || bounds.width <= 0 || bounds.height <= 0) return;
     auto config = Config::get();
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
-
-    cairo_save(cr);
     double r = (m_corner_radius >= 0) ? m_corner_radius : (config ? config->metrics.corner_radius : 8.0);
 
     if (m_style == ButtonStyle::Primary) {
-        // Outer halo & outer ring for primary button to contrast against filled primary background
-        double halo = 3.5;
-        CardView::draw_rounded_rect(cr, bounds.x - halo, bounds.y - halo,
-                                    bounds.width + halo * 2.0, bounds.height + halo * 2.0, r + halo);
-        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.25f);
-        cairo_fill(cr);
-
-        double ring = 2.0;
-        CardView::draw_rounded_rect(cr, bounds.x - ring, bounds.y - ring,
-                                    bounds.width + ring * 2.0, bounds.height + ring * 2.0, r + ring);
-        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.95f);
-        cairo_set_line_width(cr, 2.0);
-        cairo_stroke(cr);
+        // Subtle outer halo & crisp outer ring for primary button
+        draw_focus_ring_rect(cr, bounds, r + 2.5, -2.5, 0.0, 0.0f, 0.12f);
+        draw_focus_ring_rect(cr, bounds, r + 1.5, -1.5, 1.25, 0.65f, 0.0f);
     } else {
         // Standard, outlined, or flat button
-        CardView::draw_rounded_rect(cr, bounds.x + 1.0, bounds.y + 1.0,
-                                    bounds.width - 2.0, bounds.height - 2.0, r);
-        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.95f);
-        cairo_set_line_width(cr, 2.0);
-        cairo_stroke(cr);
+        draw_focus_ring_rect(cr, bounds, r);
     }
-    cairo_restore(cr);
 
     if (m_window) {
         m_window->notify_focus_ring_drawn();

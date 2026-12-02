@@ -264,7 +264,7 @@ void ExplorerView::setup_ui() {
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
     m_grid_view->set_visibility(Visibility::Gone);
-    m_grid_view->set_margin(10, 0, 10, 0);
+    m_grid_view->set_padding(12, 10, 12, 0);
 
     // List / Details View
     m_list_view = ListViewBuilder::create()

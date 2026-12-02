@@ -41,25 +41,40 @@ bool View::has_focus() const {
     return m_window && (m_window->get_focused_view() == this);
 }
 
-void View::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
-    if (!m_draw_focus_ring || !cr || bounds.width <= 0 || bounds.height <= 0) return;
+void View::draw_focus_ring_rect(cairo_t* cr, const Rect& bounds, double radius,
+                                 double inset, double line_width,
+                                 float stroke_alpha, float fill_alpha) {
+    if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
     auto config = Config::get();
     Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
 
+    double x = bounds.x + inset;
+    double y = bounds.y + inset;
+    double w = bounds.width - (inset * 2.0);
+    double h = bounds.height - (inset * 2.0);
+    if (w <= 0 || h <= 0) return;
+    double r = std::max(0.0, radius);
+
     cairo_save(cr);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.90f);
-    cairo_set_line_width(cr, 2.0);
-
-    double offset = 1.0;
-    double x = bounds.x + offset;
-    double y = bounds.y + offset;
-    double w = bounds.width - (offset * 2.0);
-    double h = bounds.height - (offset * 2.0);
-    double r = (m_focus_ring_radius >= 0) ? m_focus_ring_radius : (config ? config->metrics.corner_radius : 8.0);
-
-    ViewGroup::draw_rounded_rect(cr, x, y, w, h, r);
-    cairo_stroke(cr);
+    if (fill_alpha > 0.0f) {
+        ViewGroup::draw_rounded_rect(cr, x, y, w, h, r);
+        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, fill_alpha);
+        cairo_fill(cr);
+    }
+    if (stroke_alpha > 0.0f && line_width > 0.0) {
+        ViewGroup::draw_rounded_rect(cr, x, y, w, h, r);
+        cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, stroke_alpha);
+        cairo_set_line_width(cr, line_width);
+        cairo_stroke(cr);
+    }
     cairo_restore(cr);
+}
+
+void View::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
+    if (!m_draw_focus_ring || !cr || bounds.width <= 0 || bounds.height <= 0) return;
+    auto config = Config::get();
+    double r = (m_focus_ring_radius >= 0) ? m_focus_ring_radius : (config ? config->metrics.corner_radius : 8.0);
+    draw_focus_ring_rect(cr, bounds, r);
 
     if (m_window) {
         m_window->notify_focus_ring_drawn();
@@ -164,23 +179,9 @@ void ViewGroup::draw_stroke(cairo_t* cr, const Rect& bounds) const {
 void ViewGroup::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
     if (!should_draw_focus_ring() || !cr || bounds.width <= 0 || bounds.height <= 0) return;
     auto config = Config::get();
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
-
-    cairo_save(cr);
-    cairo_set_source_rgba(cr, focus_color.r, focus_color.g, focus_color.b, 0.90f);
-    cairo_set_line_width(cr, 2.0);
-
-    double offset = 1.0;
-    double x = bounds.x + offset;
-    double y = bounds.y + offset;
-    double w = bounds.width - (offset * 2.0);
-    double h = bounds.height - (offset * 2.0);
     double r = (m_focus_ring_radius >= 0) ? m_focus_ring_radius :
                ((m_corner_radius > 0) ? m_corner_radius : (config ? config->metrics.corner_radius : 8.0));
-
-    draw_rounded_rect(cr, x, y, w, h, r);
-    cairo_stroke(cr);
-    cairo_restore(cr);
+    draw_focus_ring_rect(cr, bounds, r);
 
     if (m_window) {
         m_window->notify_focus_ring_drawn();
