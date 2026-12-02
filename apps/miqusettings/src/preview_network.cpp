@@ -2979,140 +2979,66 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
     if (DnsBackend::is_available()) {
         if (item->last_action_message.find("Applying") == std::string::npos &&
             item->last_action_message.find("Testing") == std::string::npos &&
-            item->last_action_message.find("authenticating") == std::string::npos) {
+            item->last_action_message.find("authenticating") == std::string::npos &&
+            item->last_action_message.find("Verifying") == std::string::npos) {
             DnsBackend::sync_item_state(item);
         }
     }
 
-    // 1. Top Card: Master DNS-over-TLS System Engine Switch (Polkit Privileged)
-    auto engine_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(16, 14)
-        ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
+    // Helper to apply a DNS mode/provider in background with weak_alive guard
+    auto apply_dns_async = [this, item](const std::string& opt, const std::string& host) {
+        item->last_action_message = (opt == "Off")
+            ? "Applying standard router / DHCP DNS..."
+            : ("Applying " + opt + "...");
+        rebuild_preview_column();
+        rebuild_current_column();
+        notify_state_changed();
 
-    auto engine_icon = ImageViewBuilder::create()
-        ->source("security-high")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(item->private_dns_cfg.dot_engine_active ? 1.0f : 0.6f)
-        ->build();
-    LayoutParams eicon_lp;
-    eicon_lp.width = 24;
-    eicon_lp.height = 24;
-    eicon_lp.gravity = Gravity::CenterVertical;
-    engine_card->add_view(engine_icon, eicon_lp);
-
-    auto engine_lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto engine_title = TextViewBuilder::create()
-        ->text("Private DNS (DNS-over-TLS)")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    engine_lbl_box->add_view(engine_title);
-
-    std::string engine_hint;
-    if (item->private_dns_cfg.dot_engine_active) {
-        engine_hint = "Strict DoT Active (" + item->private_dns_cfg.selected_option + ") • TLS Encrypted (Port 853)";
-    } else if (item->private_dns_cfg.selected_option != "Off") {
-        engine_hint = "Engine Setup Required (" + item->private_dns_cfg.selected_option + ") • Click switch to activate system DoT engine";
-    } else {
-        engine_hint = "Disabled • Standard unencrypted DNS assigned by router / local DHCP";
-    }
-    auto engine_sub = TextViewBuilder::create()
-        ->text(engine_hint)
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    engine_lbl_box->add_view(engine_sub);
-
-    LayoutParams elbl_lp;
-    elbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    elbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    elbl_lp.weight = 1.0f;
-    elbl_lp.gravity = Gravity::CenterVertical;
-    engine_card->add_view(engine_lbl_box, elbl_lp);
-
-    auto engine_sw = SwitchBuilder::create()
-        ->checked(item->private_dns_cfg.dot_engine_active)
-        ->onCheckedChanged([this, item](bool checked) {
-            item->switch_val = checked;
-            item->last_action_message = checked
-                ? "Enabling Private DNS (DNS-over-TLS)..."
-                : "Disabling Private DNS (reverting to DHCP / standard DNS)...";
-            rebuild_preview_column();
-            rebuild_current_column();
-            notify_state_changed();
-
-            std::thread([this, item, checked]() {
-                bool ok = false;
-                if (!checked) {
-                    ok = DnsBackend::apply_preset("Off", "");
-                } else {
-                    if (!DnsBackend::is_dot_engine_active()) {
-                        if (auto* eng = AppEngine::instance()) {
-                            eng->post([this, item]() {
-                                item->last_action_message = "Activating DNS-over-TLS encryption engine (authenticating)...";
-                                rebuild_preview_column();
-                            });
-                        }
-                        bool engine_ok = DnsBackend::enable_dot_engine(true);
-                        if (!engine_ok) {
-                            if (auto* eng = AppEngine::instance()) {
-                                eng->post([this, item]() {
-                                    item->switch_val = false;
-                                    item->private_dns_cfg.dot_engine_active = false;
-                                    item->last_action_message = "Authentication failed or cancelled";
-                                    rebuild_preview_column();
-                                    rebuild_current_column();
-                                    notify_state_changed();
-                                });
-                            }
-                            return;
-                        }
-                    }
-
-                    std::string opt = item->private_dns_cfg.selected_option;
-                    if (opt.empty() || opt == "Off") {
-                        std::string saved_mode, saved_host;
-                        DnsBackend::load_saved_state(saved_mode, saved_host);
-                        opt = (!saved_mode.empty() && saved_mode != "Off") ? saved_mode : "Cloudflare (1.1.1.1)";
-                        if (!saved_host.empty()) item->private_dns_cfg.custom_hostname = saved_host;
-                        item->private_dns_cfg.selected_option = opt;
-                    }
-                    ok = DnsBackend::apply_preset(opt, item->private_dns_cfg.custom_hostname);
-                }
-
+        std::weak_ptr<bool> weak_alive = m_alive;
+        std::thread([this, weak_alive, item, opt, host]() {
+            if (opt != "Off" && !DnsBackend::is_dot_engine_active()) {
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(300, [this, item, ok, checked]() {
-                        DnsBackend::sync_item_state(item);
-                        item->last_action_message = ok
-                            ? (checked ? "Private DNS active (DNS-over-TLS / Port 853)" : "Private DNS disabled (Standard DNS)")
-                            : "Failed to apply DNS configuration";
+                    eng->post([this, weak_alive, item]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
+                        item->last_action_message = "Activating DNS-over-TLS engine (authenticating)...";
                         rebuild_preview_column();
-                        rebuild_current_column();
-                        notify_state_changed();
                     });
                 }
-            }).detach();
-        })
-        ->build();
+                if (!DnsBackend::enable_dot_engine(true)) {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post([this, weak_alive, item]() {
+                            auto a = weak_alive.lock();
+                            if (!a || !*a) return;
+                            DnsBackend::sync_item_state(item);
+                            item->last_action_message = "Authentication failed or cancelled";
+                            rebuild_preview_column();
+                            rebuild_current_column();
+                            notify_state_changed();
+                        });
+                    }
+                    return;
+                }
+            }
 
-    LayoutParams esw_lp;
-    esw_lp.width = 44;
-    esw_lp.height = 24;
-    esw_lp.gravity = Gravity::CenterVertical;
-    engine_card->add_view(engine_sw, esw_lp);
-    add_preview_card(engine_card);
+            bool ok = DnsBackend::apply_preset(opt, host);
+            if (auto* eng = AppEngine::instance()) {
+                eng->post_delayed(400, [this, weak_alive, item, ok, opt]() {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
+                    DnsBackend::sync_item_state(item);
+                    item->last_action_message = ok
+                        ? (opt == "Off" ? "Private DNS off (Standard DHCP DNS)" : (opt + " active (DNS-over-TLS)"))
+                        : "Failed to apply DNS configuration";
+                    rebuild_preview_column();
+                    rebuild_current_column();
+                    notify_state_changed();
+                });
+            }
+        }).detach();
+    };
 
-    // 2. Configuration Card (Single Spinner on new line, Hostname EditText on new line)
+    // 1. Unified Private DNS Card (Chrome-style: single dropdown + conditional custom hostname input)
     auto cfg_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
@@ -3122,22 +3048,54 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    auto cfg_title = TextViewBuilder::create()
-        ->text("DNS-over-TLS configuration")
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+    auto hdr_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(12)
+        ->gravity(Gravity::CenterVertical)
         ->build();
-    cfg_card->add_view(cfg_title);
 
-    // Label for Spinner
-    auto sp_lbl = TextViewBuilder::create()
-        ->text("Mode / Provider")
+    bool is_encrypted = item->private_dns_cfg.dot_engine_active && item->private_dns_cfg.selected_option != "Off";
+    auto dns_icon = ImageViewBuilder::create()
+        ->source("security-high")
+        ->targetSize(24)
+        ->fitMode(FitMode::Contain)->autoTint(true)
+        ->alpha(is_encrypted ? 1.0f : 0.6f)
+        ->build();
+    LayoutParams icon_lp;
+    icon_lp.width = 24;
+    icon_lp.height = 24;
+    icon_lp.gravity = Gravity::CenterVertical;
+    hdr_row->add_view(dns_icon, icon_lp);
+
+    auto lbl_box = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->spacing(2)
+        ->build();
+
+    auto hdr_title = TextViewBuilder::create()
+        ->text("Private DNS (DNS-over-TLS)")
         ->textSize(config->metrics.font_size)
         ->textColor(config->colors.on_surface)
         ->build();
-    cfg_card->add_view(sp_lbl);
+    lbl_box->add_view(hdr_title);
 
-    // Forward declare details views to update in-place without tearing down spinner
+    std::string status_hint = is_encrypted
+        ? ("Encrypted (" + item->private_dns_cfg.selected_option + ") • Port 853")
+        : "Off • Using automatic router / DHCP DNS";
+    auto hdr_sub = TextViewBuilder::create()
+        ->text(status_hint)
+        ->caption(true)
+        ->textColor(is_encrypted ? config->colors.primary : config->colors.on_surface_variant.with_alpha(0.7f))
+        ->build();
+    lbl_box->add_view(hdr_sub);
+
+    LayoutParams lbl_lp;
+    lbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    lbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
+    lbl_lp.weight = 1.0f;
+    hdr_row->add_view(lbl_box, lbl_lp);
+    cfg_card->add_view(hdr_row);
+
     const auto& presets = item->private_dns_cfg.presets;
     const PrivateDnsPreset* active_preset = &presets[0];
     for (const auto& p : presets) {
@@ -3168,29 +3126,55 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         ->textColor(config->colors.on_surface)
         ->build();
 
-    std::string initial_edit_text = is_custom ? item->private_dns_cfg.custom_hostname : active_preset->hostname;
+    // Conditional custom input container (only visible when "Custom Hostname" is selected)
+    auto custom_box = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->spacing(8)
+        ->build();
+    custom_box->set_visibility(is_custom ? Visibility::Visible : Visibility::Gone);
+
     auto custom_edit = EditTextBuilder::create()
-        ->text(initial_edit_text)
-        ->hint(is_custom ? "Enter custom DoT hostname (e.g. dns.nextdns.io)" : "")
-        ->editable(is_custom)
+        ->text(item->private_dns_cfg.custom_hostname)
+        ->hint("Enter custom DoT hostname (e.g. dns.nextdns.io)")
+        ->editable(true)
         ->padding(14, 8)
         ->build();
-
-    auto sync_dns_ui = [item, host_val, desc_val, ip_val]() {
-        bool custom = (item->private_dns_cfg.selected_option == "Custom Hostname");
-        for (const auto& p : item->private_dns_cfg.presets) {
-            if (p.name == item->private_dns_cfg.selected_option) {
-                std::string h = custom ? item->private_dns_cfg.custom_hostname : p.hostname;
-                host_val->set_text(h.empty() ? "(Not set)" : h);
-                desc_val->set_text(p.description);
-                ip_val->set_text(p.endpoints);
-                host_val->request_redraw();
-                desc_val->request_redraw();
-                ip_val->request_redraw();
-                break;
-            }
+    custom_edit->set_on_text_changed_listener([item](std::shared_ptr<EditText>, const std::string& new_text) {
+        if (item->private_dns_cfg.selected_option == "Custom Hostname") {
+            item->private_dns_cfg.custom_hostname = new_text;
         }
-    };
+    });
+
+    LayoutParams edit_lp;
+    edit_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    edit_lp.height = 38;
+    custom_box->add_view(custom_edit, edit_lp);
+
+    auto apply_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::Right | Gravity::CenterVertical)
+        ->build();
+
+    auto apply_btn = ButtonBuilder::create()
+        ->text("Apply Custom DNS")
+        ->style(ButtonStyle::Standard)
+        ->primary(true)
+        ->textColor(config->colors.on_primary)
+        ->backgroundColor(config->colors.primary)
+        ->padding(14, 6)
+        ->cornerRadius(get_btn_radius(config))
+        ->onClick([item, custom_edit, apply_dns_async]() {
+            std::string host = custom_edit ? custom_edit->get_text() : item->private_dns_cfg.custom_hostname;
+            item->private_dns_cfg.custom_hostname = host;
+            apply_dns_async("Custom Hostname", host);
+        })
+        ->build();
+
+    LayoutParams ab_lp;
+    ab_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    ab_lp.height = 32;
+    apply_row->add_view(apply_btn, ab_lp);
+    custom_box->add_view(apply_row);
 
     // Find selected index for Spinner
     int sel_idx = 0;
@@ -3201,120 +3185,33 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         }
     }
 
-    // Single Spinner on a NEW line
     auto dns_spinner = SpinnerBuilder::create()
         ->items(item->private_dns_cfg.options)
         ->selectedIndex(sel_idx)
         ->fontSize(config->metrics.font_size)
         ->padding(12, 6)
         ->cornerRadius(get_inner_radius(config))
-        ->onItemSelected([item, custom_edit, sync_dns_ui](int idx, const std::string& val) {
+        ->onItemSelected([item, custom_box, custom_edit, apply_dns_async](int idx, const std::string& val) {
             (void)idx;
             item->private_dns_cfg.selected_option = val;
             bool custom = (val == "Custom Hostname");
-            custom_edit->set_editable(custom);
+            custom_box->set_visibility(custom ? Visibility::Visible : Visibility::Gone);
             if (custom) {
                 custom_edit->set_text(item->private_dns_cfg.custom_hostname);
-                custom_edit->set_hint("Enter custom DoT hostname (e.g. dns.nextdns.io)");
+                custom_box->request_redraw();
             } else {
-                for (const auto& p : item->private_dns_cfg.presets) {
-                    if (p.name == val) {
-                        custom_edit->set_text(p.hostname);
-                        custom_edit->set_hint("");
-                        break;
-                    }
-                }
+                apply_dns_async(val, "");
             }
-            sync_dns_ui();
         })
         ->build();
 
-    LayoutParams sp_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
+    LayoutParams sp_lp(static_cast<int>(LayoutDimension::MatchParent), 36);
     cfg_card->add_view(dns_spinner, sp_lp);
-
-    // Hostname Label
-    auto host_lbl = TextViewBuilder::create()
-        ->text("Provider Hostname")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    cfg_card->add_view(host_lbl);
-
-    // Conditional EditText on a NEW line
-    custom_edit->set_on_text_changed_listener([item, sync_dns_ui](std::shared_ptr<EditText>, const std::string& new_text) {
-        item->private_dns_cfg.custom_hostname = new_text;
-        sync_dns_ui();
-    });
-
-    LayoutParams edit_lp;
-    edit_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    edit_lp.height = 38;
-    cfg_card->add_view(custom_edit, edit_lp);
-
-    // Action Row: Apply button
-    auto apply_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::Right | Gravity::CenterVertical)
-        ->build();
-
-    auto apply_btn = ButtonBuilder::create()
-        ->text("Apply Configuration")
-        ->style(ButtonStyle::Standard)
-        ->primary(true)
-        ->textColor(config->colors.on_primary)
-        ->backgroundColor(config->colors.primary)
-        ->padding(14, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onClick([this, item, custom_edit]() {
-            std::string opt = item->private_dns_cfg.selected_option;
-            std::string host = custom_edit ? custom_edit->get_text() : "";
-            item->private_dns_cfg.custom_hostname = host;
-            item->last_action_message = "Applying " + opt + "...";
-            rebuild_preview_column();
-            std::thread([this, item, opt, host]() {
-                if (opt != "Off" && !DnsBackend::is_dot_engine_active()) {
-                    if (auto* eng = AppEngine::instance()) {
-                        eng->post([this, item]() {
-                            item->last_action_message = "Activating DNS-over-TLS encryption engine (authenticating)...";
-                            rebuild_preview_column();
-                        });
-                    }
-                    bool engine_ok = DnsBackend::enable_dot_engine(true);
-                    if (!engine_ok) {
-                        if (auto* eng = AppEngine::instance()) {
-                            eng->post([this, item]() {
-                                item->last_action_message = "Authentication failed or cancelled";
-                                rebuild_preview_column();
-                                notify_state_changed();
-                            });
-                        }
-                        return;
-                    }
-                }
-
-                bool ok = DnsBackend::apply_preset(opt, host);
-                if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(500, [this, item, ok, opt]() {
-                        DnsBackend::sync_item_state(item);
-                        item->last_action_message = ok ? (opt + " applied successfully") : "Failed to apply DNS configuration";
-                        rebuild_preview_column();
-                        rebuild_current_column();
-                        notify_state_changed();
-                    });
-                }
-            }).detach();
-        })
-        ->build();
-
-    LayoutParams ab_lp;
-    ab_lp.width = static_cast<int>(LayoutDimension::WrapContent);
-    ab_lp.height = 32;
-    apply_row->add_view(apply_btn, ab_lp);
-    cfg_card->add_view(apply_row);
+    cfg_card->add_view(custom_box);
 
     add_preview_card(cfg_card);
 
-    // 3. Active Endpoint & Verification Card
+    // 2. Active Endpoint & Verification Card
     auto ep_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
@@ -3330,7 +3227,7 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         ->build();
 
     auto ep_title = TextViewBuilder::create()
-        ->text("Active endpoint & features")
+        ->text("Active endpoint & verification")
         ->caption(true)
         ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
         ->build();
@@ -3350,12 +3247,15 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
         ->onClick([this, item]() {
             item->last_action_message = "Verifying TLS handshake on port 853...";
             rebuild_preview_column();
-            std::thread([this, item]() {
+            std::weak_ptr<bool> weak_alive = m_alive;
+            std::thread([this, weak_alive, item]() {
                 float latency_ms = -1.0f;
                 std::string details;
                 bool ok = DnsBackend::test_resolution("cloudflare.com", &latency_ms, &details);
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(100, [this, item, ok, latency_ms, details]() {
+                    eng->post_delayed(100, [this, weak_alive, item, ok, latency_ms, details]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
                         DnsBackend::sync_item_state(item);
                         if (ok) {
                             std::ostringstream ss;
