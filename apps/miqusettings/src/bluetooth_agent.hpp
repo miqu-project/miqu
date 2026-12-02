@@ -1,6 +1,7 @@
 #pragma once
 
 #include <sdbus-c++/sdbus-c++.h>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <functional>
@@ -53,7 +54,8 @@ private:
     std::unique_ptr<sdbus::IProxy> m_manager_proxy;
     sdbus::ObjectPath m_agent_path{"/org/bluez/miqusettings/agent"};
 
-    bool m_running = false;
+    std::atomic<bool> m_running{false};
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 
     std::function<void(const std::string&, const std::string&, uint32_t, ConfirmCallback)> m_on_request_confirmation;
     std::function<void(const std::string&, const std::string&, uint32_t)> m_on_display_passkey;

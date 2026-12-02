@@ -1,5 +1,6 @@
 #include "xdg_backend.hpp"
 #include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -344,21 +345,6 @@ void XdgBackend::populate_role_candidates(DefaultAppRole& role) {
         candidates.push_back(std::move(cand));
     }
 
-    // Check if any candidate matched current_default
-    bool has_default = false;
-    for (const auto& c : candidates) {
-        if (c.is_default) {
-            has_default = true;
-            break;
-        }
-    }
-    if (!has_default && !candidates.empty()) {
-        std::sort(candidates.begin(), candidates.end(), [](const DefaultAppCandidate& a, const DefaultAppCandidate& b) {
-            return a.name < b.name;
-        });
-        candidates.front().is_default = true;
-    }
-
     // Sort: default candidate first, then alphabetical by name
     std::sort(candidates.begin(), candidates.end(), [](const DefaultAppCandidate& a, const DefaultAppCandidate& b) {
         if (a.is_default != b.is_default) return a.is_default > b.is_default;
@@ -381,15 +367,13 @@ bool XdgBackend::set_default_app(const std::string& desktop_id, const std::strin
         return false;
     }
 
-    std::string mimes_arg;
-    for (const auto& m : mimes) {
-        mimes_arg += " \"" + m + "\"";
-    }
-
-    std::string cmd = "xdg-mime default \"" + desktop_id + "\"" + mimes_arg;
-    int ret = std::system(cmd.c_str());
-    if (ret != 0) {
-        error_msg = "xdg-mime exited with code " + std::to_string(ret);
+    std::vector<std::string> args = {"xdg-mime", "default", desktop_id};
+    args.insert(args.end(), mimes.begin(), mimes.end());
+    auto res = exec_capture(args);
+    if (!res.ok()) {
+        error_msg = res.stderr_str.empty()
+            ? ("xdg-mime exited with code " + std::to_string(res.exit_code))
+            : res.stderr_str;
         return false;
     }
 

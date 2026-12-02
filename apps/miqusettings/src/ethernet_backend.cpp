@@ -1,4 +1,5 @@
 #include "ethernet_backend.hpp"
+#include "process_utils.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -87,10 +88,10 @@ static void parse_nmcli_device_props(const std::string& iface, EthernetDevice& d
     std::string dns_accum;
 
     while (std::getline(ss, line)) {
-        size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string key = line.substr(0, colon);
-        std::string val = line.substr(colon + 1);
+        auto parts = split_nmcli_terse(line);
+        if (parts.size() < 2) continue;
+        const std::string& key = parts[0];
+        const std::string& val = parts[1];
 
         if (key == "GENERAL.HWADDR") {
             dev.mac_address = val;
@@ -136,10 +137,10 @@ static void parse_connection_profile(EthernetDevice& dev) {
     std::stringstream ss(out);
     std::string line;
     while (std::getline(ss, line)) {
-        size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string key = line.substr(0, colon);
-        std::string val = line.substr(colon + 1);
+        auto parts = split_nmcli_terse(line);
+        if (parts.size() < 2) continue;
+        const std::string& key = parts[0];
+        const std::string& val = parts[1];
 
         if (key == "connection.id" && dev.connection_name.empty()) {
             dev.connection_name = val;
@@ -201,6 +202,7 @@ EthernetDevice EthernetBackend::get_device(const std::string& iface) {
     parse_nmcli_device_props(target, dev);
     read_sysfs_link_speed(target, dev.speed_mbps, dev.duplex);
     parse_connection_profile(dev);
+    dev.is_enabled = dev.is_connected || dev.has_carrier;
 
     // Human readable state string
     if (dev.is_connected) {
@@ -215,19 +217,20 @@ EthernetDevice EthernetBackend::get_device(const std::string& iface) {
 }
 
 bool EthernetBackend::set_device_enabled(const std::string& iface, bool enabled) {
-    std::string cmd;
-    if (enabled) {
-        cmd = "nmcli device connect " + iface + " 2>/dev/null";
-    } else {
-        cmd = "nmcli device disconnect " + iface + " 2>/dev/null";
-    }
-    return std::system(cmd.c_str()) == 0;
+    if (iface.empty()) return false;
+    return exec_capture({"nmcli", "device", enabled ? "connect" : "disconnect", iface}).ok();
 }
 
 bool EthernetBackend::configure_ipv4_auto(const std::string& con_name) {
     std::string con = con_name.empty() ? "Wired connection 1" : con_name;
-    std::string cmd = "nmcli connection modify \"" + con + "\" ipv4.method auto ipv4.addresses \"\" ipv4.gateway \"\" ipv4.dns \"\" 2>/dev/null && nmcli connection up \"" + con + "\" 2>/dev/null";
-    return std::system(cmd.c_str()) == 0;
+    if (!exec_capture({"nmcli", "connection", "modify", con,
+                       "ipv4.method", "auto",
+                       "ipv4.addresses", "",
+                       "ipv4.gateway", "",
+                       "ipv4.dns", ""}).ok()) {
+        return false;
+    }
+    return exec_capture({"nmcli", "connection", "up", con}).ok();
 }
 
 bool EthernetBackend::configure_ipv4_manual(
@@ -237,20 +240,32 @@ bool EthernetBackend::configure_ipv4_manual(
     const std::string& dns
 ) {
     std::string con = con_name.empty() ? "Wired connection 1" : con_name;
-    std::string cmd = "nmcli connection modify \"" + con + "\" ipv4.method manual ipv4.addresses \"" + ip_with_prefix + "\"";
+    std::vector<std::string> args = {
+        "nmcli", "connection", "modify", con,
+        "ipv4.method", "manual",
+        "ipv4.addresses", ip_with_prefix
+    };
     if (!gateway.empty()) {
-        cmd += " ipv4.gateway \"" + gateway + "\"";
+        args.push_back("ipv4.gateway");
+        args.push_back(gateway);
     }
     if (!dns.empty()) {
-        cmd += " ipv4.dns \"" + dns + "\"";
+        args.push_back("ipv4.dns");
+        args.push_back(dns);
     }
-    cmd += " 2>/dev/null && nmcli connection up \"" + con + "\" 2>/dev/null";
-    return std::system(cmd.c_str()) == 0;
+    if (!exec_capture(args).ok()) {
+        return false;
+    }
+    return exec_capture({"nmcli", "connection", "up", con}).ok();
 }
 
 void EthernetBackend::copy_to_clipboard(const std::string& text) {
-    std::string cmd = "printf '%s' \"" + text + "\" | wl-copy 2>/dev/null || printf '%s' \"" + text + "\" | xclip -selection clipboard 2>/dev/null &";
-    std::system(cmd.c_str());
+    if (exec_capture({"which", "wl-copy"}).ok()) {
+        exec_detached({"wl-copy", "--", text});
+    } else if (exec_capture({"which", "xclip"}).ok()) {
+        // xclip reads stdin; use sh only with env var or skip shell interpolation
+        exec_detached({"sh", "-c", "printf '%s' \"$1\" | xclip -selection clipboard", "_", text});
+    }
 }
 
 void EthernetBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {

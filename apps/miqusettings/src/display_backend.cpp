@@ -1,4 +1,5 @@
 #include "display_backend.hpp"
+#include "process_utils.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -8,28 +9,14 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace miqu {
 
 namespace fs = std::filesystem;
 
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
-
-static std::string run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get())) {
-        result += buffer;
-    }
-    return result;
-}
+static std::mutex s_gamma_mutex;
+static int s_last_k = -1;
 
 DisplayBrightnessInfo DisplayBackend::get_brightness_info() {
     DisplayBrightnessInfo info;
@@ -58,7 +45,7 @@ DisplayBrightnessInfo DisplayBackend::get_brightness_info() {
     }
 
     // 2. Fallback to brightnessctl -m
-    std::string out = run_cmd("brightnessctl -m 2>/dev/null");
+    std::string out = exec_capture({"brightnessctl", "-m"}).stdout_str;
     if (out.empty()) {
         return info;
     }
@@ -102,8 +89,12 @@ int DisplayBackend::get_brightness_percent() {
 
 void DisplayBackend::set_brightness_percent(int percent) {
     int p = std::clamp(percent, 1, 100);
-    std::string cmd = "brightnessctl set " + std::to_string(p) + "% >/dev/null 2>&1 &";
-    std::system(cmd.c_str());
+    auto info = get_brightness_info();
+    if (!info.device_name.empty()) {
+        exec_detached({"brightnessctl", "-d", info.device_name, "set", std::to_string(p) + "%"});
+    } else {
+        exec_detached({"brightnessctl", "set", std::to_string(p) + "%"});
+    }
 }
 
 void DisplayBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
@@ -129,20 +120,24 @@ bool DisplayBackend::is_available() {
 }
 
 bool DisplayBackend::is_night_light_active() {
-    std::string out = run_cmd("miquctl -j gamma 2>/dev/null");
-    if (out.find("\"enabled\":true") != std::string::npos) {
+    std::string out = exec_capture({"miquctl", "-j", "gamma"}).stdout_str;
+    if (out.find("\"enabled\":true") != std::string::npos ||
+        out.find("\"enabled\": true") != std::string::npos) {
         return true;
     }
-    std::string gs = run_cmd("pgrep -x gammastep");
-    return !gs.empty();
+    return exec_capture({"pgrep", "-x", "gammastep"}).ok();
 }
 
 int DisplayBackend::get_gamma_temperature() {
-    std::string out = run_cmd("miquctl -j gamma 2>/dev/null");
+    std::string out = exec_capture({"miquctl", "-j", "gamma"}).stdout_str;
     size_t tpos = out.find("\"temperature\":");
     if (tpos != std::string::npos) {
+        size_t val_pos = tpos + 14;
+        while (val_pos < out.size() && (out[val_pos] == ' ' || out[val_pos] == '\t')) {
+            ++val_pos;
+        }
         try {
-            return std::clamp(std::stoi(out.substr(tpos + 14)), 1000, 10000);
+            return std::clamp(std::stoi(out.substr(val_pos)), 1000, 10000);
         } catch (...) {}
     }
     return 4500;
@@ -151,20 +146,28 @@ int DisplayBackend::get_gamma_temperature() {
 void DisplayBackend::set_night_light_enabled(bool enabled, int temp_k) {
     if (enabled) {
         int k = std::clamp(temp_k, 1000, 10000);
-        std::string cmd = "miquctl gamma " + std::to_string(k) + " >/dev/null 2>&1 &";
-        std::system(cmd.c_str());
+        {
+            std::lock_guard<std::mutex> lock(s_gamma_mutex);
+            s_last_k = k;
+        }
+        exec_detached({"miquctl", "gamma", std::to_string(k)});
     } else {
-        std::system("miquctl gamma off >/dev/null 2>&1 &");
+        {
+            std::lock_guard<std::mutex> lock(s_gamma_mutex);
+            s_last_k = -1;
+        }
+        exec_detached({"miquctl", "gamma", "off"});
     }
 }
 
 void DisplayBackend::set_gamma_temperature(int temp_k) {
     int k = std::clamp(temp_k, 1000, 10000);
-    static int s_last_k = -1;
-    if (s_last_k == k) return;
-    s_last_k = k;
-    std::string cmd = "miquctl gamma " + std::to_string(k) + " >/dev/null 2>&1 &";
-    std::system(cmd.c_str());
+    {
+        std::lock_guard<std::mutex> lock(s_gamma_mutex);
+        if (s_last_k == k) return;
+        s_last_k = k;
+    }
+    exec_detached({"miquctl", "gamma", std::to_string(k)});
 }
 
 int DisplayBackend::kelvin_from_warmth(float warmth) {

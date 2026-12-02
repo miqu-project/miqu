@@ -1,5 +1,7 @@
 #include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include <filesystem>
+#include <mutex>
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -244,15 +246,23 @@ std::string AppsBackend::get_icon_for_pkg(const std::string& pkg_name) {
     return "package-x-generic";
 }
 
+static std::mutex s_apps_cache_mutex;
+
 std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_desktop_app_items(bool force_refresh) {
     static std::vector<std::shared_ptr<SettingItem>> s_cached_desktop_apps;
-    if (!s_cached_desktop_apps.empty() && !force_refresh) {
-        return s_cached_desktop_apps;
+    {
+        std::lock_guard<std::mutex> lock(s_apps_cache_mutex);
+        if (!s_cached_desktop_apps.empty() && !force_refresh) {
+            return s_cached_desktop_apps;
+        }
     }
 
     const char* home = getenv("HOME");
     std::vector<std::string> search_dirs;
-    if (home) search_dirs.push_back(std::string(home) + "/.local/share/applications");
+    if (home) {
+        search_dirs.push_back(std::string(home) + "/.local/share/applications");
+        search_dirs.push_back(std::string(home) + "/.local/share/flatpak/exports/share/applications");
+    }
     search_dirs.push_back("/usr/share/applications");
     search_dirs.push_back("/usr/local/share/applications");
     search_dirs.push_back("/var/lib/flatpak/exports/share/applications");
@@ -312,14 +322,20 @@ std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_desktop_app_items(boo
         return a_lower < b_lower;
     });
 
-    s_cached_desktop_apps = items;
+    {
+        std::lock_guard<std::mutex> lock(s_apps_cache_mutex);
+        s_cached_desktop_apps = items;
+    }
     return items;
 }
 
 std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_system_package_items(bool force_refresh) {
     static std::vector<std::shared_ptr<SettingItem>> s_cached_pkgs;
-    if (!s_cached_pkgs.empty() && !force_refresh) {
-        return s_cached_pkgs;
+    {
+        std::lock_guard<std::mutex> lock(s_apps_cache_mutex);
+        if (!s_cached_pkgs.empty() && !force_refresh) {
+            return s_cached_pkgs;
+        }
     }
 
     std::string out = run_cmd("pacman -Qe 2>/dev/null");
@@ -365,7 +381,10 @@ std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_system_package_items(
         items.push_back(std::move(item));
     }
 
-    s_cached_pkgs = items;
+    {
+        std::lock_guard<std::mutex> lock(s_apps_cache_mutex);
+        s_cached_pkgs = items;
+    }
     return items;
 }
 
@@ -535,35 +554,41 @@ int AppsBackend::find_running_pid(const std::string& binary_path) {
 }
 
 bool AppsBackend::launch_app(const InstalledAppInfo& info) {
+    if (!info.desktop_file.empty()) {
+        std::string id = fs::path(info.desktop_file).filename().string();
+        if (!id.empty() && exec_capture({"which", "gtk-launch"}).ok()) {
+            return exec_detached({"gtk-launch", id});
+        }
+    }
+
     std::string cmd = !info.exec_cmd.empty() ? info.exec_cmd : info.binary_path;
     if (cmd.empty()) return false;
 
-    // Strip XDG field codes (%u, %F, etc.)
-    size_t pct = cmd.find('%');
-    while (pct != std::string::npos) {
-        size_t next_sp = cmd.find(' ', pct);
-        if (next_sp != std::string::npos) {
-            cmd.erase(pct, next_sp - pct + 1);
-        } else {
-            cmd.erase(pct);
+    // Parse argv tokens while skipping XDG field codes (%u, %F, etc.)
+    std::vector<std::string> args;
+    std::istringstream iss(cmd);
+    std::string tok;
+    while (iss >> tok) {
+        if (tok.size() == 2 && tok[0] == '%' && std::isalpha(static_cast<unsigned char>(tok[1]))) {
+            continue;
         }
-        pct = cmd.find('%');
+        // Strip quotes if present
+        if (tok.size() >= 2 && ((tok.front() == '"' && tok.back() == '"') || (tok.front() == '\'' && tok.back() == '\''))) {
+            tok = tok.substr(1, tok.size() - 2);
+        }
+        if (!tok.empty()) args.push_back(tok);
     }
-
-    std::string launch_cmd = cmd + " &";
-    int ret = std::system(launch_cmd.c_str());
-    return ret == 0;
+    if (args.empty()) return false;
+    return exec_detached(args);
 }
 
 bool AppsBackend::kill_app(const InstalledAppInfo& info) {
     if (info.pid > 0) {
-        kill(info.pid, SIGTERM);
-        return true;
+        return kill(info.pid, SIGTERM) == 0;
     }
     std::string bin_name = fs::path(info.binary_path).filename().string();
     if (!bin_name.empty()) {
-        run_cmd("pkill -x " + bin_name + " 2>/dev/null");
-        return true;
+        return exec_capture({"pkill", "-x", bin_name}).ok();
     }
     return false;
 }
@@ -586,25 +611,25 @@ bool AppsBackend::uninstall_app(const InstalledAppInfo& info, std::string& error
 
     if (info.is_flatpak) {
         std::string flatpak_id = fs::path(info.desktop_file).stem().string();
-        std::string cmd = "flatpak uninstall -y " + flatpak_id;
-        int ret = std::system(cmd.c_str());
-        if (ret == 0) {
+        auto res = exec_capture({"flatpak", "uninstall", "-y", flatpak_id});
+        if (res.ok()) {
             get_desktop_app_items(true);
             return true;
         }
-        error_msg = "Flatpak uninstallation failed.";
+        error_msg = res.stderr_str.empty() ? "Flatpak uninstallation failed." : res.stderr_str;
         return false;
     }
 
     if (!info.package_name.empty()) {
-        std::string cmd = "pkexec pacman -R --noconfirm " + info.package_name;
-        int ret = std::system(cmd.c_str());
-        if (ret == 0) {
+        auto res = exec_pkexec({"pacman", "-R", "--noconfirm", info.package_name});
+        if (res.ok()) {
             get_desktop_app_items(true);
             get_system_package_items(true);
             return true;
         }
-        error_msg = "pacman removal exited with code " + std::to_string(ret);
+        error_msg = res.stderr_str.empty()
+            ? ("pacman removal exited with code " + std::to_string(res.exit_code))
+            : res.stderr_str;
         return false;
     }
 
@@ -630,6 +655,10 @@ bool AppsBackend::clear_cache(const InstalledAppInfo& info, std::string& error_m
     for (const auto& p : paths) {
         if (fs::exists(p, ec)) {
             fs::remove_all(p, ec);
+            if (ec) {
+                error_msg = ec.message();
+                return false;
+            }
         }
     }
     return true;
@@ -740,10 +769,9 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     }
 
     if (policy == "Allow") {
-        std::string rm_targets = rule_file + " " + real_rule_file + " " + legacy_block + " " + legacy_local;
-        std::string cmd = "pkexec sh -c \"rm -f " + rm_targets + " 2>/dev/null ; systemctl try-restart opensnitchd 2>/dev/null || true\"";
-        int ret = std::system(cmd.c_str());
-        if (ret != 0) {
+        auto res = exec_pkexec({"rm", "-f", rule_file, real_rule_file, legacy_block, legacy_local});
+        exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
+        if (!res.ok()) {
             message = "Authentication cancelled or failed";
             return false;
         }
@@ -758,9 +786,22 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
         op_data = "^(" + escape_regex(binary_path) + "|" + escape_regex(real_bin) + ")$";
     }
 
-    std::string tmp_file = "/tmp/miqu-" + bin_name + ".json";
+    const char* xdg_rt = getenv("XDG_RUNTIME_DIR");
+    std::string tmp_dir = (xdg_rt && *xdg_rt) ? std::string(xdg_rt) : "/tmp";
+    std::string tmp_template = tmp_dir + "/miqu-rule-XXXXXX";
+    std::vector<char> tmp_buf(tmp_template.begin(), tmp_template.end());
+    tmp_buf.push_back('\0');
+    int tmp_fd = ::mkstemp(tmp_buf.data());
+    if (tmp_fd < 0) {
+        message = "Failed to create temporary rule file";
+        return false;
+    }
+    ::close(tmp_fd);
+    std::string tmp_file(tmp_buf.data());
     std::ofstream out(tmp_file);
     if (!out.is_open()) {
+        std::error_code ec;
+        fs::remove(tmp_file, ec);
         message = "Failed to write temporary rule file";
         return false;
     }
@@ -803,14 +844,15 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     }
     out.close();
 
-    std::string cmd = "pkexec sh -c \"install -m 644 " + tmp_file + " " + rule_file +
-                      " ; rm -f " + legacy_block + " " + legacy_local +
-                      " 2>/dev/null ; systemctl try-restart opensnitchd 2>/dev/null || true\"";
-    int ret = std::system(cmd.c_str());
+    auto res = exec_pkexec({"install", "-m", "644", tmp_file, rule_file});
+    if (res.ok()) {
+        exec_pkexec({"rm", "-f", legacy_block, legacy_local});
+        exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
+    }
     std::error_code ec;
     fs::remove(tmp_file, ec);
 
-    if (ret != 0) {
+    if (!res.ok()) {
         message = "Authentication cancelled or failed";
         return false;
     }

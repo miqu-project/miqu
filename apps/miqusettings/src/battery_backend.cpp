@@ -86,9 +86,9 @@ std::string format_time_str(const BatteryConfig& cfg, float draw_rate, float v_c
             int m = static_cast<int>((hours - static_cast<float>(h)) * 60.0f);
             if (h > 0) {
                 return std::to_string(h) + " hour" + (h > 1 ? "s " : " ") +
-                       std::to_string(m) + " minutes until fully charged";
+                       std::to_string(m) + " minute" + (m != 1 ? "s" : "") + " until fully charged";
             }
-            return std::to_string(m) + " minutes until fully charged";
+            return std::to_string(m) + " minute" + (m != 1 ? "s" : "") + " until fully charged";
         }
         return "Almost fully charged";
     }
@@ -141,13 +141,15 @@ bool BatteryBackend::query_battery_info(BatteryConfig& cfg) {
     float v_calc = (v_now > 0) ? (v_now / 1000000.0f) : ((v_min > 0) ? (v_min / 1000000.0f) : 7.6f);
 
     long long i_now = read_sysfs_ll(bat_dir + "/current_now", 0);
-    cfg.current_a = (i_now > 0) ? (i_now / 1000000.0f) : 0.0f;
+    cfg.current_a = (i_now != 0) ? (std::llabs(i_now) / 1000000.0f) : 0.0f;
 
     long long p_now = read_sysfs_ll(bat_dir + "/power_now", 0);
-    if (p_now > 0) {
-        cfg.power_draw_w = p_now / 1000000.0f;
+    if (p_now != 0) {
+        cfg.power_draw_w = std::llabs(p_now) / 1000000.0f;
     } else if (cfg.voltage_v > 0.0f && cfg.current_a > 0.0f) {
         cfg.power_draw_w = cfg.voltage_v * cfg.current_a;
+    } else {
+        cfg.power_draw_w = 0.0f;
     }
 
     // 4. Energy & Capacities
@@ -186,10 +188,13 @@ bool BatteryBackend::query_battery_info(BatteryConfig& cfg) {
     float draw_rate = (cfg.power_draw_w > 0.1f) ? cfg.power_draw_w : (cfg.current_a * v_calc);
     cfg.time_remaining_str = format_time_str(cfg, draw_rate, v_calc);
 
-    // 7. Thermal
-    long long t_raw = read_sysfs_ll("/sys/class/thermal/thermal_zone0/temp", 0);
-    if (t_raw > 0) {
-        cfg.temp_c = t_raw / 1000.0f;
+    // 7. Thermal (prefer battery's own temp sensor in tenths of °C, fall back to thermal_zone0)
+    long long bat_t = read_sysfs_ll(bat_dir + "/temp", -1);
+    if (bat_t > 0) {
+        cfg.temp_c = bat_t / 10.0f;
+    } else {
+        long long t_raw = read_sysfs_ll("/sys/class/thermal/thermal_zone0/temp", 0);
+        cfg.temp_c = (t_raw > 0) ? (t_raw / 1000.0f) : 0.0f;
     }
 
     // 8. Charge control threshold

@@ -1,5 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
+#include "process_utils.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -148,7 +149,6 @@ void load_config_file(ConfigFileConfig& cfg) {
     }
 
     if (!path.empty()) {
-        cfg.file_path = path;
         std::ifstream in(path);
         if (in.is_open()) {
             std::stringstream ss;
@@ -157,8 +157,11 @@ void load_config_file(ConfigFileConfig& cfg) {
         }
     }
 
-    if (cfg.file_path.empty() && home) {
+    // Always point cfg.file_path at the writable user config path so saves never target /usr/share
+    if (home) {
         cfg.file_path = (fs::path(home) / ".config" / "miquland" / cfg.filename).string();
+    } else if (cfg.file_path.empty()) {
+        cfg.file_path = path;
     }
 
     if (cfg.raw_content.empty()) {
@@ -174,25 +177,24 @@ bool save_config_file(const ConfigFileConfig& cfg) {
     if (!home) return false;
 
     fs::path miqu_dir = fs::path(home) / ".config" / "miquland";
-    fs::path target_file = cfg.file_path.empty() ? (miqu_dir / cfg.filename) : fs::path(cfg.file_path);
+    fs::path target_file = miqu_dir / cfg.filename;
+    if (!cfg.file_path.empty() && cfg.file_path.rfind("/usr/", 0) != 0) {
+        target_file = fs::path(cfg.file_path);
+    }
     std::error_code ec;
 
     if (!fs::exists(miqu_dir, ec) || !fs::exists(target_file, ec)) {
         // Fresh install / missing config: initialize complete standard configuration via miquland
-        std::system("miquland --init-config >/dev/null 2>&1");
-    }
-    if (!fs::exists(miqu_dir, ec)) {
-        fs::create_directories(miqu_dir, ec);
+        exec_capture({"miquland", "--init-config"});
     }
 
-    std::ofstream out(target_file);
-    if (!out.is_open()) return false;
-    out << cfg.raw_content;
-    out.flush();
-    out.close();
+    std::string write_err;
+    if (!atomic_write_file(target_file.string(), cfg.raw_content, &write_err)) {
+        return false;
+    }
 
     // Notify miquland to reload configuration if running
-    std::system("miquctl reload >/dev/null 2>&1 &");
+    exec_detached({"miquctl", "reload"});
     return true;
 }
 

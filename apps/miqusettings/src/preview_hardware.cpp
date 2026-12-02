@@ -940,6 +940,45 @@ void MillerView::render_battery_preview(const std::shared_ptr<SettingItem>& item
 
     // 1. Battery Master Status Card
     add_preview_card(create_battery_master_card(item, config));
+
+    // 2. Battery Health & Telemetry Card
+    if (item->battery_cfg->has_battery) {
+        std::vector<TelemetryEntry> bat_tele;
+        if (!item->battery_cfg->model_name.empty()) {
+            std::string model = item->battery_cfg->manufacturer.empty()
+                ? item->battery_cfg->model_name
+                : (item->battery_cfg->manufacturer + " " + item->battery_cfg->model_name);
+            bat_tele.push_back({"Battery Model", model});
+        }
+        bat_tele.push_back({"Chemistry", item->battery_cfg->technology});
+        if (item->battery_cfg->health_pct > 0.0f) {
+            std::ostringstream hss;
+            hss << std::fixed << std::setprecision(1) << item->battery_cfg->health_pct << "% (" << item->battery_cfg->health_status << ")";
+            bat_tele.push_back({"Battery Health", hss.str()});
+        }
+        if (item->battery_cfg->cycle_count > 0) {
+            bat_tele.push_back({"Cycle Count", std::to_string(item->battery_cfg->cycle_count)});
+        }
+        if (item->battery_cfg->power_draw_w > 0.0f) {
+            std::ostringstream pss;
+            pss << std::fixed << std::setprecision(1) << item->battery_cfg->power_draw_w << " W";
+            bat_tele.push_back({"Power Draw", pss.str()});
+        }
+        if (item->battery_cfg->voltage_v > 0.0f) {
+            std::ostringstream vss;
+            vss << std::fixed << std::setprecision(2) << item->battery_cfg->voltage_v << " V";
+            bat_tele.push_back({"Voltage", vss.str()});
+        }
+        if (item->battery_cfg->design_capacity_wh > 0.0f && item->battery_cfg->full_capacity_wh > 0.0f) {
+            std::ostringstream css;
+            css << std::fixed << std::setprecision(1) << item->battery_cfg->full_capacity_wh
+                << " / " << item->battery_cfg->design_capacity_wh << " Wh";
+            bat_tele.push_back({"Full / Design Capacity", css.str()});
+        }
+        if (!bat_tele.empty()) {
+            add_preview_card(create_telemetry_card(bat_tele, config, "Battery health & telemetry"));
+        }
+    }
     return;
 }
 
@@ -1021,7 +1060,10 @@ void MillerView::render_power_mode_preview(const std::shared_ptr<SettingItem>& i
 
             // Safely defer full preview rebuild until after the dropdown popup has cleanly dismissed
             if (auto* eng = AppEngine::instance()) {
-                eng->post_delayed(50, [this]() {
+                std::weak_ptr<bool> weak_alive = m_alive;
+                eng->post_delayed(50, [this, weak_alive]() {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
                     rebuild_preview_column();
                     notify_state_changed();
                 });
@@ -1199,7 +1241,11 @@ void MillerView::render_monitors_preview(const std::shared_ptr<SettingItem>& ite
             }
         }
         float hz = MonitorBackend::parse_refresh_rate(item->monitor_cfg.current_refresh_rate);
-        MonitorBackend::set_mode(item->monitor_cfg.connector, w, h, hz);
+        if (!MonitorBackend::set_mode(item->monitor_cfg.connector, w, h, hz)) {
+            item->last_action_message = "Failed to set resolution/mode on " + item->monitor_cfg.connector;
+        } else {
+            item->last_action_message = "";
+        }
         update_mon_sub();
         rebuild_preview_column();
     }));
@@ -1209,7 +1255,11 @@ void MillerView::render_monitors_preview(const std::shared_ptr<SettingItem>& ite
         item->monitor_cfg.current_refresh_rate = val;
         auto [w, h] = MonitorBackend::parse_resolution(item->monitor_cfg.current_resolution);
         float hz = MonitorBackend::parse_refresh_rate(val);
-        MonitorBackend::set_mode(item->monitor_cfg.connector, w, h, hz);
+        if (!MonitorBackend::set_mode(item->monitor_cfg.connector, w, h, hz)) {
+            item->last_action_message = "Failed to set refresh rate on " + item->monitor_cfg.connector;
+        } else {
+            item->last_action_message = "";
+        }
         update_mon_sub();
     }));
 
@@ -1217,7 +1267,11 @@ void MillerView::render_monitors_preview(const std::shared_ptr<SettingItem>& ite
     cfg_card->add_view(create_spinner_row("Display Scaling", item->monitor_cfg.available_scales, item->monitor_cfg.current_scale, [this, item](const std::string& val) {
         item->monitor_cfg.current_scale = val;
         float sc = MonitorBackend::parse_scale(val);
-        MonitorBackend::set_scale(item->monitor_cfg.connector, sc);
+        if (!MonitorBackend::set_scale(item->monitor_cfg.connector, sc)) {
+            item->last_action_message = "Failed to set display scale";
+        } else {
+            item->last_action_message = "";
+        }
         rebuild_current_column();
     }));
 
@@ -1225,7 +1279,11 @@ void MillerView::render_monitors_preview(const std::shared_ptr<SettingItem>& ite
     cfg_card->add_view(create_spinner_row("Orientation", item->monitor_cfg.available_orientations, item->monitor_cfg.current_orientation, [this, item](const std::string& val) {
         item->monitor_cfg.current_orientation = val;
         std::string tr = MonitorBackend::ui_to_transform(val);
-        MonitorBackend::set_transform(item->monitor_cfg.connector, tr);
+        if (!MonitorBackend::set_transform(item->monitor_cfg.connector, tr)) {
+            item->last_action_message = "Failed to set orientation";
+        } else {
+            item->last_action_message = "";
+        }
         rebuild_current_column();
     }));
 

@@ -183,9 +183,11 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
     }
 
     // Line 3: Version, Publisher, and Process State
-    std::string app_sub = "v" + item->app_info.version + " • " + item->app_info.publisher;
+    std::string app_sub = (!item->app_info.version.empty() ? ("v" + item->app_info.version + " • ") : "") + item->app_info.publisher;
     if (item->app_info.is_running) {
-        app_sub += " • Running (PID " + std::to_string(item->app_info.pid > 0 ? item->app_info.pid : 4821) + ")";
+        app_sub += item->app_info.pid > 0
+            ? (" • Running (PID " + std::to_string(item->app_info.pid) + ")")
+            : " • Running";
     } else {
         app_sub += " • Stopped";
     }
@@ -216,10 +218,13 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
     bool can_launch = !item->app_info.exec_cmd.empty() || !item->app_info.binary_path.empty();
     if (can_launch) {
         auto on_open = [this, item]() {
-            AppsBackend::launch_app(item->app_info);
-            item->app_info.pid = AppsBackend::find_running_pid(item->app_info.binary_path);
-            item->app_info.is_running = (item->app_info.pid > 0);
-            item->last_action_message = "Launched " + item->app_info.app_name;
+            if (AppsBackend::launch_app(item->app_info)) {
+                item->app_info.pid = AppsBackend::find_running_pid(item->app_info.binary_path);
+                item->app_info.is_running = (item->app_info.pid > 0);
+                item->last_action_message = "Launched " + item->app_info.app_name;
+            } else {
+                item->last_action_message = "Failed to launch " + item->app_info.app_name;
+            }
             rebuild_preview_column();
             notify_state_changed();
         };
@@ -244,10 +249,13 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
 
     auto on_force_close = [this, item]() {
         if (item->app_info.is_running || item->app_info.pid > 0) {
-            AppsBackend::kill_app(item->app_info);
-            item->app_info.is_running = false;
-            item->app_info.pid = 0;
-            item->last_action_message = "Force closed " + item->app_info.app_name;
+            if (AppsBackend::kill_app(item->app_info)) {
+                item->app_info.is_running = false;
+                item->app_info.pid = 0;
+                item->last_action_message = "Force closed " + item->app_info.app_name;
+            } else {
+                item->last_action_message = "Failed to terminate " + item->app_info.app_name;
+            }
         } else {
             item->last_action_message = item->app_info.app_name + " is not running";
         }
@@ -437,14 +445,19 @@ void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>
             notify_state_changed();
 
             auto app_info = item->app_info;
-            std::thread([this, item, app_info, new_policy, old_policy, net_sub, net_msg, config]() {
+            std::weak_ptr<bool> weak_alive = m_alive;
+            uint64_t gen = m_preview_load_gen;
+            std::thread([this, weak_alive, gen, item, app_info, new_policy, old_policy, net_sub, net_msg, config]() {
                 std::string msg;
                 bool ok = AppsBackend::set_network_policy(app_info, new_policy, msg);
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(0, [this, item, new_policy, old_policy, ok, msg, net_sub, net_msg, config]() {
+                    eng->post_delayed(0, [this, weak_alive, gen, item, new_policy, old_policy, ok, msg, net_sub, net_msg, config]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
                         std::string effective_policy = ok ? new_policy : old_policy;
                         item->app_info.network_policy = effective_policy;
                         item->last_action_message = msg;
+                        if (m_preview_load_gen != gen) return;
 
                         if (effective_policy == "Local Only") {
                             net_sub->set_text("Local subnet only");
@@ -828,7 +841,25 @@ void MillerView::render_default_app_role_preview(const std::shared_ptr<SettingIt
             item->last_action_message = "Default updated to " + chosen_name;
 
             if (!chosen_desktop_id.empty()) {
-                XdgBackend::set_default_app_async(chosen_desktop_id, mimes, nullptr);
+                std::weak_ptr<bool> weak_alive = m_alive;
+                uint64_t gen = m_preview_load_gen;
+                XdgBackend::set_default_app_async(chosen_desktop_id, mimes, [this, weak_alive, gen, item, chosen_name](bool ok, const std::string& err) {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post_delayed(0, [this, weak_alive, gen, item, chosen_name, ok, err]() {
+                            auto a = weak_alive.lock();
+                            if (!a || !*a) return;
+                            if (!ok) {
+                                item->last_action_message = err.empty() ? "Failed to update default app" : err;
+                            } else {
+                                item->last_action_message = "Default updated to " + chosen_name;
+                            }
+                            if (m_preview_load_gen == gen) {
+                                rebuild_preview_column();
+                                notify_state_changed();
+                            }
+                        });
+                    }
+                });
             }
 
             rebuild_current_column();

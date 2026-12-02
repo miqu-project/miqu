@@ -55,9 +55,13 @@ void MillerView::render_plugin_preview(const std::shared_ptr<SettingItem>& item,
         auto sw = SwitchBuilder::create()
             ->checked(item->plugin_info.is_active)
             ->onCheckedChanged([this, item](bool checked) {
-                PluginBackend::set_plugin_active(item->plugin_info.path, checked);
-                item->plugin_info.is_active = checked;
-                item->subtitle = checked ? "Active" : "Inactive";
+                if (PluginBackend::set_plugin_active(item->plugin_info.path, checked)) {
+                    item->plugin_info.is_active = checked;
+                    item->subtitle = checked ? "Active" : "Inactive";
+                    item->last_action_message = "";
+                } else {
+                    item->last_action_message = "Error updating plugins.conf";
+                }
                 rebuild_current_column();
                 deferred_rebuild_preview();
                 notify_state_changed();

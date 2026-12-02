@@ -1,4 +1,5 @@
 #include "sound_backend.hpp"
+#include "process_utils.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -8,28 +9,11 @@
 
 namespace miqu {
 
-static std::string run_cmd(const std::string& cmd) {
-    std::string result;
-    FILE* pipe = popen(cmd.c_str(), "r");
-    if (!pipe) return result;
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-        result += buffer;
-    }
-    pclose(pipe);
-    return result;
-}
-
-static void run_cmd_async(const std::string& cmd) {
-    std::string async_cmd = cmd + " >/dev/null 2>&1 &";
-    std::system(async_cmd.c_str());
-}
-
 SoundState SoundBackend::get_state() {
     SoundState state;
 
     // 1. Output volume & mute
-    std::string out_vol_str = run_cmd("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null");
+    std::string out_vol_str = exec_capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"}).stdout_str;
     size_t pos = out_vol_str.find("Volume:");
     if (pos != std::string::npos) {
         try {
@@ -40,18 +24,18 @@ SoundState SoundBackend::get_state() {
     state.output_muted = (out_vol_str.find("[MUTED]") != std::string::npos);
 
     // 2. Input volume & mute
-    std::string in_vol_str = run_cmd("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null");
+    std::string in_vol_str = exec_capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"}).stdout_str;
     pos = in_vol_str.find("Volume:");
     if (pos != std::string::npos) {
         try {
             float v = std::stof(in_vol_str.substr(pos + 7));
-            state.input_volume = std::clamp(static_cast<int>(std::round(v * 100.0f)), 0, 100);
+            state.input_volume = std::clamp(static_cast<int>(std::round(v * 100.0f)), 0, 150);
         } catch (...) {}
     }
     state.input_muted = (in_vol_str.find("[MUTED]") != std::string::npos);
 
     // 3. Audio Sinks and Sources from wpctl status
-    std::string status = run_cmd("wpctl status 2>/dev/null");
+    std::string status = exec_capture({"wpctl", "status"}).stdout_str;
     std::istringstream stream(status);
     std::string line;
 
@@ -61,7 +45,13 @@ SoundState SoundBackend::get_state() {
     std::regex dev_regex(R"(([*]?)\s*(\d+)\.\s+(.*?)(?:\s*\[vol:\s*([\d.]+)(\s*MUTED)?\]|\s*$))");
 
     while (std::getline(stream, line)) {
-        if (line.find("Video") != std::string::npos || line.find("Settings") != std::string::npos) {
+        // Only break on top-level domain headers ("Video" or "Settings" without tree-drawing prefix)
+        std::string trimmed = line;
+        size_t first_non_ws = trimmed.find_first_not_of(" \t");
+        if (first_non_ws != std::string::npos) {
+            trimmed = trimmed.substr(first_non_ws);
+        }
+        if (trimmed == "Video" || trimmed == "Settings") {
             break;
         }
 
@@ -121,11 +111,11 @@ SoundState SoundBackend::get_state() {
         }
     }
 
-    if (state.default_sink_name.empty() && !state.output_devices.empty()) {
+    if (state.default_sink_id <= 0 && !state.output_devices.empty()) {
         state.default_sink_name = state.output_devices.front().name;
         state.default_sink_id = state.output_devices.front().id;
     }
-    if (state.default_source_name.empty() && !state.input_devices.empty()) {
+    if (state.default_source_id <= 0 && !state.input_devices.empty()) {
         state.default_source_name = state.input_devices.front().name;
         state.default_source_id = state.input_devices.front().id;
     }
@@ -134,49 +124,41 @@ SoundState SoundBackend::get_state() {
 }
 
 void SoundBackend::set_output_volume(int percent) {
-    int p = std::clamp(percent, 0, 100);
-    float norm = p / 100.0f;
-    std::string cmd = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ " + std::to_string(norm);
-    run_cmd_async(cmd);
+    int p = std::clamp(percent, 0, 150);
+    double norm = p / 100.0;
+    exec_detached({"wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", format_c_float(norm, 2)});
 }
 
 void SoundBackend::set_output_mute(bool muted) {
-    std::string cmd = "wpctl set-mute @DEFAULT_AUDIO_SINK@ " + std::string(muted ? "1" : "0");
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", muted ? "1" : "0"});
 }
 
 void SoundBackend::toggle_output_mute() {
-    std::string cmd = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle";
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
 }
 
 void SoundBackend::set_input_volume(int percent) {
-    int p = std::clamp(percent, 0, 100);
-    float norm = p / 100.0f;
-    std::string cmd = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SOURCE@ " + std::to_string(norm);
-    run_cmd_async(cmd);
+    int p = std::clamp(percent, 0, 150);
+    double norm = p / 100.0;
+    exec_detached({"wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SOURCE@", format_c_float(norm, 2)});
 }
 
 void SoundBackend::set_input_mute(bool muted) {
-    std::string cmd = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ " + std::string(muted ? "1" : "0");
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", muted ? "1" : "0"});
 }
 
 void SoundBackend::toggle_input_mute() {
-    std::string cmd = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle";
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"});
 }
 
 void SoundBackend::set_default_sink(int id) {
     if (id <= 0) return;
-    std::string cmd = "wpctl set-default " + std::to_string(id);
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-default", std::to_string(id)});
 }
 
 void SoundBackend::set_default_source(int id) {
     if (id <= 0) return;
-    std::string cmd = "wpctl set-default " + std::to_string(id);
-    run_cmd_async(cmd);
+    exec_detached({"wpctl", "set-default", std::to_string(id)});
 }
 
 void SoundBackend::sync_item_state(const std::shared_ptr<SettingItem>& item, const SoundState& state) {

@@ -7,6 +7,7 @@
 #include <sstream>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <algorithm>
 #include <filesystem>
 #include <ctime>
@@ -44,6 +45,7 @@ std::string run_cmd(const std::string& cmd) {
     return result;
 }
 
+static std::mutex s_test_mutex;
 static float s_last_latency_ms = -1.0f;
 static std::string s_last_test_details;
 
@@ -122,22 +124,35 @@ static std::string parse_first_a_record(const uint8_t* buf, size_t len) {
         uint8_t label_len = buf[offset++];
         if (label_len == 0) break;
         if ((label_len & 0xC0) == 0xC0) {
+            if (offset >= len) return "";
             offset++;
             break;
         }
+        if (offset + label_len > len) return "";
         offset += label_len;
     }
+    if (offset + 4 > len) return "";
     offset += 4; // Skip QTYPE + QCLASS
 
     for (uint16_t i = 0; i < ancount && offset < len; ++i) {
         if ((buf[offset] & 0xC0) == 0xC0) {
+            if (offset + 2 > len) break;
             offset += 2;
         } else {
             while (offset < len && buf[offset] != 0) {
-                offset += 1 + buf[offset];
+                uint8_t l = buf[offset];
+                if ((l & 0xC0) == 0xC0) {
+                    if (offset + 2 > len) return "";
+                    offset += 2;
+                    goto name_done;
+                }
+                if (offset + 1 + l > len) return "";
+                offset += 1 + l;
             }
+            if (offset >= len) break;
             offset++;
         }
+    name_done:
         if (offset + 10 > len) break;
 
         uint16_t type = (static_cast<uint16_t>(buf[offset]) << 8) | buf[offset + 1];
@@ -192,6 +207,7 @@ static bool perform_dot_resolution(const std::string& server_ip, int port, const
         return false;
     }
     SSL_CTX_set_default_verify_paths(ctx);
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nullptr);
 
     SSL* ssl = SSL_new(ctx);
     if (!ssl) {
@@ -203,6 +219,9 @@ static bool perform_dot_resolution(const std::string& server_ip, int port, const
     SSL_set_fd(ssl, sock);
     if (!sni.empty()) {
         SSL_set_tlsext_host_name(ssl, sni.c_str());
+        X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), sni.c_str(), sni.size());
+    } else {
+        X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), server_ip.c_str());
     }
 
     if (SSL_connect(ssl) <= 0) {
@@ -218,6 +237,15 @@ static bool perform_dot_resolution(const std::string& server_ip, int port, const
     std::string tls_ver = SSL_get_version(ssl);
     std::string cipher = SSL_get_cipher_name(ssl);
     long verify_res = SSL_get_verify_result(ssl);
+    if (verify_res != X509_V_OK) {
+        std::string v_err = X509_verify_cert_error_string(verify_res);
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+        SSL_CTX_free(ctx);
+        close(sock);
+        if (out_details) *out_details = "TLS certificate verification failed: " + v_err;
+        return false;
+    }
 
     auto query = build_dns_query(domain);
     if (SSL_write(ssl, query.data(), static_cast<int>(query.size())) <= 0) {
@@ -656,8 +684,11 @@ DnsState DnsBackend::get_state() {
     state.mode = detect_mode_from_dns(state.nameservers, props, saved_mode,
                                       state.active_provider, state.encrypted);
 
-    state.last_latency_ms = s_last_latency_ms;
-    state.last_test_details = s_last_test_details;
+    {
+        std::lock_guard<std::mutex> lock(s_test_mutex);
+        state.last_latency_ms = s_last_latency_ms;
+        state.last_test_details = s_last_test_details;
+    }
     return state;
 }
 
@@ -852,8 +883,11 @@ bool DnsBackend::test_resolution(const std::string& domain, float* out_latency_m
         ok = perform_standard_dns_resolution(target_ip, test_domain, &lat, &details);
     }
 
-    s_last_latency_ms = lat;
-    s_last_test_details = details;
+    {
+        std::lock_guard<std::mutex> lock(s_test_mutex);
+        s_last_latency_ms = lat;
+        s_last_test_details = details;
+    }
 
     if (out_latency_ms) *out_latency_ms = lat;
     if (out_details) *out_details = details;

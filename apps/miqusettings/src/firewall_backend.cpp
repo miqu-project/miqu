@@ -1,4 +1,5 @@
 #include "firewall_backend.hpp"
+#include "process_utils.hpp"
 #include <miqutoolkit/core/string_utils.hpp>
 #include <fstream>
 #include <sstream>
@@ -530,31 +531,36 @@ bool FirewallBackend::toggle_service(const std::string& service_key, bool allow)
 }
 
 bool FirewallBackend::add_custom_rule(const std::string& name, const std::string& port_proto, const std::string& action) {
+    std::string pp = StringUtils::trim(port_proto);
+    if (pp.empty()) return false;
     std::string act = "allow";
     if (action == "DENY" || action == "deny") act = "deny";
     else if (action == "REJECT" || action == "reject") act = "reject";
 
-    std::string arg = "ufw " + act + " " + port_proto;
+    std::vector<std::string> args = {"ufw", act, pp};
     if (!name.empty()) {
-        arg += " comment '" + name + "'";
+        args.push_back("comment");
+        args.push_back(name);
     }
-    return run_pkexec(arg);
+    return exec_pkexec(args).ok();
 }
 
 bool FirewallBackend::delete_custom_rule(const FirewallCustomRule& rule) {
-    if (rule.id > 0) {
-        if (run_pkexec("ufw --force delete " + std::to_string(rule.id))) {
+    std::string act = (rule.action == "DENY") ? "deny" : ((rule.action == "REJECT") ? "reject" : "allow");
+    std::string target = rule.port_proto.empty() ? rule.port : rule.port_proto;
+    if (!target.empty()) {
+        if (exec_pkexec({"ufw", "--force", "delete", act, target}).ok()) {
             return true;
         }
     }
-    std::string act = (rule.action == "DENY") ? "deny" : ((rule.action == "REJECT") ? "reject" : "allow");
-    std::string target = rule.port_proto.empty() ? rule.port : rule.port_proto;
-    if (target.empty()) return false;
-    return run_pkexec("ufw --force delete " + act + " " + target);
+    if (rule.id > 0) {
+        return exec_pkexec({"ufw", "--force", "delete", std::to_string(rule.id)}).ok();
+    }
+    return false;
 }
 
 bool FirewallBackend::set_logging(bool enable) {
-    return run_pkexec(enable ? "ufw logging on" : "ufw logging off");
+    return exec_pkexec({"ufw", "logging", enable ? "on" : "off"}).ok();
 }
 
 bool FirewallBackend::apply_preset(const std::string& preset_name) {
@@ -563,9 +569,9 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
     if (preset_name == "Home") {
         persist_network_mode("home");
         if (!conn.empty()) {
-            std::system(("nmcli connection modify \"" + conn + "\" connection.metered no 2>/dev/null").c_str());
+            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
         }
-        std::string script = "sh -c \""
+        return exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable && "
@@ -573,25 +579,23 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
             "ufw allow 1714:1764/tcp comment 'KDE Connect' && "
             "ufw allow 631/tcp comment 'CUPS' && "
             "ufw allow 631/udp comment 'CUPS'"
-            "\"";
-        return run_pkexec(script);
+        }).ok();
     }
     if (preset_name == "Work") {
         persist_network_mode("work");
-        std::string script = "sh -c \""
+        return exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable && "
             "ufw allow 22/tcp comment 'SSH'"
-            "\"";
-        return run_pkexec(script);
+        }).ok();
     }
     if (preset_name == "Public") {
         persist_network_mode("public");
         if (!conn.empty()) {
-            std::system(("nmcli connection modify \"" + conn + "\" connection.metered no 2>/dev/null").c_str());
+            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
         }
-        std::string script = "sh -c \""
+        return exec_pkexec({"sh", "-c",
             "ufw default reject incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable ; "
@@ -602,20 +606,18 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
             "ufw --force delete allow 139/tcp ; "
             "ufw --force delete allow 631/tcp ; "
             "ufw --force delete allow 631/udp"
-            "\"";
-        return run_pkexec(script);
+        }).ok();
     }
     if (preset_name == "Cellular") {
         persist_network_mode("cellular");
         if (!conn.empty()) {
-            std::system(("nmcli connection modify \"" + conn + "\" connection.metered yes 2>/dev/null").c_str());
+            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "yes"});
         }
-        std::string script = "sh -c \""
+        return exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default reject outgoing && "
             "ufw --force enable"
-            "\"";
-        return run_pkexec(script);
+        }).ok();
     }
     return false;
 }

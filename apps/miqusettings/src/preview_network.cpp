@@ -1,5 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
+#include "process_utils.hpp"
 #include "wifi_backend.hpp"
 #include "bluetooth_backend.hpp"
 #include "bluetooth_agent.hpp"
@@ -105,13 +106,16 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
         ->onCheckedChanged([this, item](bool checked) {
             item->switch_val = checked;
             item->last_action_message = checked ? "Turning Wi-Fi on..." : "Turning Wi-Fi off...";
-            std::thread([this, item, checked]() {
-                WifiBackend::set_radio_enabled(checked);
+            std::weak_ptr<bool> weak_alive = m_alive;
+            std::thread([this, weak_alive, item, checked]() {
+                bool ok = WifiBackend::set_radio_enabled(checked);
                 std::this_thread::sleep_for(std::chrono::milliseconds(800));
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(0, [this, item]() {
+                    eng->post_delayed(0, [this, weak_alive, item, ok]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
                         WifiBackend::sync_item_state(item);
-                        item->last_action_message = "";
+                        item->last_action_message = ok ? "" : "Failed to change Wi-Fi radio state";
                         rebuild_current_column();
                         deferred_rebuild_preview();
                         notify_state_changed();
@@ -376,12 +380,15 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
                             }
                             item->last_action_message = "Forgetting " + net.ssid + "...";
                             rebuild_preview_column();
-                            std::thread([this, item, net]() {
-                                WifiBackend::forget_network(net.ssid);
+                            std::weak_ptr<bool> weak_alive = m_alive;
+                            std::thread([this, weak_alive, item, net]() {
+                                bool ok = WifiBackend::forget_network(net.ssid);
                                 if (auto* eng = AppEngine::instance()) {
-                                    eng->post_delayed(500, [this, item, net]() {
+                                    eng->post_delayed(500, [this, weak_alive, item, net, ok]() {
+                                        auto a = weak_alive.lock();
+                                        if (!a || !*a) return;
                                         WifiBackend::sync_item_state(item);
-                                        item->last_action_message = "Removed network " + net.ssid;
+                                        item->last_action_message = ok ? ("Removed network " + net.ssid) : ("Failed to remove " + net.ssid);
                                         deferred_rebuild_preview();
                                         notify_state_changed();
                                     });
@@ -404,12 +411,15 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
                             }
                             item->last_action_message = "Disconnecting...";
                             rebuild_preview_column();
-                            std::thread([this, item]() {
-                                WifiBackend::disconnect_current();
+                            std::weak_ptr<bool> weak_alive = m_alive;
+                            std::thread([this, weak_alive, item]() {
+                                bool ok = WifiBackend::disconnect_current();
                                 if (auto* eng = AppEngine::instance()) {
-                                    eng->post_delayed(800, [this, item]() {
+                                    eng->post_delayed(800, [this, weak_alive, item, ok]() {
+                                        auto a = weak_alive.lock();
+                                        if (!a || !*a) return;
                                         WifiBackend::sync_item_state(item);
-                                        item->last_action_message = "Disconnected";
+                                        item->last_action_message = ok ? "Disconnected" : "Failed to disconnect Wi-Fi";
                                         deferred_rebuild_preview();
                                         notify_state_changed();
                                     });
@@ -2236,14 +2246,19 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
                 ->onClick([this, item]() {
                     item->last_action_message = "Connecting " + item->eth_profile.name + "...";
                     rebuild_preview_column();
-                    std::thread([this, item]() {
-                        std::string cmd = "nmcli connection up \"" + item->eth_profile.name + "\" 2>/dev/null";
-                        std::system(cmd.c_str());
+                    std::string con_name = item->eth_profile.name;
+                    std::weak_ptr<bool> weak_alive = m_alive;
+                    std::thread([this, weak_alive, item, con_name]() {
+                        bool ok = exec_capture({"nmcli", "connection", "up", con_name}).ok();
                         std::this_thread::sleep_for(std::chrono::milliseconds(1200));
                         if (auto* eng = AppEngine::instance()) {
-                            eng->post_delayed(0, [this, item]() {
+                            eng->post_delayed(0, [this, weak_alive, item, ok]() {
+                                auto a = weak_alive.lock();
+                                if (!a || !*a) return;
                                 EthernetBackend::sync_item_state(item);
-                                item->last_action_message = (item->eth_profile.status == "Connected") ? "Connected" : "";
+                                item->last_action_message = (item->eth_profile.status == "Connected")
+                                    ? "Connected"
+                                    : (ok ? "Connection requested" : "Failed to activate Ethernet connection");
                                 deferred_rebuild_preview();
                                 notify_state_changed();
                             });

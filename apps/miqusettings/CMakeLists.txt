@@ -19,6 +19,7 @@ pkg_check_modules(SDBUSCPP REQUIRED IMPORTED_TARGET sdbus-c++)
 
 add_executable(miqusettings
     src/main.cpp
+    src/process_utils.cpp
     src/settings_model.cpp
     src/miller_view.cpp
     src/preview_form.cpp

@@ -307,8 +307,8 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
         for (const auto& entry : fs::directory_iterator("/sys/class/hwmon", ec)) {
             std::string name = read_file_trimmed(entry.path().string() + "/name");
 
-            if (name == "coretemp") {
-                for (int i = 1; i <= 8; ++i) {
+            if (name == "coretemp" || name == "k10temp" || name == "zenpower") {
+                for (int i = 1; i <= 16; ++i) {
                     std::string t_path = entry.path().string() + "/temp" + std::to_string(i) + "_input";
                     std::string l_path = entry.path().string() + "/temp" + std::to_string(i) + "_label";
                     std::string t_val = read_file_trimmed(t_path);
@@ -317,8 +317,8 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
                             int millic = std::stoi(t_val);
                             int c = millic / 1000;
                             std::string label = read_file_trimmed(l_path);
-                            if (label.empty()) label = "Core " + std::to_string(i - 1);
-                            if (label.find("Package") != std::string::npos && cpu_pkg_temp.empty()) {
+                            if (label.empty()) label = (name == "coretemp") ? ("Core " + std::to_string(i - 1)) : ("Sensor " + std::to_string(i));
+                            if ((label.find("Package") != std::string::npos || label.find("Tctl") != std::string::npos || label.find("Tdie") != std::string::npos) && cpu_pkg_temp.empty()) {
                                 cpu_pkg_temp = std::to_string(c) + " °C";
                             } else {
                                 core_temps.push_back(label + ": " + std::to_string(c) + " °C");
@@ -1164,8 +1164,9 @@ std::vector<HardwareSection> HardwareBackend::get_stor_drives() {
             std::istringstream liness(line);
             std::string name;
             liness >> name;
-            if (name.rfind("loop", 0) == 0 || name.rfind("zram", 0) == 0) continue;
-            s.entries.push_back({"Drive (/dev/" + name + ")", line.substr(name.length() + 1)});
+            if (name.empty() || name.rfind("loop", 0) == 0 || name.rfind("zram", 0) == 0) continue;
+            std::string rest = (line.size() > name.length() + 1) ? line.substr(name.length() + 1) : "";
+            s.entries.push_back({"Drive (/dev/" + name + ")", rest});
         }
     }
     if (!s.entries.empty()) {
@@ -1185,13 +1186,14 @@ std::vector<HardwareSection> HardwareBackend::get_stor_mounts() {
         struct statvfs stat;
         if (statvfs(mp.c_str(), &stat) == 0) {
             unsigned long long total = stat.f_blocks * stat.f_frsize;
-            unsigned long long free = stat.f_bavail * stat.f_frsize;
+            unsigned long long free_all = stat.f_bfree * stat.f_frsize;
+            unsigned long long avail = stat.f_bavail * stat.f_frsize;
             if (total == 0) continue;
-            unsigned long long used = total - free;
+            unsigned long long used = (total >= free_all) ? (total - free_all) : 0;
             int pct = static_cast<int>(std::round((static_cast<double>(used) / total) * 100.0));
 
             s.entries.push_back({"Mount (" + mp + ")", format_bytes(used) + " of " + format_bytes(total) + " (" + std::to_string(pct) + "% used)"});
-            s.entries.push_back({"Available (" + mp + ")", format_bytes(free) + " free"});
+            s.entries.push_back({"Available (" + mp + ")", format_bytes(avail) + " free"});
         }
     }
     sections.push_back(std::move(s));
@@ -1282,10 +1284,12 @@ std::vector<HardwareSection> HardwareBackend::get_pwr_battery() {
                 s.entries.push_back({"State", status + " (" + cap + "%)"});
             }
 
-            long long c_full = BatteryBackend::read_sysfs_ll(entry.path().string() + "/charge_full", 0);
-            long long c_des = BatteryBackend::read_sysfs_ll(entry.path().string() + "/charge_full_design", 0);
-            if (c_full == 0) c_full = BatteryBackend::read_sysfs_ll(entry.path().string() + "/energy_full", 0);
-            if (c_des == 0) c_des = BatteryBackend::read_sysfs_ll(entry.path().string() + "/energy_full_design", 0);
+            long long c_full = BatteryBackend::read_sysfs_ll(entry.path().string() + "/energy_full", 0);
+            long long c_des = BatteryBackend::read_sysfs_ll(entry.path().string() + "/energy_full_design", 0);
+            if (c_full <= 0 || c_des <= 0) {
+                c_full = BatteryBackend::read_sysfs_ll(entry.path().string() + "/charge_full", 0);
+                c_des = BatteryBackend::read_sysfs_ll(entry.path().string() + "/charge_full_design", 0);
+            }
 
             if (c_des > 0 && c_full > 0) {
                 float health = (static_cast<float>(c_full) / static_cast<float>(c_des)) * 100.0f;

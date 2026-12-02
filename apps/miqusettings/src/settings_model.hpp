@@ -180,11 +180,11 @@ struct VpnConfig {
 };
 
 struct BatteryConfig {
-    bool has_battery = true;
-    int percentage = 88;
+    bool has_battery = false;
+    int percentage = 0;
     bool is_charging = false;
     bool power_saver = false;
-    std::string status = "Discharging"; // "Charging", "Discharging", "Full", "Not charging"
+    std::string status = "Unknown"; // "Charging", "Discharging", "Full", "Not charging"
     std::string time_remaining_str = "";
     std::string technology = "Li-ion";
     std::string model_name = "";
@@ -194,15 +194,15 @@ struct BatteryConfig {
     float energy_now_wh = 0.0f;
     std::string power_profile = "Balanced"; // "Power Saver", "Balanced", "Performance"
     std::vector<std::string> available_profiles = {"Power Saver", "Balanced", "Performance"};
-    bool charge_limit_enabled = true; // 80% Protection limit
-    int charge_limit_pct = 80;
-    std::string health_status = "Healthy";
-    float health_pct = 98.4f;
-    int cycle_count = 142;
-    float design_capacity_wh = 60.0f;
-    float full_capacity_wh = 59.0f;
-    float power_draw_w = 7.8f;
-    float temp_c = 31.4f;
+    bool charge_limit_enabled = false;
+    int charge_limit_pct = 100;
+    std::string health_status = "Unknown";
+    float health_pct = 0.0f;
+    int cycle_count = 0;
+    float design_capacity_wh = 0.0f;
+    float full_capacity_wh = 0.0f;
+    float power_draw_w = 0.0f;
+    float temp_c = 0.0f;
     bool populated = false;
 };
 

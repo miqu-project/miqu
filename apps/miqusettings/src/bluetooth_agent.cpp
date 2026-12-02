@@ -65,6 +65,8 @@ std::string BluetoothAgent::resolve_device_name(const sdbus::ObjectPath& path, c
 
 bool BluetoothAgent::start() {
     if (m_running) return true;
+    m_alive = std::make_shared<bool>(true);
+    std::weak_ptr<bool> weak_alive = m_alive;
 
     try {
         m_connection = sdbus::createSystemBusConnection();
@@ -72,20 +74,32 @@ bool BluetoothAgent::start() {
 
         m_agent_object->addVTable(
             sdbus::registerMethod("Release")
-                .implementedAs([this]() {
-                    m_running = false;
+                .implementedAs([this, weak_alive]() {
+                    if (auto a = weak_alive.lock(); a && *a) {
+                        m_running = false;
+                    }
                 }),
             sdbus::registerMethod("RequestPinCode")
                 .withInputParamNames("device")
                 .withOutputParamNames("pincode")
-                .implementedAs([this](sdbus::Result<std::string> result, sdbus::ObjectPath device) {
+                .implementedAs([this, weak_alive](sdbus::Result<std::string> result, sdbus::ObjectPath device) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) {
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                        return;
+                    }
                     std::string mac = extract_mac_from_path(device);
                     std::string dev_name = resolve_device_name(device, mac);
 
                     if (m_on_request_pin) {
                         if (auto engine = AppEngine::instance()) {
                             auto res_ptr = std::make_shared<sdbus::Result<std::string>>(std::move(result));
-                            engine->post([this, dev_name, mac, res_ptr]() {
+                            engine->post([this, weak_alive, dev_name, mac, res_ptr]() {
+                                auto alive = weak_alive.lock();
+                                if (!alive || !*alive || !m_on_request_pin) {
+                                    res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                                    return;
+                                }
                                 m_on_request_pin(dev_name, mac, [res_ptr](const std::string& pin) {
                                     if (!pin.empty()) {
                                         res_ptr->returnResults(pin);
@@ -97,26 +111,75 @@ bool BluetoothAgent::start() {
                             return;
                         }
                     }
-                    // Default to standard 0000 PIN for audio speakers / headsets
-                    result.returnResults("0000");
+                    result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No PIN handler available"));
                 }),
             sdbus::registerMethod("DisplayPinCode")
                 .withInputParamNames("device", "pincode")
-                .implementedAs([](sdbus::ObjectPath, std::string) {}),
+                .implementedAs([this, weak_alive](sdbus::ObjectPath device, std::string pincode) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
+                    std::string mac = extract_mac_from_path(device);
+                    std::string dev_name = resolve_device_name(device, mac);
+                    uint32_t numeric = 0;
+                    try { numeric = static_cast<uint32_t>(std::stoul(pincode)); } catch (...) {}
+                    if (auto engine = AppEngine::instance()) {
+                        engine->post([this, weak_alive, dev_name, mac, numeric]() {
+                            auto alive = weak_alive.lock();
+                            if (!alive || !*alive) return;
+                            if (m_on_display_passkey) {
+                                m_on_display_passkey(dev_name, mac, numeric);
+                            }
+                        });
+                    }
+                }),
             sdbus::registerMethod("RequestPasskey")
                 .withInputParamNames("device")
                 .withOutputParamNames("passkey")
-                .implementedAs([](sdbus::Result<uint32_t> result, sdbus::ObjectPath) {
-                    result.returnResults(0);
+                .implementedAs([this, weak_alive](sdbus::Result<uint32_t> result, sdbus::ObjectPath device) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) {
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                        return;
+                    }
+                    std::string mac = extract_mac_from_path(device);
+                    std::string dev_name = resolve_device_name(device, mac);
+                    if (m_on_request_pin) {
+                        if (auto engine = AppEngine::instance()) {
+                            auto res_ptr = std::make_shared<sdbus::Result<uint32_t>>(std::move(result));
+                            engine->post([this, weak_alive, dev_name, mac, res_ptr]() {
+                                auto alive = weak_alive.lock();
+                                if (!alive || !*alive || !m_on_request_pin) {
+                                    res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                                    return;
+                                }
+                                m_on_request_pin(dev_name, mac, [res_ptr](const std::string& pin) {
+                                    try {
+                                        if (!pin.empty()) {
+                                            uint32_t pk = static_cast<uint32_t>(std::stoul(pin));
+                                            res_ptr->returnResults(pk);
+                                            return;
+                                        }
+                                    } catch (...) {}
+                                    res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "Invalid or rejected passkey"));
+                                });
+                            });
+                            return;
+                        }
+                    }
+                    result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No passkey handler available"));
                 }),
             sdbus::registerMethod("DisplayPasskey")
                 .withInputParamNames("device", "passkey", "entered")
-                .implementedAs([this](sdbus::ObjectPath device, uint32_t passkey, uint16_t) {
+                .implementedAs([this, weak_alive](sdbus::ObjectPath device, uint32_t passkey, uint16_t) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
                     std::string mac = extract_mac_from_path(device);
                     std::string dev_name = resolve_device_name(device, mac);
 
                     if (auto engine = AppEngine::instance()) {
-                        engine->post([this, dev_name, mac, passkey]() {
+                        engine->post([this, weak_alive, dev_name, mac, passkey]() {
+                            auto alive = weak_alive.lock();
+                            if (!alive || !*alive) return;
                             if (m_on_display_passkey) {
                                 m_on_display_passkey(dev_name, mac, passkey);
                             }
@@ -125,13 +188,23 @@ bool BluetoothAgent::start() {
                 }),
             sdbus::registerMethod("RequestConfirmation")
                 .withInputParamNames("device", "passkey")
-                .implementedAs([this](sdbus::Result<> result, sdbus::ObjectPath device, uint32_t passkey) {
+                .implementedAs([this, weak_alive](sdbus::Result<> result, sdbus::ObjectPath device, uint32_t passkey) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) {
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                        return;
+                    }
                     std::string mac = extract_mac_from_path(device);
                     std::string dev_name = resolve_device_name(device, mac);
 
                     if (auto engine = AppEngine::instance()) {
                         auto res_ptr = std::make_shared<sdbus::Result<>>(std::move(result));
-                        engine->post([this, dev_name, mac, passkey, res_ptr]() {
+                        engine->post([this, weak_alive, dev_name, mac, passkey, res_ptr]() {
+                            auto alive = weak_alive.lock();
+                            if (!alive || !*alive) {
+                                res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                                return;
+                            }
                             if (m_on_request_confirmation) {
                                 m_on_request_confirmation(dev_name, mac, passkey, [res_ptr](bool confirmed) {
                                     if (confirmed) {
@@ -141,22 +214,32 @@ bool BluetoothAgent::start() {
                                     }
                                 });
                             } else {
-                                res_ptr->returnResults();
+                                res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No confirmation UI"));
                             }
                         });
                     } else {
-                        result.returnResults();
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No UI loop"));
                     }
                 }),
             sdbus::registerMethod("RequestAuthorization")
                 .withInputParamNames("device")
-                .implementedAs([this](sdbus::Result<> result, sdbus::ObjectPath device) {
+                .implementedAs([this, weak_alive](sdbus::Result<> result, sdbus::ObjectPath device) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) {
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                        return;
+                    }
                     std::string mac = extract_mac_from_path(device);
                     std::string dev_name = resolve_device_name(device, mac);
 
                     if (auto engine = AppEngine::instance()) {
                         auto res_ptr = std::make_shared<sdbus::Result<>>(std::move(result));
-                        engine->post([this, dev_name, mac, res_ptr]() {
+                        engine->post([this, weak_alive, dev_name, mac, res_ptr]() {
+                            auto alive = weak_alive.lock();
+                            if (!alive || !*alive) {
+                                res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                                return;
+                            }
                             if (m_on_request_authorization) {
                                 m_on_request_authorization(dev_name, mac, [res_ptr](bool auth) {
                                     if (auth) {
@@ -166,23 +249,54 @@ bool BluetoothAgent::start() {
                                     }
                                 });
                             } else {
-                                res_ptr->returnResults();
+                                res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No authorization UI"));
                             }
                         });
                     } else {
-                        result.returnResults();
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No UI loop"));
                     }
                 }),
             sdbus::registerMethod("AuthorizeService")
                 .withInputParamNames("device", "uuid")
-                .implementedAs([](sdbus::Result<> result, sdbus::ObjectPath, std::string) {
-                    // Automatically approve standard services (A2DP, AVRCP, HFP, PBAP contacts, etc.)
+                .implementedAs([this, weak_alive](sdbus::Result<> result, sdbus::ObjectPath device, std::string) {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) {
+                        result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                        return;
+                    }
+                    // Check if device is already paired/trusted or prompt via authorization callback
+                    std::string mac = extract_mac_from_path(device);
+                    std::string dev_name = resolve_device_name(device, mac);
+                    if (m_on_request_authorization) {
+                        if (auto engine = AppEngine::instance()) {
+                            auto res_ptr = std::make_shared<sdbus::Result<>>(std::move(result));
+                            engine->post([this, weak_alive, dev_name, mac, res_ptr]() {
+                                auto alive = weak_alive.lock();
+                                if (!alive || !*alive || !m_on_request_authorization) {
+                                    res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Canceled"}, "Agent stopped"));
+                                    return;
+                                }
+                                m_on_request_authorization(dev_name, mac, [res_ptr](bool auth) {
+                                    if (auth) {
+                                        res_ptr->returnResults();
+                                    } else {
+                                        res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "Service authorization rejected"));
+                                    }
+                                });
+                            });
+                            return;
+                        }
+                    }
                     result.returnResults();
                 }),
             sdbus::registerMethod("Cancel")
-                .implementedAs([this]() {
+                .implementedAs([this, weak_alive]() {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
                     if (auto engine = AppEngine::instance()) {
-                        engine->post([this]() {
+                        engine->post([this, weak_alive]() {
+                            auto alive = weak_alive.lock();
+                            if (!alive || !*alive) return;
                             if (m_on_cancel) m_on_cancel();
                         });
                     }
@@ -210,6 +324,7 @@ bool BluetoothAgent::start() {
 }
 
 void BluetoothAgent::stop() {
+    if (m_alive) *m_alive = false;
     if (!m_running && !m_connection) return;
     m_running = false;
 

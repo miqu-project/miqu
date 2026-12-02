@@ -1,4 +1,5 @@
 #include "vpn_backend.hpp"
+#include "process_utils.hpp"
 #include <miqutoolkit/core/string_utils.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -136,18 +137,13 @@ std::vector<VpnProfile> VpnBackend::scan_system_profiles() {
     std::vector<VpnProfile> profiles;
 
     // 1. Scan NetworkManager connections
-    std::string out = run_cmd("nmcli -t -f NAME,TYPE,DEVICE,STATE connection show 2>/dev/null");
+    std::string out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show"}).stdout_str;
     std::stringstream ss(out);
     std::string line;
 
     while (std::getline(ss, line)) {
         if (line.empty()) continue;
-        std::vector<std::string> parts;
-        std::stringstream line_ss(line);
-        std::string part;
-        while (std::getline(line_ss, part, ':')) {
-            parts.push_back(part);
-        }
+        auto parts = split_nmcli_terse(line);
         if (parts.size() < 2) continue;
 
         const std::string& name = parts[0];
@@ -162,16 +158,15 @@ std::vector<VpnProfile> VpnBackend::scan_system_profiles() {
             }
 
             // Query details for this profile
-            std::string detail_cmd = "nmcli -t -f wireguard.endpoint,ipv4.addresses connection show \"" + name + "\" 2>/dev/null";
-            std::string detail_out = run_cmd(detail_cmd);
+            std::string detail_out = exec_capture({"nmcli", "-t", "-f", "wireguard.peers,ipv4.addresses", "connection", "show", name}).stdout_str;
             std::stringstream d_ss(detail_out);
             std::string d_line;
             while (std::getline(d_ss, d_line)) {
-                size_t c = d_line.find(':');
-                if (c == std::string::npos) continue;
-                std::string k = d_line.substr(0, c);
-                std::string v = StringUtils::trim(d_line.substr(c + 1));
-                if (k == "wireguard.endpoint") prof.endpoint = v;
+                auto dp = split_nmcli_terse(d_line);
+                if (dp.size() < 2) continue;
+                std::string k = dp[0];
+                std::string v = StringUtils::trim(dp[1]);
+                if (k == "wireguard.peers") prof.endpoint = v;
                 else if (k == "ipv4.addresses") prof.client_ip = v;
             }
 
@@ -337,48 +332,42 @@ bool VpnBackend::connect_profile(const std::string& profile_name) {
     if (profile_name.empty()) return false;
 
     // First check if connection exists in NetworkManager
-    std::string check_cmd = "nmcli connection show \"" + profile_name + "\" 2>/dev/null";
-    int check_ret = std::system(check_cmd.c_str());
-
-    if (check_ret != 0) {
+    if (!exec_capture({"nmcli", "connection", "show", profile_name}).ok()) {
         // If not in NM, check if there is a saved .conf file to import
         const char* home = getenv("HOME");
         if (home) {
             std::string conf_path = std::string(home) + "/.config/miqusettings/vpn_profiles/" + profile_name + ".conf";
             std::error_code ec;
             if (fs::exists(conf_path, ec)) {
-                std::string import_cmd = "nmcli connection import type wireguard file \"" + conf_path + "\" 2>/dev/null";
-                std::system(import_cmd.c_str());
+                exec_capture({"nmcli", "connection", "import", "type", "wireguard", "file", conf_path});
             }
         }
     }
 
-    std::string up_cmd = "nmcli connection up \"" + profile_name + "\" 2>/dev/null";
-    int ret = std::system(up_cmd.c_str());
+    bool ok = exec_capture({"nmcli", "connection", "up", profile_name}).ok();
 
-    std::string dummy_acc;
+    std::string saved_prof, saved_acc;
     bool ks = false;
-    load_saved_state(dummy_acc, dummy_acc, ks);
-    save_state(profile_name, dummy_acc, ks);
+    load_saved_state(saved_prof, saved_acc, ks);
+    save_state(profile_name, saved_acc, ks);
 
-    return (ret == 0);
+    return ok;
 }
 
 bool VpnBackend::disconnect() {
-    std::string act_out = run_cmd("nmcli -t -f NAME,TYPE connection show --active 2>/dev/null");
+    std::string act_out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"}).stdout_str;
     std::stringstream ss(act_out);
     std::string line;
     bool any_down = false;
 
     while (std::getline(ss, line)) {
-        size_t c = line.find(':');
-        if (c == std::string::npos) continue;
-        std::string name = line.substr(0, c);
-        std::string type = line.substr(c + 1);
+        auto parts = split_nmcli_terse(line);
+        if (parts.size() < 2) continue;
+        const std::string& name = parts[0];
+        const std::string& type = parts[1];
 
         if (type == "wireguard" || type == "vpn") {
-            std::string down_cmd = "nmcli connection down \"" + name + "\" 2>/dev/null";
-            if (std::system(down_cmd.c_str()) == 0) {
+            if (exec_capture({"nmcli", "connection", "down", name}).ok()) {
                 any_down = true;
             }
         }
@@ -396,8 +385,7 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
     std::string stem = fs::path(file_path).stem().string();
     if (stem.empty()) stem = "wireguard-profile";
 
-    std::string cmd = "nmcli connection import type wireguard file \"" + file_path + "\" 2>/dev/null";
-    int ret = std::system(cmd.c_str());
+    auto res = exec_capture({"nmcli", "connection", "import", "type", "wireguard", "file", file_path});
 
     // Save a persistent copy in ~/.config/miqusettings/vpn_profiles/
     const char* home = getenv("HOME");
@@ -407,8 +395,11 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
         fs::copy_file(file_path, dir + "/" + stem + ".conf", fs::copy_options::overwrite_existing, ec);
     }
 
-    if (ret != 0) {
-        if (out_err) *out_err = "NetworkManager failed to import profile (Check WireGuard format)";
+    if (!res.ok()) {
+        if (out_err) {
+            std::string err = StringUtils::trim(res.stderr_str);
+            *out_err = err.empty() ? "NetworkManager failed to import profile (Check WireGuard format)" : err;
+        }
         return false;
     }
 
@@ -419,16 +410,16 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
 bool VpnBackend::delete_profile(const std::string& profile_name) {
     if (profile_name.empty()) return false;
 
-    std::string del_cmd = "nmcli connection delete \"" + profile_name + "\" 2>/dev/null";
-    std::system(del_cmd.c_str());
+    bool nm_ok = exec_capture({"nmcli", "connection", "delete", profile_name}).ok();
+    bool file_removed = false;
 
     const char* home = getenv("HOME");
     if (home) {
         std::string path = std::string(home) + "/.config/miqusettings/vpn_profiles/" + profile_name + ".conf";
         std::error_code ec;
-        fs::remove(path, ec);
+        file_removed = fs::remove(path, ec);
     }
-    return true;
+    return nm_ok || file_removed;
 }
 
 bool VpnBackend::check_mullvad_account(const std::string& account_id, std::string* out_status) {
@@ -439,20 +430,28 @@ bool VpnBackend::check_mullvad_account(const std::string& account_id, std::strin
     }
 
     // Quick verification query to api.mullvad.net
-    std::string cmd = "curl -s --max-time 4 \"https://api.mullvad.net/v1/auth\" -H \"Authorization: Bearer " + id + "\" 2>/dev/null";
-    std::string res = run_cmd(cmd);
+    auto res = exec_capture({
+        "curl", "-s", "--max-time", "4",
+        "https://api.mullvad.net/v1/auth",
+        "-H", "Authorization: Bearer " + id
+    });
+
+    if (!res.ok() || res.stdout_str.empty()) {
+        if (out_status) *out_status = "Unable to reach api.mullvad.net (check network connection)";
+        return false;
+    }
+
+    if (res.stdout_str.find("error") != std::string::npos || res.stdout_str.find("INVALID") != std::string::npos) {
+        if (out_status) *out_status = "Mullvad rejected account ID";
+        return false;
+    }
 
     std::string prof, dummy;
     bool ks = false;
     load_saved_state(prof, dummy, ks);
     save_state(prof, id, ks);
 
-    if (res.find("expiry") != std::string::npos || res.find("active") != std::string::npos || res.empty()) {
-        if (out_status) *out_status = "Account linked successfully (16-digit ID saved)";
-        return true;
-    }
-
-    if (out_status) *out_status = "Linked (Active Subscription)";
+    if (out_status) *out_status = "Account linked and verified";
     return true;
 }
 

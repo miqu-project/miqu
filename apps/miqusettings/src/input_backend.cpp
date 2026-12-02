@@ -1,5 +1,6 @@
 #include "input_backend.hpp"
 #include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -155,6 +156,9 @@ void save_config_locked() {
             }
         }
     }
+
+    // Apply live in running miquland compositor
+    exec_detached({"miquctl", "reload"});
 }
 
 void load_baseline_config() {
@@ -336,13 +340,34 @@ InputConfigState InputBackend::get_state() {
         return state;
     }
 
-    size_t kb_pos = json.find("\"keyboards\"");
-    size_t ptr_pos = json.find("\"pointers\"");
-    size_t touch_pos = json.find("\"touch\"");
+    auto extract_json_array = [&](const std::string& key) -> std::string {
+        size_t kpos = json.find("\"" + key + "\"");
+        if (kpos == std::string::npos) return "";
+        size_t bracket = json.find('[', kpos);
+        if (bracket == std::string::npos) return "";
+        int depth = 0;
+        bool in_str = false;
+        for (size_t i = bracket; i < json.size(); ++i) {
+            char c = json[i];
+            if (c == '"' && (i == 0 || json[i - 1] != '\\')) in_str = !in_str;
+            if (in_str) continue;
+            if (c == '[') ++depth;
+            else if (c == ']') {
+                --depth;
+                if (depth == 0) {
+                    return json.substr(bracket, i - bracket + 1);
+                }
+            }
+        }
+        return json.substr(bracket);
+    };
+
+    std::string kb_section = extract_json_array("keyboards");
+    std::string ptr_section = extract_json_array("pointers");
+    std::string touch_section = extract_json_array("touch");
 
     // 1. Keyboards
-    if (kb_pos != std::string::npos) {
-        std::string kb_section = json.substr(kb_pos, (ptr_pos != std::string::npos ? ptr_pos - kb_pos : std::string::npos));
+    if (!kb_section.empty()) {
         std::regex obj_regex(R"(\{[^{}]+\})");
         auto begin = std::sregex_iterator(kb_section.begin(), kb_section.end(), obj_regex);
         auto end = std::sregex_iterator();
@@ -385,8 +410,7 @@ InputConfigState InputBackend::get_state() {
     }
 
     // 2. Pointers
-    if (ptr_pos != std::string::npos) {
-        std::string ptr_section = json.substr(ptr_pos, (touch_pos != std::string::npos ? touch_pos - ptr_pos : std::string::npos));
+    if (!ptr_section.empty()) {
         std::regex obj_regex(R"(\{[^{}]+\})");
         auto begin = std::sregex_iterator(ptr_section.begin(), ptr_section.end(), obj_regex);
         auto end = std::sregex_iterator();
@@ -417,8 +441,7 @@ InputConfigState InputBackend::get_state() {
     }
 
     // 3. Touch
-    if (touch_pos != std::string::npos) {
-        std::string touch_section = json.substr(touch_pos);
+    if (!touch_section.empty()) {
         std::regex obj_regex(R"(\{[^{}]+\})");
         auto begin = std::sregex_iterator(touch_section.begin(), touch_section.end(), obj_regex);
         auto end = std::sregex_iterator();

@@ -1,6 +1,7 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
 #include "monitor_backend.hpp"
+#include "process_utils.hpp"
 #include <miqutoolkit/view/popup_window.hpp>
 #include <miqutoolkit/view/edit_text.hpp>
 #include <miqutoolkit/view/frame_layout.hpp>
@@ -1354,33 +1355,43 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     m_lp.gravity = Gravity::CenterVertical;
     bottom_row->add_view(mon_spinner, m_lp);
 
-    auto on_browse = [this, item]() {
-        std::thread([this, item]() {
-            std::string cmd;
-            if (system("which zenity >/dev/null 2>&1") == 0) {
-                cmd = "zenity --file-selection --title=\"Select Wallpaper\" "
-                      "--file-filter=\"Image files | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl\" "
-                      "--file-filter=\"All files | *\" 2>/dev/null";
-            } else if (system("which kdialog >/dev/null 2>&1") == 0) {
-                cmd = "kdialog --getopenfilename : \"Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)\" 2>/dev/null";
-            }
-            if (cmd.empty()) return;
-
-            FILE* fp = popen(cmd.c_str(), "r");
-            std::string selected_path;
-            if (fp) {
-                char buf[2048];
-                if (fgets(buf, sizeof(buf), fp) != nullptr) {
-                    selected_path = buf;
+    std::weak_ptr<bool> weak_alive = m_alive;
+    uint64_t gen = m_preview_load_gen;
+    auto on_browse = [this, weak_alive, gen, item]() {
+        std::thread([this, weak_alive, gen, item]() {
+            ProcessResult res;
+            if (exec_capture({"which", "zenity"}).ok()) {
+                res = exec_capture({
+                    "zenity", "--file-selection", "--title=Select Wallpaper",
+                    "--file-filter=Image files | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl",
+                    "--file-filter=All files | *"
+                });
+            } else if (exec_capture({"which", "kdialog"}).ok()) {
+                res = exec_capture({
+                    "kdialog", "--getopenfilename", ":",
+                    "Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)"
+                });
+            } else {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post_delayed(0, [this, weak_alive, gen, item]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a || m_preview_load_gen != gen) return;
+                        item->last_action_message = "Install zenity or kdialog to browse files";
+                        rebuild_preview_column();
+                        notify_state_changed();
+                    });
                 }
-                pclose(fp);
+                return;
             }
+            std::string selected_path = res.stdout_str;
             while (!selected_path.empty() && (selected_path.back() == '\n' || selected_path.back() == '\r' || selected_path.back() == ' ')) {
                 selected_path.pop_back();
             }
             if (!selected_path.empty() && fs::exists(selected_path)) {
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(0, [this, item, selected_path]() {
+                    eng->post_delayed(0, [this, weak_alive, gen, item, selected_path]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a || m_preview_load_gen != gen) return;
                         item->wallpaper_cfg->wallpaper_path = selected_path;
                         item->wallpaper_cfg->current_wallpaper = fs::path(selected_path).filename().string();
                         item->wallpaper_cfg->has_pending_selection = true;
@@ -1559,8 +1570,11 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     dark_switch->set_on_checked_changed_listener([this, item](bool checked) {
         set_dark_mode_enabled(checked);
         std::string cur_scheme = get_current_scheme_id();
-        apply_scheme_preset(cur_scheme, checked);
-        item->last_action_message = checked ? "Dark mode enabled" : "Light mode enabled";
+        if (apply_scheme_preset(cur_scheme, checked)) {
+            item->last_action_message = checked ? "Dark mode enabled" : "Light mode enabled";
+        } else {
+            item->last_action_message = "Failed to write theme configuration";
+        }
         rebuild_preview_column();
         notify_state_changed();
     });
@@ -1678,8 +1692,11 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
                 (*scheme_views)[j]->set_selected(static_cast<int>(j) == s_selected_scheme_idx);
             }
             bool dark = is_dark_mode_enabled();
-            apply_scheme_preset(preset_schemes[i].id, dark);
-            item->last_action_message = "Preset applied: " + preset_schemes[i].name;
+            if (apply_scheme_preset(preset_schemes[i].id, dark)) {
+                item->last_action_message = "Preset applied: " + preset_schemes[i].name;
+            } else {
+                item->last_action_message = "Failed to apply preset: " + preset_schemes[i].name;
+            }
             rebuild_preview_column();
             notify_state_changed();
         });
@@ -1835,8 +1852,11 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
                 set_transparency(pct);
                 std::string cur_scheme = get_current_scheme_id();
                 bool dark = is_dark_mode_enabled();
-                apply_scheme_preset(cur_scheme, dark, false);
-                item->last_action_message = "Transparency set: " + std::to_string(pct) + "%";
+                if (apply_scheme_preset(cur_scheme, dark, false)) {
+                    item->last_action_message = "Transparency set: " + std::to_string(pct) + "%";
+                } else {
+                    item->last_action_message = "Failed to update transparency";
+                }
                 notify_state_changed();
             }
         })
@@ -4060,31 +4080,45 @@ void MillerView::render_login_screen_preview(const std::shared_ptr<SettingItem>&
     LayoutParams wpt_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent), 1.0f);
     wp_row->add_view(wp_title, wpt_lp);
 
-    auto on_browse_wp = [this, item]() {
-        std::thread([this, item]() {
-            std::string cmd;
-            if (system("which zenity >/dev/null 2>&1") == 0) {
-                cmd = "zenity --file-selection --title=\"Select Login Wallpaper\" "
-                      "--file-filter=\"Images | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl\" 2>/dev/null";
-            } else if (system("which kdialog >/dev/null 2>&1") == 0) {
-                cmd = "kdialog --getopenfilename : \"Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)\" 2>/dev/null";
+    std::weak_ptr<bool> weak_alive_wp = m_alive;
+    uint64_t gen_wp = m_preview_load_gen;
+    auto on_browse_wp = [this, weak_alive_wp, gen_wp, item]() {
+        std::thread([this, weak_alive_wp, gen_wp, item]() {
+            ProcessResult res;
+            if (exec_capture({"which", "zenity"}).ok()) {
+                res = exec_capture({
+                    "zenity", "--file-selection", "--title=Select Login Wallpaper",
+                    "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl"
+                });
+            } else if (exec_capture({"which", "kdialog"}).ok()) {
+                res = exec_capture({
+                    "kdialog", "--getopenfilename", ":",
+                    "Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)"
+                });
+            } else {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post_delayed(0, [this, weak_alive_wp, gen_wp, item]() {
+                        auto a = weak_alive_wp.lock();
+                        if (!a || !*a || m_preview_load_gen != gen_wp) return;
+                        item->last_action_message = "Install zenity or kdialog to browse files";
+                        rebuild_preview_column();
+                        notify_state_changed();
+                    });
+                }
+                return;
             }
-            if (!cmd.empty()) {
-                FILE* fp = popen(cmd.c_str(), "r");
-                if (fp) {
-                    char buf[1024];
-                    std::string picked = "";
-                    if (fgets(buf, sizeof(buf), fp)) {
-                        picked = buf;
-                        while (!picked.empty() && (picked.back() == '\n' || picked.back() == '\r')) {
-                            picked.pop_back();
-                        }
-                    }
-                    pclose(fp);
-                    if (!picked.empty() && fs::exists(picked)) {
+            std::string picked = res.stdout_str;
+            while (!picked.empty() && (picked.back() == '\n' || picked.back() == '\r')) {
+                picked.pop_back();
+            }
+            if (!picked.empty() && fs::exists(picked)) {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post_delayed(0, [this, weak_alive_wp, gen_wp, item, picked]() {
+                        auto a = weak_alive_wp.lock();
+                        if (!a || !*a || m_preview_load_gen != gen_wp) return;
                         item->login_screen_cfg->wallpaper = picked;
                         deferred_rebuild_preview(10);
-                    }
+                    });
                 }
             }
         }).detach();

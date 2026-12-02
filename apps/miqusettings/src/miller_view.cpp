@@ -256,6 +256,7 @@ constexpr int WRAP_CONTENT = static_cast<int>(LayoutDimension::WrapContent);
 MillerView::MillerView() : LinearLayout(Orientation::Horizontal) {}
 
 MillerView::~MillerView() {
+    if (m_alive) *m_alive = false;
     if (m_bt_agent) {
         m_bt_agent->stop();
         m_bt_agent.reset();
@@ -275,6 +276,13 @@ bool MillerView::check_and_update_click_debounce() {
 
 void MillerView::execute_sibling_swap(const std::shared_ptr<SettingItem>& item, size_t index) {
     if (!item || !item->is_category) return;
+
+    auto cur_item = get_current_selected_item();
+    if (auto cfg = get_config_file_cfg(cur_item); cfg && cfg->is_editing) {
+        cfg->raw_content = std::move(cfg->edit_backup_content);
+        cfg->edit_backup_content.clear();
+        cfg->is_editing = false;
+    }
 
     if (!m_search_query.empty()) {
         m_search_query.clear();
@@ -317,10 +325,12 @@ void MillerView::init() {
     set_background_color(Color::transparent());
 
     auto config = Config::get();
-    int inner_rad = get_inner_radius(config);
+    int inner_rad = config ? get_inner_radius(config) : 8;
 
     constexpr int kRibbonItemH = 28;
-    int btn_rad = get_btn_radius(config);
+    int btn_rad = config ? get_btn_radius(config) : 6;
+    Color on_surface_var = config ? config->colors.on_surface_variant : Color(1.0f, 1.0f, 1.0f, 1.0f);
+    Color outline_col = config ? config->colors.outline.with_alpha(0.20f) : Color(1.0f, 1.0f, 1.0f, 0.20f);
 
     // 1. Column 1: Left Pillar - Main Categories (width 280)
     m_parent_pillar = LinearLayoutBuilder::create()
@@ -341,7 +351,7 @@ void MillerView::init() {
     m_parent_header_title = TextViewBuilder::create()
         ->text("Categories")
         ->caption(true)
-        ->textColor(config->colors.on_surface_variant)
+        ->textColor(on_surface_var)
         ->ellipsize(true)
         ->verticalAlignment(TextVerticalAlignment::Center)
         ->build();
@@ -353,7 +363,7 @@ void MillerView::init() {
     m_parent_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->thickness(1)
-        ->color(config->colors.outline.with_alpha(0.20f))
+        ->color(outline_col)
         ->build();
     m_parent_divider->set_margin(10, 0, 10, 0);
     m_parent_pillar->add_view(m_parent_divider, LayoutParams(MATCH_PARENT, 1));
@@ -369,7 +379,6 @@ void MillerView::init() {
     m_parent_list->set_keyboard_navigation_enabled(false);
     m_parent_list->set_margin(10, 0, 10, 0);
     m_parent_list->set_on_item_click_listener([this](size_t idx, std::shared_ptr<View>) {
-        set_active_pillar(ActivePillar::Left);
         handle_parent_item_click(idx);
     });
     m_parent_pillar->add_view(m_parent_list, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
@@ -430,6 +439,12 @@ void MillerView::init() {
         if (!check_and_update_click_debounce()) return;
         int clicked_idx = static_cast<int>(idx);
         if (clicked_idx != m_current_index) {
+            auto cur_item = get_current_selected_item();
+            if (auto cfg = get_config_file_cfg(cur_item); cfg && cfg->is_editing) {
+                cfg->raw_content = std::move(cfg->edit_backup_content);
+                cfg->edit_backup_content.clear();
+                cfg->is_editing = false;
+            }
             if (m_preview_expanded) {
                 set_preview_expanded(false);
             }
@@ -639,7 +654,6 @@ void MillerView::init() {
     add_view(m_preview_pillar, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
 
     sync_theme();
-    rebuild_columns();
 }
 
 void MillerView::sync_theme() {
@@ -775,8 +789,10 @@ void MillerView::update_preview_ribbon() {
         m_preview_edit_btn->set_visibility(is_config_file ? Visibility::Visible : Visibility::Gone);
         if (is_config_file && config_file_cfg) {
             bool editing = config_file_cfg->is_editing;
-            m_preview_edit_btn->set_card_background_color(editing ? config->colors.primary.with_alpha(0.35f)
-                                                                  : config->colors.surface_variant.with_alpha(0.35f));
+            if (config) {
+                m_preview_edit_btn->set_card_background_color(editing ? config->colors.primary.with_alpha(0.35f)
+                                                                      : config->colors.surface_variant.with_alpha(0.35f));
+            }
             m_preview_edit_btn->set_tooltip(editing ? "Save configuration (Ctrl+S)" : "Edit configuration (pen)");
             if (m_preview_edit_icon) {
                 m_preview_edit_icon->request_redraw();
@@ -1136,7 +1152,7 @@ void MillerView::rebuild_current_column() {
             m_current_list->clear_items();
             m_current_list->set_visibility(Visibility::Gone);
         }
-        if (m_empty_search_box && !m_search_query.empty()) {
+        if (m_empty_search_box) {
             m_empty_search_box->set_visibility(Visibility::Visible);
         }
         return;
@@ -1187,7 +1203,10 @@ void MillerView::add_preview_card(std::shared_ptr<View> card) {
 // ==============================================================================
 void MillerView::deferred_rebuild_preview(int delay_ms) {
     if (auto* eng = AppEngine::instance()) {
-        eng->post_delayed(delay_ms, [this]() {
+        std::weak_ptr<bool> weak_alive = m_alive;
+        eng->post_delayed(delay_ms, [this, weak_alive]() {
+            auto a = weak_alive.lock();
+            if (!a || !*a) return;
             rebuild_preview_column();
             notify_state_changed();
         });
@@ -1458,6 +1477,12 @@ bool MillerView::navigate_enter() {
 }
 
 void MillerView::set_search_query(const std::string& query) {
+    auto cur_item = get_current_selected_item();
+    if (auto cfg = get_config_file_cfg(cur_item); cfg && cfg->is_editing) {
+        cfg->raw_content = std::move(cfg->edit_backup_content);
+        cfg->edit_backup_content.clear();
+        cfg->is_editing = false;
+    }
     m_search_query = query;
     m_search_results.clear();
     m_current_index = 0;
@@ -1479,10 +1504,12 @@ void MillerView::set_search_query(const std::string& query) {
                     std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return std::tolower(c); });
                     std::string sub = item->subtitle;
                     std::transform(sub.begin(), sub.end(), sub.begin(), [](unsigned char c) { return std::tolower(c); });
+                    std::string lid = item->id;
+                    std::transform(lid.begin(), lid.end(), lid.begin(), [](unsigned char c) { return std::tolower(c); });
 
                     if (t.find(lower_query) != std::string::npos ||
                         sub.find(lower_query) != std::string::npos ||
-                        item->id.find(lower_query) != std::string::npos) {
+                        lid.find(lower_query) != std::string::npos) {
                         m_search_results.push_back(item);
                     }
 
@@ -1623,9 +1650,7 @@ bool MillerView::is_editor_focused() const {
     if (cur && cur->captures_text_input()) {
         return true;
     }
-    auto item = get_current_selected_item();
-    auto cfg = get_config_file_cfg(item);
-    return item && cfg && cfg->is_editing;
+    return false;
 }
 
 void MillerView::save_editing() {
@@ -1690,6 +1715,15 @@ bool MillerView::is_preview_ribbon_focused() const {
 bool MillerView::focus_preview_ribbon() {
     if (!m_window) return false;
     std::vector<View*> ribbon_focusables;
+    if (m_preview_edit_btn && m_preview_edit_btn->is_visible() && m_preview_edit_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_edit_btn.get());
+    }
+    if (m_preview_open_btn && m_preview_open_btn->is_visible() && m_preview_open_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_open_btn.get());
+    }
+    if (m_preview_refresh_btn && m_preview_refresh_btn->is_visible() && m_preview_refresh_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_refresh_btn.get());
+    }
     if (m_preview_toggle_btn && m_preview_toggle_btn->is_visible() && m_preview_toggle_btn->is_focusable()) {
         ribbon_focusables.push_back(m_preview_toggle_btn.get());
     }
@@ -1702,6 +1736,15 @@ bool MillerView::focus_preview_ribbon() {
 bool MillerView::focus_prev_ribbon_control() {
     if (!m_window) return false;
     std::vector<View*> ribbon_focusables;
+    if (m_preview_edit_btn && m_preview_edit_btn->is_visible() && m_preview_edit_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_edit_btn.get());
+    }
+    if (m_preview_open_btn && m_preview_open_btn->is_visible() && m_preview_open_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_open_btn.get());
+    }
+    if (m_preview_refresh_btn && m_preview_refresh_btn->is_visible() && m_preview_refresh_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_refresh_btn.get());
+    }
     if (m_preview_toggle_btn && m_preview_toggle_btn->is_visible() && m_preview_toggle_btn->is_focusable()) {
         ribbon_focusables.push_back(m_preview_toggle_btn.get());
     }
@@ -1723,6 +1766,15 @@ bool MillerView::focus_prev_ribbon_control() {
 bool MillerView::focus_next_ribbon_control() {
     if (!m_window) return false;
     std::vector<View*> ribbon_focusables;
+    if (m_preview_edit_btn && m_preview_edit_btn->is_visible() && m_preview_edit_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_edit_btn.get());
+    }
+    if (m_preview_open_btn && m_preview_open_btn->is_visible() && m_preview_open_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_open_btn.get());
+    }
+    if (m_preview_refresh_btn && m_preview_refresh_btn->is_visible() && m_preview_refresh_btn->is_focusable()) {
+        ribbon_focusables.push_back(m_preview_refresh_btn.get());
+    }
     if (m_preview_toggle_btn && m_preview_toggle_btn->is_visible() && m_preview_toggle_btn->is_focusable()) {
         ribbon_focusables.push_back(m_preview_toggle_btn.get());
     }

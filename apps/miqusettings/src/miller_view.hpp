@@ -88,6 +88,18 @@ private:
     void rebuild_parent_column();
     void rebuild_current_column();
     void deferred_rebuild_preview(int delay_ms = 15);
+
+    template <typename Fn>
+    void post_ui_safe(int delay_ms, Fn&& fn) {
+        if (auto* eng = AppEngine::instance()) {
+            std::weak_ptr<bool> weak_alive = m_alive;
+            eng->post_delayed(delay_ms, [weak_alive, fn = std::forward<Fn>(fn)]() mutable {
+                if (auto a = weak_alive.lock(); a && *a) {
+                    fn();
+                }
+            });
+        }
+    }
     void add_preview_card(std::shared_ptr<View> card);
 
     void update_parent_pillar_visibility();
@@ -232,6 +244,7 @@ private:
     void show_pin_request_dialog(const std::string& dev_name, const std::string& mac, std::function<void(const std::string&)> cb);
 
     std::unique_ptr<BluetoothAgent> m_bt_agent;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace miqu

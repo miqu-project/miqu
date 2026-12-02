@@ -1,4 +1,5 @@
 #include "wifi_backend.hpp"
+#include "process_utils.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -116,10 +117,7 @@ WifiAdapterInfo WifiBackend::get_adapter_info() {
 
         while (std::getline(wss, wline)) {
             if (wline.rfind("*:", 0) == 0) {
-                std::vector<std::string> parts;
-                std::stringstream pss(wline);
-                std::string p;
-                while (std::getline(pss, p, ':')) parts.push_back(p);
+                auto parts = split_nmcli_terse(wline);
 
                 // parts: [0]=*, [1]=SSID, [2]=CHAN, [3]=FREQ, [4]=RATE, [5]=SIGNAL, [6]=SECURITY
                 if (parts.size() >= 7) {
@@ -144,21 +142,20 @@ WifiAdapterInfo WifiBackend::get_adapter_info() {
 }
 
 bool WifiBackend::set_radio_enabled(bool enabled) {
-    std::string cmd = enabled ? "nmcli radio wifi on 2>/dev/null" : "nmcli radio wifi off 2>/dev/null";
-    return std::system(cmd.c_str()) == 0;
+    return exec_capture({"nmcli", "radio", "wifi", enabled ? "on" : "off"}).ok();
 }
 
 std::vector<std::string> WifiBackend::get_saved_network_names() {
     std::vector<std::string> list;
-    std::string out = run_cmd("nmcli -t -f NAME,TYPE connection show 2>/dev/null");
+    std::string out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"}).stdout_str;
     std::stringstream ss(out);
     std::string line;
 
     while (std::getline(ss, line)) {
-        size_t colon = line.find(':');
-        if (colon != std::string::npos) {
-            std::string name = line.substr(0, colon);
-            std::string type = line.substr(colon + 1);
+        auto parts = split_nmcli_terse(line);
+        if (parts.size() >= 2) {
+            const std::string& name = parts[0];
+            const std::string& type = parts[1];
             if (type.find("wireless") != std::string::npos || type.find("wifi") != std::string::npos) {
                 list.push_back(name);
             }
@@ -281,30 +278,26 @@ std::vector<WifiNetwork> WifiBackend::scan_networks() {
 }
 
 bool WifiBackend::connect_network(const std::string& ssid, const std::string& password) {
-    std::string cmd;
+    if (ssid.empty()) return false;
     if (password.empty()) {
-        cmd = "nmcli device wifi connect \"" + ssid + "\" 2>&1";
-    } else {
-        cmd = "nmcli device wifi connect \"" + ssid + "\" password \"" + password + "\" 2>&1";
+        return exec_capture({"nmcli", "device", "wifi", "connect", ssid}).ok();
     }
-    return std::system(cmd.c_str()) == 0;
+    return exec_capture({"nmcli", "device", "wifi", "connect", ssid, "password", password}).ok();
 }
 
 bool WifiBackend::disconnect_current(const std::string& iface) {
     std::string dev = iface.empty() ? find_wifi_interface() : iface;
     if (dev.empty()) return false;
-    std::string cmd = "nmcli device disconnect " + dev + " 2>/dev/null";
-    return std::system(cmd.c_str()) == 0;
+    return exec_capture({"nmcli", "device", "disconnect", dev}).ok();
 }
 
 bool WifiBackend::forget_network(const std::string& ssid) {
-    std::string cmd = "nmcli connection delete id \"" + ssid + "\" 2>/dev/null";
-    return std::system(cmd.c_str()) == 0;
+    if (ssid.empty()) return false;
+    return exec_capture({"nmcli", "connection", "delete", "id", ssid}).ok();
 }
 
 void WifiBackend::rescan_async() {
-    std::string cmd = "nmcli device wifi rescan 2>/dev/null &";
-    std::system(cmd.c_str());
+    exec_detached({"nmcli", "device", "wifi", "rescan"});
 }
 
 void WifiBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {

@@ -956,16 +956,18 @@ void MillerView::render_repeat_preview(const std::shared_ptr<SettingItem>& item,
 
     add_preview_card(create_repeat_delay_card(
         state.repeat_delay,
-        [this, state](int d) {
-            InputBackend::set_repeat_info(state.repeat_rate, d);
+        [](int d) {
+            auto cur = InputBackend::get_state();
+            InputBackend::set_repeat_info(cur.repeat_rate, d);
         },
         config
     ));
 
     add_preview_card(create_repeat_rate_card(
         state.repeat_rate,
-        [this, state](int r) {
-            InputBackend::set_repeat_info(r, state.repeat_delay);
+        [](int r) {
+            auto cur = InputBackend::get_state();
+            InputBackend::set_repeat_info(r, cur.repeat_delay);
         },
         config
     ));
@@ -1018,8 +1020,9 @@ void MillerView::render_mouse_preview(const std::shared_ptr<SettingItem>& item, 
 
     add_preview_card(create_mouse_ergonomics_card(
         state.mouse_natural_scroll,
-        [this, state](bool nat) {
-            InputBackend::set_mouse_options(state.mouse_speed, state.mouse_accel_profile, nat);
+        [this](bool nat) {
+            auto cur = InputBackend::get_state();
+            InputBackend::set_mouse_options(cur.mouse_speed, cur.mouse_accel_profile, nat);
             rebuild_preview_column();
         },
         config
@@ -1028,11 +1031,13 @@ void MillerView::render_mouse_preview(const std::shared_ptr<SettingItem>& item, 
     add_preview_card(create_pointer_speed_card(
         state.mouse_speed,
         state.mouse_accel_profile,
-        [state](float spd) {
-            InputBackend::set_mouse_options(spd, state.mouse_accel_profile, state.mouse_natural_scroll);
+        [](float spd) {
+            auto cur = InputBackend::get_state();
+            InputBackend::set_mouse_options(spd, cur.mouse_accel_profile, cur.mouse_natural_scroll);
         },
-        [this, state](const std::string& prof) {
-            InputBackend::set_mouse_options(state.mouse_speed, prof, state.mouse_natural_scroll);
+        [this](const std::string& prof) {
+            auto cur = InputBackend::get_state();
+            InputBackend::set_mouse_options(cur.mouse_speed, prof, cur.mouse_natural_scroll);
             rebuild_preview_column();
         },
         config
@@ -1053,9 +1058,8 @@ void MillerView::render_touch_preview(const std::shared_ptr<SettingItem>& item, 
 
     add_preview_card(create_workspace_swipe_card(
         state,
-        [this](float tp, float ts, int th, int ts_th, float cancel, float min_spd, float edge_res) {
+        [](float tp, float ts, int th, int ts_th, float cancel, float min_spd, float edge_res) {
             InputBackend::set_swipe_physics(tp, ts, th, ts_th, cancel, min_spd, edge_res);
-            rebuild_preview_column();
         },
         config
     ));

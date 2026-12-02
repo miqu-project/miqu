@@ -1,4 +1,5 @@
 #include "plugin_backend.hpp"
+#include "process_utils.hpp"
 #include <miquland/plugin.hpp>
 #include <filesystem>
 #include <fstream>
@@ -27,7 +28,7 @@ static std::string format_display_name(const std::string& name) {
     std::string s = name;
     if (s.rfind("lib", 0) == 0) s = s.substr(3);
     if (s.size() > 3 && s.substr(s.size() - 3) == ".so") s = s.substr(0, s.size() - 3);
-    if (!s.empty()) s[0] = std::toupper(s[0]);
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
     return s;
 }
 
@@ -171,7 +172,7 @@ void PluginBackend::ensure_user_config_on_tinker() {
     std::error_code ec;
 
     if (!fs::exists(miqu_dir, ec) || !fs::exists(miqu_dir / "plugins.conf", ec)) {
-        std::system("miquland --init-config >/dev/null 2>&1");
+        exec_capture({"miquland", "--init-config"});
     }
 
     if (!fs::exists(miqu_dir, ec)) {
@@ -186,7 +187,8 @@ void PluginBackend::ensure_user_config_on_tinker() {
         bool has_source = false;
         while (std::getline(mf, line)) {
             std::string t = trim(line);
-            if (t.find("plugins.conf") != std::string::npos && t.find("source") != std::string::npos && t.front() != '#') {
+            if (!t.empty() && t.front() != '#' && t.rfind("//", 0) != 0 &&
+                t.find("plugins.conf") != std::string::npos && t.find("source") != std::string::npos) {
                 has_source = true;
                 break;
             }
@@ -232,9 +234,23 @@ bool PluginBackend::set_plugin_active(const std::string& plugin_path, bool activ
                 in_plugins_section = false;
             }
 
-            // Check if this line refers to the target plugin
-            if ((line.find(plugin_path) != std::string::npos || line.find(filename) != std::string::npos) &&
-                line.find("load") != std::string::npos) {
+            // Check if this line is a `load = ...` directive referring to the exact target plugin
+            std::string uncommented = t;
+            if (!uncommented.empty() && uncommented.front() == '#') {
+                uncommented = trim(uncommented.substr(1));
+            }
+            bool is_target_load = false;
+            if (uncommented.rfind("load", 0) == 0) {
+                size_t eq = uncommented.find('=');
+                if (eq != std::string::npos) {
+                    std::string val = trim(uncommented.substr(eq + 1));
+                    if (val == plugin_path || fs::path(val).filename().string() == filename) {
+                        is_target_load = true;
+                    }
+                }
+            }
+
+            if (is_target_load) {
                 found = true;
                 if (active) {
                     // Activate: uncomment load = plugin_path
@@ -264,18 +280,22 @@ bool PluginBackend::set_plugin_active(const std::string& plugin_path, bool activ
             }
             lines.push_back("}");
         } else {
-            // Insert inside plugins { ... } section before closing }
+            // Insert inside plugins { ... } section before its matching closing }
             std::vector<std::string> updated;
+            bool in_p = false;
             bool inserted = false;
             for (const auto& l : lines) {
                 std::string t = trim(l);
-                if (!inserted && t == "}") {
+                if (t.rfind("plugins", 0) == 0 && t.find('{') != std::string::npos) {
+                    in_p = true;
+                } else if (in_p && !inserted && t == "}") {
                     if (active) {
                         updated.push_back("    load = " + plugin_path);
                     } else {
                         updated.push_back("    # load = " + plugin_path);
                     }
                     inserted = true;
+                    in_p = false;
                 }
                 updated.push_back(l);
             }
@@ -283,15 +303,12 @@ bool PluginBackend::set_plugin_active(const std::string& plugin_path, bool activ
         }
     }
 
-    // Write out updated configuration
-    std::ofstream out(conf_path);
-    if (!out.is_open()) return false;
+    // Write out updated configuration atomically
+    std::string content;
     for (const auto& l : lines) {
-        out << l << "\n";
+        content += l + "\n";
     }
-    out.flush();
-
-    return true;
+    return atomic_write_file(conf_path.string(), content);
 }
 
 } // namespace miqu

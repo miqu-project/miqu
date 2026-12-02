@@ -1,4 +1,5 @@
 #include "airplane_backend.hpp"
+#include "process_utils.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -124,6 +125,7 @@ AirplaneState AirplaneBackend::get_state() {
 }
 
 bool AirplaneBackend::set_rfkill_all(bool block) {
+    bool ok = false;
     int fd = open("/dev/rfkill", O_RDWR | O_CLOEXEC);
     if (fd >= 0) {
         struct rfkill_event event = {};
@@ -131,44 +133,41 @@ bool AirplaneBackend::set_rfkill_all(bool block) {
         event.type = RFKILL_TYPE_ALL;
         event.soft = block ? 1 : 0;
         ssize_t ret = write(fd, &event, sizeof(event));
-        (void)ret;
+        ok = (ret == sizeof(event));
         close(fd);
     }
 
-    std::string cmd = block ? "rfkill block all 2>/dev/null" : "rfkill unblock all 2>/dev/null";
-    run_cmd(cmd);
-    return true;
+    if (!ok) {
+        ok = exec_capture({"rfkill", block ? "block" : "unblock", "all"}).ok();
+    }
+    if (!ok) {
+        ok = exec_pkexec({"rfkill", block ? "block" : "unblock", "all"}).ok();
+    }
+    return ok;
 }
 
 bool AirplaneBackend::set_networking_enabled(bool enable) {
-    std::string cmd = enable ? "nmcli networking on 2>/dev/null" : "nmcli networking off 2>/dev/null";
-    run_cmd(cmd);
-
-    std::string radio_cmd = enable ? "nmcli radio all on 2>/dev/null" : "nmcli radio all off 2>/dev/null";
-    run_cmd(radio_cmd);
-
-    return true;
+    bool ok1 = exec_capture({"nmcli", "networking", enable ? "on" : "off"}).ok();
+    bool ok2 = exec_capture({"nmcli", "radio", "all", enable ? "on" : "off"}).ok();
+    return ok1 || ok2;
 }
 
 bool AirplaneBackend::set_bluetooth_powered(bool powered) {
-    std::string cmd = powered ? "bluetoothctl power on 2>/dev/null" : "bluetoothctl power off 2>/dev/null";
-    run_cmd(cmd);
-    return true;
+    return exec_capture({"bluetoothctl", "power", powered ? "on" : "off"}).ok();
 }
 
 bool AirplaneBackend::set_airplane_mode(bool enable) {
     if (enable) {
-        // Ultimate Protection: Kill all RF and sever outer network connectivity
-        set_rfkill_all(true);
-        set_networking_enabled(false);
-        set_bluetooth_powered(false);
+        bool rf = set_rfkill_all(true);
+        bool nm = set_networking_enabled(false);
+        bool bt = set_bluetooth_powered(false);
+        return rf || nm || bt;
     } else {
-        // Restore connectivity
-        set_rfkill_all(false);
-        set_networking_enabled(true);
-        set_bluetooth_powered(true);
+        bool rf = set_rfkill_all(false);
+        bool nm = set_networking_enabled(true);
+        bool bt = set_bluetooth_powered(true);
+        return rf || nm || bt;
     }
-    return true;
 }
 
 void AirplaneBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
