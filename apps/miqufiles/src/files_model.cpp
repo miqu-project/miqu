@@ -192,15 +192,19 @@ bool FilesModel::is_text_previewable(const std::shared_ptr<FileItem>& item) {
 
 std::string FilesModel::get_icon_for_category(FileCategory cat, const std::string& filename) {
     if (cat == FileCategory::Directory) {
-        if (filename == "Downloads") return "folder-download";
-        if (filename == "Documents") return "folder-documents";
-        if (filename == "Pictures") return "folder-pictures";
-        if (filename == "Music") return "folder-music";
-        if (filename == "Videos") return "folder-videos";
-        if (filename == "Desktop") return "user-desktop";
-        if (filename == "Home" || filename == "~") return "user-home";
+        std::string lower = filename;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (lower == "download" || lower == "downloads") return "folder-download";
+        if (lower == "document" || lower == "documents") return "folder-documents";
+        if (lower == "picture" || lower == "pictures" || lower == "photos" || lower == "images") return "folder-pictures";
+        if (lower == "music" || lower == "audio") return "folder-music";
+        if (lower == "video" || lower == "videos" || lower == "movies") return "folder-videos";
+        if (lower == "desktop") return "user-desktop";
+        if (lower == "public") return "folder-publicshare";
+        if (lower == "templates") return "folder-templates";
+        if (lower == "home" || filename == "~") return "user-home";
         if (filename == "/" || filename == "File System") return "drive-harddisk";
-        if (filename == ".git") return "folder-git";
+        if (lower == ".git") return "folder-git";
         return "folder";
     }
 

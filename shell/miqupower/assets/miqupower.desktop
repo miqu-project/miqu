@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=MiquPower
-Comment=Power and Session Management Dialog for Miqu Desktop
+Comment=Miqu Power Manager
 Exec=miqupower
 Icon=miqupower
 Terminal=false

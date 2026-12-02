@@ -145,11 +145,12 @@ bool DesktopCanvas::init() {
     m_edit_mode = DeskConfig::get().edit_mode;
     m_root_view = std::make_shared<CanvasRootView>(this);
 
-    // Create desktop layer covering LayerBottom
+    // Create desktop layer covering LayerBottom, respecting exclusive zones (e.g. miqubar)
     m_window = miqu::WindowBuilder::create()
         ->role(miqu::WindowRole::LayerBottom)
         ->title("miqudesk")
         ->appId("miqudesk")
+        ->exclusiveZone(0)
         ->keyboardInteractive(false)
         ->closeOnClickOutside(false)
         ->closeOnEscape(false)
@@ -301,11 +302,20 @@ void DesktopCanvas::update_canvas_bounds(int width, int height) {
 
     m_last_canvas_width = width;
     m_last_canvas_height = height;
+    m_has_initial_layout = true;
 
-    if (!m_has_initial_layout) {
-        m_has_initial_layout = true;
-        arrange_shortcuts();
-        load_config();
+    arrange_shortcuts();
+    load_config();
+
+    for (const auto& wc : m_widgets) {
+        if (!wc) continue;
+        int max_x = std::max(0, width - wc->get_width());
+        int max_y = std::max(0, height - wc->get_height());
+        int clamped_x = std::clamp(wc->get_x(), 0, max_x);
+        int clamped_y = std::clamp(wc->get_y(), 0, max_y);
+        if (clamped_x != wc->get_x() || clamped_y != wc->get_y()) {
+            wc->set_position(clamped_x, clamped_y);
+        }
     }
 }
 

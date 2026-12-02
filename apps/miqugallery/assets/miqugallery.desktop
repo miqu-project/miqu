@@ -1,8 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Miqu Gallery
-GenericName=Image Viewer
-Comment=Fast Wayland Image Viewer
+Name=Gallery
+Comment=Miqu Gallery
 Exec=miqugallery %f
 Icon=image-x-generic
 Terminal=false

@@ -1,7 +1,6 @@
 [Desktop Entry]
 Name=Music
-GenericName=Music Player
-Comment=Modern native Wayland music player for MPD
+Comment=Miqu Music
 Exec=miqumusic
 Icon=multimedia-audio-player
 Terminal=false

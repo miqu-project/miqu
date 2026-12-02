@@ -12,6 +12,18 @@ namespace miqu {
 
 namespace fs = std::filesystem;
 
+namespace {
+
+constexpr int MATCH_PARENT = static_cast<int>(LayoutDimension::MatchParent);
+constexpr int WRAP_CONTENT = static_cast<int>(LayoutDimension::WrapContent);
+constexpr int kToolbarItemH = 28;
+
+int get_btn_radius(const std::shared_ptr<Config>& config) {
+    return config ? std::max(0, config->metrics.corner_radius - 6) : 6;
+}
+
+} // namespace
+
 NotepadApp::NotepadApp(std::shared_ptr<AppEngine> engine, const std::string& initial_file)
     : m_engine(std::move(engine)), m_initial_file_path(initial_file) {}
 
@@ -30,7 +42,7 @@ bool NotepadApp::init() {
 
     // 3. Build window
     m_window = WindowBuilder::create()
-        ->title("miqunotepad")
+        ->title("Notepad")
         ->appId("miqunotepad")
         ->role(WindowRole::Toplevel)
         ->preferredSize(m_app_config.window_width, m_app_config.window_height)
@@ -112,54 +124,144 @@ void NotepadApp::load_config_options(const std::string& conf_path) {
             try { m_app_config.font_size = std::stoi(val); } catch (...) {}
         } else if (key == "show_status_bar") {
             m_app_config.show_status_bar = (val == "true" || val == "1" || val == "yes");
+        } else if (key == "word_wrap") {
+            m_app_config.word_wrap = (val == "true" || val == "1" || val == "yes");
+        } else if (key == "show_line_numbers") {
+            m_app_config.show_line_numbers = (val == "true" || val == "1" || val == "yes");
         }
     }
 }
 
 void NotepadApp::setup_ui() {
+    auto config = Config::get();
+    const int btn_rad = get_btn_radius(config);
+
     m_root_layout = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(0)
+        ->backgroundColor(Color::transparent())
         ->build();
 
-    // 1. Toolbar
-    m_toolbar = ToolbarBuilder::create()
-        ->title("Untitled")
-        ->subtitle("[New Document]")
-        ->iconText("📝")
-        ->toolbarHeight(46)
-        ->showDivider(true)
-        ->onClose([this]() {
+    // 1. Top Bar (Horizontal header: App Logo + Document Title + Spacer + Power)
+    m_top_bar = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->padding(12, 6, 12, 6)
+        ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_app_icon = ImageViewBuilder::create()
+        ->source("accessories-text-editor")
+        ->targetSize(20)
+        ->fitMode(FitMode::Contain)
+        ->autoTint(true)
+        ->build();
+
+    m_app_logo_box = CardViewBuilder::create()
+        ->style(CardStyle::Filled)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->elevation(0)
+        ->cornerRadius(btn_rad)
+        ->tooltip("Notepad")
+        ->addView(m_app_icon)
+        ->build();
+    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
+    m_app_logo_box->set_focusable(false);
+    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+
+    m_title_label = TextViewBuilder::create("Untitled")
+        ->bold(true)
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->build();
+    m_top_bar->add_view(m_title_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+
+    m_subtitle_label = TextViewBuilder::create("[Untitled document]")
+        ->caption(true)
+        ->muted(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    m_top_bar->add_view(m_subtitle_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+
+    auto top_spacer = LinearLayoutBuilder::create()->build();
+    m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
+
+    m_close_btn = ImageButtonBuilder::create()
+        ->icon("system-shutdown")
+        ->iconSize(18)
+        ->circle(false)
+        ->cornerRadius(btn_rad)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Quit Notepad")
+        ->tooltipShortcut("Ctrl+Q")
+        ->onClick([this]() {
             if (m_engine) m_engine->quit();
         })
-        ->closeTooltip("Exit miqunotepad")
         ->build();
+    m_close_btn->set_focusable(false);
+    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
-    auto new_btn = m_toolbar->add_action("+", [this]() {
+    m_top_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
+
+    // 2. Action Ribbon (File | Undo/Redo | Cut/Copy/Paste/SelectAll | Word Wrap / Line Numbers)
+    m_action_bar = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->padding(12, 5, 12, 5)
+        ->spacing(4)
+        ->gravity(Gravity::CenterVertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+    m_root_layout->add_view(m_action_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    auto make_action_btn = [&](const std::string& icon_name, const std::string& tooltip,
+                               const std::string& shortcut, std::function<void()> on_click) {
+        auto btn = ImageButtonBuilder::create()
+            ->icon(icon_name)
+            ->iconSize(18)
+            ->circle(false)
+            ->cornerRadius(btn_rad)
+            ->backgroundColor(Color::transparent())
+            ->hoverColor(config->colors.surface_variant.with_alpha(0.50f))
+            ->tooltip(tooltip)
+            ->tooltipShortcut(shortcut)
+            ->onClick(std::move(on_click))
+            ->build();
+        btn->set_focusable(false);
+        m_action_bar->add_view(btn, LayoutParams(32, kToolbarItemH, Gravity::CenterVertical));
+        return btn;
+    };
+
+    auto make_sep = [&](std::shared_ptr<DividerView>& sep_out) {
+        sep_out = DividerViewBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->thickness(1)
+            ->color(config->colors.outline.with_alpha(0.25f))
+            ->build();
+        sep_out->set_margin(4, 0, 4, 0);
+        m_action_bar->add_view(sep_out, LayoutParams(1, 18, Gravity::CenterVertical));
+    };
+
+    m_new_btn = make_action_btn("document-new", "New File", "Ctrl+N", [this]() {
         new_document();
     });
-    new_btn->set_tooltip("New File");
-    new_btn->set_tooltip_shortcut("Ctrl+N");
-
-    auto open_btn = m_toolbar->add_action("📂", [this]() {
+    m_open_btn = make_action_btn("document-open", "Open File", "Ctrl+O", [this]() {
         open_with_portal();
     });
-    open_btn->set_tooltip("Open File");
-    open_btn->set_tooltip_shortcut("Ctrl+O");
-
-    auto save_btn = m_toolbar->add_action("💾", [this]() {
+    m_save_btn = make_action_btn("document-save", "Save File", "Ctrl+S", [this]() {
         save_file();
     });
-    save_btn->set_tooltip("Save File");
-    save_btn->set_tooltip_shortcut("Ctrl+S");
-
-    auto saveas_btn = m_toolbar->add_action("⤓", [this]() {
+    m_save_as_btn = make_action_btn("document-save-as", "Save As", "Ctrl+Shift+S", [this]() {
         save_with_portal();
     });
-    saveas_btn->set_tooltip("Save As");
-    saveas_btn->set_tooltip_shortcut("Ctrl+Shift+S");
-
-    m_open_with_btn = m_toolbar->add_action("↗", [this]() {
+    m_open_with_btn = make_action_btn("system-run", "Open With Other App", "", [this]() {
         if (m_current_file_path.empty()) {
             update_status("Save file first to open in another app");
             return;
@@ -167,22 +269,73 @@ void NotepadApp::setup_ui() {
         m_open_with_menu = FileOpener::build_open_with_menu(m_current_file_path, "miqunotepad.desktop");
         m_open_with_menu->show_as_dropdown(m_open_with_btn, PopupGravity::BottomStart, 0, 4);
     });
-    m_open_with_btn->set_tooltip("Open With Other App");
 
-    m_root_layout->add_view(m_toolbar);
+    make_sep(m_action_sep);
 
-    // 2. Prompt Bar (Inline file path input for Open / Save As)
+    m_undo_btn = make_action_btn("edit-undo", "Undo", "Ctrl+Z", [this]() {
+        if (m_editor && m_editor->undo()) {
+            update_status("Undone");
+        }
+    });
+    m_redo_btn = make_action_btn("edit-redo", "Redo", "Ctrl+Y", [this]() {
+        if (m_editor && m_editor->redo()) {
+            update_status("Redone");
+        }
+    });
+
+    make_sep(m_edit_sep);
+
+    m_cut_btn = make_action_btn("edit-cut", "Cut", "Ctrl+X", [this]() {
+        if (m_editor && m_editor->cut()) {
+            update_status("Cut selection");
+        }
+    });
+    m_copy_btn = make_action_btn("edit-copy", "Copy", "Ctrl+C", [this]() {
+        if (m_editor && m_editor->copy()) {
+            update_status("Copied selection");
+        }
+    });
+    m_paste_btn = make_action_btn("edit-paste", "Paste", "Ctrl+V", [this]() {
+        if (m_editor && m_editor->paste()) {
+            update_status("Pasted");
+        }
+    });
+    m_select_all_btn = make_action_btn("edit-select-all", "Select All", "Ctrl+A", [this]() {
+        if (m_editor) {
+            m_editor->set_focused(true);
+            m_editor->select_all();
+        }
+    });
+
+    make_sep(m_view_sep);
+
+    m_wrap_btn = make_action_btn("format-justify-left", "Word Wrap", "Alt+Z", [this]() {
+        toggle_word_wrap();
+    });
+    m_line_num_btn = make_action_btn("format-list-ordered", "Line Numbers", "Alt+L", [this]() {
+        toggle_line_numbers();
+    });
+
+    m_action_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(m_action_divider, LayoutParams(MATCH_PARENT, 1));
+
+    // 3. Prompt Bar (Inline file path input for Open / Save As)
     m_prompt_bar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
+        ->padding(12, 6, 12, 6)
         ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
         ->build();
-    m_prompt_bar->set_padding(14, 6, 14, 6);
     m_prompt_bar->set_visibility(Visibility::Gone);
 
     m_prompt_label = TextViewBuilder::create("File:")
         ->bold(true)
         ->build();
-    m_prompt_label->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::WrapContent), static_cast<int>(LayoutDimension::WrapContent), Gravity::CenterVertical));
+    m_prompt_label->set_layout_params(LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
 
     m_prompt_input = EditTextBuilder::create()
         ->hint("Enter file path...")
@@ -192,15 +345,16 @@ void NotepadApp::setup_ui() {
             handle_prompt_submit();
         })
         ->build();
-    LayoutParams input_params(0, static_cast<int>(LayoutDimension::WrapContent), 1.0f);
+    LayoutParams input_params(0, WRAP_CONTENT, 1.0f);
     input_params.gravity = Gravity::CenterVertical;
     m_prompt_input->set_layout_params(input_params);
 
     m_prompt_confirm_btn = ButtonBuilder::create()
         ->text("Open")
         ->primary(true)
+        ->cornerRadius(btn_rad)
         ->build();
-    m_prompt_confirm_btn->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 32, Gravity::CenterVertical));
+    m_prompt_confirm_btn->set_layout_params(LayoutParams(WRAP_CONTENT, kToolbarItemH, Gravity::CenterVertical));
     m_prompt_confirm_btn->set_on_click_listener([this]() {
         handle_prompt_submit();
     });
@@ -208,8 +362,9 @@ void NotepadApp::setup_ui() {
     m_prompt_cancel_btn = ButtonBuilder::create()
         ->text("Cancel")
         ->outlined(true)
+        ->cornerRadius(btn_rad)
         ->build();
-    m_prompt_cancel_btn->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 32, Gravity::CenterVertical));
+    m_prompt_cancel_btn->set_layout_params(LayoutParams(WRAP_CONTENT, kToolbarItemH, Gravity::CenterVertical));
     m_prompt_cancel_btn->set_on_click_listener([this]() {
         hide_prompt();
     });
@@ -221,14 +376,19 @@ void NotepadApp::setup_ui() {
 
     m_root_layout->add_view(m_prompt_bar);
 
-    // 3. Scrollable Editor Area
+    // 4. Scrollable Editor Area
     m_editor = EditTextBuilder::create()
         ->multiline(true)
         ->editable(true)
+        ->wordWrap(m_app_config.word_wrap)
+        ->showLineNumbers(m_app_config.show_line_numbers)
         ->fontFamily(m_app_config.font_family)
         ->fontSize(m_app_config.font_size)
         ->drawBackground(false)
         ->drawFocusRing(false)
+        ->onContextMenu([this](int lx, int ly) {
+            show_editor_context_menu(lx, ly);
+        })
         ->build();
     m_editor->set_padding(18, 14, 18, 14);
     m_editor->set_on_text_changed_listener([this](auto, const std::string&) {
@@ -240,19 +400,28 @@ void NotepadApp::setup_ui() {
         ->contentView(m_editor)
         ->scrollbar(true)
         ->build();
-    m_scroll_view->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent), 0, 1.0f));
+    m_scroll_view->set_layout_params(LayoutParams(MATCH_PARENT, 0, 1.0f));
 
     m_root_layout->add_view(m_scroll_view);
 
-    // 4. Bottom Status Bar
+    // 5. Bottom Status Bar
+    m_status_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.25f))
+        ->build();
+    m_root_layout->add_view(m_status_divider, LayoutParams(MATCH_PARENT, 1));
+
     m_status_bar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
+        ->padding(12, 4, 12, 4)
         ->spacing(8)
+        ->backgroundColor(Color::transparent())
         ->build();
-    m_status_bar->set_padding(16, 4, 16, 4);
-    m_status_bar->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent), 26));
+    m_status_bar->set_layout_params(LayoutParams(MATCH_PARENT, 26));
 
     if (!m_app_config.show_status_bar) {
+        m_status_divider->set_visibility(Visibility::Gone);
         m_status_bar->set_visibility(Visibility::Gone);
     }
 
@@ -260,7 +429,7 @@ void NotepadApp::setup_ui() {
         ->caption(true)
         ->muted(true)
         ->build();
-    LayoutParams status_params(0, static_cast<int>(LayoutDimension::WrapContent), 1.0f);
+    LayoutParams status_params(0, WRAP_CONTENT, 1.0f);
     status_params.gravity = Gravity::CenterVertical;
     m_status_msg->set_layout_params(status_params);
 
@@ -268,7 +437,7 @@ void NotepadApp::setup_ui() {
         ->caption(true)
         ->muted(true)
         ->build();
-    m_stats_label->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::WrapContent), static_cast<int>(LayoutDimension::WrapContent), Gravity::CenterVertical));
+    m_stats_label->set_layout_params(LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
 
     m_status_bar->add_view(m_status_msg);
     m_status_bar->add_view(m_stats_label);
@@ -280,16 +449,60 @@ void NotepadApp::sync_theme() {
     auto config = Config::get();
     if (!config) return;
 
-    m_root_layout->set_background_color(config->colors.background);
+    const int btn_rad = get_btn_radius(config);
+    const Color div_col = config->colors.outline.with_alpha(0.25f);
+
+    if (m_root_layout) m_root_layout->set_background_color(Color::transparent());
+    if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
+    if (m_action_bar) m_action_bar->set_background_color(Color::transparent());
+
+    if (m_app_icon) {
+        m_app_icon->invalidate_surface_cache();
+        m_app_icon->request_redraw();
+    }
+    if (m_app_logo_box) {
+        m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_app_logo_box->set_corner_radius(btn_rad);
+    }
+    if (m_title_label) m_title_label->set_text_color(config->colors.on_surface);
+    if (m_subtitle_label) m_subtitle_label->set_text_color(config->colors.on_surface_variant);
+
+    if (m_close_btn) {
+        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
+        m_close_btn->set_corner_radius(btn_rad);
+        m_close_btn->request_redraw();
+    }
+
+    for (const auto& btn : {m_new_btn, m_open_btn, m_save_btn, m_save_as_btn, m_open_with_btn,
+                            m_undo_btn, m_redo_btn, m_cut_btn, m_copy_btn, m_paste_btn, m_select_all_btn}) {
+        if (btn) {
+            btn->set_background_color(Color::transparent());
+            btn->set_hover_color(config->colors.surface_variant.with_alpha(0.50f));
+            btn->set_corner_radius(btn_rad);
+            btn->request_redraw();
+        }
+    }
+    update_toggle_buttons();
+
+    if (m_top_divider) m_top_divider->set_color(div_col);
+    if (m_action_sep) m_action_sep->set_color(div_col);
+    if (m_edit_sep) m_edit_sep->set_color(div_col);
+    if (m_view_sep) m_view_sep->set_color(div_col);
+    if (m_action_divider) m_action_divider->set_color(div_col);
+    if (m_status_divider) m_status_divider->set_color(div_col);
 
     if (m_prompt_bar) {
-        m_prompt_bar->set_background_color(config->colors.surface_variant.with_alpha(0.5f));
+        m_prompt_bar->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
     }
     if (m_prompt_label) {
         m_prompt_label->set_text_color(config->colors.on_surface);
     }
+    if (m_prompt_confirm_btn) m_prompt_confirm_btn->request_redraw();
+    if (m_prompt_cancel_btn) m_prompt_cancel_btn->request_redraw();
+
     if (m_status_bar) {
-        m_status_bar->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_status_bar->set_background_color(Color::transparent());
     }
     if (m_status_msg) {
         m_status_msg->set_text_color(config->colors.on_surface_variant);
@@ -483,14 +696,16 @@ void NotepadApp::update_title_and_stats() {
     std::string fname = m_current_file_path.empty() ? "Untitled" : fs::path(m_current_file_path).filename().string();
     std::string mod_prefix = m_is_modified ? "*" : "";
 
-    std::string win_title = mod_prefix + fname + " - miqunotepad";
+    std::string win_title = mod_prefix + fname + " - Notepad";
     if (m_window) {
         m_window->set_title(win_title);
     }
 
-    if (m_toolbar) {
-        m_toolbar->set_title(fname + (m_is_modified ? " *" : ""));
-        m_toolbar->set_subtitle(!m_current_file_path.empty() ? m_current_file_path : "[Untitled document]");
+    if (m_title_label) {
+        m_title_label->set_text(fname + (m_is_modified ? " *" : ""));
+    }
+    if (m_subtitle_label) {
+        m_subtitle_label->set_text(!m_current_file_path.empty() ? m_current_file_path : "[Untitled document]");
     }
 
     if (m_stats_label && m_editor) {
@@ -500,12 +715,98 @@ void NotepadApp::update_title_and_stats() {
             if (c == '\n') lines++;
         }
         int chars = static_cast<int>(text.size());
-        m_stats_label->set_text(std::to_string(lines) + " lines | " + std::to_string(chars) + " chars | UTF-8");
+        std::string wrap_str = m_app_config.word_wrap ? "Wrap" : "No Wrap";
+        m_stats_label->set_text(std::to_string(lines) + " lines | " + std::to_string(chars) + " chars | " + wrap_str + " | UTF-8");
     }
 
     if (m_window) {
         m_window->schedule_redraw();
     }
+}
+
+void NotepadApp::update_toggle_buttons() {
+    auto config = Config::get();
+    if (!config) return;
+    const int btn_rad = get_btn_radius(config);
+    auto style_toggle = [&](const std::shared_ptr<ImageButton>& btn, bool active) {
+        if (!btn) return;
+        btn->set_background_color(active ? config->colors.primary.with_alpha(0.22f) : Color::transparent());
+        btn->set_hover_color(active ? config->colors.primary.with_alpha(0.34f) : config->colors.surface_variant.with_alpha(0.50f));
+        btn->set_corner_radius(btn_rad);
+        btn->request_redraw();
+    };
+    style_toggle(m_wrap_btn, m_app_config.word_wrap);
+    style_toggle(m_line_num_btn, m_app_config.show_line_numbers);
+}
+
+void NotepadApp::toggle_word_wrap() {
+    m_app_config.word_wrap = !m_app_config.word_wrap;
+    if (m_editor) {
+        m_editor->set_word_wrap(m_app_config.word_wrap);
+    }
+    update_toggle_buttons();
+    update_title_and_stats();
+    update_status(m_app_config.word_wrap ? "Word wrap enabled" : "Word wrap disabled");
+}
+
+void NotepadApp::toggle_line_numbers() {
+    m_app_config.show_line_numbers = !m_app_config.show_line_numbers;
+    if (m_editor) {
+        m_editor->set_show_line_numbers(m_app_config.show_line_numbers);
+    }
+    update_toggle_buttons();
+    update_status(m_app_config.show_line_numbers ? "Line numbers enabled" : "Line numbers disabled");
+    if (m_window) m_window->schedule_redraw();
+}
+
+void NotepadApp::show_editor_context_menu(int lx, int ly) {
+    if (!m_window || !m_editor) return;
+
+    auto builder = PopupMenuBuilder::create()
+        ->minWidth(200)
+        ->itemHeight(32);
+
+    builder->item("Undo", "edit-undo", "Ctrl+Z", [this]() {
+        if (m_editor && m_editor->undo()) update_status("Undone");
+    });
+    builder->item("Redo", "edit-redo", "Ctrl+Y", [this]() {
+        if (m_editor && m_editor->redo()) update_status("Redone");
+    });
+    builder->separator();
+    builder->item("Cut", "edit-cut", "Ctrl+X", [this]() {
+        if (m_editor && m_editor->cut()) update_status("Cut selection");
+    });
+    builder->item("Copy", "edit-copy", "Ctrl+C", [this]() {
+        if (m_editor && m_editor->copy()) update_status("Copied selection");
+    });
+    builder->item("Paste", "edit-paste", "Ctrl+V", [this]() {
+        if (m_editor && m_editor->paste()) update_status("Pasted");
+    });
+    builder->item("Delete", "edit-delete", "Del", [this]() {
+        if (m_editor) {
+            KeyPressEvent del_ev;
+            del_ev.keysym = XKB_KEY_Delete;
+            del_ev.pressed = true;
+            m_editor->on_key(del_ev);
+        }
+    });
+    builder->separator();
+    builder->item("Select All", "edit-select-all", "Ctrl+A", [this]() {
+        if (m_editor) {
+            m_editor->set_focused(true);
+            m_editor->select_all();
+        }
+    });
+    builder->separator();
+    builder->checkable("Word Wrap", m_app_config.word_wrap, [this](bool) {
+        toggle_word_wrap();
+    });
+    builder->checkable("Line Numbers", m_app_config.show_line_numbers, [this](bool) {
+        toggle_line_numbers();
+    });
+
+    m_context_menu = builder->build();
+    m_context_menu->show_at_location(m_window.get(), lx, ly);
 }
 
 void NotepadApp::update_status(const std::string& msg) {
@@ -551,6 +852,17 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
         }
         if (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q) {
             if (m_engine) m_engine->quit();
+            return true;
+        }
+    }
+
+    if (ev.has_alt() && !ev.has_ctrl()) {
+        if (ev.keysym == XKB_KEY_z || ev.keysym == XKB_KEY_Z) {
+            toggle_word_wrap();
+            return true;
+        }
+        if (ev.keysym == XKB_KEY_l || ev.keysym == XKB_KEY_L) {
+            toggle_line_numbers();
             return true;
         }
     }

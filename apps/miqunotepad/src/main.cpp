@@ -25,7 +25,13 @@ int main(int argc, char* argv[]) {
                       << "  [Ctrl+S]         Save document\n"
                       << "  [Ctrl+Shift+S]   Save As prompt\n"
                       << "  [Ctrl+Q]         Quit miqunotepad\n"
-                      << "  [Esc]            Cancel open/save prompt\n"
+                      << "  [Ctrl+Z / Y]     Undo / Redo\n"
+                      << "  [Ctrl+X / C / V] Cut / Copy / Paste\n"
+                      << "  [Ctrl+A]         Select all\n"
+                      << "  [Shift+Arrows]   Extend selection\n"
+                      << "  [Alt+Z]          Toggle word wrap\n"
+                      << "  [Alt+L]          Toggle line numbers\n"
+                      << "  [Esc]            Clear selection or cancel prompt\n"
                       << "  [Ctrl+W]         Delete previous word\n"
                       << "  [Ctrl+U]         Clear text\n";
             return 0;

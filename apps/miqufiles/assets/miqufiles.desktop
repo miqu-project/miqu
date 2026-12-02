@@ -1,8 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Files
-GenericName=File Manager
-Comment=Modern Yazi-style Miller columns file manager for Miqu Desktop
+Comment=Miqu File Manager
 Exec=miqufiles %U
 Icon=system-file-manager
 Terminal=false

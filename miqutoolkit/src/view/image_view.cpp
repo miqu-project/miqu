@@ -1067,6 +1067,11 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
                     int stride = cairo_image_surface_get_stride(surf);
                     int max_chroma = 0;
                     int opaque_count = 0;
+                    int min_luma_all = 255;
+                    int max_luma_all = 0;
+                    int min_luma_solid = 255;
+                    int max_luma_solid = 0;
+                    int solid_count = 0;
                     if (data) {
                         for (int y = 0; y < surf_h; ++y) {
                             const uint32_t* row = reinterpret_cast<const uint32_t*>(data + y * stride);
@@ -1081,10 +1086,23 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
                                 int hi = std::max({r, g, b});
                                 int lo = std::min({r, g, b});
                                 max_chroma = std::max(max_chroma, hi - lo);
+                                int luma = (r * 299 + g * 587 + b * 114) / 1000;
+                                min_luma_all = std::min(min_luma_all, luma);
+                                max_luma_all = std::max(max_luma_all, luma);
+                                if (a >= 96) {
+                                    solid_count++;
+                                    min_luma_solid = std::min(min_luma_solid, luma);
+                                    max_luma_solid = std::max(max_luma_solid, luma);
+                                }
                             }
                         }
                     }
-                    m_is_mono = (opaque_count > 0) && (max_chroma <= 28);
+                    int luma_span = (solid_count > 0)
+                        ? (max_luma_solid - min_luma_solid)
+                        : (max_luma_all - min_luma_all);
+                    // Multi-tone grayscale icons (e.g. dark card + white glyph) have zero chroma
+                    // but high luminance contrast; only true single-color icons should auto-tint.
+                    m_is_mono = (opaque_count > 0) && (max_chroma <= 28) && (luma_span <= 48);
                 }
                 m_checked_mono = true;
             }

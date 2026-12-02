@@ -155,6 +155,7 @@ std::string DesktopScanner::get_icon_for_directory(const std::string& name) {
     if (lower == "desktop") return "user-desktop";
     if (lower == "public") return "folder-publicshare";
     if (lower == "templates") return "folder-templates";
+    if (lower == ".git") return "folder-git";
 
     return "folder";
 }
@@ -167,9 +168,11 @@ std::string DesktopScanner::get_icon_for_file(const fs::path& path) {
     std::string lower_filename = filename;
     std::transform(lower_filename.begin(), lower_filename.end(), lower_filename.begin(), [](unsigned char c) { return std::tolower(c); });
 
-    if (lower_filename.size() > 7 && lower_filename.rfind(".tar.gz") == lower_filename.size() - 7) return "package-x-generic";
-    if (lower_filename.size() > 7 && lower_filename.rfind(".tar.xz") == lower_filename.size() - 7) return "package-x-generic";
-    if (lower_filename.size() > 8 && lower_filename.rfind(".tar.bz2") == lower_filename.size() - 8) return "package-x-generic";
+    if (lower_filename.ends_with(".tar.gz") || lower_filename.ends_with(".tar.xz") ||
+        lower_filename.ends_with(".tar.bz2") || lower_filename.ends_with(".tar.zst") ||
+        ext == ".tar" || ext == ".tgz") {
+        return "application-x-tar";
+    }
 
     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" ||
         ext == ".webp" || ext == ".svg" || ext == ".bmp" || ext == ".ico" ||
@@ -190,9 +193,10 @@ std::string DesktopScanner::get_icon_for_file(const fs::path& path) {
     }
 
     if (ext == ".pdf") return "application-pdf";
+    if (ext == ".epub") return "application-epub+zip";
 
     if (ext == ".doc" || ext == ".docx" || ext == ".odt" || ext == ".rtf" ||
-        ext == ".epub" || ext == ".mobi") {
+        ext == ".mobi") {
         return "x-office-document";
     }
 
@@ -204,31 +208,37 @@ std::string DesktopScanner::get_icon_for_file(const fs::path& path) {
         return "x-office-presentation";
     }
 
-    if (ext == ".zip" || ext == ".tar" || ext == ".gz" || ext == ".xz" ||
-        ext == ".bz2" || ext == ".7z" || ext == ".rar" || ext == ".zst" ||
-        ext == ".tgz" || ext == ".tbz2") {
-        return "package-x-generic";
+    if (ext == ".zip") return "application-zip";
+    if (ext == ".7z" || ext == ".rar") return "application-x-7z-compressed";
+    if (ext == ".gz" || ext == ".xz" || ext == ".bz2" || ext == ".zst") {
+        return "application-x-compressed-tar";
     }
+    if (ext == ".tbz2") return "package-x-generic";
 
     if (ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".fish") {
-        return "application-x-executable";
+        return "application-x-shellscript";
     }
     if (ext == ".py") return "text-x-python";
-    if (ext == ".c" || ext == ".cpp" || ext == ".cc" || ext == ".cxx" ||
-        ext == ".h" || ext == ".hpp" || ext == ".hh") {
-        return "text-x-c++";
-    }
+    if (ext == ".cpp" || ext == ".cxx" || ext == ".cc") return "text-x-c++src";
+    if (ext == ".hpp" || ext == ".hxx" || ext == ".hh") return "text-x-c++hdr";
+    if (ext == ".c") return "text-x-csrc";
+    if (ext == ".h") return "text-x-chdr";
     if (ext == ".rs") return "text-x-rust";
     if (ext == ".go") return "text-x-go";
     if (ext == ".java") return "text-x-java";
+    if (ext == ".lua") return "text-x-lua";
     if (ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".ts" ||
         ext == ".tsx" || ext == ".jsx") {
         return "text-x-javascript";
     }
+    if (ext == ".md" || ext == ".markdown") return "text-markdown";
+    if (ext == ".txt") return "text-plain";
     if (ext == ".html" || ext == ".htm") return "text-html";
     if (ext == ".css" || ext == ".scss" || ext == ".sass" || ext == ".less") return "text-css";
     if (ext == ".json") return "application-json";
-    if (ext == ".xml") return "text-xml";
+    if (ext == ".xml") return "application-xml";
+    if (ext == ".patch" || ext == ".diff") return "text-x-patch";
+    if (ext == ".service") return "system-run";
     if (ext == ".iso" || ext == ".img" || ext == ".dmg") return "media-optical";
 
     std::error_code ec;

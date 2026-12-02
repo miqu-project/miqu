@@ -3,6 +3,7 @@
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace miqu {
 
@@ -18,6 +19,8 @@ struct NotepadConfig {
     std::string font_family = "Monospace";
     int font_size = 12;
     bool show_status_bar = true;
+    bool word_wrap = true;
+    bool show_line_numbers = false;
 };
 
 class NotepadApp {
@@ -39,13 +42,17 @@ public:
     bool open_file(const std::string& path);
     bool save_file(const std::string& path = "");
     void hide_prompt();
+    void toggle_word_wrap();
+    void toggle_line_numbers();
 
 private:
     void setup_ui();
     void load_config_options(const std::string& conf_path);
     void update_title_and_stats();
+    void update_toggle_buttons();
     void update_status(const std::string& msg);
     void handle_prompt_submit();
+    void show_editor_context_menu(int lx, int ly);
 
     std::shared_ptr<AppEngine> m_engine;
     std::shared_ptr<Window> m_window;
@@ -58,9 +65,34 @@ private:
     bool m_portal_picker_active = false;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<Toolbar> m_toolbar;
+    std::shared_ptr<LinearLayout> m_top_bar;
+    std::shared_ptr<ImageView> m_app_icon;
+    std::shared_ptr<CardView> m_app_logo_box;
+    std::shared_ptr<TextView> m_title_label;
+    std::shared_ptr<TextView> m_subtitle_label;
+    std::shared_ptr<ImageButton> m_close_btn;
+    std::shared_ptr<DividerView> m_top_divider;
+
+    std::shared_ptr<LinearLayout> m_action_bar;
+    std::shared_ptr<ImageButton> m_new_btn;
+    std::shared_ptr<ImageButton> m_open_btn;
+    std::shared_ptr<ImageButton> m_save_btn;
+    std::shared_ptr<ImageButton> m_save_as_btn;
     std::shared_ptr<ImageButton> m_open_with_btn;
+    std::shared_ptr<DividerView> m_action_sep;
+    std::shared_ptr<ImageButton> m_undo_btn;
+    std::shared_ptr<ImageButton> m_redo_btn;
+    std::shared_ptr<DividerView> m_edit_sep;
+    std::shared_ptr<ImageButton> m_cut_btn;
+    std::shared_ptr<ImageButton> m_copy_btn;
+    std::shared_ptr<ImageButton> m_paste_btn;
+    std::shared_ptr<ImageButton> m_select_all_btn;
+    std::shared_ptr<DividerView> m_view_sep;
+    std::shared_ptr<ImageButton> m_wrap_btn;
+    std::shared_ptr<ImageButton> m_line_num_btn;
+    std::shared_ptr<DividerView> m_action_divider;
     std::shared_ptr<PopupMenu> m_open_with_menu;
+    std::shared_ptr<PopupMenu> m_context_menu;
 
     // Quick file open/save action bar
     std::shared_ptr<LinearLayout> m_prompt_bar;
@@ -74,6 +106,7 @@ private:
     std::shared_ptr<EditText> m_editor;
 
     // Status bar
+    std::shared_ptr<DividerView> m_status_divider;
     std::shared_ptr<LinearLayout> m_status_bar;
     std::shared_ptr<TextView> m_status_msg;
     std::shared_ptr<TextView> m_stats_label;

@@ -19,33 +19,46 @@ AppShortcutWidget::AppShortcutWidget(DesktopShortcut shortcut)
 {
     const auto& cfg = DeskConfig::get();
 
-    m_icon_view = miqu::ImageViewBuilder::create()
-        ->imageResource(m_shortcut.icon)
-        ->targetSize(cfg.icon_size)
-        ->autoTint(true)
-        ->build();
+    bool is_image_thumb = (m_shortcut.type == DesktopEntryType::File &&
+                           m_shortcut.icon == "image-x-generic" &&
+                           !m_shortcut.is_broken_symlink &&
+                           !m_shortcut.path.empty());
+
+    if (is_image_thumb) {
+        m_icon_view = miqu::ImageViewBuilder::create()
+            ->imageResource(m_shortcut.path.string())
+            ->fitMode(miqu::FitMode::Contain)
+            ->qualityMode(miqu::ImageQuality::ThumbnailFast)
+            ->cornerRadius(std::max(4, cfg.shortcut_corner_radius / 2))
+            ->build();
+    } else {
+        m_icon_view = miqu::ImageViewBuilder::create()
+            ->imageResource(m_shortcut.icon)
+            ->targetSize(cfg.icon_size)
+            ->fitMode(miqu::FitMode::Contain)
+            ->autoTint(true)
+            ->build();
+    }
 
     std::shared_ptr<miqu::View> icon_container = m_icon_view;
     if (m_shortcut.is_symlink) {
-        int badge_size = std::max(14, cfg.icon_size / 3);
+        int badge_size = std::max(10, cfg.icon_size / 3);
         auto badge_icon = miqu::ImageViewBuilder::create()
             ->imageResource(m_shortcut.is_broken_symlink ? "emblem-unreadable" : "emblem-symbolic-link")
             ->targetSize(badge_size)
-            ->autoTint(true)
-            ->build();
-        auto badge_card = miqu::CardViewBuilder::create()
-            ->backgroundColor(miqu::Color::rgba(0.08f, 0.09f, 0.11f, 0.85f))
-            ->cornerRadius(badge_size / 2 + 2)
-            ->padding(2, 2)
-            ->addView(badge_icon)
             ->build();
         auto lp = miqu::LayoutParams(
             static_cast<int>(miqu::LayoutDimension::WrapContent),
             static_cast<int>(miqu::LayoutDimension::WrapContent));
         lp.gravity = miqu::Gravity::Bottom | miqu::Gravity::Right;
+        auto base_lp = is_image_thumb
+            ? miqu::LayoutParams(cfg.icon_size, cfg.icon_size)
+            : miqu::LayoutParams(
+                static_cast<int>(miqu::LayoutDimension::WrapContent),
+                static_cast<int>(miqu::LayoutDimension::WrapContent));
         icon_container = miqu::FrameLayoutBuilder::create()
-            ->addView(m_icon_view)
-            ->addView(badge_card, lp)
+            ->addView(m_icon_view, base_lp)
+            ->addView(badge_icon, lp)
             ->build();
     }
 
@@ -59,12 +72,18 @@ AppShortcutWidget::AppShortcutWidget(DesktopShortcut shortcut)
         ->padding(4, 2)
         ->build();
 
+    auto icon_lp = (is_image_thumb && !m_shortcut.is_symlink)
+        ? miqu::LayoutParams(cfg.icon_size, cfg.icon_size)
+        : miqu::LayoutParams(
+            static_cast<int>(miqu::LayoutDimension::WrapContent),
+            static_cast<int>(miqu::LayoutDimension::WrapContent));
+
     auto content = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Vertical)
         ->gravity(miqu::Gravity::Center)
         ->spacing(6)
         ->padding(8, 6)
-        ->addView(icon_container)
+        ->addView(icon_container, icon_lp)
         ->addView(m_title_view)
         ->build();
 

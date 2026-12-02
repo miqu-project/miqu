@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Miquland
-Comment=A modern dynamic tiling Wayland compositor
+Comment=Miqu Wayland Compositor
 Exec=miquland
 Icon=miquland
 Type=Application

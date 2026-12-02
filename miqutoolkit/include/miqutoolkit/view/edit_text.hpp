@@ -3,6 +3,7 @@
 #include "miqutoolkit/view/view.hpp"
 #include "miqutoolkit/view/view_builder.hpp"
 #include <string>
+#include <vector>
 #include <functional>
 
 struct _PangoLayout;
@@ -31,6 +32,10 @@ public:
 
     void set_on_focus_changed_listener(std::function<void(bool)> cb) {
         m_on_focus_changed = std::move(cb);
+    }
+
+    void set_on_context_menu_listener(std::function<void(int, int)> cb) {
+        m_on_context_menu = std::move(cb);
     }
 
     void set_password_mode(bool enable) {
@@ -72,6 +77,34 @@ public:
 
     void clear();
 
+    // Selection & Clipboard
+    bool has_selection() const { return m_selection_anchor != m_cursor_pos; }
+    int selection_start() const { return std::min(m_selection_anchor, m_cursor_pos); }
+    int selection_end() const { return std::max(m_selection_anchor, m_cursor_pos); }
+    std::string get_selected_text() const;
+    void set_selection(int anchor, int cursor);
+    void select_all();
+    void clear_selection();
+    void delete_selection();
+
+    bool copy() const;
+    bool cut();
+    bool paste();
+
+    // Undo / Redo
+    bool can_undo() const { return !m_undo_stack.empty(); }
+    bool can_redo() const { return !m_redo_stack.empty(); }
+    bool undo();
+    bool redo();
+    void clear_undo_history();
+
+    // Multiline editor options
+    void set_word_wrap(bool wrap);
+    bool is_word_wrap() const { return m_word_wrap; }
+
+    void set_show_line_numbers(bool show);
+    bool is_show_line_numbers() const { return m_show_line_numbers; }
+
     void set_window(Window* win) override;
     void on_focus_changed(bool focused) override;
 
@@ -83,22 +116,43 @@ public:
     bool captures_text_input() const override {
         return is_visible() && is_enabled() && m_editable && (has_focus() || is_focused());
     }
+    bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
 
     void request_scroll_to_cursor() { m_needs_scroll_to_cursor = true; }
 
 private:
+    struct UndoEntry {
+        std::string text;
+        int cursor_pos = 0;
+        int selection_anchor = 0;
+    };
+
+    void push_undo();
+    void notify_text_changed();
+    int hit_test_cursor(int lx, int ly, const Rect& bounds) const;
+    int compute_gutter_width(int& out_char_w) const;
+    int prev_utf8_pos(int pos) const;
+    int next_utf8_pos(int pos) const;
+
     std::string m_text;
     std::string m_hint = "";
     std::string m_font_family = "";
     int m_font_size = -1;
     int m_cursor_pos = 0;
+    int m_selection_anchor = 0;
+    bool m_mouse_selecting = false;
     bool m_focused = false;
     bool m_draw_background = true;
     bool m_password_mode = false;
     bool m_editable = true;
     bool m_multiline = false;
+    bool m_word_wrap = true;
+    bool m_show_line_numbers = false;
     bool m_needs_scroll_to_cursor = false;
+
+    std::vector<UndoEntry> m_undo_stack;
+    std::vector<UndoEntry> m_redo_stack;
 
     Color m_text_color;
     Color m_hint_color;
@@ -126,6 +180,7 @@ private:
     mutable bool m_cached_is_hint = false;
     mutable bool m_cached_multiline = false;
     mutable bool m_cached_password = false;
+    mutable bool m_cached_word_wrap = true;
 
     mutable std::vector<TextTile> m_tiles;
     mutable bool m_tiles_dirty = true;
@@ -136,6 +191,7 @@ private:
     std::function<void(std::shared_ptr<EditText>, const std::string&)> m_on_text_changed;
     std::function<void(const std::string&)> m_on_submit;
     std::function<void(bool)> m_on_focus_changed;
+    std::function<void(int, int)> m_on_context_menu;
 };
 
 class EditTextBuilder : public ViewBuilder<EditTextBuilder, EditText> {
@@ -201,6 +257,16 @@ public:
         return shared_from_this();
     }
 
+    std::shared_ptr<EditTextBuilder> wordWrap(bool wrap = true) {
+        m_view->set_word_wrap(wrap);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<EditTextBuilder> showLineNumbers(bool show = true) {
+        m_view->set_show_line_numbers(show);
+        return shared_from_this();
+    }
+
     std::shared_ptr<EditTextBuilder> fontFamily(std::string family) {
         m_view->set_font_family(std::move(family));
         return shared_from_this();
@@ -218,6 +284,11 @@ public:
 
     std::shared_ptr<EditTextBuilder> onFocusChanged(std::function<void(bool)> cb) {
         m_view->set_on_focus_changed_listener(std::move(cb));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<EditTextBuilder> onContextMenu(std::function<void(int, int)> cb) {
+        m_view->set_on_context_menu_listener(std::move(cb));
         return shared_from_this();
     }
 };

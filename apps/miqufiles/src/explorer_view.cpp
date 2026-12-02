@@ -528,28 +528,16 @@ static std::shared_ptr<View> wrap_with_symlink_badge(
         const std::shared_ptr<View>& base_icon,
         const std::shared_ptr<FileItem>& item,
         int icon_size,
-        const std::shared_ptr<Config>& config) {
+        const std::shared_ptr<Config>& /*config*/) {
     if (!item || !item->is_symlink) return base_icon;
 
     std::error_code ec;
     bool broken = !fs::exists(item->path, ec);
     int badge_size = std::max(10, icon_size / 3);
-    int pad = (icon_size >= 32) ? 2 : 1;
 
     auto badge_icon = ImageViewBuilder::create()
         ->imageResource(broken ? "emblem-unreadable" : "emblem-symbolic-link")
         ->targetSize(badge_size)
-        ->build();
-
-    Color badge_bg = (config && config->colors.surface.a > 0.05f)
-        ? config->colors.surface.with_alpha(0.90f)
-        : Color::rgba(0.08f, 0.09f, 0.11f, 0.88f);
-
-    auto badge_card = CardViewBuilder::create()
-        ->backgroundColor(badge_bg)
-        ->cornerRadius(badge_size / 2 + pad)
-        ->padding(pad, pad)
-        ->addView(badge_icon)
         ->build();
 
     auto lp = LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -557,7 +545,7 @@ static std::shared_ptr<View> wrap_with_symlink_badge(
 
     return FrameLayoutBuilder::create()
         ->addView(base_icon)
-        ->addView(badge_card, lp)
+        ->addView(badge_icon, lp)
         ->build();
 }
 

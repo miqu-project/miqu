@@ -478,7 +478,7 @@ void GalleryApp::load_image() {
         empty_box->add_view(msg);
 
         auto hint = TextViewBuilder::create()
-            ->text("Open an image file with miqugallery to view it at full quality")
+            ->text("Open an image file with Gallery to view it at full quality")
             ->caption(true)
             ->textColor(config->colors.on_surface_variant)
             ->center(true)
