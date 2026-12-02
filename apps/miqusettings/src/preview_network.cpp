@@ -2600,14 +2600,20 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         }
     }
 
-    // 1. Top Card: Master VPN Tunnel Switch
-    auto master_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
+    // 1. Unified VPN Profiles & Connection Card (no redundant hero switch)
+    auto prof_card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->spacing(10)
         ->padding(16, 14)
-        ->spacing(12)
         ->backgroundColor(config->colors.surface)
         ->stroke(1, config->colors.outline.with_alpha(0.3f))
         ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    auto hdr_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(12)
+        ->gravity(Gravity::CenterVertical)
         ->build();
 
     auto vpn_icon = ImageViewBuilder::create()
@@ -2620,7 +2626,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
     vicon_lp.width = 24;
     vicon_lp.height = 24;
     vicon_lp.gravity = Gravity::CenterVertical;
-    master_card->add_view(vpn_icon, vicon_lp);
+    hdr_row->add_view(vpn_icon, vicon_lp);
 
     auto lbl_box = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
@@ -2636,11 +2642,11 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
 
     std::string vpn_hint = item->vpn_cfg.connected
         ? ("Connected (" + item->vpn_cfg.active_profile + ") • Kernel WireGuard tunnel active")
-        : "Disconnected • Outer traffic routing directly via local ISP";
+        : "Disconnected • Select a profile below to connect";
     auto vpn_sub = TextViewBuilder::create()
         ->text(vpn_hint)
         ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+        ->textColor(item->vpn_cfg.connected ? config->colors.primary : config->colors.on_surface_variant.with_alpha(0.7f))
         ->build();
     lbl_box->add_view(vpn_sub);
 
@@ -2649,70 +2655,8 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
     vlbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
     vlbl_lp.weight = 1.0f;
     vlbl_lp.gravity = Gravity::CenterVertical;
-    master_card->add_view(lbl_box, vlbl_lp);
-
-    auto master_sw = SwitchBuilder::create()
-        ->checked(item->vpn_cfg.connected)
-        ->onCheckedChanged([this, item](bool checked) {
-            item->switch_val = checked;
-            item->last_action_message = checked
-                ? "Connecting to WireGuard tunnel..."
-                : "Disconnecting VPN tunnel...";
-            rebuild_preview_column();
-            rebuild_current_column();
-            notify_state_changed();
-
-            std::thread([this, item, checked]() {
-                bool ok = false;
-                if (!checked) {
-                    ok = VpnBackend::disconnect();
-                } else {
-                    std::string prof = item->vpn_cfg.active_profile;
-                    if (prof.empty() && !item->vpn_cfg.profiles.empty()) {
-                        prof = item->vpn_cfg.profiles[0].name;
-                        item->vpn_cfg.active_profile = prof;
-                    }
-                    ok = VpnBackend::connect_profile(prof);
-                }
-
-                if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(350, [this, item, ok, checked]() {
-                        VpnBackend::sync_item_state(item);
-                        item->last_action_message = ok
-                            ? (checked ? "WireGuard tunnel connected" : "VPN tunnel disconnected")
-                            : "Failed to update VPN connection";
-                        rebuild_preview_column();
-                        rebuild_current_column();
-                        notify_state_changed();
-                    });
-                }
-            }).detach();
-        })
-        ->build();
-
-    LayoutParams vsw_lp;
-    vsw_lp.width = 44;
-    vsw_lp.height = 24;
-    vsw_lp.gravity = Gravity::CenterVertical;
-    master_card->add_view(master_sw, vsw_lp);
-    add_preview_card(master_card);
-
-    // 2. Profile Selection & Server Card
-    auto prof_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(10)
-        ->padding(16, 14)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
-
-    auto prof_card_title = TextViewBuilder::create()
-        ->text("VPN profiles & servers")
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    prof_card->add_view(prof_card_title);
+    hdr_row->add_view(lbl_box, vlbl_lp);
+    prof_card->add_view(hdr_row);
 
     std::vector<std::string> profile_names;
     int selected_prof_idx = 0;
@@ -2796,12 +2740,20 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         ->cornerRadius(get_btn_radius(config))
         ->onClick([this, item]() {
             bool conn = !item->vpn_cfg.connected;
+            std::string prof = item->vpn_cfg.active_profile;
+            if (conn && prof.empty() && !item->vpn_cfg.profiles.empty()) {
+                prof = item->vpn_cfg.profiles[0].name;
+                item->vpn_cfg.active_profile = prof;
+            }
             item->last_action_message = conn ? "Connecting to profile..." : "Disconnecting...";
             rebuild_preview_column();
-            std::thread([this, item, conn]() {
-                bool ok = conn ? VpnBackend::connect_profile(item->vpn_cfg.active_profile) : VpnBackend::disconnect();
+            std::weak_ptr<bool> weak_alive = m_alive;
+            std::thread([this, weak_alive, item, conn, prof]() {
+                bool ok = conn ? VpnBackend::connect_profile(prof) : VpnBackend::disconnect();
                 if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(350, [this, item, ok, conn]() {
+                    eng->post_delayed(350, [this, weak_alive, item, ok, conn]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
                         VpnBackend::sync_item_state(item);
                         item->last_action_message = ok
                             ? (conn ? "Connected successfully" : "Disconnected successfully")
@@ -2826,9 +2778,9 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         ->onClick([this, item]() {
             std::string prof = item->vpn_cfg.active_profile;
             if (prof.empty()) return;
-            VpnBackend::delete_profile(prof);
+            bool ok = VpnBackend::delete_profile(prof);
             VpnBackend::sync_item_state(item);
-            item->last_action_message = "Deleted profile: " + prof;
+            item->last_action_message = ok ? ("Deleted profile: " + prof) : ("Failed to delete profile: " + prof);
             rebuild_preview_column();
             rebuild_current_column();
             notify_state_changed();
@@ -2882,6 +2834,11 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         ->onClick([this, item, file_edit]() {
             std::string path = file_edit ? file_edit->get_text() : "";
             path = StringUtils::trim(path);
+            if (!path.empty() && path[0] == '~') {
+                if (const char* home = std::getenv("HOME")) {
+                    path = std::string(home) + path.substr(1);
+                }
+            }
             if (path.empty()) {
                 item->last_action_message = "Please enter a valid file path";
                 rebuild_preview_column();
