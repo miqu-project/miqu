@@ -2979,6 +2979,7 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
     if (DnsBackend::is_available()) {
         if (item->last_action_message.find("Applying") == std::string::npos &&
             item->last_action_message.find("Testing") == std::string::npos &&
+            item->last_action_message.find("Resetting") == std::string::npos &&
             item->last_action_message.find("authenticating") == std::string::npos &&
             item->last_action_message.find("Verifying") == std::string::npos) {
             DnsBackend::sync_item_state(item);
@@ -3223,6 +3224,7 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
 
     auto ep_header = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
+        ->spacing(6)
         ->gravity(Gravity::CenterVertical)
         ->build();
 
@@ -3276,6 +3278,49 @@ void MillerView::render_dns_preview(const std::shared_ptr<SettingItem>& item, co
     tb_lp.height = 28;
     tb_lp.gravity = Gravity::CenterVertical;
     ep_header->add_view(test_btn, tb_lp);
+
+    auto reset_btn = ButtonBuilder::create()
+        ->text("Reset")
+        ->flat(true)
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface_variant)
+        ->padding(10, 4)
+        ->cornerRadius(get_btn_radius(config))
+        ->onClick([this, item]() {
+            item->last_action_message = "Resetting DNS & DoT engine (authenticating)...";
+            rebuild_preview_column();
+            std::weak_ptr<bool> weak_alive = m_alive;
+            std::thread([this, weak_alive, item]() {
+                DnsBackend::apply_preset("Off", "");
+                bool eng_ok = DnsBackend::enable_dot_engine(false);
+                if (eng_ok) {
+                    DnsBackend::save_state("Off", "");
+                }
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post_delayed(400, [this, weak_alive, item, eng_ok]() {
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
+                        if (eng_ok) {
+                            item->private_dns_cfg.custom_hostname.clear();
+                        }
+                        DnsBackend::sync_item_state(item);
+                        item->last_action_message = eng_ok
+                            ? "Reset to first-time system DNS defaults"
+                            : "Reset failed (authentication cancelled or failed)";
+                        rebuild_preview_column();
+                        rebuild_current_column();
+                        notify_state_changed();
+                    });
+                }
+            }).detach();
+        })
+        ->build();
+    LayoutParams rb_lp;
+    rb_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    rb_lp.height = 28;
+    rb_lp.gravity = Gravity::CenterVertical;
+    ep_header->add_view(reset_btn, rb_lp);
+
     ep_card->add_view(ep_header);
 
     if (!item->last_action_message.empty()) {
