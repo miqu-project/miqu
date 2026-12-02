@@ -2600,7 +2600,7 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         }
     }
 
-    // 1. Unified VPN Profiles & Connection Card (no redundant hero switch)
+    // 1. VPN Profiles & Connection Card
     auto prof_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(10)
@@ -2609,54 +2609,6 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
         ->stroke(1, config->colors.outline.with_alpha(0.3f))
         ->cornerRadius(get_card_radius(config))
         ->build();
-
-    auto hdr_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(12)
-        ->gravity(Gravity::CenterVertical)
-        ->build();
-
-    auto vpn_icon = ImageViewBuilder::create()
-        ->source("network-vpn")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(item->vpn_cfg.connected ? 1.0f : 0.6f)
-        ->build();
-    LayoutParams vicon_lp;
-    vicon_lp.width = 24;
-    vicon_lp.height = 24;
-    vicon_lp.gravity = Gravity::CenterVertical;
-    hdr_row->add_view(vpn_icon, vicon_lp);
-
-    auto lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto vpn_title = TextViewBuilder::create()
-        ->text("Virtual Private Network (WireGuard)")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    lbl_box->add_view(vpn_title);
-
-    std::string vpn_hint = item->vpn_cfg.connected
-        ? ("Connected (" + item->vpn_cfg.active_profile + ") • Kernel WireGuard tunnel active")
-        : "Disconnected • Select a profile below to connect";
-    auto vpn_sub = TextViewBuilder::create()
-        ->text(vpn_hint)
-        ->caption(true)
-        ->textColor(item->vpn_cfg.connected ? config->colors.primary : config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    lbl_box->add_view(vpn_sub);
-
-    LayoutParams vlbl_lp;
-    vlbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    vlbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    vlbl_lp.weight = 1.0f;
-    vlbl_lp.gravity = Gravity::CenterVertical;
-    hdr_row->add_view(lbl_box, vlbl_lp);
-    prof_card->add_view(hdr_row);
 
     std::vector<std::string> profile_names;
     int selected_prof_idx = 0;
