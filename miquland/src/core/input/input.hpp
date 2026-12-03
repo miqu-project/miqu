@@ -70,7 +70,8 @@ private:
     
     // Clipboard selection handlers
     static void handle_request_set_selection(struct wl_listener* listener, void* data);
- 
+    static void handle_request_set_primary_selection(struct wl_listener* listener, void* data);
+
     static void handle_selection_destroy(struct wl_listener* listener, void* data);
 
     // Touchpad swipe & pinch gesture handlers
@@ -154,6 +155,7 @@ private:
     
     // Clipboard selection listeners
     struct wl_listener m_request_set_selection_listener;
+    struct wl_listener m_request_set_primary_selection_listener;
     struct wl_listener m_selection_destroy_listener;
 
     struct wl_listener m_cursor_swipe_begin_listener;

@@ -677,7 +677,7 @@ bool BluetoothBackend::forget_device(const std::string& mac) {
 }
 
 void BluetoothBackend::copy_to_clipboard(const std::string& text) {
-    std::string cmd = "printf '%s' \"" + text + "\" | wl-copy 2>/dev/null || printf '%s' \"" + text + "\" | xclip -selection clipboard 2>/dev/null &";
+    std::string cmd = "printf '%s' \"" + text + "\" | miquclip copy 2>/dev/null &";
     std::system(cmd.c_str());
 }
 

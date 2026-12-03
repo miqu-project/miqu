@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=MiquShot
+GenericName=Screenshot Utility
+Comment=Take and annotate screenshots on Wayland
+Exec=miqushot
+Icon=miqushot
+Terminal=false
+Type=Application
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;annotate;screen;

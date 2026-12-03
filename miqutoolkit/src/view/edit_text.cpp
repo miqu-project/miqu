@@ -292,11 +292,8 @@ bool EditText::copy() const {
     if (!has_selection() || m_password_mode) return false;
     std::string sel = get_selected_text();
     internal_clipboard() = sel;
-    const char* wl_argv[] = {"wl-copy", "--", nullptr};
-    if (!write_pipe_exec("wl-copy", wl_argv, sel)) {
-        const char* xclip_argv[] = {"xclip", "-selection", "clipboard", nullptr};
-        write_pipe_exec("xclip", xclip_argv, sel);
-    }
+    const char* mc_argv[] = {"miquclip", "copy", "--", nullptr};
+    write_pipe_exec("miquclip", mc_argv, sel);
     return true;
 }
 
@@ -314,15 +311,9 @@ bool EditText::cut() {
 bool EditText::paste() {
     if (!m_editable) return false;
     std::string clip;
-    const char* wl_argv[] = {"wl-paste", "--no-newline", nullptr};
-    if (!read_pipe_exec("wl-paste", wl_argv, clip) || clip.empty()) {
-        std::string xclip;
-        const char* xclip_argv[] = {"xclip", "-o", "-selection", "clipboard", nullptr};
-        if (read_pipe_exec("xclip", xclip_argv, xclip) && !xclip.empty()) {
-            clip = std::move(xclip);
-        } else {
-            clip = internal_clipboard();
-        }
+    const char* mc_argv[] = {"miquclip", "paste", "--no-newline", nullptr};
+    if (!read_pipe_exec("miquclip", mc_argv, clip) || clip.empty()) {
+        clip = internal_clipboard();
     }
     if (clip.empty()) return false;
     if (!m_multiline) {

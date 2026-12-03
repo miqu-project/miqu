@@ -355,8 +355,8 @@ std::optional<LauncherItem> CalcProvider::evaluate(const std::string& query) {
 void CalcProvider::activate(const LauncherItem& item) {
     if (item.return_value.empty()) return;
 
-    // Copy result to clipboard via wl-copy or xclip
-    std::string copy_cmd = "printf '%s' " + item.return_value + " | (wl-copy 2>/dev/null || xclip -selection clipboard 2>/dev/null)";
+    // Copy result to clipboard via miquclip
+    std::string copy_cmd = "printf '%s' " + item.return_value + " | miquclip copy 2>/dev/null";
     AppManager::launch_command(copy_cmd);
 }
 

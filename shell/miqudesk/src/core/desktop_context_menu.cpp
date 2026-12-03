@@ -199,7 +199,7 @@ void copy_text_to_clipboard(const std::string& text, const std::string& mime_typ
         if (grandchild > 0) _exit(0);
         dup2(pipefd[0], STDIN_FILENO);
         close(pipefd[0]);
-        execlp("wl-copy", "wl-copy", "--type", mime_type.c_str(), nullptr);
+        execlp("miquclip", "miquclip", "copy", "--type", mime_type.c_str(), nullptr);
         _exit(127);
     }
 

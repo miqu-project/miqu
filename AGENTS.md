@@ -141,6 +141,8 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **`miqulock`**: Session locking utility implementing the Wayland `ext-session-lock-v1` protocol.
 - **`miquidle`**: Idle management daemon monitoring user activity and power events via the Wayland `ext-idle-notify-v1` protocol.
 - **`miqupolkit`**: Native graphical Polkit authentication agent handling privilege escalation prompts.
+- **`miqushot`**: Native Wayland screenshot and annotation utility (`wlr-screencopy-v1`) with region/window/output/fullscreen capture, vector/blur/step annotations, clipboard/save, and desktop pin windows.
+- **`miqucolorpicker`**: Pixel-exact Wayland screen color picker with live zoomed magnifier loupe, keyboard nudging, and HEX/RGB/RGBA/HSL/HSV formatting.
 
 ### Standalone Desktop Applications (`apps/`)
 - **`miqusettings`**: Modern Miller-columns centralized desktop settings manager, visual theme & appearance manager (color schemes, wallpapers, fonts, dark mode, electron/IDE sync, GTK styles), network security, WireGuard VPN, Private DNS (DoT), privacy center, and system configuration manager.
@@ -161,8 +163,8 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
    -
 2. **Next Utilities & Applications**:
    - `miqushot` (screenshot utility)
+   - `miqucolorpicker` (screen color picker utility)
    - `miqusunset` (gamma/blue light control)
-   - `miqusettings` (completed: modern Miller-columns centralized desktop settings manager)
    - Package manager front-end
    
 4. **Privacy & Security Extensions in `miqusettings`**: OpenSnitch frontend, 1-click Tor enabler, browser privacy advisor, security auditor, LUKS advice, firewall (ufw/nftables) selection, system restore points (Timeshift/Snapper OS snapshots).

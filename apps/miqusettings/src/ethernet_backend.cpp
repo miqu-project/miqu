@@ -260,12 +260,7 @@ bool EthernetBackend::configure_ipv4_manual(
 }
 
 void EthernetBackend::copy_to_clipboard(const std::string& text) {
-    if (exec_capture({"which", "wl-copy"}).ok()) {
-        exec_detached({"wl-copy", "--", text});
-    } else if (exec_capture({"which", "xclip"}).ok()) {
-        // xclip reads stdin; use sh only with env var or skip shell interpolation
-        exec_detached({"sh", "-c", "printf '%s' \"$1\" | xclip -selection clipboard", "_", text});
-    }
+    exec_detached({"miquclip", "copy", "--", text});
 }
 
 void EthernetBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {

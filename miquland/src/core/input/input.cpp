@@ -141,6 +141,9 @@ InputManager::InputManager(Server* server)
     m_request_set_selection_listener.notify = handle_request_set_selection;
     wl_signal_add(&m_seat->events.request_set_selection, &m_request_set_selection_listener);
 
+    m_request_set_primary_selection_listener.notify = handle_request_set_primary_selection;
+    wl_signal_add(&m_seat->events.request_set_primary_selection, &m_request_set_primary_selection_listener);
+
     
 
     m_selection_destroy_listener.notify = handle_selection_destroy;
@@ -199,6 +202,7 @@ InputManager::~InputManager() {
     
     // Cleanup Clipboard listeners
     wl_list_remove(&m_request_set_selection_listener.link);
+    wl_list_remove(&m_request_set_primary_selection_listener.link);
     wl_list_remove(&m_selection_destroy_listener.link);
 
     wl_list_remove(&m_cursor_swipe_begin_listener.link);
@@ -1148,6 +1152,12 @@ void InputManager::handle_request_set_selection(struct wl_listener* listener, vo
     InputManager* manager = wl_container_of(listener, manager, m_request_set_selection_listener);
     auto* event = static_cast<struct wlr_seat_request_set_selection_event*>(data);
     wlr_seat_set_selection(manager->m_seat, event->source, event->serial);
+}
+
+void InputManager::handle_request_set_primary_selection(struct wl_listener* listener, void* data) {
+    InputManager* manager = wl_container_of(listener, manager, m_request_set_primary_selection_listener);
+    auto* event = static_cast<struct wlr_seat_request_set_primary_selection_event*>(data);
+    wlr_seat_set_primary_selection(manager->m_seat, event->source, event->serial);
 }
 
 
