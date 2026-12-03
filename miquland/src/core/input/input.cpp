@@ -687,11 +687,8 @@ bool InputManager::handle_keybinding(uint32_t modifiers, xkb_keysym_t keysym) {
     bool ctrl = (modifiers & WLR_MODIFIER_CTRL) != 0;
     bool alt = (modifiers & WLR_MODIFIER_ALT) != 0;
 
-    // 1. If an exclusive Layer Surface is focused (e.g. rofi, miqulauncher, swaylock), forward keys directly to it
-    if (m_server->get_focused_layer_surface()) {
-        return false;
-    }
-
+    // Compositor keybindings take priority even when a layer surface (e.g. miqulauncher,
+    // miquclip) has focus; unmatched keys fall through to the focused layer surface.
     uint32_t active_mods = 0;
     if (mod) active_mods |= WLR_MODIFIER_LOGO;
     if (shift) active_mods |= WLR_MODIFIER_SHIFT;
