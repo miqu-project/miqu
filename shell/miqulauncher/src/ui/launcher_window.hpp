@@ -14,6 +14,7 @@
 
 namespace miqu {
 
+class ContextMenuOverlay;
 class LauncherGridItemView;
 
 class LauncherWindow {
@@ -31,6 +32,8 @@ private:
     std::shared_ptr<View> create_grid_item_view(size_t index) const;
     std::shared_ptr<View> create_list_item_view(size_t index) const;
     void handle_item_click(size_t index, std::shared_ptr<View> view);
+    void activate_item(const LauncherItem& data);
+    void open_context_menu(size_t index, int x, int y);
     void handle_submit(const std::string& query);
 
     AppEngine* m_engine = nullptr;
@@ -45,6 +48,7 @@ private:
     std::shared_ptr<ImageButton> m_mode_cycle_btn;
     std::shared_ptr<ImageButton> m_view_toggle_btn;
     std::shared_ptr<RelativeLayout> m_header;
+    std::shared_ptr<ContextMenuOverlay> m_context_menu;
 
     std::vector<LauncherItem> m_current_items;
     mutable std::vector<std::shared_ptr<View>> m_grid_view_cache;

@@ -1,6 +1,9 @@
 #include "launcher_window.hpp"
+#include "context_menu_overlay.hpp"
 #include "grid_item_view.hpp"
 #include "system/binary_manager.hpp"
+#include "system/context_action_resolver.hpp"
+#include <miqutoolkit/view/frame_layout.hpp>
 #include <miqutoolkit/view/list_item_view.hpp>
 #include <miqutoolkit/view/relative_layout.hpp>
 #include <miqutoolkit/view/image_button.hpp>
@@ -59,6 +62,9 @@ bool LauncherWindow::init() {
         ->onItemClick([this](size_t index, std::shared_ptr<View> view) {
             handle_item_click(index, view);
         })
+        ->onItemContextClick([this](size_t index, std::shared_ptr<View>, int lx, int ly) {
+            open_context_menu(index, lx, ly);
+        })
         ->build();
 
     m_list = ListViewBuilder::create()
@@ -68,6 +74,9 @@ bool LauncherWindow::init() {
         ->scrollbar(true)
         ->onItemClick([this](size_t index, std::shared_ptr<View> view) {
             handle_item_click(index, view);
+        })
+        ->onItemContextClick([this](size_t index, std::shared_ptr<View>, int lx, int ly) {
+            open_context_menu(index, lx, ly);
         })
         ->build();
 
@@ -137,7 +146,9 @@ bool LauncherWindow::init() {
     // 6. Layout assembly
     int card_inner_w = std::max(200, m_config.width - (m_config.edge_padding * 2));
     int search_percent = std::clamp(m_config.search_width_percent, 20, 100);
-    int search_w = std::clamp((card_inner_w * search_percent) / 100, 280, card_inner_w - 56);
+    int max_search_w = std::max(120, card_inner_w - 56);
+    int min_search_w = std::min(280, max_search_w);
+    int search_w = std::clamp((card_inner_w * search_percent) / 100, min_search_w, max_search_w);
 
     LayoutParams search_lp;
     search_lp.width = search_w;
@@ -186,6 +197,13 @@ bool LauncherWindow::init() {
         ->addView(contentLayout, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
         ->build();
 
+    m_context_menu = std::make_shared<ContextMenuOverlay>();
+
+    auto rootStack = FrameLayoutBuilder::create()
+        ->addView(rootCard, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
+        ->addView(m_context_menu, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
+        ->build();
+
     // 7. Live state subscriptions
     m_window_provider.on_windows_changed([this]() {
         if (m_config.modes[m_active_mode_index].type == ModeType::Window) {
@@ -209,24 +227,77 @@ bool LauncherWindow::init() {
         ->anchors(0)
         ->transparent(true)
         ->closeOnClickOutside(true)
-        ->closeOnEscape(true)
-        ->contentView(rootCard)
+        ->closeOnEscape(false)
+        ->contentView(rootStack)
         ->onClose([this]() {
             m_engine->quit();
         })
         ->onShortcut([this](const KeyPressEvent& event) -> bool {
             if (!event.pressed) return false;
 
-            // When search is capturing input, navigate search results with Down/Up/Page navigation
+            if (m_context_menu && m_context_menu->is_open()) {
+                bool handled = m_context_menu->on_key(event);
+                if (!m_context_menu->is_open() && m_search && m_search->is_focusable()) {
+                    m_search->set_focused(true);
+                    if (m_window) m_window->set_focused_view(m_search.get());
+                }
+                return handled;
+            }
+
+            if (event.keysym == XKB_KEY_Escape) {
+                m_engine->quit();
+                return true;
+            }
+
+            if (event.keysym == XKB_KEY_Menu ||
+                ((event.has_alt() || event.has_shift()) &&
+                 (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter))) {
+                int sel_idx = m_is_list_view ? (m_list ? m_list->get_selected_index() : -1)
+                                             : (m_grid ? m_grid->get_selected_index() : -1);
+                if (sel_idx >= 0 && sel_idx < static_cast<int>(m_current_items.size())) {
+                    std::shared_ptr<View> sel_item = m_is_list_view
+                        ? (m_list ? m_list->get_selected_item() : nullptr)
+                        : (m_grid ? m_grid->get_selected_item() : nullptr);
+                    int ax = m_config.width / 2;
+                    int ay = m_config.height / 2;
+                    if (sel_item) {
+                        Rect b = sel_item->get_bounds();
+                        if (b.width > 0 && b.height > 0) {
+                            ax = b.x + b.width / 2;
+                            ay = b.y + b.height / 2;
+                        }
+                    }
+                    open_context_menu(static_cast<size_t>(sel_idx), ax, ay);
+                    return true;
+                }
+            }
+
+            // When search is capturing input, navigate search results with Down/Up/Page/Ctrl+N/Ctrl+P
             if (m_search && m_search->captures_text_input()) {
-                if (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_KP_Down) {
-                    return m_is_list_view ? (m_list && m_list->on_key(event)) : (m_grid && m_grid->on_key(event));
+                auto forward_nav = [this](const KeyPressEvent& nav_ev) -> bool {
+                    return m_is_list_view ? (m_list && m_list->on_key(nav_ev)) : (m_grid && m_grid->on_key(nav_ev));
+                };
+                if (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_KP_Down ||
+                    event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_KP_Up ||
+                    event.keysym == XKB_KEY_Page_Down || event.keysym == XKB_KEY_Page_Up) {
+                    return forward_nav(event);
                 }
-                if (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_KP_Up) {
-                    return m_is_list_view ? (m_list && m_list->on_key(event)) : (m_grid && m_grid->on_key(event));
+                if (!m_is_list_view && m_search->get_query().empty() &&
+                    (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_KP_Left ||
+                     event.keysym == XKB_KEY_Right || event.keysym == XKB_KEY_KP_Right)) {
+                    return forward_nav(event);
                 }
-                if (event.keysym == XKB_KEY_Page_Down || event.keysym == XKB_KEY_Page_Up) {
-                    return m_is_list_view ? (m_list && m_list->on_key(event)) : (m_grid && m_grid->on_key(event));
+                if (event.has_ctrl() && (event.keysym == XKB_KEY_n || event.keysym == XKB_KEY_N)) {
+                    KeyPressEvent down_ev = event;
+                    down_ev.keysym = XKB_KEY_Down;
+                    down_ev.modifiers = 0;
+                    return forward_nav(down_ev);
+                }
+                if (event.has_ctrl() && (event.keysym == XKB_KEY_p || event.keysym == XKB_KEY_P)) {
+                    KeyPressEvent up_ev = event;
+                    up_ev.keysym = XKB_KEY_Up;
+                    up_ev.modifiers = 0;
+                    return forward_nav(up_ev);
                 }
             }
 
@@ -389,9 +460,8 @@ void LauncherWindow::refresh_current_mode() {
     }
 }
 
-void LauncherWindow::handle_item_click(size_t index, std::shared_ptr<View>) {
-    if (index >= m_current_items.size()) return;
-    const auto& data = m_current_items[index];
+void LauncherWindow::activate_item(const LauncherItem& data) {
+    if (data.non_selectable) return;
 
     const auto& mode = m_config.modes[m_active_mode_index];
 
@@ -422,8 +492,64 @@ void LauncherWindow::handle_item_click(size_t index, std::shared_ptr<View>) {
             }
             break;
     }
+}
 
+void LauncherWindow::handle_item_click(size_t index, std::shared_ptr<View>) {
+    if (index >= m_current_items.size()) return;
+    const auto& data = m_current_items[index];
+    if (data.non_selectable) return;
+
+    activate_item(data);
     m_engine->quit();
+}
+
+void LauncherWindow::open_context_menu(size_t index, int x, int y) {
+    if (!m_context_menu || index >= m_current_items.size()) return;
+    const LauncherItem item = m_current_items[index];
+    if (item.non_selectable) return;
+
+    const auto& mode = m_config.modes[m_active_mode_index];
+    auto primary_cb = [this, item]() {
+        activate_item(item);
+    };
+    auto actions = ContextActionResolver::build_actions(
+        mode.type, item, m_config, primary_cb
+    );
+    if (actions.empty()) return;
+
+    if (m_search) {
+        m_search->set_focused(false);
+    }
+    if (m_window) {
+        m_window->set_focused_view(m_context_menu.get());
+    }
+
+    m_context_menu->open(
+        item.title,
+        std::move(actions),
+        x,
+        y,
+        [this, item, mode_type = mode.type](const ContextAction& act) {
+            auto res = ContextActionResolver::execute(act, item, m_config);
+            if (!res.keep_open) {
+                m_engine->quit();
+                return;
+            }
+            if (res.refresh) {
+                if (mode_type == ModeType::Script && m_script_provider) {
+                    m_script_provider->refresh();
+                }
+                refresh_current_mode();
+            }
+            if (m_search && m_search->is_focusable()) {
+                m_search->set_focused(true);
+                if (m_window) m_window->set_focused_view(m_search.get());
+            }
+        }
+    );
+    if (m_window) {
+        m_window->schedule_redraw();
+    }
 }
 
 void LauncherWindow::handle_submit(const std::string& query) {

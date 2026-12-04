@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/context_action.hpp"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -46,6 +48,13 @@ struct LauncherConfig {
     std::string search_view_mode = "inherit"; // "inherit", "list", or "grid"
     std::string icon_theme = "";
     std::string config_path = "";
+
+    // Context menu customization
+    std::string dmenu_actions = "";
+    std::string dmenu_action_format = "{action}\t{item}";
+    std::string menu_profile = "";
+    std::map<std::string, std::vector<ContextAction>> menu_profiles;
+    std::vector<ContextAction> drun_custom_actions;
 };
 
 } // namespace miqu

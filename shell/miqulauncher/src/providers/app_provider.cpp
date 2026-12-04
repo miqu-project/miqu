@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "app_provider.hpp"
 #include "system/package_manager.hpp"
+#include <miqutoolkit/system/app_manager.hpp>
 
 namespace miqu {
 
@@ -52,6 +53,12 @@ void AppProvider::save_usage() {
     for (const auto& pair : m_usage_counts) {
         file << pair.first << " " << pair.second << "\n";
     }
+}
+
+void AppProvider::reload() {
+    AppManager::get()->invalidate();
+    m_loaded = false;
+    ensure_loaded();
 }
 
 void AppProvider::ensure_loaded() {

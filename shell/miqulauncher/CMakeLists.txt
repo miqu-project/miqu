@@ -20,6 +20,7 @@ add_executable(miqulauncher
     src/system/binary_manager.cpp
     src/system/cli_parser.cpp
     src/system/config_manager.cpp
+    src/system/context_action_resolver.cpp
     src/providers/app_provider.cpp
     src/providers/window_provider.cpp
     src/providers/workspace_provider.cpp
@@ -31,6 +32,7 @@ add_executable(miqulauncher
     src/providers/file_provider.cpp
     src/providers/search_aggregator.cpp
     src/ui/grid_item_view.cpp
+    src/ui/context_menu_overlay.cpp
     src/ui/launcher_window.cpp
 )
 

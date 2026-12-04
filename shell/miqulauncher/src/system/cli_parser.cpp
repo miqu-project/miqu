@@ -48,15 +48,17 @@ void CliParser::print_help(const char* prog_name) {
               << "  -show <mode>         Run in dedicated mode (drun, window, workspaces, run, search)\n"
               << "  -modes <list>        Comma-separated list of enabled modes (e.g. 'drun,run' or 'drun,power:~/bin/power.sh')\n"
               << "  -dmenu               Run in dmenu mode (read items from stdin, write choice to stdout)\n"
-              << "                       Supports Rofi metadata: label\\0icon\\x1f<path>\\x1finfo\\x1f<val>\\x1fmeta\\x1f<tags>\n"
+              << "                       Supports Rofi metadata: label\\0icon\\x1f<path>\\x1finfo\\x1f<val>\\x1fmeta\\x1f<tags>\\x1factions\\x1f<spec>\n"
+              << "  --actions <spec>     Comma-separated context menu actions for dmenu/script items\n"
+              << "                       (e.g. 'Copy,Open::xdg-open {item},Delete!')\n"
+              << "  --action-format <f>  Stdout format for dmenu context actions (default: '{action}\\t{item}')\n"
+              << "  --menu <name>        Use a named [menu.<name>] profile from config\n"
               << "  -c, --config <path>  Custom configuration file path\n"
               << "  -p, -mesg <text>     Custom prompt label for the search pill\n"
               << "  -filter, -q <text>   Pre-fill search filter query\n"
               << "  -cell-size <px>      Override grid cell size (e.g. 140 for image/wallpaper thumbnails)\n"
               << "  -width <px>          Override launcher window width\n"
               << "  -height <px>         Override launcher window height\n"
-              << "  --dim                Enable dimming background overlay outside window\n"
-              << "  --no-dim             Disable dimming background overlay outside window (default)\n"
               << "  --show-subtitles     Show item subtitles across all launcher modes (default)\n"
               << "  --no-subtitles       Hide item subtitles across all launcher modes\n"
               << "  -list, --list        Start in compact list view mode\n"
@@ -118,6 +120,14 @@ CliParser::ParseResult CliParser::parse(int argc, char* argv[], LauncherConfig& 
             out_config.icon_theme = argv[++i];
             Config::get()->metrics.icon_theme = out_config.icon_theme;
             Config::get()->notify_changed();
+        } else if ((arg == "-actions" || arg == "--actions") && i + 1 < argc) {
+            out_config.dmenu_actions = argv[++i];
+        } else if ((arg == "-action-format" || arg == "--action-format") && i + 1 < argc) {
+            out_config.dmenu_action_format = argv[++i];
+        } else if ((arg == "-menu" || arg == "--menu") && i + 1 < argc) {
+            out_config.menu_profile = argv[++i];
+            std::transform(out_config.menu_profile.begin(), out_config.menu_profile.end(),
+                           out_config.menu_profile.begin(), ::tolower);
         } else if (arg == "-list" || arg == "--list") {
             out_config.view_mode = "list";
             out_config.search_view_mode = "list";

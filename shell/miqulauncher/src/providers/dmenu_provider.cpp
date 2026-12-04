@@ -28,9 +28,7 @@ LauncherItem DmenuProvider::parse_line(const std::string& line, size_t index) {
         std::stringstream ss(meta_part);
         std::string tok;
         while (std::getline(ss, tok, '\x1f')) {
-            if (!tok.empty()) {
-                tokens.push_back(tok);
-            }
+            tokens.push_back(tok);
         }
 
         for (size_t i = 0; i + 1 < tokens.size(); i += 2) {
@@ -50,6 +48,8 @@ LauncherItem DmenuProvider::parse_line(const std::string& line, size_t index) {
                 item.return_value = val;
             } else if (key == "meta") {
                 item.meta_tags = val;
+            } else if (key == "actions") {
+                item.custom_actions_spec = val;
             } else if (key == "nonselectable") {
                 std::transform(val.begin(), val.end(), val.begin(), ::tolower);
                 item.non_selectable = (val == "true" || val == "1");

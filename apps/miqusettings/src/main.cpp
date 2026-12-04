@@ -8,6 +8,9 @@ using namespace miqu;
 
 int main(int argc, char* argv[]) {
     bool auto_exit = false;
+    std::string target_page;
+    std::string target_item;
+    bool expand_leaf = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -15,9 +18,13 @@ int main(int argc, char* argv[]) {
             std::cout << "miqusettings — Centralized System Settings Manager\n\n"
                       << "Usage: miqusettings [OPTIONS]\n\n"
                       << "Options:\n"
-                      << "  --init-config    Safely generate user configuration file (~/.config/miqusettings/miqusettings.conf)\n"
-                      << "  --auto-exit      Initialize UI components and exit immediately without entering event loop\n"
-                      << "  -h, --help       Display this help message and exit\n\n"
+                      << "  --page <category>    Open a specific category (e.g. desktop_apps, network)\n"
+                      << "  --item <id_or_name>  Select a specific item inside the category\n"
+                      << "  --expand             Expand the selected item leaf to full view\n"
+                      << "  --app-info <app_id>  Jump directly to Desktop Applications -> <app> (expanded)\n"
+                      << "  --init-config        Safely generate user configuration file (~/.config/miqusettings/miqusettings.conf)\n"
+                      << "  --auto-exit          Initialize UI components and exit immediately without entering event loop\n"
+                      << "  -h, --help           Display this help message and exit\n\n"
                       << "Keybindings:\n"
                       << "  [Ctrl+F]                Toggle search bar focus\n"
                       << "  [Tab / Shift+Tab]       Switch active pillar (Left / Middle / Right)\n"
@@ -32,6 +39,16 @@ int main(int argc, char* argv[]) {
             return 0;
         } else if (arg == "--auto-exit") {
             auto_exit = true;
+        } else if ((arg == "--page" || arg == "--category") && i + 1 < argc) {
+            target_page = argv[++i];
+        } else if ((arg == "--item" || arg == "--app") && i + 1 < argc) {
+            target_item = argv[++i];
+        } else if (arg == "--expand") {
+            expand_leaf = true;
+        } else if (arg == "--app-info" && i + 1 < argc) {
+            target_page = "cat_desktop_apps";
+            target_item = argv[++i];
+            expand_leaf = true;
         }
     }
 
@@ -57,6 +74,10 @@ int main(int argc, char* argv[]) {
     if (!app.init()) {
         std::cerr << "[miqusettings] Failed to initialize SettingsApp.\n";
         return 1;
+    }
+
+    if (!target_page.empty()) {
+        app.navigate_to(target_page, target_item, expand_leaf);
     }
 
     // 6. Connect dynamic live theme updates

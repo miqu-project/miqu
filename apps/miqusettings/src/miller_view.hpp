@@ -48,6 +48,7 @@ public:
     bool navigate_enter();
     bool navigate_back();
     void navigate_to_depth(size_t depth);
+    bool navigate_to_target(const std::string& category_query, const std::string& item_query, bool expand_leaf = false);
     bool focus_first_preview_control();
     bool focus_next_preview_control();
     bool focus_prev_preview_control();

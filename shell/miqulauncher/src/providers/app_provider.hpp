@@ -24,6 +24,7 @@ public:
     AppProvider() = default;
 
     void ensure_loaded();
+    void reload();
     void load_async(std::function<void()> on_loaded = nullptr);
     std::vector<LauncherItem> get_items(const std::string& query = "");
     void launch(const LauncherItem& item);

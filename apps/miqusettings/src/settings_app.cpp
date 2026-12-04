@@ -319,6 +319,15 @@ void SettingsApp::sync_theme() {
     }
 }
 
+bool SettingsApp::navigate_to(const std::string& category, const std::string& item, bool expand_leaf) {
+    if (!m_miller_view || category.empty()) return false;
+    bool ok = m_miller_view->navigate_to_target(category, item, expand_leaf);
+    if (ok && m_window) {
+        m_window->schedule_redraw();
+    }
+    return ok;
+}
+
 void SettingsApp::update_header() {
     if (!m_miller_view) return;
 

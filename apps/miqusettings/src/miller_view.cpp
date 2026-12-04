@@ -1582,6 +1582,85 @@ void MillerView::navigate_to_depth(size_t target_depth) {
     notify_state_changed();
 }
 
+bool MillerView::navigate_to_target(const std::string& category_query,
+                                      const std::string& item_query,
+                                      bool expand_leaf) {
+    if (category_query.empty() || m_root_tree.empty()) return false;
+
+    auto to_lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+        return s;
+    };
+    std::string lower_cat = to_lower(category_query);
+
+    int cat_idx = -1;
+    for (size_t i = 0; i < m_root_tree.size(); ++i) {
+        const auto& cat = m_root_tree[i];
+        if (!cat) continue;
+        std::string lower_id = to_lower(cat->id);
+        std::string lower_title = to_lower(cat->title);
+        std::string stripped_id = (lower_id.rfind("cat_", 0) == 0) ? lower_id.substr(4) : lower_id;
+        if (lower_id == lower_cat || stripped_id == lower_cat || lower_title == lower_cat) {
+            cat_idx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (cat_idx < 0) return false;
+
+    execute_sibling_swap(m_root_tree[cat_idx], static_cast<size_t>(cat_idx));
+
+    if (!item_query.empty()) {
+        std::string lower_item = to_lower(item_query);
+        std::string sanitized_app_id = "app_" + item_query;
+        for (char& c : sanitized_app_id) {
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') c = '_';
+        }
+        std::string lower_sanitized = to_lower(sanitized_app_id);
+
+        const auto& list = get_current_list();
+        int matched_idx = -1;
+        for (size_t i = 0; i < list.size(); ++i) {
+            const auto& child = list[i];
+            if (!child) continue;
+            std::string cid = to_lower(child->id);
+            std::string ctitle = to_lower(child->title);
+            std::string cfile = to_lower(std::filesystem::path(child->app_info.desktop_file).filename().string());
+            if (cid == lower_item || cid == lower_sanitized ||
+                (!cfile.empty() && cfile == lower_item) ||
+                ctitle == lower_item) {
+                matched_idx = static_cast<int>(i);
+                break;
+            }
+        }
+        if (matched_idx < 0) {
+            for (size_t i = 0; i < list.size(); ++i) {
+                const auto& child = list[i];
+                if (!child) continue;
+                if (to_lower(child->title).find(lower_item) != std::string::npos) {
+                    matched_idx = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+
+        if (matched_idx >= 0) {
+            m_current_index = matched_idx;
+            if (m_current_list) {
+                m_current_list->set_selected_index(matched_idx);
+            }
+            set_active_pillar(ActivePillar::Middle);
+            rebuild_preview_column();
+            if (expand_leaf) {
+                set_preview_expanded(true);
+                set_active_pillar(ActivePillar::Right);
+            }
+            notify_state_changed();
+            request_redraw();
+        }
+    }
+    return true;
+}
+
 void MillerView::collect_preview_focusable_views(std::vector<View*>& out) {
     if (m_preview_edit_btn && m_preview_edit_btn->is_visible() && m_preview_edit_btn->is_focusable()) {
         out.push_back(m_preview_edit_btn.get());

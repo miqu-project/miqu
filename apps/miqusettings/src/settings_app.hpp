@@ -13,6 +13,7 @@ public:
 
     bool init();
     void sync_theme();
+    bool navigate_to(const std::string& category, const std::string& item = "", bool expand_leaf = false);
     void handle_key_press(const KeyPressEvent& event);
 
     std::shared_ptr<Window> get_window() const { return m_window; }

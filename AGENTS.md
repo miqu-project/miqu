@@ -186,6 +186,8 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 
 20. **Fix Kitty Artifact on Launch with CSD**: Fix kitty artifact on launch which goes away on interaction when CSD is turned on (investigate initial configure geometry, frame sizing, or buffer commit synchronization when negotiating client-side decorations in `miquland`).
 
+21. **Single-Instance Deep-Link Forwarding in `miqusettings`**: `miqusettings` currently spawns a new window on each invocation (e.g. `miqulauncher` → App Info via `--app-info` / `--page` / `--item` / `--expand`). Add a lightweight `$XDG_RUNTIME_DIR/miqusettings.sock` IPC check in `main.cpp` so invoking `miqusettings` with deep-link flags forwards the navigation intent to the already-running instance and raises it instead of opening a duplicate window.
+
 
 
 ## Core Coding Craftsmanship Standards

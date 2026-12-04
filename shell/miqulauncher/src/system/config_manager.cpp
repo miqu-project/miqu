@@ -16,6 +16,64 @@ static std::string trim_str(const std::string& str) {
     return str.substr(first, (last - first + 1));
 }
 
+static bool parse_bool_val(std::string val) {
+    std::transform(val.begin(), val.end(), val.begin(), ::tolower);
+    return (val == "true" || val == "1" || val == "yes" || val == "on");
+}
+
+static ContextAction parse_action_line(const std::string& raw) {
+    ContextAction act;
+    if (raw == "---" || raw == "separator") {
+        act.is_separator = true;
+        return act;
+    }
+
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= raw.size()) {
+        size_t bar = raw.find('|', start);
+        if (bar == std::string::npos) {
+            parts.push_back(trim_str(raw.substr(start)));
+            break;
+        }
+        parts.push_back(trim_str(raw.substr(start, bar - start)));
+        start = bar + 1;
+    }
+
+    if (parts.empty()) return act;
+    act.label = parts[0];
+    if (!act.label.empty() && act.label.back() == '!') {
+        act.destructive = true;
+        act.label.pop_back();
+        act.label = trim_str(act.label);
+    }
+
+    for (size_t i = 1; i < parts.size(); ++i) {
+        size_t eq = parts[i].find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = trim_str(parts[i].substr(0, eq));
+        std::string v = trim_str(parts[i].substr(eq + 1));
+        std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+
+        if (k == "icon") act.icon = v;
+        else if (k == "cmd" || k == "command") act.command = v;
+        else if (k == "stdout") act.stdout_text = v;
+        else if (k == "id") act.id = v;
+        else if (k == "destructive") act.destructive = parse_bool_val(v);
+        else if (k == "keep_open" || k == "keep") act.keep_open = parse_bool_val(v);
+        else if (k == "refresh") {
+            act.refresh = parse_bool_val(v);
+            if (act.refresh) act.keep_open = true;
+        } else if (k == "confirm") {
+            act.requires_confirm = !v.empty() && v != "false" && v != "0";
+            if (act.requires_confirm && v != "true" && v != "1") {
+                act.confirm_prompt = v;
+            }
+        }
+    }
+    return act;
+}
+
 std::string ConfigManager::get_user_config_path() {
     return FsUtils::get_user_config_file("miqulauncher");
 }
@@ -41,9 +99,16 @@ void ConfigManager::load(LauncherConfig& config) {
     if (!file.is_open()) return;
 
     std::string line;
+    std::string current_section;
     while (std::getline(file, line)) {
         line = trim_str(line);
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+
+        if (line.front() == '[' && line.back() == ']') {
+            current_section = trim_str(line.substr(1, line.size() - 2));
+            std::transform(current_section.begin(), current_section.end(), current_section.begin(), ::tolower);
+            continue;
+        }
 
         size_t eq_pos = line.find('=');
         if (eq_pos == std::string::npos) continue;
@@ -51,9 +116,29 @@ void ConfigManager::load(LauncherConfig& config) {
         std::string key = trim_str(line.substr(0, eq_pos));
         std::string val = trim_str(line.substr(eq_pos + 1));
 
-        size_t c_pos = val.find('#');
-        if (c_pos != std::string::npos) {
-            val = trim_str(val.substr(0, c_pos));
+        for (size_t i = 1; i < val.size(); ++i) {
+            if (val[i] == '#' && (val[i - 1] == ' ' || val[i - 1] == '\t')) {
+                val = trim_str(val.substr(0, i));
+                break;
+            }
+        }
+
+        if (current_section == "drun.actions" && key == "action") {
+            ContextAction act = parse_action_line(val);
+            if (act.is_separator || !act.label.empty()) {
+                config.drun_custom_actions.push_back(std::move(act));
+            }
+            continue;
+        }
+        if (current_section.rfind("menu.", 0) == 0 && key == "action") {
+            std::string menu_name = current_section.substr(5);
+            if (!menu_name.empty()) {
+                ContextAction act = parse_action_line(val);
+                if (act.is_separator || !act.label.empty()) {
+                    config.menu_profiles[menu_name].push_back(std::move(act));
+                }
+            }
+            continue;
         }
 
         if (key == "width") {

@@ -83,7 +83,7 @@ std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) 
             std::stringstream ss(meta_part);
             std::string tok;
             while (std::getline(ss, tok, '\x1f')) {
-                if (!tok.empty()) tokens.push_back(tok);
+                tokens.push_back(tok);
             }
 
             for (size_t k = 0; k + 1 < tokens.size(); k += 2) {
@@ -103,6 +103,8 @@ std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) 
                     item.return_value = val;
                 } else if (key == "meta") {
                     item.meta_tags = val;
+                } else if (key == "actions") {
+                    item.custom_actions_spec = val;
                 } else if (key == "nonselectable") {
                     std::transform(val.begin(), val.end(), val.begin(), ::tolower);
                     item.non_selectable = (val == "true" || val == "1");
@@ -143,12 +145,12 @@ void ScriptProvider::activate(const LauncherItem& item) {
     if (item.non_selectable) return;
     std::string full_path = expand_path(m_script_path);
     std::string choice = item.return_value.empty() ? item.title : item.return_value;
-    std::string cmd = full_path + " \"" + choice + "\" &";
 
     pid_t pid = fork();
     if (pid == 0) {
         setsid();
-        execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
+        execl("/bin/sh", "sh", "-c", "exec \"$1\" \"$2\"", "miqulauncher-script",
+              full_path.c_str(), choice.c_str(), nullptr);
         _exit(127);
     }
 }
