@@ -365,7 +365,7 @@ bool launch_picker_overlay(
 
         win->set_on_shortcut([session](const miqu::KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
-            if (ev.keysym == XKB_KEY_Escape || ev.keysym == XKB_KEY_q) {
+            if (ev.keysym == XKB_KEY_Escape) {
                 session->close_all();
                 return true;
             }

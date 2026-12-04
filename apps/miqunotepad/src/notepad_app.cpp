@@ -54,9 +54,6 @@ bool NotepadApp::init() {
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             return handle_key_press(ev);
         })
-        ->onKey([this](const KeyPressEvent& ev) {
-            handle_key_press(ev);
-        })
         ->build();
 
     if (!m_window) {
@@ -196,7 +193,6 @@ void NotepadApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Notepad")
-        ->tooltipShortcut("Ctrl+Q")
         ->onClick([this]() {
             if (m_engine) m_engine->quit();
         })
@@ -910,10 +906,6 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
         }
         if (ev.has_shift() && (ev.keysym == XKB_KEY_m || ev.keysym == XKB_KEY_M)) {
             toggle_reading_mode();
-            return true;
-        }
-        if (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q) {
-            if (m_engine) m_engine->quit();
             return true;
         }
     }

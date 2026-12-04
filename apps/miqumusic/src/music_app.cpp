@@ -345,10 +345,6 @@ bool MusicApp::init() {
                     return true;
                 }
             }
-            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q)) {
-                if (m_engine) m_engine->quit(0);
-                return true;
-            }
             if (!m_search_view || !m_search_view->is_focused()) {
                 if (ev.keysym == XKB_KEY_Tab || ev.keysym == XKB_KEY_ISO_Left_Tab) {
                     set_active_pillar(m_active_pillar == ActivePillar::Left
@@ -492,7 +488,6 @@ void MusicApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Music")
-        ->tooltipShortcut("Ctrl+Q")
         ->onClick([this]() {
             if (m_engine) m_engine->quit();
         })

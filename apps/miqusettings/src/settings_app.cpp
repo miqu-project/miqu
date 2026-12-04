@@ -59,16 +59,6 @@ bool SettingsApp::init() {
                 }
             }
 
-            // Ctrl+Q quits application
-            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q)) {
-                if (auto* eng = AppEngine::instance()) {
-                    eng->quit(0);
-                } else if (m_window) {
-                    m_window->request_close();
-                }
-                return true;
-            }
-
             // Tab / Shift+Tab switches active pillar
             if (ev.keysym == XKB_KEY_Tab || ev.keysym == XKB_KEY_ISO_Left_Tab) {
                 if (m_search_view && (m_search_view->is_focused() || m_search_view->has_focus())) {
@@ -244,7 +234,6 @@ void SettingsApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Settings")
-        ->tooltipShortcut("Ctrl+Q")
         ->onClick([this]() {
             if (auto* eng = AppEngine::instance()) {
                 eng->quit(0);

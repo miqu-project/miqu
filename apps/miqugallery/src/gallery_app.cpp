@@ -2,14 +2,18 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
+#include <thread>
 #include <unistd.h>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -546,13 +550,33 @@ static std::string format_perms(fs::perms p) {
     return s;
 }
 
+namespace {
+
+bool is_image_extension(const fs::path& p) {
+    std::string ext = p.extension().string();
+    for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" ||
+           ext == ".bmp" || ext == ".gif" || ext == ".svg" || ext == ".avif" ||
+           ext == ".tif" || ext == ".tiff" || ext == ".ico";
+}
+
+bool case_insensitive_less(const fs::path& a, const fs::path& b) {
+    std::string sa = a.filename().string();
+    std::string sb = b.filename().string();
+    for (auto& c : sa) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (auto& c : sb) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return sa < sb;
+}
+
+} // namespace
+
 GalleryApp::GalleryApp(std::shared_ptr<AppEngine> engine, const std::string& image_path)
     : m_engine(std::move(engine)) {
     if (!image_path.empty()) {
         std::error_code ec;
         fs::path p(image_path);
         fs::path can = fs::weakly_canonical(p, ec);
-        m_image_path = ec ? p : can;
+        m_initial_arg = ec ? p : can;
     }
 }
 
@@ -562,18 +586,12 @@ bool GalleryApp::init() {
     if (!m_engine) return false;
 
     setup_ui();
-    load_image();
-
-    std::string win_title = "Gallery";
-    if (!m_image_path.empty() && !m_image_path.filename().empty()) {
-        win_title = m_image_path.filename().string();
-    }
 
     m_window = WindowBuilder::create()
-        ->title(win_title)
+        ->title("Gallery")
         ->appId("miqugallery")
         ->role(WindowRole::Toplevel)
-        ->preferredSize(960, 680)
+        ->preferredSize(1020, 700)
         ->closeOnEscape(false)
         ->keyboardInteractive(true)
         ->contentView(m_root_layout)
@@ -585,6 +603,19 @@ bool GalleryApp::init() {
             bool ctrl = (m_window && m_window->has_ctrl());
             bool shift = (m_window && m_window->has_shift());
             bool alt = (m_window && m_window->has_alt());
+
+            if (m_nav_view && m_nav_view->can_go_back()) {
+                if (ev.keysym == XKB_KEY_Escape || (alt && ev.keysym == XKB_KEY_Left)) {
+                    m_nav_view->pop();
+                    return true;
+                }
+            }
+
+            std::string tag = m_nav_view ? m_nav_view->get_current_tag() : "";
+            if (tag != "viewer") {
+                return false;
+            }
+
             if ((alt && (ev.keysym == XKB_KEY_Return || ev.keysym == XKB_KEY_KP_Enter)) ||
                 ev.keysym == XKB_KEY_i || ev.keysym == XKB_KEY_I) {
                 show_properties_popup();
@@ -592,6 +623,14 @@ bool GalleryApp::init() {
             }
             if (ctrl && shift && (ev.keysym == XKB_KEY_C || ev.keysym == XKB_KEY_c)) {
                 copy_image_path();
+                return true;
+            }
+            if (ev.keysym == XKB_KEY_Page_Up) {
+                step_image(-1);
+                return true;
+            }
+            if (ev.keysym == XKB_KEY_Page_Down) {
+                step_image(1);
                 return true;
             }
             if (!m_image_view) return false;
@@ -618,14 +657,22 @@ bool GalleryApp::init() {
                         rotate_by(-90);
                         return true;
                     }
-                    m_image_view->pan_by(48.0, 0.0);
+                    if (m_image_view->get_zoom() <= 1.001) {
+                        step_image(-1);
+                    } else {
+                        m_image_view->pan_by(48.0, 0.0);
+                    }
                     return true;
                 case XKB_KEY_Right:
                     if (ctrl) {
                         rotate_by(90);
                         return true;
                     }
-                    m_image_view->pan_by(-48.0, 0.0);
+                    if (m_image_view->get_zoom() <= 1.001) {
+                        step_image(1);
+                    } else {
+                        m_image_view->pan_by(-48.0, 0.0);
+                    }
                     return true;
                 case XKB_KEY_Up:
                     m_image_view->pan_by(0.0, 48.0);
@@ -640,7 +687,36 @@ bool GalleryApp::init() {
         })
         ->build();
 
-    return m_window != nullptr;
+    if (!m_window) return false;
+
+    scan_folders_async();
+
+    if (!m_initial_arg.empty()) {
+        std::error_code ec;
+        if (fs::is_directory(m_initial_arg, ec)) {
+            open_folder(m_initial_arg, true);
+        } else if (fs::exists(m_initial_arg, ec)) {
+            fs::path parent = m_initial_arg.parent_path();
+            if (!parent.empty() && fs::is_directory(parent, ec)) {
+                open_folder(parent, true);
+                auto it = std::find(m_folder_images.begin(), m_folder_images.end(), m_initial_arg);
+                if (it != m_folder_images.end()) {
+                    open_viewer(static_cast<size_t>(std::distance(m_folder_images.begin(), it)), true);
+                } else {
+                    m_image_path = m_initial_arg;
+                    load_image();
+                    if (m_nav_view) m_nav_view->push(m_viewer_page, m_image_path.filename().string(), "viewer");
+                }
+            } else {
+                m_image_path = m_initial_arg;
+                load_image();
+                if (m_nav_view) m_nav_view->push(m_viewer_page, m_image_path.filename().string(), "viewer");
+            }
+        }
+    }
+
+    update_nav_chrome();
+    return true;
 }
 
 void GalleryApp::setup_ui() {
@@ -655,7 +731,7 @@ void GalleryApp::setup_ui() {
     constexpr int kToolbarItemH = 28;
     const int btn_rad = std::max(0, config->metrics.corner_radius - 6);
 
-    // 1. Top Bar (Horizontal header: Logo + Spacer + Power)
+    // 1. Top Bar (Back + Logo + Title + Spacer + Grid/List + Refresh + Power)
     m_top_bar = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->padding(12, 6, 12, 6)
@@ -664,6 +740,25 @@ void GalleryApp::setup_ui() {
         ->backgroundColor(Color::transparent())
         ->build();
     m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_back_btn = ImageButtonBuilder::create()
+        ->icon("go-previous")
+        ->iconSize(18)
+        ->circle(false)
+        ->cornerRadius(btn_rad)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Back")
+        ->tooltipShortcut("Esc")
+        ->onClick([this]() {
+            if (m_nav_view && m_nav_view->can_go_back()) {
+                m_nav_view->pop();
+            }
+        })
+        ->build();
+    m_back_btn->set_focusable(false);
+    m_back_btn->set_visibility(Visibility::Gone);
+    m_top_bar->add_view(m_back_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
     m_app_icon = ImageViewBuilder::create()
         ->source("image-x-generic")
@@ -694,6 +789,39 @@ void GalleryApp::setup_ui() {
     auto top_spacer = LinearLayoutBuilder::create()->build();
     m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
 
+    m_view_mode_btn = ImageButtonBuilder::create()
+        ->icon("view-list-symbolic")
+        ->iconSize(18)
+        ->circle(false)
+        ->cornerRadius(btn_rad)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Toggle Grid / List View")
+        ->onClick([this]() { toggle_view_mode(); })
+        ->build();
+    m_view_mode_btn->set_focusable(false);
+    m_top_bar->add_view(m_view_mode_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+
+    m_refresh_btn = ImageButtonBuilder::create()
+        ->icon("view-refresh")
+        ->iconSize(18)
+        ->circle(false)
+        ->cornerRadius(btn_rad)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Refresh")
+        ->onClick([this]() {
+            std::string tag = m_nav_view ? m_nav_view->get_current_tag() : "";
+            if (tag == "gallery" && !m_current_folder.empty()) {
+                open_folder(m_current_folder, false);
+            } else {
+                scan_folders_async();
+            }
+        })
+        ->build();
+    m_refresh_btn->set_focusable(false);
+    m_top_bar->add_view(m_refresh_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+
     m_close_btn = ImageButtonBuilder::create()
         ->icon("system-shutdown")
         ->iconSize(18)
@@ -702,7 +830,6 @@ void GalleryApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Gallery")
-        ->tooltipShortcut("Ctrl+Q")
         ->onClick([this]() {
             if (m_engine) m_engine->quit(0);
         })
@@ -717,7 +844,125 @@ void GalleryApp::setup_ui() {
         ->build();
     m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
 
-    // 2. Command Bar (Zoom | Rotate | Set Wallpaper & Copy Path ... Info)
+    build_home_page();
+    build_gallery_page();
+    build_viewer_page();
+
+    m_nav_view = NavigationViewBuilder::create()
+        ->root(m_home_page, "Gallery", "", "home")
+        ->backOnEscape(true)
+        ->autoBack(true)
+        ->onNavigation([this](const NavigationPage&, bool) {
+            update_nav_chrome();
+        })
+        ->build();
+    m_root_layout->add_view(m_nav_view, LayoutParams(MATCH_PARENT, 0, 1.0f));
+}
+
+void GalleryApp::build_home_page() {
+    auto config = Config::get();
+    int inner_rad = std::max(0, config->metrics.corner_radius - 6);
+
+    m_home_page = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_home_status = TextViewBuilder::create("Scanning folders for images...")
+        ->textSize(config->metrics.font_size - 1)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    m_home_status->set_margin(16, 10, 16, 4);
+    m_home_page->add_view(m_home_status, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_home_grid = GridViewBuilder::create()
+        ->autoFit(160)
+        ->cellHeight(148)
+        ->spacing(12, 12)
+        ->bottomPadding(24)
+        ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
+            if (idx < m_folders.size()) {
+                open_folder(m_folders[idx].dir, true);
+            }
+        })
+        ->build();
+    m_home_grid->set_padding(12, 8, 12, 0);
+    m_home_page->add_view(m_home_grid, LayoutParams(MATCH_PARENT, 0, 1.0f));
+
+    m_home_list = ListViewBuilder::create()
+        ->itemHeight(54)
+        ->spacing(4)
+        ->itemCornerRadius(inner_rad)
+        ->scrollbar(true)
+        ->bottomPadding(24)
+        ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
+            if (idx < m_folders.size()) {
+                open_folder(m_folders[idx].dir, true);
+            }
+        })
+        ->build();
+    m_home_list->set_margin(12, 4, 12, 0);
+    m_home_list->set_visibility(Visibility::Gone);
+    m_home_page->add_view(m_home_list, LayoutParams(MATCH_PARENT, 0, 1.0f));
+}
+
+void GalleryApp::build_gallery_page() {
+    auto config = Config::get();
+    int inner_rad = std::max(0, config->metrics.corner_radius - 6);
+
+    m_gallery_page = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_gallery_status = TextViewBuilder::create("")
+        ->textSize(config->metrics.font_size - 1)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    m_gallery_status->set_margin(16, 10, 16, 4);
+    m_gallery_page->add_view(m_gallery_status, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_gallery_grid = GridViewBuilder::create()
+        ->autoFit(148)
+        ->cellHeight(138)
+        ->spacing(10, 10)
+        ->bottomPadding(24)
+        ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
+            if (idx < m_folder_images.size()) {
+                open_viewer(idx, true);
+            }
+        })
+        ->build();
+    m_gallery_grid->set_padding(12, 8, 12, 0);
+    m_gallery_page->add_view(m_gallery_grid, LayoutParams(MATCH_PARENT, 0, 1.0f));
+
+    m_gallery_list = ListViewBuilder::create()
+        ->itemHeight(52)
+        ->spacing(4)
+        ->itemCornerRadius(inner_rad)
+        ->scrollbar(true)
+        ->bottomPadding(24)
+        ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
+            if (idx < m_folder_images.size()) {
+                open_viewer(idx, true);
+            }
+        })
+        ->build();
+    m_gallery_list->set_margin(12, 4, 12, 0);
+    m_gallery_list->set_visibility(Visibility::Gone);
+    m_gallery_page->add_view(m_gallery_list, LayoutParams(MATCH_PARENT, 0, 1.0f));
+}
+
+void GalleryApp::build_viewer_page() {
+    auto config = Config::get();
+    const int btn_rad = std::max(0, config->metrics.corner_radius - 6);
+
+    m_viewer_page = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    // Command Bar (Prev/Next | Zoom | Rotate | Set Wallpaper & Copy Path & Info)
     constexpr int kCmdBtnH = 32;
     constexpr int kCmdIconBtnW = 36;
 
@@ -728,7 +973,7 @@ void GalleryApp::setup_ui() {
         ->gravity(Gravity::CenterVertical)
         ->backgroundColor(Color::transparent())
         ->build();
-    m_root_layout->add_view(m_command_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    m_viewer_page->add_view(m_command_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto make_cmd_icon_btn = [&](std::shared_ptr<HoverCardView>& card_out,
                                  std::shared_ptr<CommandIconView>& icon_out,
@@ -763,6 +1008,15 @@ void GalleryApp::setup_ui() {
         sep_out->set_margin(4, 0, 4, 0);
         m_command_bar->add_view(sep_out, LayoutParams(1, 18, Gravity::CenterVertical));
     };
+
+    make_cmd_icon_btn(m_prev_btn, m_prev_icon, "go-previous", "Previous Image", "Left / PgUp", [this]() {
+        step_image(-1);
+    });
+    make_cmd_icon_btn(m_next_btn, m_next_icon, "go-next", "Next Image", "Right / PgDn", [this]() {
+        step_image(1);
+    });
+
+    make_cmd_sep(m_cmd_sep0);
 
     make_cmd_icon_btn(m_zoom_out_btn, m_zoom_out_icon, "zoom-out", "Zoom Out", "-", [this]() {
         if (m_image_view) m_image_view->zoom_by(1.0 / 1.25);
@@ -806,14 +1060,13 @@ void GalleryApp::setup_ui() {
         ->thickness(1)
         ->color(config->colors.outline.with_alpha(0.25f))
         ->build();
-    m_root_layout->add_view(m_command_divider, LayoutParams(MATCH_PARENT, 1));
+    m_viewer_page->add_view(m_command_divider, LayoutParams(MATCH_PARENT, 1));
 
     m_canvas_frame = FrameLayoutBuilder::create()
         ->padding(12, 12)
         ->backgroundColor(Color::transparent())
         ->build();
-
-    m_root_layout->add_view(m_canvas_frame, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
+    m_viewer_page->add_view(m_canvas_frame, LayoutParams(MATCH_PARENT, 0, 1.0f));
 }
 
 void GalleryApp::load_image() {
@@ -894,9 +1147,275 @@ bool GalleryApp::has_valid_image() const {
     return fs::exists(m_image_path, ec) && !fs::is_directory(m_image_path, ec);
 }
 
+void GalleryApp::scan_folders_async() {
+    if (m_scanning_folders) return;
+    m_scanning_folders = true;
+    if (m_home_status) m_home_status->set_text("Scanning folders for images...");
+
+    std::thread([this]() {
+        std::vector<ImageFolderEntry> found;
+        std::unordered_set<std::string> visited_dirs;
+
+        const char* home_env = std::getenv("HOME");
+        fs::path home_dir = home_env ? fs::path(home_env) : fs::path();
+
+        auto should_skip_dir = [](const fs::path& dir) -> bool {
+            std::string name = dir.filename().string();
+            if (name.empty()) return false;
+            if (name[0] == '.') return true;
+            return name == "node_modules" || name == "build" || name == "target" ||
+                   name == "__pycache__" || name == "venv" || name == ".git";
+        };
+
+        auto scan_root = [&](const fs::path& root, int max_depth) {
+            std::error_code ec;
+            if (root.empty() || !fs::exists(root, ec) || !fs::is_directory(root, ec)) return;
+
+            std::vector<std::pair<fs::path, int>> stack;
+            stack.push_back({root, 0});
+
+            while (!stack.empty()) {
+                auto [cur, depth] = stack.back();
+                stack.pop_back();
+
+                fs::path can = fs::weakly_canonical(cur, ec);
+                std::string key = (ec ? cur : can).string();
+                if (!visited_dirs.insert(key).second) continue;
+
+                std::vector<fs::path> imgs;
+                std::vector<fs::path> subdirs;
+                for (const auto& entry : fs::directory_iterator(cur, fs::directory_options::skip_permission_denied, ec)) {
+                    if (entry.is_symlink(ec)) continue;
+                    if (entry.is_directory(ec)) {
+                        if (depth < max_depth && !should_skip_dir(entry.path())) {
+                            subdirs.push_back(entry.path());
+                        }
+                    } else if (entry.is_regular_file(ec) && is_image_extension(entry.path())) {
+                        imgs.push_back(entry.path());
+                    }
+                }
+
+                if (!imgs.empty()) {
+                    std::sort(imgs.begin(), imgs.end(), case_insensitive_less);
+                    ImageFolderEntry fe;
+                    fe.dir = cur;
+                    fe.name = cur.filename().string();
+                    if (fe.name.empty()) fe.name = cur.string();
+                    fe.preview_image = imgs.front().string();
+                    fe.image_count = imgs.size();
+                    found.push_back(std::move(fe));
+                }
+
+                for (const auto& sd : subdirs) {
+                    stack.push_back({sd, depth + 1});
+                }
+            }
+        };
+
+        if (!home_dir.empty()) {
+            for (const char* sub : {"Pictures", "Downloads", "Desktop", "Documents"}) {
+                scan_root(home_dir / sub, 4);
+            }
+            scan_root(home_dir, 2);
+        }
+
+        std::sort(found.begin(), found.end(), [](const ImageFolderEntry& a, const ImageFolderEntry& b) {
+            return case_insensitive_less(a.dir, b.dir);
+        });
+
+        if (m_engine) {
+            m_engine->post([this, found = std::move(found)]() mutable {
+                m_scanning_folders = false;
+                m_folders = std::move(found);
+                populate_home_views();
+            });
+        }
+    }).detach();
+}
+
+void GalleryApp::populate_home_views() {
+    auto config = Config::get();
+    int rad = std::max(0, config->metrics.corner_radius - 6);
+
+    std::vector<std::shared_ptr<View>> grid_items;
+    std::vector<std::shared_ptr<View>> list_items;
+    grid_items.reserve(m_folders.size());
+    list_items.reserve(m_folders.size());
+
+    for (const auto& fe : m_folders) {
+        std::string count_str = std::to_string(fe.image_count) + (fe.image_count == 1 ? " image" : " images");
+        grid_items.push_back(
+            GridItemViewBuilder::create()
+                ->title(fe.name + " (" + std::to_string(fe.image_count) + ")")
+                ->iconSource(fe.preview_image)
+                ->isImage(true)
+                ->qualityMode(ImageQuality::ThumbnailFast)
+                ->cornerRadius(rad)
+                ->padding(8, 8)
+                ->build()
+        );
+        list_items.push_back(
+            ListItemViewBuilder::create()
+                ->title(fe.name)
+                ->subtitle(fe.dir.string())
+                ->trailingText(count_str)
+                ->iconSource(fe.preview_image)
+                ->isImage(true)
+                ->qualityMode(ImageQuality::ThumbnailFast)
+                ->build()
+        );
+    }
+
+    if (m_home_grid) m_home_grid->set_items(std::move(grid_items));
+    if (m_home_list) m_home_list->set_items(std::move(list_items));
+
+    if (m_home_status) {
+        if (m_folders.empty()) {
+            m_home_status->set_text("No folders with images found in ~/Pictures, ~/Downloads, ~/Desktop, or ~/Documents.");
+        } else {
+            m_home_status->set_text(std::to_string(m_folders.size()) + (m_folders.size() == 1 ? " folder with images" : " folders with images"));
+        }
+    }
+    if (m_window) m_window->schedule_redraw();
+}
+
+void GalleryApp::open_folder(const std::filesystem::path& dir, bool push_page) {
+    m_current_folder = dir;
+    m_folder_images.clear();
+
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+        if (entry.is_regular_file(ec) && is_image_extension(entry.path())) {
+            m_folder_images.push_back(entry.path());
+        }
+    }
+    std::sort(m_folder_images.begin(), m_folder_images.end(), case_insensitive_less);
+
+    populate_gallery_views();
+
+    std::string title = dir.filename().string();
+    if (title.empty()) title = dir.string();
+    if (push_page && m_nav_view) {
+        m_nav_view->push(m_gallery_page, title, "gallery");
+    } else {
+        update_nav_chrome();
+    }
+}
+
+void GalleryApp::populate_gallery_views() {
+    auto config = Config::get();
+    int rad = std::max(0, config->metrics.corner_radius - 6);
+
+    std::vector<std::shared_ptr<View>> grid_items;
+    std::vector<std::shared_ptr<View>> list_items;
+    grid_items.reserve(m_folder_images.size());
+    list_items.reserve(m_folder_images.size());
+
+    for (const auto& img_path : m_folder_images) {
+        std::string fname = img_path.filename().string();
+        std::string ext = img_path.extension().string();
+        if (!ext.empty() && ext[0] == '.') ext = ext.substr(1);
+        for (auto& c : ext) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+        grid_items.push_back(
+            GridItemViewBuilder::create()
+                ->title(fname)
+                ->iconSource(img_path.string())
+                ->isImage(true)
+                ->qualityMode(ImageQuality::ThumbnailFast)
+                ->cornerRadius(rad)
+                ->padding(8, 8)
+                ->build()
+        );
+        list_items.push_back(
+            ListItemViewBuilder::create()
+                ->title(fname)
+                ->subtitle(img_path.parent_path().string())
+                ->trailingText(ext)
+                ->iconSource(img_path.string())
+                ->isImage(true)
+                ->qualityMode(ImageQuality::ThumbnailFast)
+                ->build()
+        );
+    }
+
+    if (m_gallery_grid) m_gallery_grid->set_items(std::move(grid_items));
+    if (m_gallery_list) m_gallery_list->set_items(std::move(list_items));
+
+    if (m_gallery_status) {
+        m_gallery_status->set_text(
+            m_current_folder.string() + "  •  " +
+            std::to_string(m_folder_images.size()) +
+            (m_folder_images.size() == 1 ? " image" : " images")
+        );
+    }
+    if (m_window) m_window->schedule_redraw();
+}
+
+void GalleryApp::open_viewer(size_t idx, bool push_page) {
+    if (idx >= m_folder_images.size()) return;
+    m_current_image_idx = static_cast<int>(idx);
+    m_image_path = m_folder_images[idx];
+    load_image();
+
+    std::string title = m_image_path.filename().string();
+    if (push_page && m_nav_view) {
+        m_nav_view->push(m_viewer_page, title, "viewer");
+    } else {
+        update_nav_chrome();
+    }
+}
+
+void GalleryApp::step_image(int delta) {
+    if (m_folder_images.empty() || m_current_image_idx < 0) return;
+    int count = static_cast<int>(m_folder_images.size());
+    int next = (m_current_image_idx + delta) % count;
+    if (next < 0) next += count;
+    open_viewer(static_cast<size_t>(next), false);
+}
+
+void GalleryApp::toggle_view_mode() {
+    m_is_grid_mode = !m_is_grid_mode;
+    Visibility grid_vis = m_is_grid_mode ? Visibility::Visible : Visibility::Gone;
+    Visibility list_vis = m_is_grid_mode ? Visibility::Gone : Visibility::Visible;
+
+    if (m_home_grid) m_home_grid->set_visibility(grid_vis);
+    if (m_home_list) m_home_list->set_visibility(list_vis);
+    if (m_gallery_grid) m_gallery_grid->set_visibility(grid_vis);
+    if (m_gallery_list) m_gallery_list->set_visibility(list_vis);
+
+    if (m_view_mode_btn) {
+        m_view_mode_btn->set_icon(m_is_grid_mode ? "view-list-symbolic" : "view-grid-symbolic");
+    }
+    if (m_window) m_window->schedule_redraw();
+}
+
+void GalleryApp::update_nav_chrome() {
+    bool can_back = m_nav_view && m_nav_view->can_go_back();
+    std::string tag = m_nav_view ? m_nav_view->get_current_tag() : "home";
+
+    if (m_back_btn) {
+        m_back_btn->set_visibility(can_back ? Visibility::Visible : Visibility::Gone);
+    }
+    bool show_browser_btns = (tag == "home" || tag == "gallery");
+    if (m_view_mode_btn) {
+        m_view_mode_btn->set_visibility(show_browser_btns ? Visibility::Visible : Visibility::Gone);
+    }
+    if (m_refresh_btn) {
+        m_refresh_btn->set_visibility(show_browser_btns ? Visibility::Visible : Visibility::Gone);
+    }
+    update_title();
+    update_command_bar_state();
+    if (m_window) m_window->schedule_redraw();
+}
+
 void GalleryApp::update_title() {
+    std::string tag = m_nav_view ? m_nav_view->get_current_tag() : "home";
     std::string title = "Gallery";
-    if (!m_image_path.empty() && !m_image_path.filename().empty()) {
+    if (tag == "gallery" && !m_current_folder.empty()) {
+        title = m_current_folder.filename().string();
+        if (title.empty()) title = m_current_folder.string();
+    } else if (tag == "viewer" && !m_image_path.empty() && !m_image_path.filename().empty()) {
         title = m_image_path.filename().string();
     }
     if (m_title_label) m_title_label->set_text(title);
@@ -905,12 +1424,15 @@ void GalleryApp::update_title() {
 
 void GalleryApp::update_command_bar_state() {
     bool has_img = has_valid_image() && m_image_view != nullptr;
+    bool has_nav_siblings = m_folder_images.size() > 1;
     auto set_btn = [](const std::shared_ptr<HoverCardView>& btn,
                       const std::shared_ptr<CommandIconView>& icon,
                       bool enabled) {
         if (btn) btn->set_enabled(enabled);
         if (icon) icon->set_enabled(enabled);
     };
+    set_btn(m_prev_btn, m_prev_icon, has_img && has_nav_siblings);
+    set_btn(m_next_btn, m_next_icon, has_img && has_nav_siblings);
     set_btn(m_zoom_out_btn, m_zoom_out_icon, has_img);
     set_btn(m_zoom_in_btn, m_zoom_in_icon, has_img);
     set_btn(m_zoom_fit_btn, m_zoom_fit_icon, has_img);
@@ -1132,6 +1654,7 @@ void GalleryApp::sync_theme() {
         if (m_command_bar) m_command_bar->set_background_color(Color::transparent());
         if (m_top_divider) m_top_divider->set_color(div_col);
         if (m_command_divider) m_command_divider->set_color(div_col);
+        if (m_cmd_sep0) m_cmd_sep0->set_color(div_col);
         if (m_cmd_sep1) m_cmd_sep1->set_color(div_col);
         if (m_cmd_sep2) m_cmd_sep2->set_color(div_col);
         if (m_title_label) m_title_label->set_text_color(config->colors.on_surface);
@@ -1139,7 +1662,8 @@ void GalleryApp::sync_theme() {
             m_app_icon->invalidate_surface_cache();
             m_app_icon->request_redraw();
         }
-        for (const auto& icon : {m_zoom_out_icon, m_zoom_in_icon, m_zoom_fit_icon, m_zoom_native_icon,
+        for (const auto& icon : {m_prev_icon, m_next_icon,
+                                 m_zoom_out_icon, m_zoom_in_icon, m_zoom_fit_icon, m_zoom_native_icon,
                                  m_rotate_left_icon, m_rotate_right_icon,
                                  m_wallpaper_icon, m_copy_path_icon, m_properties_icon}) {
             if (icon) icon->invalidate_cache();
@@ -1149,15 +1673,18 @@ void GalleryApp::sync_theme() {
             m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
             m_app_logo_box->set_corner_radius(rad);
         }
-        for (const auto& btn : {m_zoom_out_btn, m_zoom_in_btn, m_zoom_fit_btn, m_zoom_native_btn,
+        for (const auto& btn : {m_prev_btn, m_next_btn,
+                                m_zoom_out_btn, m_zoom_in_btn, m_zoom_fit_btn, m_zoom_native_btn,
                                 m_rotate_left_btn, m_rotate_right_btn,
                                 m_wallpaper_btn, m_copy_path_btn, m_properties_btn}) {
             if (btn) btn->set_corner_radius(rad);
         }
-        if (m_close_btn) {
-            m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-            m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
-            m_close_btn->set_corner_radius(rad);
+        for (const auto& tb_btn : {m_back_btn, m_view_mode_btn, m_refresh_btn, m_close_btn}) {
+            if (tb_btn) {
+                tb_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+                tb_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
+                tb_btn->set_corner_radius(rad);
+            }
         }
     }
     load_image();

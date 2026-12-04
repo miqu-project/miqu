@@ -561,6 +561,10 @@ bool OverviewState::handle_pointer_button(double lx, double ly, uint32_t button,
         close(m_orig_active_ws);
         return true;
     }
+    if (button == BTN_RIGHT && pressed) {
+        close(m_orig_active_ws);
+        return true;
+    }
     return true;
 }
 

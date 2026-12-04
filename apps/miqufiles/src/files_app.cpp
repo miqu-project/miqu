@@ -479,7 +479,6 @@ void FilesApp::setup_ui() {
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Files")
-        ->tooltipShortcut("Ctrl+Q")
         ->onClick([this]() {
             if (auto* eng = AppEngine::instance()) {
                 eng->quit(0);
@@ -1257,15 +1256,6 @@ void FilesApp::handle_key_press(const KeyPressEvent& event) {
 
     if ((event.has_alt() || event.has_ctrl()) && (event.keysym == XKB_KEY_p || event.keysym == XKB_KEY_P)) {
         toggle_preview_pane();
-        return;
-    }
-
-    if (event.has_ctrl() && (event.keysym == XKB_KEY_q || event.keysym == XKB_KEY_Q)) {
-        if (auto* eng = AppEngine::instance()) {
-            eng->quit(0);
-        } else if (m_window) {
-            m_window->request_close();
-        }
         return;
     }
 }

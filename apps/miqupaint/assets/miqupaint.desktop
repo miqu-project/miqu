@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Paint
+Comment=Miqu Paint
+Exec=miqupaint %U
+Icon=applications-graphics
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;
+MimeType=image/png;image/jpeg;image/bmp;image/webp;
+Keywords=paint;draw;sketch;image;raster;miqu;
+StartupNotify=true
+StartupWMClass=miqupaint

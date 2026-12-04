@@ -201,10 +201,10 @@ struct ShotSession {
     void finish_pin() {
         int w = 0, h = 0;
         auto surf = render_final_composite(w, h);
-        close_all();
         if (surf) {
             show_pin_window(std::move(surf), w, h);
         }
+        close_all();
     }
 };
 

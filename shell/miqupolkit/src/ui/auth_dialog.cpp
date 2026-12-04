@@ -212,14 +212,6 @@ void AuthDialogManager::show_dialog(
         ->onClose([this]() {
             cancel_current();
         })
-        ->onShortcut([this](const KeyPressEvent& event) -> bool {
-            if (!event.pressed) return false;
-            if (event.keysym == XKB_KEY_Escape) {
-                cancel_current();
-                return true;
-            }
-            return false;
-        })
         ->build();
 
     if (m_window) {

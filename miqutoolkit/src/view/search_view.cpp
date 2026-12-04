@@ -217,6 +217,10 @@ bool SearchView::on_key(const KeyPressEvent& event) {
         return false;
     }
 
+    if (event.keysym == XKB_KEY_Escape) {
+        return false;
+    }
+
     if (event.pressed && (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter)) {
         if (m_on_text_submit && m_edit_text) {
             m_on_text_submit(m_edit_text->get_text());
