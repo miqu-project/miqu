@@ -129,6 +129,7 @@ void SessionLockSurface::update_blur() {
 
         if (surf_buf) {
             wlr_scene_blur_set_transparency_mask_source(m_blur_node, surf_buf);
+            wlr_scene_blur_set_ignore_alpha_threshold(m_blur_node, 0.1f);
         }
     }
 }

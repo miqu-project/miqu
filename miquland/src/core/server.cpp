@@ -266,6 +266,7 @@ bool Server::init() {
     }
 
     wlr_data_control_manager_v1_create(m_wl_display);
+    wlr_ext_data_control_manager_v1_create(m_wl_display, 1);
     wlr_primary_selection_v1_device_manager_create(m_wl_display);
 
     m_scene = wlr_scene_create();
@@ -372,7 +373,7 @@ bool Server::init() {
         wl_signal_add(&m_xdg_activation->events.request_activate, &m_xdg_activation_request_activate_listener);
     }
 
-    m_cursor_shape_manager = wlr_cursor_shape_manager_v1_create(m_wl_display, 1);
+    m_cursor_shape_manager = wlr_cursor_shape_manager_v1_create(m_wl_display, 2);
     if (m_cursor_shape_manager) {
         m_cursor_shape_request_set_shape_listener.notify = handle_cursor_shape_request_set_shape;
         wl_signal_add(&m_cursor_shape_manager->events.request_set_shape, &m_cursor_shape_request_set_shape_listener);
@@ -1451,7 +1452,7 @@ void Server::sync_blur_config() {
     if (blur_on) {
         wlr_scene_set_blur_data(m_scene,
             Config::get().get_blur_passes(),
-            Config::get().get_blur_radius(),
+            Config::get().get_blur_spread(),
             Config::get().get_blur_noise(),
             Config::get().get_blur_brightness(),
             Config::get().get_blur_contrast(),

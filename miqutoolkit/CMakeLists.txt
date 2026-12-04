@@ -22,6 +22,8 @@ find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 set(XDG_SHELL_XML "${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml")
 set(POINTER_GESTURES_XML "${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml")
+set(FRACTIONAL_SCALE_XML "${WAYLAND_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml")
+set(VIEWPORTER_XML "${WAYLAND_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml")
 
 # Generate xdg-shell protocol
 add_custom_command(
@@ -125,6 +127,28 @@ add_custom_command(
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/protocols/cursor-shape-v1.xml
 )
 
+# Generate fractional-scale-v1 and viewporter protocols
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.h
+    COMMAND ${WAYLAND_SCANNER} client-header ${FRACTIONAL_SCALE_XML} ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.h
+    DEPENDS ${FRACTIONAL_SCALE_XML}
+)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.c
+    COMMAND ${WAYLAND_SCANNER} private-code ${FRACTIONAL_SCALE_XML} ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.c
+    DEPENDS ${FRACTIONAL_SCALE_XML}
+)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.h
+    COMMAND ${WAYLAND_SCANNER} client-header ${VIEWPORTER_XML} ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.h
+    DEPENDS ${VIEWPORTER_XML}
+)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.c
+    COMMAND ${WAYLAND_SCANNER} private-code ${VIEWPORTER_XML} ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.c
+    DEPENDS ${VIEWPORTER_XML}
+)
+
 # Shared Library
 add_library(miqutoolkit SHARED
     src/core/app_engine.cpp
@@ -186,6 +210,10 @@ add_library(miqutoolkit SHARED
     ${CMAKE_CURRENT_BINARY_DIR}/cursor-shape-v1-client-protocol.c
     ${CMAKE_CURRENT_BINARY_DIR}/pointer-gestures-unstable-v1-client-protocol.h
     ${CMAKE_CURRENT_BINARY_DIR}/pointer-gestures-unstable-v1-client-protocol.c
+    ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.h
+    ${CMAKE_CURRENT_BINARY_DIR}/fractional-scale-v1-client-protocol.c
+    ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.h
+    ${CMAKE_CURRENT_BINARY_DIR}/viewporter-client-protocol.c
 )
 
 set_target_properties(miqutoolkit PROPERTIES

@@ -8,4 +8,8 @@
         android:id="@+id/nav_notes"
         android:icon="@drawable/ic_notes"
         android:title="Clinical Notes" />
+    <item
+        android:id="@+id/nav_opd"
+        android:icon="@drawable/ic_opd"
+        android:title="OPD" />
 </menu>

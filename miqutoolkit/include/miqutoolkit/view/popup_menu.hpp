@@ -117,7 +117,7 @@ public:
     void add_item(std::string title, std::function<void()> on_click);
     void add_item(std::string title, std::string icon, std::function<void()> on_click);
     void add_item(std::string title, std::string icon, std::string shortcut, std::function<void()> on_click);
-    void add_checkable_item(std::string title, bool checked, std::function<void(bool)> on_toggled);
+    void add_checkable_item(std::string title, bool checked, std::function<void(bool)> on_toggled, int group_id = 0);
     void add_radio_item(std::string title, int group_id, bool checked, std::function<void(bool)> on_toggled);
     void add_destructive_item(std::string title, std::string icon, std::function<void()> on_click);
     void add_submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu);
@@ -211,7 +211,7 @@ public:
     std::shared_ptr<PopupMenuBuilder> item(std::string title, std::function<void()> on_click);
     std::shared_ptr<PopupMenuBuilder> item(std::string title, std::string icon, std::function<void()> on_click);
     std::shared_ptr<PopupMenuBuilder> item(std::string title, std::string icon, std::string shortcut, std::function<void()> on_click);
-    std::shared_ptr<PopupMenuBuilder> checkable(std::string title, bool checked, std::function<void(bool)> on_toggled);
+    std::shared_ptr<PopupMenuBuilder> checkable(std::string title, bool checked, std::function<void(bool)> on_toggled, int group_id = 0);
     std::shared_ptr<PopupMenuBuilder> radio(std::string title, int group_id, bool checked, std::function<void(bool)> on_toggled);
     std::shared_ptr<PopupMenuBuilder> destructive(std::string title, std::string icon, std::function<void()> on_click);
     std::shared_ptr<PopupMenuBuilder> submenu(std::string title, std::string icon, std::shared_ptr<PopupMenu> submenu);

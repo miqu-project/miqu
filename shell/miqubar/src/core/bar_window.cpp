@@ -11,12 +11,8 @@ namespace miqubar {
 
 BarRootView::BarRootView() {
     const auto& cfg = BarConfig::get();
-    auto config = miqu::Config::get();
 
-    set_style(cfg.miqubar_outline ? miqu::CardStyle::Outlined : miqu::CardStyle::Filled);
-    set_radius(cfg.bar_corner_radius);
-    set_elevation(0); // Surface elevation and shadows are handled natively by miquland compositor layer rules
-    set_padding(cfg.padding_left, cfg.padding_top, cfg.padding_right, cfg.padding_bottom);
+    apply_surface_style();
     set_focusable(false);
 
     // 1. Left container (pinned left)
@@ -148,12 +144,23 @@ BarRootView::~BarRootView() {
     if (m_popup) m_popup->dismiss();
 }
 
-void BarRootView::sync_theme() {
+void BarRootView::apply_surface_style() {
     const auto& cfg = BarConfig::get();
-    set_style(cfg.miqubar_outline ? miqu::CardStyle::Outlined : miqu::CardStyle::Filled);
-    set_radius(cfg.bar_corner_radius);
-    set_elevation(0);
+    auto config = miqu::Config::get();
+
+    set_background_color(config->colors.background);
+    set_corner_radii(cfg.bar_corner_tl, cfg.bar_corner_tr, cfg.bar_corner_br, cfg.bar_corner_bl);
+    if (cfg.miqubar_outline) {
+        int bw = config->metrics.border_width > 0 ? config->metrics.border_width : 1;
+        set_stroke(bw, config->colors.outline_variant);
+    } else {
+        set_stroke(0, miqu::Color::transparent());
+    }
     set_padding(cfg.padding_left, cfg.padding_top, cfg.padding_right, cfg.padding_bottom);
+}
+
+void BarRootView::sync_theme() {
+    apply_surface_style();
     if (m_start_btn) m_start_btn->sync_style();
     if (m_search_btn) m_search_btn->sync_style();
     if (m_taskbar) m_taskbar->sync_theme();
@@ -163,7 +170,7 @@ void BarRootView::sync_theme() {
 bool BarRootView::on_mouse_move(int lx, int ly, const miqu::Rect& bounds) {
     m_last_mouse_x = lx;
     m_last_mouse_y = ly;
-    return miqu::CardView::on_mouse_move(lx, ly, bounds);
+    return miqu::FrameLayout::on_mouse_move(lx, ly, bounds);
 }
 
 bool BarRootView::on_scroll(double, uint32_t) {

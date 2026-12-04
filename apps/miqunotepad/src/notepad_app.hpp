@@ -1,6 +1,7 @@
 #pragma once
 
 #include <miqutoolkit/miqutoolkit.hpp>
+#include "markdown_view.hpp"
 #include <string>
 #include <memory>
 #include <vector>
@@ -44,10 +45,13 @@ public:
     void hide_prompt();
     void toggle_word_wrap();
     void toggle_line_numbers();
+    void toggle_reading_mode();
+    void set_reading_mode(bool enabled);
 
 private:
     void setup_ui();
     void load_config_options(const std::string& conf_path);
+    bool is_markdown_file(const std::string& path) const;
     void update_title_and_stats();
     void update_toggle_buttons();
     void update_status(const std::string& msg);
@@ -59,6 +63,7 @@ private:
     std::string m_initial_file_path;
     std::string m_current_file_path;
     bool m_is_modified = false;
+    bool m_reading_mode = false;
     NotepadConfig m_app_config;
 
     PromptMode m_prompt_mode = PromptMode::None;
@@ -90,6 +95,7 @@ private:
     std::shared_ptr<DividerView> m_view_sep;
     std::shared_ptr<ImageButton> m_wrap_btn;
     std::shared_ptr<ImageButton> m_line_num_btn;
+    std::shared_ptr<ImageButton> m_read_mode_btn;
     std::shared_ptr<DividerView> m_action_divider;
     std::shared_ptr<PopupMenu> m_open_with_menu;
     std::shared_ptr<PopupMenu> m_context_menu;
@@ -104,6 +110,7 @@ private:
     // Editor & scroll view
     std::shared_ptr<ScrollView> m_scroll_view;
     std::shared_ptr<EditText> m_editor;
+    std::shared_ptr<MarkdownView> m_reader_view;
 
     // Status bar
     std::shared_ptr<DividerView> m_status_divider;

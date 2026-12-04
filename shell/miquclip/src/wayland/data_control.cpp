@@ -1,5 +1,5 @@
 #include "wayland/data_control.hpp"
-#include "wlr-data-control-unstable-v1-client-protocol.h"
+#include "ext-data-control-v1-client-protocol.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -21,27 +21,27 @@ namespace {
 constexpr size_t kMaxReadBytes = 32 * 1024 * 1024;
 
 struct OfferInfo {
-    zwlr_data_control_offer_v1* offer = nullptr;
+    ext_data_control_offer_v1* offer = nullptr;
     std::vector<std::string> mimes;
 };
 
 struct ServedSource {
-    zwlr_data_control_source_v1* source = nullptr;
+    ext_data_control_source_v1* source = nullptr;
     std::string mime;
     std::vector<uint8_t> data;
     bool is_primary = false;
     void* owner = nullptr;
 };
 
-void offer_handle_offer(void* data, zwlr_data_control_offer_v1* offer, const char* mime_type) {
-    auto* offers = static_cast<std::unordered_map<zwlr_data_control_offer_v1*, OfferInfo>*>(data);
+void offer_handle_offer(void* data, ext_data_control_offer_v1* offer, const char* mime_type) {
+    auto* offers = static_cast<std::unordered_map<ext_data_control_offer_v1*, OfferInfo>*>(data);
     auto it = offers->find(offer);
     if (it != offers->end() && mime_type) {
         it->second.mimes.emplace_back(mime_type);
     }
 }
 
-const zwlr_data_control_offer_v1_listener kOfferListener = {
+const ext_data_control_offer_v1_listener kOfferListener = {
     .offer = offer_handle_offer,
 };
 
@@ -101,12 +101,12 @@ std::string pick_best_mime(const std::vector<std::string>& mimes, const std::str
     return "";
 }
 
-bool read_offer_bytes(wl_display* display, zwlr_data_control_offer_v1* offer,
+bool read_offer_bytes(wl_display* display, ext_data_control_offer_v1* offer,
                       const std::string& mime, std::vector<uint8_t>& out_data, size_t max_bytes) {
     int fds[2];
     if (pipe2(fds, O_CLOEXEC) < 0) return false;
 
-    zwlr_data_control_offer_v1_receive(offer, mime.c_str(), fds[1]);
+    ext_data_control_offer_v1_receive(offer, mime.c_str(), fds[1]);
     close(fds[1]);
     wl_display_flush(display);
 
@@ -144,14 +144,14 @@ bool read_offer_bytes(wl_display* display, zwlr_data_control_offer_v1* offer,
     return ok;
 }
 
-void add_text_aliases_if_needed(zwlr_data_control_source_v1* source, const std::string& mime) {
-    zwlr_data_control_source_v1_offer(source, mime.c_str());
+void add_text_aliases_if_needed(ext_data_control_source_v1* source, const std::string& mime) {
+    ext_data_control_source_v1_offer(source, mime.c_str());
     if (mime == "text/plain;charset=utf-8" || mime == "text/plain") {
-        if (mime != "text/plain;charset=utf-8") zwlr_data_control_source_v1_offer(source, "text/plain;charset=utf-8");
-        if (mime != "text/plain") zwlr_data_control_source_v1_offer(source, "text/plain");
-        zwlr_data_control_source_v1_offer(source, "UTF8_STRING");
-        zwlr_data_control_source_v1_offer(source, "STRING");
-        zwlr_data_control_source_v1_offer(source, "TEXT");
+        if (mime != "text/plain;charset=utf-8") ext_data_control_source_v1_offer(source, "text/plain;charset=utf-8");
+        if (mime != "text/plain") ext_data_control_source_v1_offer(source, "text/plain");
+        ext_data_control_source_v1_offer(source, "UTF8_STRING");
+        ext_data_control_source_v1_offer(source, "STRING");
+        ext_data_control_source_v1_offer(source, "TEXT");
     }
 }
 
@@ -162,11 +162,11 @@ void add_text_aliases_if_needed(zwlr_data_control_source_v1* source, const std::
 struct OneShotReadState {
     wl_display* display = nullptr;
     wl_seat* seat = nullptr;
-    zwlr_data_control_manager_v1* manager = nullptr;
-    zwlr_data_control_device_v1* device = nullptr;
+    ext_data_control_manager_v1* manager = nullptr;
+    ext_data_control_device_v1* device = nullptr;
     uint32_t manager_version = 1;
-    std::unordered_map<zwlr_data_control_offer_v1*, OfferInfo> offers;
-    zwlr_data_control_offer_v1* target_offer = nullptr;
+    std::unordered_map<ext_data_control_offer_v1*, OfferInfo> offers;
+    ext_data_control_offer_v1* target_offer = nullptr;
     bool primary = false;
     bool got_selection = false;
 };
@@ -176,10 +176,10 @@ void oneshot_reg_global(void* data, wl_registry* reg, uint32_t name,
     auto* st = static_cast<OneShotReadState*>(data);
     if (std::strcmp(iface, wl_seat_interface.name) == 0 && !st->seat) {
         st->seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, 1));
-    } else if (std::strcmp(iface, zwlr_data_control_manager_v1_interface.name) == 0 && !st->manager) {
-        st->manager_version = std::min<uint32_t>(version, 2);
-        st->manager = static_cast<zwlr_data_control_manager_v1*>(
-            wl_registry_bind(reg, name, &zwlr_data_control_manager_v1_interface, st->manager_version));
+    } else if (std::strcmp(iface, ext_data_control_manager_v1_interface.name) == 0 && !st->manager) {
+        st->manager_version = std::min<uint32_t>(version, 1);
+        st->manager = static_cast<ext_data_control_manager_v1*>(
+            wl_registry_bind(reg, name, &ext_data_control_manager_v1_interface, st->manager_version));
     }
 }
 
@@ -190,37 +190,37 @@ const wl_registry_listener kOneShotRegListener = {
     .global_remove = oneshot_reg_remove,
 };
 
-void oneshot_data_offer(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void oneshot_data_offer(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<OneShotReadState*>(data);
     st->offers[id] = OfferInfo{id, {}};
-    zwlr_data_control_offer_v1_add_listener(id, &kOfferListener, &st->offers);
+    ext_data_control_offer_v1_add_listener(id, &kOfferListener, &st->offers);
 }
 
-void oneshot_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void oneshot_selection(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<OneShotReadState*>(data);
     if (!st->primary) {
         st->target_offer = id;
         st->got_selection = true;
     } else if (id) {
         st->offers.erase(id);
-        zwlr_data_control_offer_v1_destroy(id);
+        ext_data_control_offer_v1_destroy(id);
     }
 }
 
-void oneshot_finished(void*, zwlr_data_control_device_v1*) {}
+void oneshot_finished(void*, ext_data_control_device_v1*) {}
 
-void oneshot_primary_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void oneshot_primary_selection(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<OneShotReadState*>(data);
     if (st->primary) {
         st->target_offer = id;
         st->got_selection = true;
     } else if (id) {
         st->offers.erase(id);
-        zwlr_data_control_offer_v1_destroy(id);
+        ext_data_control_offer_v1_destroy(id);
     }
 }
 
-const zwlr_data_control_device_v1_listener kOneShotDeviceListener = {
+const ext_data_control_device_v1_listener kOneShotDeviceListener = {
     .data_offer = oneshot_data_offer,
     .selection = oneshot_selection,
     .finished = oneshot_finished,
@@ -233,8 +233,8 @@ const zwlr_data_control_device_v1_listener kOneShotDeviceListener = {
 
 struct ForkServeState {
     wl_seat* seat = nullptr;
-    zwlr_data_control_manager_v1* manager = nullptr;
-    zwlr_data_control_device_v1* device = nullptr;
+    ext_data_control_manager_v1* manager = nullptr;
+    ext_data_control_device_v1* device = nullptr;
     uint32_t manager_version = 1;
     bool running = true;
     ServedSource source;
@@ -245,10 +245,10 @@ void fork_reg_global(void* data, wl_registry* reg, uint32_t name,
     auto* st = static_cast<ForkServeState*>(data);
     if (std::strcmp(iface, wl_seat_interface.name) == 0 && !st->seat) {
         st->seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, 1));
-    } else if (std::strcmp(iface, zwlr_data_control_manager_v1_interface.name) == 0 && !st->manager) {
-        st->manager_version = std::min<uint32_t>(version, 2);
-        st->manager = static_cast<zwlr_data_control_manager_v1*>(
-            wl_registry_bind(reg, name, &zwlr_data_control_manager_v1_interface, st->manager_version));
+    } else if (std::strcmp(iface, ext_data_control_manager_v1_interface.name) == 0 && !st->manager) {
+        st->manager_version = std::min<uint32_t>(version, 1);
+        st->manager = static_cast<ext_data_control_manager_v1*>(
+            wl_registry_bind(reg, name, &ext_data_control_manager_v1_interface, st->manager_version));
     }
 }
 
@@ -257,23 +257,23 @@ const wl_registry_listener kForkRegListener = {
     .global_remove = oneshot_reg_remove,
 };
 
-void source_handle_send(void* data, zwlr_data_control_source_v1*, const char*, int32_t fd) {
+void source_handle_send(void* data, ext_data_control_source_v1*, const char*, int32_t fd) {
     auto* src = static_cast<ServedSource*>(data);
     write_all_fd(fd, src->data.data(), src->data.size());
     close(fd);
 }
 
-void fork_source_cancelled(void* data, zwlr_data_control_source_v1* s) {
+void fork_source_cancelled(void* data, ext_data_control_source_v1* s) {
     auto* src = static_cast<ServedSource*>(data);
     auto* st = static_cast<ForkServeState*>(src->owner);
     if (src->source == s) {
-        zwlr_data_control_source_v1_destroy(s);
+        ext_data_control_source_v1_destroy(s);
         src->source = nullptr;
     }
     if (st) st->running = false;
 }
 
-const zwlr_data_control_source_v1_listener kForkSourceListener = {
+const ext_data_control_source_v1_listener kForkSourceListener = {
     .send = source_handle_send,
     .cancelled = fork_source_cancelled,
 };
@@ -285,14 +285,14 @@ const zwlr_data_control_source_v1_listener kForkSourceListener = {
 struct DaemonState {
     wl_display* display = nullptr;
     wl_seat* seat = nullptr;
-    zwlr_data_control_manager_v1* manager = nullptr;
-    zwlr_data_control_device_v1* device = nullptr;
+    ext_data_control_manager_v1* manager = nullptr;
+    ext_data_control_device_v1* device = nullptr;
     uint32_t manager_version = 1;
 
     ClipConfig cfg;
     ClipStore* store = nullptr;
 
-    std::unordered_map<zwlr_data_control_offer_v1*, OfferInfo> offers;
+    std::unordered_map<ext_data_control_offer_v1*, OfferInfo> offers;
     ServedSource clip_source;
     bool suppress_next_clip_event = false;
     bool has_cached_clip = false;
@@ -302,15 +302,15 @@ struct DaemonState {
     bool running = true;
 };
 
-void daemon_source_cancelled(void* data, zwlr_data_control_source_v1* s) {
+void daemon_source_cancelled(void* data, ext_data_control_source_v1* s) {
     auto* src = static_cast<ServedSource*>(data);
     if (src->source == s) {
-        zwlr_data_control_source_v1_destroy(s);
+        ext_data_control_source_v1_destroy(s);
         src->source = nullptr;
     }
 }
 
-const zwlr_data_control_source_v1_listener kDaemonSourceListener = {
+const ext_data_control_source_v1_listener kDaemonSourceListener = {
     .send = source_handle_send,
     .cancelled = daemon_source_cancelled,
 };
@@ -319,7 +319,7 @@ void daemon_serve_clipboard(DaemonState* st, const std::string& mime, const std:
     if (!st->manager || !st->device || data.empty()) return;
 
     if (st->clip_source.source) {
-        zwlr_data_control_source_v1_destroy(st->clip_source.source);
+        ext_data_control_source_v1_destroy(st->clip_source.source);
         st->clip_source.source = nullptr;
     }
 
@@ -331,13 +331,13 @@ void daemon_serve_clipboard(DaemonState* st, const std::string& mime, const std:
     st->clip_source.data = data;
     st->clip_source.is_primary = false;
     st->clip_source.owner = st;
-    st->clip_source.source = zwlr_data_control_manager_v1_create_data_source(st->manager);
+    st->clip_source.source = ext_data_control_manager_v1_create_data_source(st->manager);
 
-    zwlr_data_control_source_v1_add_listener(st->clip_source.source, &kDaemonSourceListener, &st->clip_source);
+    ext_data_control_source_v1_add_listener(st->clip_source.source, &kDaemonSourceListener, &st->clip_source);
     add_text_aliases_if_needed(st->clip_source.source, mime);
 
     st->suppress_next_clip_event = true;
-    zwlr_data_control_device_v1_set_selection(st->device, st->clip_source.source);
+    ext_data_control_device_v1_set_selection(st->device, st->clip_source.source);
     wl_display_flush(st->display);
 }
 
@@ -346,10 +346,10 @@ void daemon_reg_global(void* data, wl_registry* reg, uint32_t name,
     auto* st = static_cast<DaemonState*>(data);
     if (std::strcmp(iface, wl_seat_interface.name) == 0 && !st->seat) {
         st->seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, 1));
-    } else if (std::strcmp(iface, zwlr_data_control_manager_v1_interface.name) == 0 && !st->manager) {
-        st->manager_version = std::min<uint32_t>(version, 2);
-        st->manager = static_cast<zwlr_data_control_manager_v1*>(
-            wl_registry_bind(reg, name, &zwlr_data_control_manager_v1_interface, st->manager_version));
+    } else if (std::strcmp(iface, ext_data_control_manager_v1_interface.name) == 0 && !st->manager) {
+        st->manager_version = std::min<uint32_t>(version, 1);
+        st->manager = static_cast<ext_data_control_manager_v1*>(
+            wl_registry_bind(reg, name, &ext_data_control_manager_v1_interface, st->manager_version));
     }
 }
 
@@ -358,13 +358,13 @@ const wl_registry_listener kDaemonRegListener = {
     .global_remove = oneshot_reg_remove,
 };
 
-void daemon_data_offer(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void daemon_data_offer(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<DaemonState*>(data);
     st->offers[id] = OfferInfo{id, {}};
-    zwlr_data_control_offer_v1_add_listener(id, &kOfferListener, &st->offers);
+    ext_data_control_offer_v1_add_listener(id, &kOfferListener, &st->offers);
 }
 
-void daemon_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void daemon_selection(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<DaemonState*>(data);
 
     if (!id) {
@@ -384,7 +384,7 @@ void daemon_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_contro
 
     if (st->suppress_next_clip_event) {
         st->suppress_next_clip_event = false;
-        zwlr_data_control_offer_v1_destroy(id);
+        ext_data_control_offer_v1_destroy(id);
         return;
     }
 
@@ -401,15 +401,15 @@ void daemon_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_contro
             }
         }
     }
-    zwlr_data_control_offer_v1_destroy(id);
+    ext_data_control_offer_v1_destroy(id);
 }
 
-void daemon_finished(void* data, zwlr_data_control_device_v1*) {
+void daemon_finished(void* data, ext_data_control_device_v1*) {
     auto* st = static_cast<DaemonState*>(data);
     st->running = false;
 }
 
-void daemon_primary_selection(void* data, zwlr_data_control_device_v1*, zwlr_data_control_offer_v1* id) {
+void daemon_primary_selection(void* data, ext_data_control_device_v1*, ext_data_control_offer_v1* id) {
     auto* st = static_cast<DaemonState*>(data);
     if (!id) return;
 
@@ -431,10 +431,10 @@ void daemon_primary_selection(void* data, zwlr_data_control_device_v1*, zwlr_dat
         }
     }
 
-    zwlr_data_control_offer_v1_destroy(id);
+    ext_data_control_offer_v1_destroy(id);
 }
 
-const zwlr_data_control_device_v1_listener kDaemonDeviceListener = {
+const ext_data_control_device_v1_listener kDaemonDeviceListener = {
     .data_offer = daemon_data_offer,
     .selection = daemon_selection,
     .finished = daemon_finished,
@@ -557,14 +557,14 @@ bool read_wayland_selection(bool primary, const std::string& preferred_mime,
     wl_registry_add_listener(reg, &kOneShotRegListener, &st);
     wl_display_roundtrip(display);
 
-    if (!st.seat || !st.manager || (primary && st.manager_version < 2)) {
+    if (!st.seat || !st.manager) {
         wl_registry_destroy(reg);
         wl_display_disconnect(display);
         return false;
     }
 
-    st.device = zwlr_data_control_manager_v1_get_data_device(st.manager, st.seat);
-    zwlr_data_control_device_v1_add_listener(st.device, &kOneShotDeviceListener, &st);
+    st.device = ext_data_control_manager_v1_get_data_device(st.manager, st.seat);
+    ext_data_control_device_v1_add_listener(st.device, &kOneShotDeviceListener, &st);
     wl_display_roundtrip(display);
 
     bool ok = false;
@@ -580,10 +580,10 @@ bool read_wayland_selection(bool primary, const std::string& preferred_mime,
     }
 
     for (auto& kv : st.offers) {
-        zwlr_data_control_offer_v1_destroy(kv.first);
+        ext_data_control_offer_v1_destroy(kv.first);
     }
-    zwlr_data_control_device_v1_destroy(st.device);
-    zwlr_data_control_manager_v1_destroy(st.manager);
+    ext_data_control_device_v1_destroy(st.device);
+    ext_data_control_manager_v1_destroy(st.manager);
     wl_seat_destroy(st.seat);
     wl_registry_destroy(reg);
     wl_display_disconnect(display);
@@ -620,29 +620,29 @@ bool serve_wayland_selection_forked(bool primary, const std::string& mime,
     wl_registry_add_listener(reg, &kForkRegListener, &st);
     wl_display_roundtrip(display);
 
-    if (!st.seat || !st.manager || (primary && st.manager_version < 2)) {
+    if (!st.seat || !st.manager) {
         wl_registry_destroy(reg);
         wl_display_disconnect(display);
         _exit(1);
     }
 
-    st.device = zwlr_data_control_manager_v1_get_data_device(st.manager, st.seat);
-    st.source.source = zwlr_data_control_manager_v1_create_data_source(st.manager);
-    zwlr_data_control_source_v1_add_listener(st.source.source, &kForkSourceListener, &st.source);
+    st.device = ext_data_control_manager_v1_get_data_device(st.manager, st.seat);
+    st.source.source = ext_data_control_manager_v1_create_data_source(st.manager);
+    ext_data_control_source_v1_add_listener(st.source.source, &kForkSourceListener, &st.source);
     add_text_aliases_if_needed(st.source.source, mime);
 
     if (primary) {
-        zwlr_data_control_device_v1_set_primary_selection(st.device, st.source.source);
+        ext_data_control_device_v1_set_primary_selection(st.device, st.source.source);
     } else {
-        zwlr_data_control_device_v1_set_selection(st.device, st.source.source);
+        ext_data_control_device_v1_set_selection(st.device, st.source.source);
     }
     wl_display_flush(display);
 
     while (st.running && wl_display_dispatch(display) >= 0) {}
 
-    if (st.source.source) zwlr_data_control_source_v1_destroy(st.source.source);
-    zwlr_data_control_device_v1_destroy(st.device);
-    zwlr_data_control_manager_v1_destroy(st.manager);
+    if (st.source.source) ext_data_control_source_v1_destroy(st.source.source);
+    ext_data_control_device_v1_destroy(st.device);
+    ext_data_control_manager_v1_destroy(st.manager);
     wl_seat_destroy(st.seat);
     wl_registry_destroy(reg);
     wl_display_disconnect(display);
@@ -676,14 +676,14 @@ int run_daemon(const ClipConfig& cfg) {
     wl_display_roundtrip(display);
 
     if (!st.seat || !st.manager) {
-        std::fprintf(stderr, "[miquclip] Compositor missing zwlr_data_control_manager_v1.\n");
+        std::fprintf(stderr, "[miquclip] Compositor missing ext_data_control_manager_v1.\n");
         wl_registry_destroy(reg);
         wl_display_disconnect(display);
         return 1;
     }
 
-    st.device = zwlr_data_control_manager_v1_get_data_device(st.manager, st.seat);
-    zwlr_data_control_device_v1_add_listener(st.device, &kDaemonDeviceListener, &st);
+    st.device = ext_data_control_manager_v1_get_data_device(st.manager, st.seat);
+    ext_data_control_device_v1_add_listener(st.device, &kDaemonDeviceListener, &st);
     wl_display_roundtrip(display);
 
     // Setup Unix socket
@@ -746,12 +746,12 @@ int run_daemon(const ClipConfig& cfg) {
         close(srv_fd);
         unlink(sock_path.c_str());
     }
-    if (st.clip_source.source) zwlr_data_control_source_v1_destroy(st.clip_source.source);
+    if (st.clip_source.source) ext_data_control_source_v1_destroy(st.clip_source.source);
     for (auto& kv : st.offers) {
-        zwlr_data_control_offer_v1_destroy(kv.first);
+        ext_data_control_offer_v1_destroy(kv.first);
     }
-    zwlr_data_control_device_v1_destroy(st.device);
-    zwlr_data_control_manager_v1_destroy(st.manager);
+    ext_data_control_device_v1_destroy(st.device);
+    ext_data_control_manager_v1_destroy(st.manager);
     wl_seat_destroy(st.seat);
     wl_registry_destroy(reg);
     wl_display_disconnect(display);

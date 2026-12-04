@@ -112,7 +112,9 @@ struct ClosingLayerAnimation {
     double shadow_ox = 0.0;
     double shadow_oy = 0.0;
     float shadow_color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    int blur_radius = 0;
+    struct fx_corner_radii corner_radii = corner_radii_none();
+    struct fx_corner_radii blur_corner_radii = corner_radii_none();
+    struct fx_corner_radii shadow_corner_radii = corner_radii_none();
     float blur_alpha = 1.0f;
     int base_geo_x = 0;
     int base_geo_y = 0;

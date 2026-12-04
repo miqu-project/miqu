@@ -132,19 +132,60 @@ bool View::handle_context_click(int lx, int ly, const Rect& bounds) {
     return false;
 }
 
+void ViewGroup::set_corner_radii(int top_left, int top_right, int bottom_right, int bottom_left) {
+    m_corner_radii = {
+        std::max(0, top_left),
+        std::max(0, top_right),
+        std::max(0, bottom_right),
+        std::max(0, bottom_left)
+    };
+    m_has_per_corner_radii = true;
+    m_corner_radius = std::max({m_corner_radii.top_left, m_corner_radii.top_right,
+                                m_corner_radii.bottom_right, m_corner_radii.bottom_left});
+}
+
 void ViewGroup::draw_rounded_rect(cairo_t* cr, double x, double y, double w, double h, double r) {
-    if (r <= 0.0) {
+    draw_rounded_rect(cr, x, y, w, h, r, r, r, r);
+}
+
+void ViewGroup::draw_rounded_rect(cairo_t* cr, double x, double y, double w, double h,
+                                  double tl, double tr, double br, double bl) {
+    tl = std::max(0.0, tl);
+    tr = std::max(0.0, tr);
+    br = std::max(0.0, br);
+    bl = std::max(0.0, bl);
+    if (tl <= 0.0 && tr <= 0.0 && br <= 0.0 && bl <= 0.0) {
         cairo_rectangle(cr, x, y, w, h);
         return;
     }
     double max_r = std::min(w, h) / 2.0;
-    if (r > max_r) r = max_r;
+    tl = std::min(tl, max_r);
+    tr = std::min(tr, max_r);
+    br = std::min(br, max_r);
+    bl = std::min(bl, max_r);
+
     double deg = M_PI / 180.0;
     cairo_new_sub_path(cr);
-    cairo_arc(cr, x + w - r, y + r, r, -90 * deg, 0 * deg);
-    cairo_arc(cr, x + w - r, y + h - r, r, 0 * deg, 90 * deg);
-    cairo_arc(cr, x + r, y + h - r, r, 90 * deg, 180 * deg);
-    cairo_arc(cr, x + r, y + r, r, 180 * deg, 270 * deg);
+    if (tr > 0.0) {
+        cairo_arc(cr, x + w - tr, y + tr, tr, -90 * deg, 0 * deg);
+    } else {
+        cairo_move_to(cr, x + w, y);
+    }
+    if (br > 0.0) {
+        cairo_arc(cr, x + w - br, y + h - br, br, 0 * deg, 90 * deg);
+    } else {
+        cairo_line_to(cr, x + w, y + h);
+    }
+    if (bl > 0.0) {
+        cairo_arc(cr, x + bl, y + h - bl, bl, 90 * deg, 180 * deg);
+    } else {
+        cairo_line_to(cr, x, y + h);
+    }
+    if (tl > 0.0) {
+        cairo_arc(cr, x + tl, y + tl, tl, 180 * deg, 270 * deg);
+    } else {
+        cairo_line_to(cr, x, y);
+    }
     cairo_close_path(cr);
 }
 
@@ -152,7 +193,13 @@ void ViewGroup::draw_background(cairo_t* cr, const Rect& bounds) const {
     if (!m_has_custom_bg || m_background_color.a <= 0.0f) return;
 
     cairo_save(cr);
-    draw_rounded_rect(cr, bounds.x, bounds.y, bounds.width, bounds.height, m_corner_radius);
+    if (m_has_per_corner_radii) {
+        draw_rounded_rect(cr, bounds.x, bounds.y, bounds.width, bounds.height,
+                          m_corner_radii.top_left, m_corner_radii.top_right,
+                          m_corner_radii.bottom_right, m_corner_radii.bottom_left);
+    } else {
+        draw_rounded_rect(cr, bounds.x, bounds.y, bounds.width, bounds.height, m_corner_radius);
+    }
     cairo_set_source_rgba(cr, m_background_color.r, m_background_color.g, m_background_color.b, m_background_color.a);
     cairo_fill(cr);
     cairo_restore(cr);
@@ -162,9 +209,18 @@ void ViewGroup::draw_stroke(cairo_t* cr, const Rect& bounds) const {
     if (m_stroke_width > 0 && m_stroke_color.a > 0.0f) {
         cairo_save(cr);
         double offset = m_stroke_width / 2.0;
-        double r = std::max(0.0, static_cast<double>(m_corner_radius) - offset);
-        draw_rounded_rect(cr, bounds.x + offset, bounds.y + offset,
-                          bounds.width - m_stroke_width, bounds.height - m_stroke_width, r);
+        if (m_has_per_corner_radii) {
+            draw_rounded_rect(cr, bounds.x + offset, bounds.y + offset,
+                              bounds.width - m_stroke_width, bounds.height - m_stroke_width,
+                              std::max(0.0, static_cast<double>(m_corner_radii.top_left) - offset),
+                              std::max(0.0, static_cast<double>(m_corner_radii.top_right) - offset),
+                              std::max(0.0, static_cast<double>(m_corner_radii.bottom_right) - offset),
+                              std::max(0.0, static_cast<double>(m_corner_radii.bottom_left) - offset));
+        } else {
+            double r = std::max(0.0, static_cast<double>(m_corner_radius) - offset);
+            draw_rounded_rect(cr, bounds.x + offset, bounds.y + offset,
+                              bounds.width - m_stroke_width, bounds.height - m_stroke_width, r);
+        }
         cairo_set_source_rgba(cr, m_stroke_color.r, m_stroke_color.g, m_stroke_color.b, m_stroke_color.a);
         cairo_set_line_width(cr, m_stroke_width);
         cairo_stroke(cr);

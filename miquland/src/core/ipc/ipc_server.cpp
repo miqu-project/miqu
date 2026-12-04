@@ -540,6 +540,9 @@ std::string IpcServer::handle_getoption_query(const std::string& key) {
            << "\"gaps_out\":" << cfg.get_screen_edge_padding() << ","
            << "\"border_width\":" << cfg.get_window_border_width() << ","
            << "\"border_radius\":" << cfg.get_window_border_radius() << ","
+           << "\"corner_radius\":" << cfg.get_window_corner_radii().max_radius() << ","
+           << "\"blur_corner_radius\":" << cfg.get_window_blur_corner_radii().max_radius() << ","
+           << "\"shadow_corner_radius\":" << cfg.get_window_shadow_corner_radii().max_radius() << ","
            << "\"border_active\":\"" << ipc::escape_json(cfg.get_window_border_color_active()) << "\","
            << "\"border_inactive\":\"" << ipc::escape_json(cfg.get_window_border_color_inactive()) << "\","
            << "\"border_shading\":" << (cfg.is_window_border_shading_enabled() ? "true" : "false") << ","
@@ -563,7 +566,9 @@ std::string IpcServer::handle_getoption_query(const std::string& key) {
     if (k == "gaps_in" || k == "inner_gap") return "{\"option\":\"gaps_in\",\"value\":" + std::to_string(cfg.get_space_between_windows()) + "}";
     if (k == "gaps_out" || k == "outer_gap") return "{\"option\":\"gaps_out\",\"value\":" + std::to_string(cfg.get_screen_edge_padding()) + "}";
     if (k == "border_width") return "{\"option\":\"border_width\",\"value\":" + std::to_string(cfg.get_window_border_width()) + "}";
-    if (k == "border_radius") return "{\"option\":\"border_radius\",\"value\":" + std::to_string(cfg.get_window_border_radius()) + "}";
+    if (k == "border_radius" || k == "corner_radius") return "{\"option\":\"corner_radius\",\"value\":" + std::to_string(cfg.get_window_border_radius()) + "}";
+    if (k == "blur_corner_radius") return "{\"option\":\"blur_corner_radius\",\"value\":" + std::to_string(cfg.get_window_blur_corner_radii().max_radius()) + "}";
+    if (k == "shadow_corner_radius") return "{\"option\":\"shadow_corner_radius\",\"value\":" + std::to_string(cfg.get_window_shadow_corner_radii().max_radius()) + "}";
     if (k == "border_active" || k == "active_border") return "{\"option\":\"border_active\",\"value\":\"" + ipc::escape_json(cfg.get_window_border_color_active()) + "\"}";
     if (k == "border_inactive" || k == "inactive_border") return "{\"option\":\"border_inactive\",\"value\":\"" + ipc::escape_json(cfg.get_window_border_color_inactive()) + "\"}";
     if (k == "border_shading") return "{\"option\":\"border_shading\",\"value\":" + std::string(cfg.is_window_border_shading_enabled() ? "true" : "false") + "}";
@@ -623,12 +628,29 @@ std::string IpcServer::handle_setoption_command(const std::string& args) {
         } catch (...) {
             return R"({"status":"error","message":"Invalid integer value for border_width"})";
         }
-    } else if (key == "border_radius") {
+    } else if (key == "border_radius" || key == "corner_radius") {
         try {
-            cfg.set_window_border_radius(std::max(0, std::stoi(val)));
+            int r = std::max(0, std::stoi(val));
+            cfg.set_window_corner_radii({r, r, r, r});
             needs_view_frame_update = true;
         } catch (...) {
-            return R"({"status":"error","message":"Invalid integer value for border_radius"})";
+            return R"({"status":"error","message":"Invalid integer value for corner_radius"})";
+        }
+    } else if (key == "blur_corner_radius") {
+        try {
+            int r = std::max(0, std::stoi(val));
+            cfg.set_window_blur_corner_radii({r, r, r, r});
+            needs_view_frame_update = true;
+        } catch (...) {
+            return R"({"status":"error","message":"Invalid integer value for blur_corner_radius"})";
+        }
+    } else if (key == "shadow_corner_radius") {
+        try {
+            int r = std::max(0, std::stoi(val));
+            cfg.set_window_shadow_corner_radii({r, r, r, r});
+            needs_view_frame_update = true;
+        } catch (...) {
+            return R"({"status":"error","message":"Invalid integer value for shadow_corner_radius"})";
         }
     } else if (key == "border_active" || key == "active_border") {
         cfg.set_window_border_color_active(val);

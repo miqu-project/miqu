@@ -16,8 +16,15 @@ struct NotifyConfig {
     bool dnd_enabled = false;
     int history_limit = 100;
     int center_width = 400;
-    int center_margin_x = 10;
-    int center_margin_y = 10;
+    int center_gap_top = 0;
+    int center_gap_right = 0;
+    int center_gap_bottom = 0;
+    int center_gap_left = 0;
+    int center_corner_tl = 18;
+    int center_corner_tr = 0;
+    int center_corner_br = 0;
+    int center_corner_bl = 18;
+    bool center_outline = false;
     bool debug = false;
     bool group_by_app = true;
 

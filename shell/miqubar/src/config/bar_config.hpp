@@ -16,7 +16,10 @@ public:
     std::string position = "bottom";
     int height = 48;
     bool reserve_space = true;
-    int bar_corner_radius = 8;
+    int bar_corner_tl = 8;
+    int bar_corner_tr = 8;
+    int bar_corner_br = 8;
+    int bar_corner_bl = 8;
     bool custom_bar_corner_radius = false;
     bool miqubar_outline = false;
     int margin_top = 0;

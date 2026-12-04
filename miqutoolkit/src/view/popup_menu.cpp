@@ -736,7 +736,7 @@ void MenuItem::trigger() {
     if (!m_enabled) return;
 
     if (m_type == MenuItemType::Checkable) {
-        m_checked = !m_checked;
+        m_checked = (m_group_id > 0) ? true : !m_checked;
         if (m_on_toggled) m_on_toggled(m_checked);
     } else if (m_type == MenuItemType::Radio) {
         m_checked = true;
@@ -774,9 +774,10 @@ void PopupMenu::add_item(std::string title, std::string icon, std::string shortc
     m_items.emplace_back(std::move(title), std::move(icon), std::move(shortcut), std::move(on_click));
 }
 
-void PopupMenu::add_checkable_item(std::string title, bool checked, std::function<void(bool)> on_toggled) {
+void PopupMenu::add_checkable_item(std::string title, bool checked, std::function<void(bool)> on_toggled, int group_id) {
     MenuItem item(std::move(title), nullptr);
     item.set_type(MenuItemType::Checkable);
+    item.set_group_id(group_id);
     item.set_checked(checked);
     item.set_on_toggled(std::move(on_toggled));
     m_items.push_back(std::move(item));
@@ -849,11 +850,13 @@ void PopupMenu::handle_item_triggered(int index) {
     auto& item = m_items[index];
     if (!item.is_actionable()) return;
 
-    // Radio button uncheck others in group
-    if (item.get_type() == MenuItemType::Radio) {
+    // Radio button or grouped checkable unchecks others in the same group
+    if (item.get_type() == MenuItemType::Radio ||
+        (item.get_type() == MenuItemType::Checkable && item.get_group_id() > 0)) {
+        MenuItemType match_type = item.get_type();
         int gid = item.get_group_id();
         for (size_t i = 0; i < m_items.size(); ++i) {
-            if (static_cast<int>(i) != index && m_items[i].get_type() == MenuItemType::Radio &&
+            if (static_cast<int>(i) != index && m_items[i].get_type() == match_type &&
                 m_items[i].get_group_id() == gid) {
                 m_items[i].set_checked(false);
             }
@@ -1143,8 +1146,8 @@ std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::item(std::string title, std:
     return shared_from_this();
 }
 
-std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::checkable(std::string title, bool checked, std::function<void(bool)> on_toggled) {
-    m_menu->add_checkable_item(std::move(title), checked, std::move(on_toggled));
+std::shared_ptr<PopupMenuBuilder> PopupMenuBuilder::checkable(std::string title, bool checked, std::function<void(bool)> on_toggled, int group_id) {
+    m_menu->add_checkable_item(std::move(title), checked, std::move(on_toggled), group_id);
     return shared_from_this();
 }
 

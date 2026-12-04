@@ -5,6 +5,7 @@
 #include <sstream>
 #include <algorithm>
 #include <filesystem>
+#include <vector>
 
 namespace miqunotify {
 
@@ -97,10 +98,35 @@ void NotifyConfig::load(const std::string& custom_path) {
             try { history_limit = std::clamp(std::stoi(val), 10, 500); } catch (...) {}
         } else if (key == "center_width") {
             try { center_width = std::clamp(std::stoi(val), 250, 800); } catch (...) {}
-        } else if (key == "center_margin_x") {
-            try { center_margin_x = std::clamp(std::stoi(val), 0, 100); } catch (...) {}
-        } else if (key == "center_margin_y") {
-            try { center_margin_y = std::clamp(std::stoi(val), 0, 100); } catch (...) {}
+        } else if (key == "center_gap_top") {
+            try { center_gap_top = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+        } else if (key == "center_gap_right") {
+            try { center_gap_right = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+        } else if (key == "center_gap_bottom") {
+            try { center_gap_bottom = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+        } else if (key == "center_gap_left") {
+            try { center_gap_left = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+        } else if (key == "center_corner_radius") {
+            if (!val.empty()) {
+                std::string norm = val;
+                std::replace(norm.begin(), norm.end(), ',', ' ');
+                std::istringstream iss(norm);
+                std::vector<int> vals;
+                int v = 0;
+                while (iss >> v) {
+                    vals.push_back(std::max(0, v));
+                }
+                if (vals.size() == 1) {
+                    center_corner_tl = center_corner_tr = center_corner_br = center_corner_bl = vals[0];
+                } else if (vals.size() == 4) {
+                    center_corner_tl = vals[0];
+                    center_corner_tr = vals[1];
+                    center_corner_br = vals[2];
+                    center_corner_bl = vals[3];
+                }
+            }
+        } else if (key == "center_outline") {
+            center_outline = parse_bool(val);
         } else if (key == "debug") {
             debug = parse_bool(val);
         } else if (key == "group_by_app") {

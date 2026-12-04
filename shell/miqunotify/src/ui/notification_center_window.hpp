@@ -48,7 +48,6 @@ private:
     OnOpenCb m_on_open;
 
     std::shared_ptr<miqu::Window> m_window;
-    std::shared_ptr<miqu::CardView> m_root_card;
     std::shared_ptr<miqu::TextView> m_badge_text;
     std::shared_ptr<miqu::Button> m_dnd_btn;
     std::shared_ptr<miqu::TextView> m_dnd_label;

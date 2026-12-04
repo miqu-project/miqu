@@ -16,17 +16,35 @@
 
 namespace miquland {
 
-static void draw_rounded_rectangle(cairo_t* cr, double x, double y, double w, double h, double r) {
-    if (r <= 0.0) {
+static struct fx_corner_radii to_fx_corner_radii(const CornerRadii& r) {
+    return corner_radii_new(r.top_left, r.top_right, r.bottom_right, r.bottom_left);
+}
+
+static void draw_rounded_rectangle(cairo_t* cr, double x, double y, double w, double h,
+                                   double tl, double tr, double br, double bl) {
+    tl = std::max(0.0, tl);
+    tr = std::max(0.0, tr);
+    br = std::max(0.0, br);
+    bl = std::max(0.0, bl);
+    if (tl <= 0.0 && tr <= 0.0 && br <= 0.0 && bl <= 0.0) {
         cairo_rectangle(cr, x, y, w, h);
         return;
     }
-    r = std::min(r, std::min(w / 2.0, h / 2.0));
+    double scale = 1.0;
+    if (tl + tr > w && tl + tr > 0.0) scale = std::min(scale, w / (tl + tr));
+    if (bl + br > w && bl + br > 0.0) scale = std::min(scale, w / (bl + br));
+    if (tl + bl > h && tl + bl > 0.0) scale = std::min(scale, h / (tl + bl));
+    if (tr + br > h && tr + br > 0.0) scale = std::min(scale, h / (tr + br));
+    tl *= scale;
+    tr *= scale;
+    br *= scale;
+    bl *= scale;
+
     cairo_new_sub_path(cr);
-    cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2.0, 0.0);
-    cairo_arc(cr, x + w - r, y + h - r, r, 0.0, M_PI / 2.0);
-    cairo_arc(cr, x + r, y + h - r, r, M_PI / 2.0, M_PI);
-    cairo_arc(cr, x + r, y + r, r, M_PI, 3.0 * M_PI / 2.0);
+    cairo_arc(cr, x + w - tr, y + tr, tr, -M_PI / 2.0, 0.0);
+    cairo_arc(cr, x + w - br, y + h - br, br, 0.0, M_PI / 2.0);
+    cairo_arc(cr, x + bl, y + h - bl, bl, M_PI / 2.0, M_PI);
+    cairo_arc(cr, x + tl, y + tl, tl, M_PI, 3.0 * M_PI / 2.0);
     cairo_close_path(cr);
 }
 
@@ -804,8 +822,8 @@ void View::update_blur() {
 
     if (m_blur_node) {
         wlr_scene_blur_set_size(m_blur_node, m_width, m_height);
-        int r = Config::get().get_window_border_radius();
-        wlr_scene_blur_set_corner_radius(m_blur_node, r);
+        CornerRadii radii = Config::get().get_window_blur_corner_radii(app_id, title);
+        wlr_scene_blur_set_corner_radii(m_blur_node, to_fx_corner_radii(radii));
 
         bool default_bottom_only = (!is_floating() && !is_dialog());
         bool bottom_only = Config::get().is_window_blur_bottom_only(app_id, title, default_bottom_only);
@@ -847,7 +865,7 @@ static void render_border_shading(cairo_t* cr, int height, float strength) {
     }
 }
 
-void View::sync_shadow_geometry(int w, int h, int r, float sigma, double ox, double oy) {
+void View::sync_shadow_geometry(int w, int h, int r, struct fx_corner_radii clip_corners, float sigma, double ox, double oy) {
     if (!m_shadow_node) return;
     int pad = static_cast<int>(std::ceil(std::max(4.0f, sigma * 2.5f)));
     int int_ox = static_cast<int>(std::round(ox));
@@ -863,7 +881,7 @@ void View::sync_shadow_geometry(int w, int h, int r, float sigma, double ox, dou
     cr.area.y = pad - int_oy;
     cr.area.width = w;
     cr.area.height = h;
-    cr.corners = corner_radii_all(r);
+    cr.corners = clip_corners;
     wlr_scene_shadow_set_clipped_region(m_shadow_node, cr);
 }
 
@@ -901,9 +919,10 @@ void View::update_shadow() {
     double oy = Config::get().get_shadow_offset_y();
     Config::get().get_window_shadow_offset(app_id, title, ox, oy);
 
-    int radius = Config::get().get_window_shadow_corner_radius(app_id, title, Config::get().get_window_border_radius());
+    CornerRadii shadow_radii = Config::get().get_window_shadow_corner_radii(app_id, title);
+    int radius = shadow_radii.max_radius();
 
-    sync_shadow_geometry(m_width, m_height, radius, sigma, ox, oy);
+    sync_shadow_geometry(m_width, m_height, radius, to_fx_corner_radii(shadow_radii), sigma, ox, oy);
 
     const std::string& default_col = is_focused()
         ? Config::get().get_shadow_color_active()
@@ -931,9 +950,9 @@ void View::update_border() {
     }
 
     int bw = Config::get().get_window_border_width();
-    int radius = Config::get().get_window_border_radius();
+    CornerRadii radii = Config::get().get_window_corner_radii(get_app_id(), get_title());
 
-    if (bw <= 0 && radius <= 0) {
+    if (bw <= 0 && radii.is_zero()) {
         if (m_border_scene_buffer) {
             wlr_scene_node_set_enabled(&m_border_scene_buffer->node, false);
         }
@@ -959,9 +978,17 @@ void View::update_border() {
         double draw_y = half_bw;
         double draw_w = std::max(1.0, (double)m_width - bw);
         double draw_h = std::max(1.0, (double)m_height - bw);
-        double draw_r = std::max(0.0, (double)radius - half_bw);
+        auto inset_corner = [half_bw](int c) {
+            return (c > 0) ? std::max(0.0, static_cast<double>(c) - half_bw) : 0.0;
+        };
 
-        draw_rounded_rectangle(cr, draw_x, draw_y, draw_w, draw_h, draw_r);
+        draw_rounded_rectangle(
+            cr, draw_x, draw_y, draw_w, draw_h,
+            inset_corner(radii.top_left),
+            inset_corner(radii.top_right),
+            inset_corner(radii.bottom_right),
+            inset_corner(radii.bottom_left)
+        );
 
         const BorderPaint& paint = is_focused()
             ? Config::get().get_window_border_paint_active()
@@ -1029,19 +1056,22 @@ void View::update_corner_radius() {
         wlr_scene_node_set_position(&m_surface_scene_tree->node, ox, oy);
     }
 
-    int radius = 0;
+    struct fx_corner_radii radii = corner_radii_none();
     if (!m_is_fullscreen && !m_is_override_redirect && !m_using_csd) {
-        int r = Config::get().get_window_border_radius();
-        radius = (bw > 0) ? std::max(0, r - bw) : std::max(0, r);
+        CornerRadii cfg_radii = Config::get().get_window_corner_radii(get_app_id(), get_title());
+        radii = to_fx_corner_radii(cfg_radii.inset(bw));
     }
 
     wlr_scene_node_for_each_buffer(&m_surface_scene_tree->node, [](struct wlr_scene_buffer* buffer, int sx, int sy, void* user_data) {
-        int r = *static_cast<int*>(user_data);
-        wlr_scene_buffer_set_corner_radius(buffer, r);
-    }, &radius);
+        auto* r = static_cast<struct fx_corner_radii*>(user_data);
+        wlr_scene_buffer_set_corner_radii(buffer, *r);
+    }, &radii);
 
     if (m_blur_node) {
-        wlr_scene_blur_set_corner_radius(m_blur_node, radius);
+        struct fx_corner_radii blur_radii = (!m_is_fullscreen && !m_is_override_redirect)
+            ? to_fx_corner_radii(Config::get().get_window_blur_corner_radii(get_app_id(), get_title()))
+            : corner_radii_none();
+        wlr_scene_blur_set_corner_radii(m_blur_node, blur_radii);
     }
 }
 
@@ -1078,20 +1108,22 @@ void View::apply_animation_transform(double scale, float opacity) {
             get_surface_offset(ox, oy);
             wlr_scene_node_set_position(&m_surface_scene_tree->node, ox, oy);
 
-            int r = (!m_is_fullscreen && !m_is_override_redirect && !m_using_csd) ? Config::get().get_window_border_radius() : 0;
-            int base_r = (bw > 0) ? std::max(0, r - bw) : std::max(0, r);
+            struct fx_corner_radii base_radii = corner_radii_none();
+            if (!m_is_fullscreen && !m_is_override_redirect && !m_using_csd) {
+                base_radii = to_fx_corner_radii(Config::get().get_window_corner_radii(get_app_id(), get_title()).inset(bw));
+            }
 
             struct SteadyBufferData {
                 float opacity;
                 int target_w;
                 int target_h;
-                int corner_radius;
+                struct fx_corner_radii corner_radii;
                 bool force_target_size;
             } sbd = {
                 safe_opacity,
                 geom_w,
                 geom_h,
-                base_r,
+                base_radii,
                 !is_floating() && !is_dialog() && !m_is_fullscreen
             };
 
@@ -1105,7 +1137,7 @@ void View::apply_animation_transform(double scale, float opacity) {
                     }
                 }
                 wlr_scene_buffer_set_opacity(buf, d->opacity);
-                wlr_scene_buffer_set_corner_radius(buf, d->corner_radius);
+                wlr_scene_buffer_set_corner_radii(buf, d->corner_radii);
             }, &sbd);
 
             struct wlr_box clip = {
@@ -1154,16 +1186,19 @@ void View::apply_animation_transform(double scale, float opacity) {
         int surf_y = static_cast<int>(std::round(static_cast<double>(oy) * scale));
         wlr_scene_node_set_position(&m_surface_scene_tree->node, surf_x, surf_y);
 
-        int r = (!m_is_fullscreen && !m_is_override_redirect && !m_using_csd) ? Config::get().get_window_border_radius() : 0;
-        int base_r = (bw > 0) ? std::max(0, r - bw) : std::max(0, r);
-        int scaled_r = static_cast<int>(std::round(static_cast<double>(base_r) * scale));
+        struct fx_corner_radii scaled_radii = corner_radii_none();
+        if (!m_is_fullscreen && !m_is_override_redirect && !m_using_csd) {
+            struct fx_corner_radii base_radii = to_fx_corner_radii(
+                Config::get().get_window_corner_radii(get_app_id(), get_title()).inset(bw));
+            scaled_radii = scale_fx_corner_radii(base_radii, scale);
+        }
 
         struct wlr_surface* root_surface = get_wlr_surface();
 
         struct BufferTransformData {
             double scale;
             float opacity;
-            int corner_radius;
+            struct fx_corner_radii corner_radii;
             struct wlr_surface* root;
             int geom_w;
             int geom_h;
@@ -1171,7 +1206,7 @@ void View::apply_animation_transform(double scale, float opacity) {
         } data = {
             scale,
             safe_opacity,
-            scaled_r,
+            scaled_radii,
             root_surface,
             geom_w,
             geom_h,
@@ -1215,7 +1250,7 @@ void View::apply_animation_transform(double scale, float opacity) {
             }
 
             wlr_scene_buffer_set_opacity(buf, d->opacity);
-            wlr_scene_buffer_set_corner_radius(buf, d->corner_radius);
+            wlr_scene_buffer_set_corner_radii(buf, d->corner_radii);
         }, &data);
 
         // Subsurface tree clip coordinate space is unscaled root surface local coordinates
@@ -1244,9 +1279,13 @@ void View::apply_animation_transform(double scale, float opacity) {
             int blur_h = std::max(1, static_cast<int>(std::round(cur_h)));
             wlr_scene_blur_set_size(m_blur_node, blur_w, blur_h);
             wlr_scene_blur_set_alpha(m_blur_node, safe_opacity);
-            int r = (!m_is_fullscreen && !m_is_override_redirect) ? Config::get().get_window_border_radius() : 0;
-            int scaled_r = static_cast<int>(std::round(static_cast<double>(r) * scale));
-            wlr_scene_blur_set_corner_radius(m_blur_node, scaled_r);
+            struct fx_corner_radii blur_radii = corner_radii_none();
+            if (!m_is_fullscreen && !m_is_override_redirect) {
+                blur_radii = scale_fx_corner_radii(
+                    to_fx_corner_radii(Config::get().get_window_blur_corner_radii(get_app_id(), get_title())),
+                    scale);
+            }
+            wlr_scene_blur_set_corner_radii(m_blur_node, blur_radii);
         }
     }
 
@@ -1264,12 +1303,16 @@ void View::apply_animation_transform(double scale, float opacity) {
             Config::get().get_window_shadow_offset(app_id, title, base_ox, base_oy);
             double ox = base_ox * scale;
             double oy = base_oy * scale;
-            int r = (!m_is_fullscreen && !m_is_override_redirect) ? Config::get().get_window_shadow_corner_radius(app_id, title, Config::get().get_window_border_radius()) : 0;
+            CornerRadii shadow_radii = Config::get().get_window_shadow_corner_radii(app_id, title);
+            int r = (!m_is_fullscreen && !m_is_override_redirect) ? shadow_radii.max_radius() : 0;
             int scaled_r = static_cast<int>(std::round(static_cast<double>(r) * scale));
+            struct fx_corner_radii scaled_clip = (!m_is_fullscreen && !m_is_override_redirect)
+                ? scale_fx_corner_radii(to_fx_corner_radii(shadow_radii), scale)
+                : corner_radii_none();
             int anim_w = std::max(1, static_cast<int>(std::round(cur_w)));
             int anim_h = std::max(1, static_cast<int>(std::round(cur_h)));
 
-            sync_shadow_geometry(anim_w, anim_h, scaled_r, sigma, ox, oy);
+            sync_shadow_geometry(anim_w, anim_h, scaled_r, scaled_clip, sigma, ox, oy);
 
             const std::string& default_col = is_focused()
                 ? Config::get().get_shadow_color_active()
@@ -1390,8 +1433,8 @@ void View::apply_geometry_animation(int cur_x, int cur_y, int cur_w, int cur_h) 
         double ox = Config::get().get_shadow_offset_x();
         double oy = Config::get().get_shadow_offset_y();
         Config::get().get_window_shadow_offset(app_id, title, ox, oy);
-        int r = Config::get().get_window_shadow_corner_radius(app_id, title, Config::get().get_window_border_radius());
-        sync_shadow_geometry(cur_w, cur_h, r, sigma, ox, oy);
+        CornerRadii shadow_radii = Config::get().get_window_shadow_corner_radii(app_id, title);
+        sync_shadow_geometry(cur_w, cur_h, shadow_radii.max_radius(), to_fx_corner_radii(shadow_radii), sigma, ox, oy);
     }
 }
 

@@ -10,22 +10,24 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
+pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols>=1.39)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 
 if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
 endif()
 
-set(DATA_CONTROL_XML "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-data-control-unstable-v1.xml")
+set(DATA_CONTROL_XML "${WAYLAND_PROTOCOLS_DIR}/staging/ext-data-control/ext-data-control-v1.xml")
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.h
-    COMMAND ${WAYLAND_SCANNER} client-header ${DATA_CONTROL_XML} ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.h
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.h
+    COMMAND ${WAYLAND_SCANNER} client-header ${DATA_CONTROL_XML} ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.h
     DEPENDS ${DATA_CONTROL_XML}
 )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.c
-    COMMAND ${WAYLAND_SCANNER} private-code ${DATA_CONTROL_XML} ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.c
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.c
+    COMMAND ${WAYLAND_SCANNER} private-code ${DATA_CONTROL_XML} ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.c
     DEPENDS ${DATA_CONTROL_XML}
 )
 
@@ -34,8 +36,8 @@ add_executable(miquclip
     src/core/clip_store.cpp
     src/wayland/data_control.cpp
     src/ui/picker_window.cpp
-    ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.c
-    ${CMAKE_CURRENT_BINARY_DIR}/wlr-data-control-unstable-v1-client-protocol.h
+    ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.c
+    ${CMAKE_CURRENT_BINARY_DIR}/ext-data-control-v1-client-protocol.h
 )
 
 target_include_directories(miquclip PRIVATE

@@ -23,6 +23,9 @@ struct ext_session_lock_surface_v1;
 struct ext_session_lock_surface_v1_listener;
 struct zwp_pointer_gesture_pinch_v1;
 struct zwp_pointer_gesture_pinch_v1_listener;
+struct wp_fractional_scale_v1;
+struct wp_fractional_scale_v1_listener;
+struct wp_viewport;
 
 namespace miqu {
 
@@ -223,6 +226,12 @@ private:
     Rect m_allocated_content_bounds;
 
     struct wl_surface* m_surface = nullptr;
+    struct wp_fractional_scale_v1* m_fractional_scale = nullptr;
+    struct wp_viewport* m_viewport = nullptr;
+    double m_scale = 1.0;
+    void update_scale(double new_scale);
+    static const struct ::wl_surface_listener s_surface_listener;
+    static const struct ::wp_fractional_scale_v1_listener s_fractional_scale_listener;
     struct wl_output* m_output = nullptr;
     struct zwlr_layer_surface_v1* m_layer_surface = nullptr;
     struct ext_session_lock_surface_v1* m_session_lock_surface = nullptr;

@@ -58,7 +58,6 @@ void NotificationCenterWindow::open() {
 void NotificationCenterWindow::close() {
     if (m_window) {
         auto win = std::move(m_window);
-        m_root_card.reset();
         m_history_list.reset();
         m_scroll_view.reset();
         m_badge_text.reset();
@@ -337,7 +336,8 @@ std::shared_ptr<miqu::View> NotificationCenterWindow::create_history_item_view(c
 
     // Body
     if (!notif.body.empty()) {
-        auto body_view = std::make_shared<miqu::TextView>(notif.body);
+        auto body_view = std::make_shared<miqu::TextView>();
+        body_view->set_markup(notif.body);
         body_view->set_text_size(tk->metrics.font_size > 0 ? tk->metrics.font_size : 11);
         body_view->set_text_color(tk->colors.on_surface_variant);
         box->add_view(body_view, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
@@ -383,13 +383,12 @@ void NotificationCenterWindow::create_window() {
     const auto& cfg = NotifyConfig::get();
     auto tk = miqu::Config::get();
 
-    m_root_card = std::make_shared<miqu::CardView>();
-    m_root_card->set_style(miqu::CardStyle::Outlined);
-    m_root_card->set_radius(tk->metrics.corner_radius);
-    m_root_card->set_stroke(tk->metrics.border_width > 0 ? tk->metrics.border_width : 1, tk->colors.outline_variant);
-    m_root_card->set_elevation(0);
-
     auto root_layout = std::make_shared<miqu::LinearLayout>(miqu::Orientation::Vertical);
+    root_layout->set_background_color(tk->colors.background);
+    root_layout->set_corner_radii(cfg.center_corner_tl, cfg.center_corner_tr, cfg.center_corner_br, cfg.center_corner_bl);
+    if (cfg.center_outline) {
+        root_layout->set_stroke(tk->metrics.border_width > 0 ? tk->metrics.border_width : 1, tk->colors.outline_variant);
+    }
     root_layout->set_padding(0, 0, 0, 0);
     root_layout->set_divider_spacing(0);
 
@@ -505,12 +504,10 @@ void NotificationCenterWindow::create_window() {
 
     root_layout->add_view(bottom_strip, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
 
-    m_root_card->add_view(root_layout, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::MatchParent)));
-
     // Anchors: Top (1) | Bottom (2) | Right (8) = 11
     uint32_t anchors = 1 | 2 | 8;
 
-    miqu::Margin margin{cfg.center_margin_y, cfg.center_margin_x, cfg.center_margin_y, cfg.center_margin_x};
+    miqu::Margin margin{cfg.center_gap_left, cfg.center_gap_top, cfg.center_gap_right, cfg.center_gap_bottom};
 
     m_window = miqu::WindowBuilder::create()
         ->role(miqu::WindowRole::LayerTop)
@@ -518,13 +515,13 @@ void NotificationCenterWindow::create_window() {
         ->layerNamespace("miqunotify-center")
         ->anchors(anchors)
         ->contentMargin(margin)
-        ->exclusiveZone(0)
+        ->exclusiveZone(-1)
         ->transparent(true)
         ->keyboardInteractive(true)
         ->closeOnClickOutside(true)
         ->closeOnEscape(true)
         ->preferredSize(cfg.center_width, 0)
-        ->contentView(m_root_card)
+        ->contentView(root_layout)
         ->onClose([this]() {
             close();
         })

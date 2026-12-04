@@ -57,7 +57,13 @@ PangoLayout* TextView::ensure_layout(cairo_t* cr, int target_w, int target_h, in
         m_cached_target_h != effective_target_h ||
         m_cached_font_desc != font_desc_str) {
 
-        pango_layout_set_text(m_cached_layout, m_text.c_str(), -1);
+        if (m_use_markup &&
+            pango_parse_markup(m_text.c_str(), -1, 0, nullptr, nullptr, nullptr, nullptr)) {
+            pango_layout_set_markup(m_cached_layout, m_text.c_str(), -1);
+        } else {
+            pango_layout_set_attributes(m_cached_layout, nullptr);
+            pango_layout_set_text(m_cached_layout, m_text.c_str(), -1);
+        }
 
         PangoFontDescription* desc = pango_font_description_from_string(font_desc_str.c_str());
         pango_layout_set_font_description(m_cached_layout, desc);

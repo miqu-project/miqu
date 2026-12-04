@@ -176,17 +176,18 @@ void Popup::unconstrain() {
     }
 }
 
+static struct fx_corner_radii to_fx_corner_radii(const CornerRadii& r) {
+    return corner_radii_new(r.top_left, r.top_right, r.bottom_right, r.bottom_left);
+}
+
 void Popup::update_corner_radius() {
     if (!m_xdg_surface_tree) return;
-    const auto& cfg = Config::get();
-    int r = (cfg.get_blur_popups_corner_radius() >= 0)
-        ? cfg.get_blur_popups_corner_radius()
-        : cfg.get_window_border_radius();
+    struct fx_corner_radii radii = to_fx_corner_radii(Config::get().get_popup_corner_radii());
     wlr_scene_node_for_each_buffer(&m_xdg_surface_tree->node,
         [](struct wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* user_data) {
-            int radius = *static_cast<int*>(user_data);
-            wlr_scene_buffer_set_corner_radius(buffer, radius);
-        }, &r);
+            auto* r = static_cast<struct fx_corner_radii*>(user_data);
+            wlr_scene_buffer_set_corner_radii(buffer, *r);
+        }, &radii);
 }
 
 void Popup::update_blur() {
@@ -216,10 +217,7 @@ void Popup::update_blur() {
         wlr_scene_blur_set_size(m_blur_node, w, h);
         wlr_scene_node_set_enabled(&m_blur_node->node, true);
 
-        int r = (cfg.get_blur_popups_corner_radius() >= 0)
-            ? cfg.get_blur_popups_corner_radius()
-            : cfg.get_window_border_radius();
-        wlr_scene_blur_set_corner_radius(m_blur_node, r);
+        wlr_scene_blur_set_corner_radii(m_blur_node, to_fx_corner_radii(cfg.get_popup_blur_corner_radii()));
 
         if (!cfg.is_blur_popups_ignore_opacity()) {
             struct wlr_scene_buffer* surf_buf = nullptr;
@@ -229,6 +227,9 @@ void Popup::update_blur() {
                     if (!*out) *out = buffer;
                 }, &surf_buf);
             wlr_scene_blur_set_transparency_mask_source(m_blur_node, surf_buf);
+            if (surf_buf) {
+                wlr_scene_blur_set_ignore_alpha_threshold(m_blur_node, 0.1f);
+            }
         } else {
             wlr_scene_blur_set_transparency_mask_source(m_blur_node, nullptr);
         }
@@ -260,9 +261,8 @@ void Popup::update_shadow() {
         return;
     }
 
-    int radius = (cfg.get_blur_popups_corner_radius() >= 0)
-        ? cfg.get_blur_popups_corner_radius()
-        : cfg.get_window_border_radius();
+    CornerRadii pop_radii = cfg.get_popup_shadow_corner_radii();
+    int radius = pop_radii.max_radius();
     double ox = cfg.get_shadow_offset_x();
     double oy = cfg.get_shadow_offset_y();
     const std::string& col_str = cfg.get_shadow_color_active();
@@ -292,7 +292,7 @@ void Popup::update_shadow() {
     cr.area.y = pad - int_oy;
     cr.area.width = w;
     cr.area.height = h;
-    cr.corners = corner_radii_all(radius);
+    cr.corners = to_fx_corner_radii(pop_radii);
     wlr_scene_shadow_set_clipped_region(m_shadow_node, cr);
 
     float final_col[4] = {0.0f, 0.0f, 0.0f, 0.0f};

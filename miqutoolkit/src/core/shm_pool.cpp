@@ -2,6 +2,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 
@@ -42,8 +44,13 @@ static int create_anonymous_file(off_t size) {
     return fd;
 }
 
-ShmPool::ShmPool(struct wl_shm* shm, int width, int height)
-    : m_shm(shm), m_width(width), m_height(height) {
+ShmPool::ShmPool(struct wl_shm* shm, int width, int height, double scale)
+    : m_shm(shm),
+      m_width(width),
+      m_height(height),
+      m_scale(scale > 0.0 ? scale : 1.0) {
+    m_pixel_width = std::max(1, static_cast<int>(std::lround(m_width * m_scale)));
+    m_pixel_height = std::max(1, static_cast<int>(std::lround(m_height * m_scale)));
     create_buffer(m_buffers[0]);
     create_buffer(m_buffers[1]);
 }
@@ -53,8 +60,15 @@ ShmPool::~ShmPool() {
     destroy_buffer(m_buffers[1]);
 }
 
-void ShmPool::resize(int width, int height) {
-    if (m_width == width && m_height == height) return;
+void ShmPool::resize(int width, int height, double scale) {
+    double safe_scale = scale > 0.0 ? scale : 1.0;
+    int pixel_w = std::max(1, static_cast<int>(std::lround(width * safe_scale)));
+    int pixel_h = std::max(1, static_cast<int>(std::lround(height * safe_scale)));
+    if (m_width == width && m_height == height &&
+        m_pixel_width == pixel_w && m_pixel_height == pixel_h &&
+        std::abs(m_scale - safe_scale) < 1e-4) {
+        return;
+    }
     if (width <= 0 || height <= 0) return;
 
     destroy_buffer(m_buffers[0]);
@@ -62,6 +76,9 @@ void ShmPool::resize(int width, int height) {
 
     m_width = width;
     m_height = height;
+    m_scale = safe_scale;
+    m_pixel_width = pixel_w;
+    m_pixel_height = pixel_h;
 
     create_buffer(m_buffers[0]);
     create_buffer(m_buffers[1]);
@@ -69,10 +86,10 @@ void ShmPool::resize(int width, int height) {
 }
 
 bool ShmPool::create_buffer(Buffer& buf) {
-    if (m_width <= 0 || m_height <= 0 || !m_shm) return false;
+    if (m_pixel_width <= 0 || m_pixel_height <= 0 || !m_shm) return false;
 
-    int stride = m_width * 4;
-    int size = stride * m_height;
+    int stride = m_pixel_width * 4;
+    int size = stride * m_pixel_height;
 
     int fd = create_anonymous_file(size);
     if (fd < 0) return false;
@@ -94,7 +111,7 @@ bool ShmPool::create_buffer(Buffer& buf) {
         return false;
     }
 
-    buf.wl_buf = wl_shm_pool_create_buffer(pool, 0, m_width, m_height, stride, WL_SHM_FORMAT_ARGB8888);
+    buf.wl_buf = wl_shm_pool_create_buffer(pool, 0, m_pixel_width, m_pixel_height, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
 
@@ -108,8 +125,8 @@ bool ShmPool::create_buffer(Buffer& buf) {
     buf.cairo_surf = cairo_image_surface_create_for_data(
         static_cast<unsigned char*>(buf.data),
         CAIRO_FORMAT_ARGB32,
-        m_width,
-        m_height,
+        m_pixel_width,
+        m_pixel_height,
         stride
     );
 
@@ -117,6 +134,8 @@ bool ShmPool::create_buffer(Buffer& buf) {
         destroy_buffer(buf);
         return false;
     }
+
+    cairo_surface_set_device_scale(buf.cairo_surf, m_scale, m_scale);
 
     buf.cr = cairo_create(buf.cairo_surf);
     if (!buf.cr || cairo_status(buf.cr) != CAIRO_STATUS_SUCCESS) {

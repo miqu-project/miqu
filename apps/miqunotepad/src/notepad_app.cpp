@@ -315,6 +315,9 @@ void NotepadApp::setup_ui() {
     m_line_num_btn = make_action_btn("format-list-ordered", "Line Numbers", "Alt+L", [this]() {
         toggle_line_numbers();
     });
+    m_read_mode_btn = make_action_btn("document-preview", "Reading Mode", "Ctrl+Shift+M", [this]() {
+        toggle_reading_mode();
+    });
 
     m_action_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -395,6 +398,8 @@ void NotepadApp::setup_ui() {
         m_is_modified = true;
         update_title_and_stats();
     });
+
+    m_reader_view = std::make_shared<MarkdownView>();
 
     m_scroll_view = ScrollViewBuilder::create()
         ->contentView(m_editor)
@@ -513,6 +518,9 @@ void NotepadApp::sync_theme() {
     if (m_editor) {
         m_editor->set_text_color(config->colors.on_background);
     }
+    if (m_reader_view) {
+        m_reader_view->refresh_theme();
+    }
 
     if (m_window) {
         m_window->schedule_redraw();
@@ -523,6 +531,7 @@ void NotepadApp::new_document() {
     m_current_file_path.clear();
     m_editor->clear();
     m_is_modified = false;
+    set_reading_mode(false);
     hide_prompt();
     update_title_and_stats();
     update_status("New document");
@@ -658,9 +667,10 @@ bool NotepadApp::open_file(const std::string& path) {
     m_current_file_path = expanded;
     m_editor->set_text(std::move(content));
     m_is_modified = false;
+    set_reading_mode(is_markdown_file(expanded));
     update_title_and_stats();
     std::string fname = fs::path(expanded).filename().string();
-    update_status("Opened " + fname);
+    update_status("Opened " + fname + (m_reading_mode ? " (Reading Mode)" : ""));
     if (m_window) m_window->schedule_redraw();
     return true;
 }
@@ -715,8 +725,8 @@ void NotepadApp::update_title_and_stats() {
             if (c == '\n') lines++;
         }
         int chars = static_cast<int>(text.size());
-        std::string wrap_str = m_app_config.word_wrap ? "Wrap" : "No Wrap";
-        m_stats_label->set_text(std::to_string(lines) + " lines | " + std::to_string(chars) + " chars | " + wrap_str + " | UTF-8");
+        std::string mode_str = m_reading_mode ? "Read" : (m_app_config.word_wrap ? "Wrap" : "No Wrap");
+        m_stats_label->set_text(std::to_string(lines) + " lines | " + std::to_string(chars) + " chars | " + mode_str + " | UTF-8");
     }
 
     if (m_window) {
@@ -737,6 +747,54 @@ void NotepadApp::update_toggle_buttons() {
     };
     style_toggle(m_wrap_btn, m_app_config.word_wrap);
     style_toggle(m_line_num_btn, m_app_config.show_line_numbers);
+    style_toggle(m_read_mode_btn, m_reading_mode);
+}
+
+bool NotepadApp::is_markdown_file(const std::string& path) const {
+    if (path.empty()) return false;
+    std::string ext = fs::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return ext == ".md" || ext == ".markdown";
+}
+
+void NotepadApp::toggle_reading_mode() {
+    set_reading_mode(!m_reading_mode);
+}
+
+void NotepadApp::set_reading_mode(bool enabled) {
+    m_reading_mode = enabled;
+
+    const Visibility edit_vis = enabled ? Visibility::Gone : Visibility::Visible;
+    for (const auto& view : std::initializer_list<std::shared_ptr<View>>{
+             m_undo_btn, m_redo_btn, m_edit_sep,
+             m_cut_btn, m_copy_btn, m_paste_btn, m_select_all_btn,
+             m_view_sep, m_wrap_btn, m_line_num_btn}) {
+        if (view) {
+            view->set_visibility(edit_vis);
+        }
+    }
+
+    if (m_scroll_view) {
+        if (enabled && m_reader_view) {
+            if (m_editor) {
+                m_reader_view->set_markdown(m_editor->get_text());
+                m_editor->set_focused(false);
+            }
+            m_scroll_view->set_content_view(m_reader_view);
+            m_scroll_view->set_scroll_y(0);
+        } else if (m_editor) {
+            m_scroll_view->set_content_view(m_editor);
+            m_scroll_view->set_scroll_y(0);
+            m_editor->set_focused(true);
+        }
+    }
+
+    update_toggle_buttons();
+    update_title_and_stats();
+    update_status(enabled ? "Reading mode" : "Edit mode");
+    if (m_window) m_window->schedule_redraw();
 }
 
 void NotepadApp::toggle_word_wrap() {
@@ -850,6 +908,10 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
             save_with_portal();
             return true;
         }
+        if (ev.has_shift() && (ev.keysym == XKB_KEY_m || ev.keysym == XKB_KEY_M)) {
+            toggle_reading_mode();
+            return true;
+        }
         if (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q) {
             if (m_engine) m_engine->quit();
             return true;
@@ -865,6 +927,10 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
             toggle_line_numbers();
             return true;
         }
+    }
+
+    if (m_reading_mode && m_scroll_view && m_scroll_view->on_key(ev)) {
+        return true;
     }
 
     return false;

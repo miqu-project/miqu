@@ -170,14 +170,16 @@ void Config::set_defaults() {
     m_layer_animation_fade_out_curve = "ease_out_cubic";
     m_layer_rules.clear();
     m_blur_enabled = true;
-    m_blur_radius = 18;
+    m_blur_spread = 18;
     m_blur_num_passes = 3;
     m_blur_noise = 0.02f;
     m_blur_brightness = 0.9f;
     m_blur_contrast = 0.9f;
     m_blur_saturation = 1.1f;
     m_blur_popups = true;
-    m_blur_popups_corner_radius = -1;
+    m_popup_corner_radii = {18, 18, 18, 18};
+    m_popup_blur_corner_radii = {18, 18, 18, 18};
+    m_popup_shadow_corner_radii = {18, 18, 18, 18};
     m_blur_popups_ignore_opacity = true;
 
     m_window_border_color_active = "#ffff00 #ff0000 45deg";
@@ -196,7 +198,12 @@ void Config::set_defaults() {
     m_shadow_offset_y = 6.0;
 
     m_window_border_width = 1;
-    m_window_border_radius = 18;
+    m_window_corner_radii = {18, 18, 18, 18};
+    m_window_blur_corner_radii = {18, 18, 18, 18};
+    m_window_shadow_corner_radii = {18, 18, 18, 18};
+    m_layer_corner_radii = {0, 0, 0, 0};
+    m_layer_blur_corner_radii = {0, 0, 0, 0};
+    m_layer_shadow_corner_radii = {0, 0, 0, 0};
     m_space_between_windows = 8;
     m_screen_edge_padding = 12;
     m_layout_mode = LayoutMode::Dwindle;
@@ -575,17 +582,71 @@ std::string Config::get_window_shadow_color(const std::string& app_id, const std
     return default_col;
 }
 
-int Config::get_window_shadow_corner_radius(const std::string& app_id, const std::string& title, int default_val) const {
-    for (const auto& r : m_window_rules) {
-        if (r.rule == "shadow_radius") {
+static bool parse_corner_radii(const std::string& value, CornerRadii& out) {
+    std::stringstream ss(value);
+    std::vector<std::string> tokens;
+    std::string tok;
+    while (ss >> tok) {
+        tokens.push_back(tok);
+    }
+    if (tokens.empty()) return false;
+
+    try {
+        if (tokens.size() == 1) {
+            int r = std::max(0, std::stoi(tokens[0]));
+            out = {r, r, r, r};
+            return true;
+        }
+        if (tokens.size() == 2) {
+            std::string edge = tokens[0];
+            std::transform(edge.begin(), edge.end(), edge.begin(), ::tolower);
+            int r = std::max(0, std::stoi(tokens[1]));
+            if (edge == "top") { out = {r, r, 0, 0}; return true; }
+            if (edge == "bottom") { out = {0, 0, r, r}; return true; }
+            if (edge == "left") { out = {r, 0, 0, r}; return true; }
+            if (edge == "right") { out = {0, r, r, 0}; return true; }
+            return false;
+        }
+        if (tokens.size() == 4) {
+            out.top_left = std::max(0, std::stoi(tokens[0]));
+            out.top_right = std::max(0, std::stoi(tokens[1]));
+            out.bottom_right = std::max(0, std::stoi(tokens[2]));
+            out.bottom_left = std::max(0, std::stoi(tokens[3]));
+            return true;
+        }
+    } catch (...) {
+        return false;
+    }
+    return false;
+}
+
+static CornerRadii resolve_window_corner_rule(const std::vector<WindowRule>& rules,
+                                            const std::string& app_id, const std::string& title,
+                                            const std::string& rule_name, const CornerRadii& default_val) {
+    CornerRadii result = default_val;
+    for (const auto& r : rules) {
+        if (r.rule == rule_name) {
             if (matches_target(r.target, app_id) || matches_target(r.target, title)) {
-                try {
-                    return std::max(0, std::stoi(r.extra));
-                } catch (...) {}
+                CornerRadii parsed;
+                if (parse_corner_radii(r.extra, parsed)) {
+                    result = parsed;
+                }
             }
         }
     }
-    return default_val;
+    return result;
+}
+
+CornerRadii Config::get_window_corner_radii(const std::string& app_id, const std::string& title) const {
+    return resolve_window_corner_rule(m_window_rules, app_id, title, "corner_radius", m_window_corner_radii);
+}
+
+CornerRadii Config::get_window_blur_corner_radii(const std::string& app_id, const std::string& title) const {
+    return resolve_window_corner_rule(m_window_rules, app_id, title, "blur_corner_radius", m_window_blur_corner_radii);
+}
+
+CornerRadii Config::get_window_shadow_corner_radii(const std::string& app_id, const std::string& title) const {
+    return resolve_window_corner_rule(m_window_rules, app_id, title, "shadow_corner_radius", m_window_shadow_corner_radii);
 }
 
 const MonitorRule* Config::find_monitor_rule(const std::string& name) const {
@@ -715,7 +776,10 @@ void Config::add_layer_rule(const LayerRule& rule) {
                 r.shadow_enabled_specified = true;
             }
             if (rule.shadow_blur_sigma >= 0.0f) r.shadow_blur_sigma = rule.shadow_blur_sigma;
-            if (rule.shadow_corner_radius >= 0) r.shadow_corner_radius = rule.shadow_corner_radius;
+            if (rule.shadow_corner_radius_specified) {
+                r.shadow_corner_radius = rule.shadow_corner_radius;
+                r.shadow_corner_radius_specified = true;
+            }
             if (!rule.shadow_color.empty()) r.shadow_color = rule.shadow_color;
             if (rule.shadow_offset_specified) {
                 r.shadow_offset_x = rule.shadow_offset_x;
@@ -730,7 +794,14 @@ void Config::add_layer_rule(const LayerRule& rule) {
                 r.blur_bottom_only = rule.blur_bottom_only;
                 r.blur_bottom_only_specified = true;
             }
-            if (rule.blur_corner_radius >= 0) r.blur_corner_radius = rule.blur_corner_radius;
+            if (rule.corner_radius_specified) {
+                r.corner_radius = rule.corner_radius;
+                r.corner_radius_specified = true;
+            }
+            if (rule.blur_corner_radius_specified) {
+                r.blur_corner_radius = rule.blur_corner_radius;
+                r.blur_corner_radius_specified = true;
+            }
             if (rule.blur_alpha >= 0.0f) r.blur_alpha = rule.blur_alpha;
             if (rule.blur_strength >= 0.0f) r.blur_strength = rule.blur_strength;
             if (rule.blur_ignore_opacity_specified) {
@@ -1500,8 +1571,6 @@ void Config::parse_general_entry(const std::string& path_str, const std::string&
     } else if (path_str == "general.border" || (top_type == "border" && is_in_path(stack, "general"))) {
         if (key == "width") {
             try { m_window_border_width = std::max(0, std::stoi(value)); } catch (...) {}
-        } else if (key == "radius") {
-            try { m_window_border_radius = std::max(0, std::stoi(value)); } catch (...) {}
         } else if (key == "active") {
             set_window_border_color_active(value);
         } else if (key == "inactive") {
@@ -1534,6 +1603,17 @@ void Config::set_window_border_color_inactive(const std::string& color) {
     m_border_paint_inactive = BorderPaint::parse(color);
 }
 
+static void parse_target_corner_block(const std::string& key, const std::string& value,
+                                      CornerRadii& corner, CornerRadii& blur_corner, CornerRadii& shadow_corner) {
+    if (key == "corner_radius") {
+        parse_corner_radii(value, corner);
+    } else if (key == "blur_corner_radius") {
+        parse_corner_radii(value, blur_corner);
+    } else if (key == "shadow_corner_radius") {
+        parse_corner_radii(value, shadow_corner);
+    }
+}
+
 void Config::parse_decoration_entry(const std::string& path_str, const std::string& top_type,
                                     const std::vector<SectionFrame>& stack, const std::string& key, const std::string& value) {
     if (path_str == "decoration" || top_type == "decoration") {
@@ -1547,8 +1627,8 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
     } else if (path_str == "decoration.blur" || (top_type == "blur" && is_in_path(stack, "decoration"))) {
         if (key == "enabled") {
             m_blur_enabled = (value == "true" || value == "1" || value == "yes");
-        } else if (key == "radius") {
-            try { m_blur_radius = std::max(1, std::stoi(value)); } catch (...) {}
+        } else if (key == "spread") {
+            try { m_blur_spread = std::max(1, std::stoi(value)); } catch (...) {}
         } else if (key == "passes") {
             try { m_blur_num_passes = std::max(1, std::stoi(value)); } catch (...) {}
         } else if (key == "noise") {
@@ -1561,11 +1641,15 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
             try { m_blur_saturation = std::stof(value); } catch (...) {}
         } else if (key == "popups") {
             m_blur_popups = (value == "true" || value == "1" || value == "yes");
-        } else if (key == "popups_corner_radius") {
-            try { m_blur_popups_corner_radius = std::max(-1, std::stoi(value)); } catch (...) {}
         } else if (key == "popups_ignore_opacity") {
             m_blur_popups_ignore_opacity = (value == "true" || value == "1" || value == "yes");
         }
+    } else if (path_str == "decoration.windows" || (top_type == "windows" && is_in_path(stack, "decoration"))) {
+        parse_target_corner_block(key, value, m_window_corner_radii, m_window_blur_corner_radii, m_window_shadow_corner_radii);
+    } else if (path_str == "decoration.layers" || (top_type == "layers" && is_in_path(stack, "decoration"))) {
+        parse_target_corner_block(key, value, m_layer_corner_radii, m_layer_blur_corner_radii, m_layer_shadow_corner_radii);
+    } else if (path_str == "decoration.popups" || (top_type == "popups" && is_in_path(stack, "decoration"))) {
+        parse_target_corner_block(key, value, m_popup_corner_radii, m_popup_blur_corner_radii, m_popup_shadow_corner_radii);
     } else if (path_str == "decoration.shadow" || (top_type == "shadow" && is_in_path(stack, "decoration"))) {
         if (key == "enabled") {
             m_shadow_enabled = (value == "true" || value == "1" || value == "yes");
@@ -2037,7 +2121,12 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
             r.blur_bottom_only_specified = true;
             add_layer_rule(r);
         } else if (key == "corner_radius") {
-            try { LayerRule r; r.ns_pattern = ns; r.blur_corner_radius = std::max(0, std::stoi(value)); add_layer_rule(r); } catch (...) {}
+            LayerRule r;
+            r.ns_pattern = ns;
+            if (parse_corner_radii(value, r.blur_corner_radius)) {
+                r.blur_corner_radius_specified = true;
+                add_layer_rule(r);
+            }
         } else if (key == "alpha") {
             try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
         } else if (key == "strength") {
@@ -2061,8 +2150,10 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
             r.shadow_enabled_specified = true;
         } else if (key == "range" || key == "blur_sigma" || key == "sigma") {
             try { r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (...) {}
-        } else if (key == "radius" || key == "corner_radius") {
-            try { r.shadow_corner_radius = std::max(0, std::stoi(value)); } catch (...) {}
+        } else if (key == "corner_radius") {
+            if (parse_corner_radii(value, r.shadow_corner_radius)) {
+                r.shadow_corner_radius_specified = true;
+            }
         } else if (key == "color") {
             r.shadow_color = value;
         } else if (key == "offset") {
@@ -2164,8 +2255,20 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
         r.blur_bottom_only = b_only;
         r.blur_bottom_only_specified = true;
         add_layer_rule(r);
+    } else if (key == "corner_radius") {
+        LayerRule r;
+        r.ns_pattern = ns;
+        if (parse_corner_radii(value, r.corner_radius)) {
+            r.corner_radius_specified = true;
+            add_layer_rule(r);
+        }
     } else if (key == "blur_corner_radius") {
-        try { LayerRule r; r.ns_pattern = ns; r.blur_corner_radius = std::max(0, std::stoi(value)); add_layer_rule(r); } catch (...) {}
+        LayerRule r;
+        r.ns_pattern = ns;
+        if (parse_corner_radii(value, r.blur_corner_radius)) {
+            r.blur_corner_radius_specified = true;
+            add_layer_rule(r);
+        }
     } else if (key == "blur_alpha") {
         try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
     } else if (key == "blur_strength") {
@@ -2185,8 +2288,13 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
         add_layer_rule(r);
     } else if (key == "shadow_range") {
         try { LayerRule r; r.ns_pattern = ns; r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); add_layer_rule(r); } catch (...) {}
-    } else if (key == "shadow_radius") {
-        try { LayerRule r; r.ns_pattern = ns; r.shadow_corner_radius = std::max(0, std::stoi(value)); add_layer_rule(r); } catch (...) {}
+    } else if (key == "shadow_corner_radius") {
+        LayerRule r;
+        r.ns_pattern = ns;
+        if (parse_corner_radii(value, r.shadow_corner_radius)) {
+            r.shadow_corner_radius_specified = true;
+            add_layer_rule(r);
+        }
     } else if (key == "shadow_color") {
         LayerRule r; r.ns_pattern = ns; r.shadow_color = value; add_layer_rule(r);
     } else if (key == "shadow_offset") {
@@ -2286,7 +2394,10 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
     if (in_shadow) {
         if (key == "enabled") file_rules.push_back({ "shadow_enabled", target, value });
         else if (key == "range") file_rules.push_back({ "shadow_range", target, value });
-        else if (key == "radius") file_rules.push_back({ "shadow_radius", target, value });
+        else if (key == "corner_radius") {
+            CornerRadii parsed;
+            if (parse_corner_radii(value, parsed)) file_rules.push_back({ "shadow_corner_radius", target, value });
+        }
         else if (key == "color") file_rules.push_back({ "shadow_color", target, value });
         else if (key == "offset") file_rules.push_back({ "shadow_offset", target, value });
         has_rules_in_file = true;
@@ -2297,7 +2408,13 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
         if (key == "enabled") {
             file_rules.push_back({ "blur", target, value });
             has_rules_in_file = true;
-        } else if (key == "radius" || key == "passes") {
+        } else if (key == "corner_radius") {
+            CornerRadii parsed;
+            if (parse_corner_radii(value, parsed)) {
+                file_rules.push_back({ "blur_corner_radius", target, value });
+                has_rules_in_file = true;
+            }
+        } else if (key == "spread" || key == "passes") {
             file_rules.push_back({ "blur_" + key, target, value });
             has_rules_in_file = true;
         } else if (key == "bottom_only") {
@@ -2411,9 +2528,24 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
     } else if (key == "shadow_color") {
         file_rules.push_back({ "shadow_color", target, value });
         has_rules_in_file = true;
-    } else if (key == "shadow_radius") {
-        file_rules.push_back({ "shadow_radius", target, value });
-        has_rules_in_file = true;
+    } else if (key == "shadow_corner_radius") {
+        CornerRadii parsed;
+        if (parse_corner_radii(value, parsed)) {
+            file_rules.push_back({ "shadow_corner_radius", target, value });
+            has_rules_in_file = true;
+        }
+    } else if (key == "blur_corner_radius") {
+        CornerRadii parsed;
+        if (parse_corner_radii(value, parsed)) {
+            file_rules.push_back({ "blur_corner_radius", target, value });
+            has_rules_in_file = true;
+        }
+    } else if (key == "corner_radius") {
+        CornerRadii parsed;
+        if (parse_corner_radii(value, parsed)) {
+            file_rules.push_back({ "corner_radius", target, value });
+            has_rules_in_file = true;
+        }
     } else if (key == "animation" || key == "animation_open" || key == "animation_close") {
         std::stringstream ss(value);
         std::string token;
@@ -2765,9 +2897,14 @@ void Config::save() {
     file << "        inner = " << m_space_between_windows << "\n";
     file << "        outer = " << m_screen_edge_padding << "\n";
     file << "    }\n";
+    auto format_radii = [](const CornerRadii& cr) -> std::string {
+        if (cr.is_uniform()) return std::to_string(cr.top_left);
+        return std::to_string(cr.top_left) + " " + std::to_string(cr.top_right) + " " +
+               std::to_string(cr.bottom_right) + " " + std::to_string(cr.bottom_left);
+    };
+
     file << "    border {\n";
     file << "        width = " << m_window_border_width << "\n";
-    file << "        radius = " << m_window_border_radius << "\n";
     file << "        active = " << m_window_border_color_active << "\n";
     file << "        inactive = " << m_window_border_color_inactive << "\n";
     file << "        shading = " << (m_window_border_shading ? "true" : "false") << "\n";
@@ -2781,21 +2918,26 @@ void Config::save() {
     file << "    }\n";
     file << "}\n\n";
 
+    auto write_target_corners = [&](const char* name, const CornerRadii& cr, const CornerRadii& bcr, const CornerRadii& scr) {
+        file << "    " << name << " {\n";
+        file << "        corner_radius = " << format_radii(cr) << "\n";
+        file << "        blur_corner_radius = " << format_radii(bcr) << "\n";
+        file << "        shadow_corner_radius = " << format_radii(scr) << "\n";
+        file << "    }\n";
+    };
+
     file << "decoration {\n";
     file << "    active_opacity = " << m_window_opacity_active << "\n";
     file << "    inactive_opacity = " << m_window_opacity_inactive << "\n";
     file << "    blur {\n";
     file << "        enabled = " << (m_blur_enabled ? "true" : "false") << "\n";
-    file << "        radius = " << m_blur_radius << "\n";
+    file << "        spread = " << m_blur_spread << "\n";
     file << "        passes = " << m_blur_num_passes << "\n";
     file << "        noise = " << m_blur_noise << "\n";
     file << "        brightness = " << m_blur_brightness << "\n";
     file << "        contrast = " << m_blur_contrast << "\n";
     file << "        saturation = " << m_blur_saturation << "\n";
     file << "        popups = " << (m_blur_popups ? "true" : "false") << "\n";
-    if (m_blur_popups_corner_radius >= 0) {
-        file << "        popups_corner_radius = " << m_blur_popups_corner_radius << "\n";
-    }
     file << "        popups_ignore_opacity = " << (m_blur_popups_ignore_opacity ? "true" : "false") << "\n";
     file << "    }\n";
     file << "    shadow {\n";
@@ -2806,6 +2948,9 @@ void Config::save() {
     file << "        color_inactive = " << m_shadow_color_inactive << "\n";
     file << "        offset = " << m_shadow_offset_x << " " << m_shadow_offset_y << "\n";
     file << "    }\n";
+    write_target_corners("windows", m_window_corner_radii, m_window_blur_corner_radii, m_window_shadow_corner_radii);
+    write_target_corners("layers", m_layer_corner_radii, m_layer_blur_corner_radii, m_layer_shadow_corner_radii);
+    write_target_corners("popups", m_popup_corner_radii, m_popup_blur_corner_radii, m_popup_shadow_corner_radii);
     file << "}\n\n";
 
     file << "animations {\n";
@@ -2909,6 +3054,12 @@ void Config::save() {
 
     for (const auto& lr : m_layer_rules) {
         file << "layerrule \"" << lr.ns_pattern << "\" {\n";
+        if (lr.corner_radius_specified) {
+            file << "    corner_radius = " << format_radii(lr.corner_radius) << "\n";
+        }
+        if (lr.blur_corner_radius_specified) {
+            file << "    blur_corner_radius = " << format_radii(lr.blur_corner_radius) << "\n";
+        }
         if (is_layer_blur_enabled(lr.ns_pattern)) {
             file << "    blur = true\n";
         }
@@ -2916,7 +3067,7 @@ void Config::save() {
             file << "    shadow {\n";
             file << "        enabled = true\n";
             if (lr.shadow_blur_sigma >= 0.0f) file << "        range = " << lr.shadow_blur_sigma << "\n";
-            if (lr.shadow_corner_radius >= 0) file << "        radius = " << lr.shadow_corner_radius << "\n";
+            if (lr.shadow_corner_radius_specified) file << "        corner_radius = " << format_radii(lr.shadow_corner_radius) << "\n";
             if (!lr.shadow_color.empty()) file << "        color = " << lr.shadow_color << "\n";
             if (lr.shadow_offset_specified) file << "        offset = " << lr.shadow_offset_x << " " << lr.shadow_offset_y << "\n";
             file << "    }\n";
@@ -2965,7 +3116,9 @@ void Config::save() {
         else if (r.rule == "shadow_range") file << "    shadow_range = " << r.extra << "\n";
         else if (r.rule == "shadow_offset") file << "    shadow_offset = " << r.extra << "\n";
         else if (r.rule == "shadow_color") file << "    shadow_color = " << r.extra << "\n";
-        else if (r.rule == "shadow_radius") file << "    shadow_radius = " << r.extra << "\n";
+        else if (r.rule == "shadow_corner_radius") file << "    shadow_corner_radius = " << r.extra << "\n";
+        else if (r.rule == "blur_corner_radius") file << "    blur_corner_radius = " << r.extra << "\n";
+        else if (r.rule == "corner_radius") file << "    corner_radius = " << r.extra << "\n";
         file << "}\n\n";
     }
 

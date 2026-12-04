@@ -1,5 +1,6 @@
 #include "desktop_canvas.hpp"
 #include "desk_config.hpp"
+#include "widgets/app_shortcut_widget.hpp"
 #include <miqutoolkit/core/file_opener.hpp>
 #include <algorithm>
 #include <cctype>
@@ -302,6 +303,13 @@ void DesktopCanvas::set_sort_direction(bool ascending) {
     schedule_redraw();
 }
 
+void DesktopCanvas::set_folders_first(bool folders_first) {
+    m_folders_first = folders_first;
+    reload_shortcuts(false);
+    save_config();
+    schedule_redraw();
+}
+
 void DesktopCanvas::show_empty_context_menu(int lx, int ly) {
     if (!m_window) return;
 
@@ -315,15 +323,15 @@ void DesktopCanvas::show_empty_context_menu(int lx, int ly) {
         ->itemHeight(34);
 
     if (has_dir) {
-        builder->item("New Folder...", "folder-new", [this, desktop_dir]() {
-            action_create_new_folder(desktop_dir);
+        builder->item("New Folder...", "folder-new", [this, desktop_dir, lx, ly]() {
+            action_create_new_folder(desktop_dir, lx, ly);
         })
-        ->submenu("New File", "document-new", [this, desktop_dir]() -> std::shared_ptr<miqu::PopupMenu> {
+        ->submenu("New File", "document-new", [this, desktop_dir, lx, ly]() -> std::shared_ptr<miqu::PopupMenu> {
             auto nb = miqu::ActionMenuBuilder::create()
                 ->minWidth(210)
                 ->maxVisibleItems(10)
                 ->itemHeight(34);
-            populate_new_file_items(nb, desktop_dir);
+            populate_new_file_items(nb, desktop_dir, lx, ly);
             return nb->build();
         });
 
@@ -358,41 +366,33 @@ void DesktopCanvas::show_empty_context_menu(int lx, int ly) {
             DesktopSortField cur = m_sort_field;
             bool asc = m_sort_ascending;
             auto sb = miqu::ActionMenuBuilder::create()
-                ->minWidth(210)
+                ->minWidth(200)
                 ->maxVisibleItems(10)
-                ->itemHeight(34);
-
-            auto add_sort_field = [&](const std::string& label, DesktopSortField field,
-                                      const std::string& opt1, bool opt1_asc,
-                                      const std::string& opt2, bool opt2_asc) {
-                std::string item_label = label;
-                if (cur == field) {
-                    item_label += " (" + (asc == opt1_asc ? opt1 : opt2) + ")";
-                }
-                sb->submenu(item_label, "", [this, cur, asc, field, opt1, opt1_asc, opt2, opt2_asc]() -> std::shared_ptr<miqu::PopupMenu> {
-                    return miqu::ActionMenuBuilder::create()
-                        ->minWidth(170)
-                        ->itemHeight(34)
-                        ->radio(opt1, 1, cur == field && asc == opt1_asc, [this, field, opt1_asc](bool) {
-                            set_sort(field, opt1_asc);
-                        })
-                        ->radio(opt2, 1, cur == field && asc == opt2_asc, [this, field, opt2_asc](bool) {
-                            set_sort(field, opt2_asc);
-                        })
-                        ->build();
+                ->itemHeight(34)
+                ->checkable("Name", cur == DesktopSortField::Name, [this](bool) {
+                    set_sort(DesktopSortField::Name);
+                }, 1)
+                ->checkable("Kind", cur == DesktopSortField::Kind, [this](bool) {
+                    set_sort(DesktopSortField::Kind);
+                }, 1)
+                ->checkable("Size", cur == DesktopSortField::Size, [this](bool) {
+                    set_sort(DesktopSortField::Size);
+                }, 1)
+                ->checkable("Modified", cur == DesktopSortField::Modified, [this](bool) {
+                    set_sort(DesktopSortField::Modified);
+                }, 1)
+                ->separator()
+                ->checkable("Ascending", asc, [this](bool) {
+                    set_sort_direction(true);
+                }, 2)
+                ->checkable("Descending", !asc, [this](bool) {
+                    set_sort_direction(false);
+                }, 2)
+                ->separator()
+                ->checkable("Folders First", m_folders_first, [this](bool checked) {
+                    set_folders_first(checked);
                 });
-            };
-
-            add_sort_field("Name", DesktopSortField::Name, "A → Z", true, "Z → A", false);
-            add_sort_field("Kind", DesktopSortField::Kind, "A → Z", true, "Z → A", false);
-            add_sort_field("Size", DesktopSortField::Size, "Large → Small", false, "Small → Large", true);
-            add_sort_field("Modified", DesktopSortField::Modified, "Latest → Oldest", false, "Oldest → Latest", true);
             return sb->build();
-        })
-        ->item("Auto Arrange", "view-grid", [this]() {
-            reload_shortcuts(false);
-            save_config();
-            schedule_redraw();
         })
         ->item("Refresh", "view-refresh", [this]() {
             reload_shortcuts();
@@ -574,7 +574,7 @@ void DesktopCanvas::show_item_context_menu(const DesktopShortcut& item, int lx, 
     m_context_menu->show_at_location(m_window.get(), lx, ly);
 }
 
-void DesktopCanvas::populate_new_file_items(const std::shared_ptr<miqu::PopupMenuBuilder>& builder, const fs::path& dir) {
+void DesktopCanvas::populate_new_file_items(const std::shared_ptr<miqu::PopupMenuBuilder>& builder, const fs::path& dir, int lx, int ly) {
     if (!builder || dir.empty()) return;
 
     struct FileTemplate {
@@ -600,53 +600,83 @@ void DesktopCanvas::populate_new_file_items(const std::shared_ptr<miqu::PopupMen
         std::string icon = tmpl.icon;
         std::string def_name = tmpl.default_name;
         std::string content = tmpl.initial_content;
-        builder->item(label, icon, [this, dir, def_name, content]() {
-            show_text_input_dialog("New File", def_name, "Create", [this, dir, content](const std::string& name) {
-                if (name.empty() || name.find('/') != std::string::npos) return;
-                fs::path target = dir / name;
-                std::error_code ec;
-                if (fs::exists(target, ec)) return;
-                std::ofstream ofs(target);
-                if (ofs.is_open()) {
-                    if (!content.empty()) ofs << content;
-                    ofs.close();
-                    reload_shortcuts();
-                    schedule_redraw();
-                }
-            });
+        builder->item(label, icon, [this, dir, def_name, content, lx, ly]() {
+            std::string initial_name = make_unique_path(dir, def_name).filename().string();
+            show_name_prompt_popup(
+                "New File",
+                "Enter a name for the new file",
+                "document-new",
+                initial_name,
+                "Create",
+                [this, dir, content, lx, ly](const std::string& raw_name) {
+                    if (raw_name.empty() || raw_name == "." || raw_name == ".." ||
+                        raw_name.find('/') != std::string::npos) {
+                        return;
+                    }
+                    fs::path target = dir / raw_name;
+                    std::error_code ec;
+                    if (fs::exists(target, ec) || fs::is_symlink(target, ec)) return;
+                    std::ofstream ofs(target);
+                    if (ofs.is_open()) {
+                        if (!content.empty()) ofs << content;
+                        ofs.close();
+                        reload_shortcuts();
+                        place_shortcut_near(target, lx, ly);
+                    }
+                });
         });
     }
 }
 
-void DesktopCanvas::action_create_new_folder(const fs::path& dir) {
+void DesktopCanvas::action_create_new_folder(const fs::path& dir, int lx, int ly) {
     if (dir.empty()) return;
-    show_text_input_dialog("New Folder", "New Folder", "Create", [this, dir](const std::string& name) {
-        if (name.empty() || name.find('/') != std::string::npos) return;
-        fs::path target = dir / name;
-        std::error_code ec;
-        if (fs::exists(target, ec)) return;
-        fs::create_directory(target, ec);
-        if (!ec) {
-            reload_shortcuts();
-            schedule_redraw();
-        }
-    });
+    std::string initial_name = make_unique_path(dir, "New Folder").filename().string();
+    show_name_prompt_popup(
+        "New Folder",
+        "Enter a name for the new folder",
+        "folder-new",
+        initial_name,
+        "Create",
+        [this, dir, lx, ly](const std::string& raw_name) {
+            if (raw_name.empty() || raw_name == "." || raw_name == ".." ||
+                raw_name.find('/') != std::string::npos) {
+                return;
+            }
+            fs::path target = dir / raw_name;
+            std::error_code ec;
+            if (fs::exists(target, ec) || fs::is_symlink(target, ec)) return;
+            if (fs::create_directory(target, ec)) {
+                reload_shortcuts();
+                place_shortcut_near(target, lx, ly);
+            }
+        });
 }
 
 void DesktopCanvas::action_rename_item(const DesktopShortcut& item) {
     if (item.path.empty()) return;
+    std::error_code ec;
+    bool is_dir = fs::is_directory(item.path, ec);
     std::string current_name = item.path.filename().string();
-    show_text_input_dialog("Rename", current_name, "Rename", [this, old_path = item.path, current_name](const std::string& new_name) {
-        if (new_name.empty() || new_name == current_name || new_name.find('/') != std::string::npos) return;
-        fs::path dst = old_path.parent_path() / new_name;
-        std::error_code ec;
-        if (fs::exists(dst, ec)) return;
-        fs::rename(old_path, dst, ec);
-        if (!ec) {
-            reload_shortcuts();
-            schedule_redraw();
-        }
-    });
+    show_name_prompt_popup(
+        is_dir ? "Rename Folder" : "Rename File",
+        "Press Enter to save, Esc to cancel",
+        is_dir ? "folder" : "edit-rename",
+        current_name,
+        "Rename",
+        [this, old_path = item.path, current_name](const std::string& new_name) {
+            if (new_name.empty() || new_name == current_name || new_name == "." || new_name == ".." ||
+                new_name.find('/') != std::string::npos) {
+                return;
+            }
+            fs::path dst = old_path.parent_path() / new_name;
+            std::error_code rename_ec;
+            if (fs::exists(dst, rename_ec) || fs::is_symlink(dst, rename_ec)) return;
+            fs::rename(old_path, dst, rename_ec);
+            if (!rename_ec) {
+                reload_shortcuts();
+                schedule_redraw();
+            }
+        });
 }
 
 void DesktopCanvas::action_copy_item(const DesktopShortcut& item, bool is_cut) {
@@ -738,7 +768,8 @@ void DesktopCanvas::action_delete_item(const DesktopShortcut& item) {
     schedule_redraw();
 }
 
-void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::string& initial_value,
+void DesktopCanvas::show_name_prompt_popup(const std::string& title, const std::string& subtitle,
+                                           const std::string& icon_name, const std::string& initial_value,
                                            const std::string& confirm_label, std::function<void(const std::string&)> on_confirm) {
     auto config = miqu::Config::get();
     if (!m_window || !config) return;
@@ -748,34 +779,107 @@ void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::
         m_dialog_popup = nullptr;
     }
 
+    constexpr int kPopupWidth = 400;
     int card_rad = get_card_radius(config);
     int btn_rad = get_dialog_btn_radius(config);
+    int input_rad = std::min(card_rad, 10);
 
     auto container = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Vertical)
-        ->padding(18, 16)
-        ->spacing(12)
+        ->padding(20, 18)
+        ->spacing(14)
         ->backgroundColor(config->colors.surface)
         ->stroke(1, config->colors.outline.with_alpha(0.35f))
         ->cornerRadius(card_rad)
         ->build();
 
+    auto header_row = miqu::LinearLayoutBuilder::create()
+        ->orientation(miqu::Orientation::Horizontal)
+        ->spacing(12)
+        ->gravity(miqu::Gravity::CenterVertical)
+        ->build();
+
+    auto icon_badge = miqu::LinearLayoutBuilder::create()
+        ->orientation(miqu::Orientation::Vertical)
+        ->padding(8, 8)
+        ->gravity(miqu::Gravity::Center)
+        ->backgroundColor(config->colors.primary.with_alpha(0.14f))
+        ->cornerRadius(std::min(card_rad, 10))
+        ->build();
+
+    auto icon_view = miqu::ImageViewBuilder::create()
+        ->imageResource(icon_name)
+        ->targetSize(20)
+        ->fitMode(miqu::FitMode::Contain)
+        ->autoTint(true)
+        ->tintColor(config->colors.primary)
+        ->build();
+    icon_badge->add_view(icon_view);
+    header_row->add_view(icon_badge, miqu::LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+
+    auto title_col = miqu::LinearLayoutBuilder::create()
+        ->orientation(miqu::Orientation::Vertical)
+        ->spacing(2)
+        ->build();
+
     auto title_view = miqu::TextViewBuilder::create()
         ->text(title)
         ->bold(true)
-        ->textSize(static_cast<int>(config->metrics.font_size * 1.05f))
+        ->textSize(static_cast<int>(config->metrics.font_size * 1.12f))
         ->textColor(config->colors.on_surface)
         ->build();
-    container->add_view(title_view);
+    title_col->add_view(title_view);
+
+    auto subtitle_view = miqu::TextViewBuilder::create()
+        ->text(subtitle)
+        ->textSize(std::max(10, static_cast<int>(config->metrics.font_size * 0.85f)))
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    title_col->add_view(subtitle_view);
+
+    header_row->add_view(title_col, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    container->add_view(header_row, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    auto submit = [this, on_confirm = std::move(on_confirm)](const std::string& raw_name) {
+        if (!m_engine) return;
+        m_engine->post([this, cb = on_confirm, raw_name]() {
+            if (m_dialog_popup) {
+                m_dialog_popup->dismiss();
+                m_dialog_popup = nullptr;
+            }
+            std::string trimmed = raw_name;
+            size_t first = trimmed.find_first_not_of(" \t\r\n");
+            size_t last = trimmed.find_last_not_of(" \t\r\n");
+            if (first != std::string::npos) {
+                trimmed = trimmed.substr(first, last - first + 1);
+            } else {
+                trimmed.clear();
+            }
+            if (cb) cb(trimmed);
+        });
+    };
+
+    auto input_box = miqu::LinearLayoutBuilder::create()
+        ->orientation(miqu::Orientation::Vertical)
+        ->padding(2, 2)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.45f))
+        ->stroke(1, config->colors.outline.with_alpha(0.4f))
+        ->cornerRadius(input_rad)
+        ->build();
 
     auto input = miqu::EditTextBuilder::create()
         ->text(initial_value)
+        ->editable(true)
         ->multiline(false)
+        ->fontSize(config->metrics.font_size)
         ->padding(10, 8)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.45f))
+        ->backgroundColor(miqu::Color(0.f, 0.f, 0.f, 0.f))
         ->textColor(config->colors.on_surface)
+        ->focused(true)
+        ->onSubmit(submit)
         ->build();
-    container->add_view(input, miqu::LayoutParams(300, WRAP_CONTENT));
+    input_box->add_view(input, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    container->add_view(input_box, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto btn_row = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)
@@ -786,7 +890,7 @@ void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::
     auto cancel_btn = miqu::ButtonBuilder::create()
         ->text("Cancel")
         ->flat(true)
-        ->padding(12, 6)
+        ->padding(14, 7)
         ->cornerRadius(btn_rad)
         ->onClick([this]() {
             if (m_dialog_popup) {
@@ -798,16 +902,10 @@ void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::
 
     auto ok_btn = miqu::ButtonBuilder::create()
         ->text(confirm_label)
-        ->padding(14, 6)
+        ->padding(16, 7)
         ->cornerRadius(btn_rad)
-        ->onClick([this, input, on_confirm = std::move(on_confirm)]() {
-            std::string val = input->get_text();
-            auto cb = on_confirm;
-            if (m_dialog_popup) {
-                m_dialog_popup->dismiss();
-                m_dialog_popup = nullptr;
-            }
-            if (cb) cb(val);
+        ->onClick([input, submit]() {
+            submit(input->get_text());
         })
         ->build();
     ok_btn->set_background_color(config->colors.primary);
@@ -819,8 +917,8 @@ void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::
 
     m_dialog_popup = miqu::PopupWindowBuilder::create()
         ->content(container)
-        ->width(340)
-        ->elevation(6)
+        ->width(kPopupWidth)
+        ->elevation(8)
         ->cornerRadius(card_rad)
         ->dismissOnOutsideClick(true)
         ->dismissOnEscape(true)
@@ -829,8 +927,8 @@ void DesktopCanvas::show_text_input_dialog(const std::string& title, const std::
         })
         ->build();
 
-    int px = std::max(16, (m_window->get_width() - 340) / 2);
-    int py = std::max(16, (m_window->get_height() - 160) / 2);
+    int px = std::max(16, (m_window->get_width() - kPopupWidth) / 2);
+    int py = std::max(16, (m_window->get_height() - 190) / 2);
     m_dialog_popup->show_at_location(m_window.get(), px, py);
 }
 

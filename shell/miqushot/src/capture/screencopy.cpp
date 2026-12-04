@@ -1,5 +1,6 @@
 #include "screencopy.hpp"
-#include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "ext-image-copy-capture-v1-client-protocol.h"
+#include "ext-image-capture-source-v1-client-protocol.h"
 #include <miqutoolkit/system/output_manager.hpp>
 
 #include <algorithm>
@@ -29,14 +30,17 @@ struct ShmBufferGuard {
 
 struct FrameCaptureState {
     struct wl_shm* shm = nullptr;
-    struct zwlr_screencopy_frame_v1* frame = nullptr;
+    struct ext_image_copy_capture_session_v1* session = nullptr;
+    struct ext_image_copy_capture_frame_v1* frame = nullptr;
     uint32_t format = 0;
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t stride = 0;
-    uint32_t flags = 0;
-    bool has_shm_info = false;
-    bool copy_sent = false;
+    uint32_t frame_transform = WL_OUTPUT_TRANSFORM_NORMAL;
+    bool has_size = false;
+    bool has_shm_format = false;
+    bool constraints_done = false;
+    bool capture_sent = false;
     bool done = false;
     bool failed = false;
     ShmBufferGuard shm_guard;
@@ -56,9 +60,45 @@ bool is_supported_shm_format(uint32_t fmt) {
     }
 }
 
-void trigger_copy(FrameCaptureState* st) {
-    if (st->copy_sent || !st->has_shm_info || !st->shm) return;
-    st->copy_sent = true;
+void frame_handle_transform(void* data, struct ext_image_copy_capture_frame_v1*, uint32_t transform) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    st->frame_transform = transform;
+}
+
+void frame_handle_damage(void*, struct ext_image_copy_capture_frame_v1*,
+                         int32_t, int32_t, int32_t, int32_t) {}
+
+void frame_handle_presentation_time(void*, struct ext_image_copy_capture_frame_v1*,
+                                    uint32_t, uint32_t, uint32_t) {}
+
+void frame_handle_ready(void* data, struct ext_image_copy_capture_frame_v1*) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    st->done = true;
+}
+
+void frame_handle_failed(void* data, struct ext_image_copy_capture_frame_v1*, uint32_t) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    st->failed = true;
+    st->done = true;
+}
+
+const struct ext_image_copy_capture_frame_v1_listener kFrameListener = {
+    .transform = frame_handle_transform,
+    .damage = frame_handle_damage,
+    .presentation_time = frame_handle_presentation_time,
+    .ready = frame_handle_ready,
+    .failed = frame_handle_failed,
+};
+
+void trigger_capture(FrameCaptureState* st) {
+    if (st->capture_sent || !st->has_size || !st->has_shm_format || !st->shm || !st->session) return;
+    if (st->width == 0 || st->height == 0) {
+        st->failed = true;
+        st->done = true;
+        return;
+    }
+    st->capture_sent = true;
+    st->stride = st->width * 4;
 
     size_t size = static_cast<size_t>(st->stride) * st->height;
     int fd = memfd_create("miqushot-shm", MFD_CLOEXEC);
@@ -89,66 +129,69 @@ void trigger_copy(FrameCaptureState* st) {
         st->format
     );
 
-    zwlr_screencopy_frame_v1_copy(st->frame, st->shm_guard.buffer);
-}
-
-void frame_handle_buffer(void* data, struct zwlr_screencopy_frame_v1* frame,
-                         uint32_t format, uint32_t width, uint32_t height, uint32_t stride) {
-    auto* st = static_cast<FrameCaptureState*>(data);
-    if (!st->has_shm_info && is_supported_shm_format(format)) {
-        st->format = format;
-        st->width = width;
-        st->height = height;
-        st->stride = stride;
-        st->has_shm_info = true;
-    }
-    // For protocol version < 3, buffer_done is never sent; copy immediately.
-    if (zwlr_screencopy_frame_v1_get_version(frame) < 3) {
-        trigger_copy(st);
-    }
-}
-
-void frame_handle_flags(void* data, struct zwlr_screencopy_frame_v1*, uint32_t flags) {
-    auto* st = static_cast<FrameCaptureState*>(data);
-    st->flags = flags;
-}
-
-void frame_handle_ready(void* data, struct zwlr_screencopy_frame_v1*,
-                        uint32_t, uint32_t, uint32_t) {
-    auto* st = static_cast<FrameCaptureState*>(data);
-    st->done = true;
-}
-
-void frame_handle_failed(void* data, struct zwlr_screencopy_frame_v1*) {
-    auto* st = static_cast<FrameCaptureState*>(data);
-    st->failed = true;
-    st->done = true;
-}
-
-void frame_handle_damage(void*, struct zwlr_screencopy_frame_v1*,
-                         uint32_t, uint32_t, uint32_t, uint32_t) {}
-
-void frame_handle_linux_dmabuf(void*, struct zwlr_screencopy_frame_v1*,
-                               uint32_t, uint32_t, uint32_t) {}
-
-void frame_handle_buffer_done(void* data, struct zwlr_screencopy_frame_v1*) {
-    auto* st = static_cast<FrameCaptureState*>(data);
-    if (!st->has_shm_info) {
+    st->frame = ext_image_copy_capture_session_v1_create_frame(st->session);
+    if (!st->frame) {
         st->failed = true;
         st->done = true;
         return;
     }
-    trigger_copy(st);
+    ext_image_copy_capture_frame_v1_add_listener(st->frame, &kFrameListener, st);
+    ext_image_copy_capture_frame_v1_attach_buffer(st->frame, st->shm_guard.buffer);
+    ext_image_copy_capture_frame_v1_damage_buffer(
+        st->frame, 0, 0, static_cast<int32_t>(st->width), static_cast<int32_t>(st->height)
+    );
+    ext_image_copy_capture_frame_v1_capture(st->frame);
 }
 
-const struct zwlr_screencopy_frame_v1_listener kFrameListener = {
-    .buffer = frame_handle_buffer,
-    .flags = frame_handle_flags,
-    .ready = frame_handle_ready,
-    .failed = frame_handle_failed,
-    .damage = frame_handle_damage,
-    .linux_dmabuf = frame_handle_linux_dmabuf,
-    .buffer_done = frame_handle_buffer_done,
+void session_handle_buffer_size(void* data, struct ext_image_copy_capture_session_v1*,
+                                uint32_t width, uint32_t height) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    st->width = width;
+    st->height = height;
+    st->has_size = true;
+}
+
+void session_handle_shm_format(void* data, struct ext_image_copy_capture_session_v1*,
+                               uint32_t format) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    if (!st->has_shm_format && is_supported_shm_format(format)) {
+        st->format = format;
+        st->has_shm_format = true;
+    }
+}
+
+void session_handle_dmabuf_device(void*, struct ext_image_copy_capture_session_v1*,
+                                  struct wl_array*) {}
+
+void session_handle_dmabuf_format(void*, struct ext_image_copy_capture_session_v1*,
+                                  uint32_t, struct wl_array*) {}
+
+void session_handle_done(void* data, struct ext_image_copy_capture_session_v1*) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    st->constraints_done = true;
+    if (!st->has_size || !st->has_shm_format) {
+        st->failed = true;
+        st->done = true;
+        return;
+    }
+    trigger_capture(st);
+}
+
+void session_handle_stopped(void* data, struct ext_image_copy_capture_session_v1*) {
+    auto* st = static_cast<FrameCaptureState*>(data);
+    if (!st->done) {
+        st->failed = true;
+        st->done = true;
+    }
+}
+
+const struct ext_image_copy_capture_session_v1_listener kSessionListener = {
+    .buffer_size = session_handle_buffer_size,
+    .shm_format = session_handle_shm_format,
+    .dmabuf_device = session_handle_dmabuf_device,
+    .dmabuf_format = session_handle_dmabuf_format,
+    .done = session_handle_done,
+    .stopped = session_handle_stopped,
 };
 
 CairoSurfacePtr convert_shm_to_cairo(const FrameCaptureState& st) {
@@ -163,7 +206,7 @@ CairoSurfacePtr convert_shm_to_cairo(const FrameCaptureState& st) {
     uint8_t* dst_base = cairo_image_surface_get_data(surf.get());
     int dst_stride = cairo_image_surface_get_stride(surf.get());
     const uint8_t* src_base = static_cast<const uint8_t*>(st.shm_guard.data);
-    bool y_invert = (st.flags & ZWLR_SCREENCOPY_FRAME_V1_FLAGS_Y_INVERT) != 0;
+    bool y_invert = (st.frame_transform == WL_OUTPUT_TRANSFORM_FLIPPED_180);
 
     for (int y = 0; y < h; ++y) {
         int src_y = y_invert ? (h - 1 - y) : y;
@@ -216,9 +259,13 @@ ScreenCapturer::ScreenCapturer(struct wl_display* display, struct wl_shm* shm)
         .global = [](void* data, struct wl_registry* reg, uint32_t name,
                      const char* iface, uint32_t version) {
             auto* self = static_cast<ScreenCapturer*>(data);
-            if (std::strcmp(iface, zwlr_screencopy_manager_v1_interface.name) == 0) {
-                self->m_screencopy_mgr = static_cast<struct zwlr_screencopy_manager_v1*>(
-                    wl_registry_bind(reg, name, &zwlr_screencopy_manager_v1_interface, std::min(version, 3u))
+            if (std::strcmp(iface, ext_image_copy_capture_manager_v1_interface.name) == 0) {
+                self->m_capture_mgr = static_cast<struct ext_image_copy_capture_manager_v1*>(
+                    wl_registry_bind(reg, name, &ext_image_copy_capture_manager_v1_interface, std::min(version, 1u))
+                );
+            } else if (std::strcmp(iface, ext_output_image_capture_source_manager_v1_interface.name) == 0) {
+                self->m_source_mgr = static_cast<struct ext_output_image_capture_source_manager_v1*>(
+                    wl_registry_bind(reg, name, &ext_output_image_capture_source_manager_v1_interface, std::min(version, 1u))
                 );
             }
         },
@@ -230,7 +277,8 @@ ScreenCapturer::ScreenCapturer(struct wl_display* display, struct wl_shm* shm)
 }
 
 ScreenCapturer::~ScreenCapturer() {
-    if (m_screencopy_mgr) zwlr_screencopy_manager_v1_destroy(m_screencopy_mgr);
+    if (m_source_mgr) ext_output_image_capture_source_manager_v1_destroy(m_source_mgr);
+    if (m_capture_mgr) ext_image_copy_capture_manager_v1_destroy(m_capture_mgr);
     if (m_registry) wl_registry_destroy(m_registry);
 }
 
@@ -241,16 +289,24 @@ std::optional<CapturedOutput> ScreenCapturer::capture_single_output(
     struct wl_output* wl_out,
     bool include_cursor
 ) {
-    if (!m_screencopy_mgr || !m_shm || !wl_out) return std::nullopt;
+    if (!m_capture_mgr || !m_source_mgr || !m_shm || !wl_out) return std::nullopt;
+
+    struct ext_image_capture_source_v1* source =
+        ext_output_image_capture_source_manager_v1_create_source(m_source_mgr, wl_out);
+    if (!source) return std::nullopt;
+
+    uint32_t options = include_cursor ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0;
+    struct ext_image_copy_capture_session_v1* session =
+        ext_image_copy_capture_manager_v1_create_session(m_capture_mgr, source, options);
+    if (!session) {
+        ext_image_capture_source_v1_destroy(source);
+        return std::nullopt;
+    }
 
     FrameCaptureState st;
     st.shm = m_shm;
-    st.frame = zwlr_screencopy_manager_v1_capture_output(
-        m_screencopy_mgr, include_cursor ? 1 : 0, wl_out
-    );
-    if (!st.frame) return std::nullopt;
-
-    zwlr_screencopy_frame_v1_add_listener(st.frame, &kFrameListener, &st);
+    st.session = session;
+    ext_image_copy_capture_session_v1_add_listener(session, &kSessionListener, &st);
 
     while (!st.done && wl_display_dispatch(m_display) != -1) {}
 
@@ -274,7 +330,9 @@ std::optional<CapturedOutput> ScreenCapturer::capture_single_output(
         }
     }
 
-    zwlr_screencopy_frame_v1_destroy(st.frame);
+    if (st.frame) ext_image_copy_capture_frame_v1_destroy(st.frame);
+    ext_image_copy_capture_session_v1_destroy(session);
+    ext_image_capture_source_v1_destroy(source);
     return result;
 }
 

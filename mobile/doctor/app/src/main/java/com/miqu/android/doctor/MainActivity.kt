@@ -34,7 +34,7 @@ class MainActivity : AppCompatActivity() {
         // Set up Jetpack Navigation with Toolbar and BottomNavigationView
         val navHostFragment = supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
         val navController = navHostFragment.navController
-        val topLevelDestinations = setOf(R.id.nav_calculators, R.id.nav_notes)
+        val topLevelDestinations = setOf(R.id.nav_calculators, R.id.nav_notes, R.id.nav_opd)
         val appBarConfiguration = AppBarConfiguration(topLevelDestinations)
 
         binding.topToolbar.setupWithNavController(navController, appBarConfiguration)

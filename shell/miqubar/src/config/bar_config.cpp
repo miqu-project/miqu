@@ -29,7 +29,10 @@ void BarConfig::sync_defaults_from_toolkit() {
     if (tk->metrics.corner_radius >= 0) {
         corner_radius = tk->metrics.corner_radius;
         if (!custom_bar_corner_radius) {
-            bar_corner_radius = corner_radius;
+            bar_corner_tl = corner_radius;
+            bar_corner_tr = corner_radius;
+            bar_corner_br = corner_radius;
+            bar_corner_bl = corner_radius;
         }
     }
     if (tk->metrics.border_width >= 0) border_width = tk->metrics.border_width;
@@ -100,9 +103,27 @@ void BarConfig::load(const std::string& custom_path) {
         else if (key == "bar_corner_radius") {
             if (!val.empty()) {
                 try {
-                    bar_corner_radius = std::max(0, std::stoi(val));
-                    custom_bar_corner_radius = true;
-                } catch (const std::exception& e) {
+                    std::string norm = val;
+                    std::replace(norm.begin(), norm.end(), ',', ' ');
+                    std::istringstream iss(norm);
+                    std::vector<int> vals;
+                    int v = 0;
+                    while (iss >> v) {
+                        vals.push_back(std::max(0, v));
+                    }
+                    if (vals.size() == 1) {
+                        bar_corner_tl = bar_corner_tr = bar_corner_br = bar_corner_bl = vals[0];
+                        custom_bar_corner_radius = true;
+                    } else if (vals.size() == 4) {
+                        bar_corner_tl = vals[0];
+                        bar_corner_tr = vals[1];
+                        bar_corner_br = vals[2];
+                        bar_corner_bl = vals[3];
+                        custom_bar_corner_radius = true;
+                    } else {
+                        std::cerr << "[miqubar] Invalid bar_corner_radius (expected 1 or 4 integers): " << val << std::endl;
+                    }
+                } catch (const std::exception&) {
                     std::cerr << "[miqubar] Invalid bar_corner_radius value: " << val << std::endl;
                 }
             }

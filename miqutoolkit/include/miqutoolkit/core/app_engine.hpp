@@ -20,6 +20,8 @@ struct xdg_wm_base;
 struct xdg_wm_base_listener;
 struct wp_cursor_shape_manager_v1;
 struct zwp_pointer_gestures_v1;
+struct wp_fractional_scale_manager_v1;
+struct wp_viewporter;
 
 namespace miqu {
 
@@ -52,6 +54,8 @@ public:
     struct xdg_wm_base* get_xdg_wm_base() const { return m_xdg_wm_base; }
     struct wp_cursor_shape_manager_v1* get_cursor_shape_manager() const { return m_cursor_shape_manager; }
     struct zwp_pointer_gestures_v1* get_pointer_gestures() const { return m_pointer_gestures; }
+    struct wp_fractional_scale_manager_v1* get_fractional_scale_manager() const { return m_fractional_scale_manager; }
+    struct wp_viewporter* get_viewporter() const { return m_viewporter; }
     struct wl_seat* get_seat() const { return m_seat; }
     uint32_t get_seat_capabilities() const { return m_seat_capabilities; }
 
@@ -103,6 +107,8 @@ private:
     struct xdg_wm_base* m_xdg_wm_base = nullptr;
     struct wp_cursor_shape_manager_v1* m_cursor_shape_manager = nullptr;
     struct zwp_pointer_gestures_v1* m_pointer_gestures = nullptr;
+    struct wp_fractional_scale_manager_v1* m_fractional_scale_manager = nullptr;
+    struct wp_viewporter* m_viewporter = nullptr;
     struct wl_seat* m_seat = nullptr;
     uint32_t m_seat_capabilities = 0;
 

@@ -11,7 +11,10 @@
 #include "ext-session-lock-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "pointer-gestures-unstable-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 #include <wayland-cursor.h>
+#include <cmath>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -27,6 +30,39 @@ struct wl_surface* Window::s_last_grab_surface = nullptr;
 bool Window::s_pointer_button_down = false;
 bool Window::s_touch_down = false;
 
+const struct wl_surface_listener Window::s_surface_listener = {
+    .enter = [](void*, struct wl_surface*, struct wl_output*) {},
+    .leave = [](void*, struct wl_surface*, struct wl_output*) {},
+    .preferred_buffer_scale = [](void* data, struct wl_surface*, int32_t factor) {
+        auto* self = static_cast<Window*>(data);
+        if (!self->m_fractional_scale && factor > 0) {
+            self->update_scale(static_cast<double>(factor));
+        }
+    },
+    .preferred_buffer_transform = [](void*, struct wl_surface*, uint32_t) {},
+};
+
+const struct wp_fractional_scale_v1_listener Window::s_fractional_scale_listener = {
+    .preferred_scale = [](void* data, struct wp_fractional_scale_v1*, uint32_t scale) {
+        auto* self = static_cast<Window*>(data);
+        if (scale > 0) {
+            self->update_scale(static_cast<double>(scale) / 120.0);
+        }
+    },
+};
+
+void Window::update_scale(double new_scale) {
+    double clamped = std::max(0.5, new_scale);
+    if (std::abs(clamped - m_scale) < 1e-4) return;
+    m_scale = clamped;
+    if (m_shm_pool && m_width > 0 && m_height > 0) {
+        m_shm_pool->resize(m_width, m_height, m_scale);
+    }
+    if (m_configured) {
+        schedule_redraw();
+    }
+}
+
 const struct ext_session_lock_surface_v1_listener Window::s_lock_surface_listener = {
     .configure = [](void* data, struct ext_session_lock_surface_v1* surface, uint32_t serial, uint32_t width, uint32_t height) {
         auto* self = static_cast<Window*>(data);
@@ -38,9 +74,9 @@ const struct ext_session_lock_surface_v1_listener Window::s_lock_surface_listene
         }
 
         if (!self->m_shm_pool) {
-            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height);
+            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height, self->m_scale);
         } else {
-            self->m_shm_pool->resize(self->m_width, self->m_height);
+            self->m_shm_pool->resize(self->m_width, self->m_height, self->m_scale);
         }
 
         self->m_configured = true;
@@ -54,9 +90,9 @@ const struct xdg_surface_listener Window::s_xdg_surface_listener = {
         xdg_surface_ack_configure(surface, serial);
 
         if (!self->m_shm_pool) {
-            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height);
+            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height, self->m_scale);
         } else {
-            self->m_shm_pool->resize(self->m_width, self->m_height);
+            self->m_shm_pool->resize(self->m_width, self->m_height, self->m_scale);
         }
 
         self->m_configured = true;
@@ -112,9 +148,9 @@ const struct zwlr_layer_surface_v1_listener Window::s_layer_surface_listener = {
         }
 
         if (!self->m_shm_pool) {
-            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height);
+            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height, self->m_scale);
         } else {
-            self->m_shm_pool->resize(self->m_width, self->m_height);
+            self->m_shm_pool->resize(self->m_width, self->m_height, self->m_scale);
         }
 
         self->m_configured = true;
@@ -786,6 +822,16 @@ bool Window::init() {
 
     m_surface = wl_compositor_create_surface(engine->get_compositor());
     if (!m_surface) return false;
+    wl_surface_add_listener(m_surface, &s_surface_listener, this);
+
+    if (engine->get_fractional_scale_manager() && engine->get_viewporter()) {
+        m_viewport = wp_viewporter_get_viewport(engine->get_viewporter(), m_surface);
+        m_fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(
+            engine->get_fractional_scale_manager(), m_surface);
+        if (m_fractional_scale) {
+            wp_fractional_scale_v1_add_listener(m_fractional_scale, &s_fractional_scale_listener, this);
+        }
+    }
 
     if (m_role == WindowRole::SessionLock) {
         auto* lock = engine->get_session_lock();
@@ -1140,8 +1186,15 @@ void Window::render_frame() {
     cairo_surface_flush(buf->cairo_surf);
     buf->busy = true;
 
+    if (m_viewport && m_width > 0 && m_height > 0) {
+        wp_viewport_set_destination(m_viewport, m_width, m_height);
+        wl_surface_set_buffer_scale(m_surface, 1);
+    } else {
+        wl_surface_set_buffer_scale(m_surface, std::max(1, static_cast<int32_t>(std::lround(m_scale))));
+    }
+
     wl_surface_attach(m_surface, buf->wl_buf, 0, 0);
-    wl_surface_damage_buffer(m_surface, 0, 0, m_width, m_height);
+    wl_surface_damage_buffer(m_surface, 0, 0, m_shm_pool->get_pixel_width(), m_shm_pool->get_pixel_height());
 
     m_frame_callback = wl_surface_frame(m_surface);
     wl_callback_add_listener(m_frame_callback, &s_frame_listener, this);
@@ -1343,6 +1396,14 @@ void Window::close() {
     if (m_frame_callback) {
         wl_callback_destroy(m_frame_callback);
         m_frame_callback = nullptr;
+    }
+    if (m_fractional_scale) {
+        wp_fractional_scale_v1_destroy(m_fractional_scale);
+        m_fractional_scale = nullptr;
+    }
+    if (m_viewport) {
+        wp_viewport_destroy(m_viewport);
+        m_viewport = nullptr;
     }
     if (m_surface) {
         wl_surface_destroy(m_surface);

@@ -197,10 +197,13 @@ Because `miquclip` uses `WindowRole::LayerOverlay` with `appId("miquclip")`, `mi
 layerrule "miquclip" {
     blur = true
     blur_ignore_opacity = true
+    corner_radius = 18
+    blur = true
+    blur_ignore_opacity = true
     blur_corner_radius = 18
     shadow = true
     shadow_range = 8
-    shadow_radius = 18
+    shadow_corner_radius = 18
     shadow_offset = 0 0
     animation_open = popin 82% 240ms md3_decel
     animation_close = popin 90% 150ms ease_out_cubic

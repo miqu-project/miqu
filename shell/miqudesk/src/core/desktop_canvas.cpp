@@ -306,6 +306,7 @@ void DesktopCanvas::update_canvas_bounds(int width, int height) {
 
     arrange_shortcuts();
     load_config();
+    resolve_unpositioned_shortcuts();
 
     for (const auto& wc : m_widgets) {
         if (!wc) continue;
@@ -319,31 +320,75 @@ void DesktopCanvas::update_canvas_bounds(int width, int height) {
     }
 }
 
-void DesktopCanvas::arrange_shortcuts() {
+namespace {
+
+struct GridRect {
+    int x;
+    int y;
+    int w;
+    int h;
+};
+
+bool rects_intersect(const GridRect& a, const GridRect& b) {
+    return a.x < (b.x + b.w) && (a.x + a.w) > b.x &&
+           a.y < (b.y + b.h) && (a.y + a.h) > b.y;
+}
+
+struct DesktopGridMetrics {
+    int start_x;
+    int start_y;
+    int col_spacing;
+    int row_spacing;
+    int item_w;
+    int item_h;
+    int rows_per_col;
+    int max_cols;
+};
+
+DesktopGridMetrics compute_grid_metrics(const std::shared_ptr<miqu::Window>& window,
+                                        int last_w, int last_h) {
     const auto& cfg = DeskConfig::get();
+    int canvas_w = (window && window->get_width() > 0) ? window->get_width() : last_w;
+    int canvas_h = (window && window->get_height() > 0) ? window->get_height() : last_h;
 
-    struct GridRect {
-        int x;
-        int y;
-        int w;
-        int h;
-    };
-    auto rects_intersect = [](const GridRect& a, const GridRect& b) -> bool {
-        return a.x < (b.x + b.w) && (a.x + a.w) > b.x &&
-               a.y < (b.y + b.h) && (a.y + a.h) > b.y;
-    };
+    DesktopGridMetrics g{};
+    g.start_x = cfg.shortcuts_start_x;
+    g.start_y = cfg.shortcuts_start_y;
+    g.col_spacing = std::max(1, cfg.col_spacing);
+    g.row_spacing = std::max(1, cfg.row_spacing);
+    g.item_w = cfg.shortcut_width;
+    g.item_h = cfg.shortcut_height;
 
-    // Reserve areas occupied by non-shortcut widgets (ClockWidget, SystemWidget, etc.)
+    g.rows_per_col = std::max(1, cfg.items_per_col);
+    if (canvas_h > g.start_y + g.item_h) {
+        int bottom_margin = std::min(g.start_y, 24);
+        int available_h = canvas_h - g.start_y - bottom_margin;
+        g.rows_per_col = std::max(1, (available_h - g.item_h) / g.row_spacing + 1);
+    }
+
+    g.max_cols = 32;
+    if (canvas_w > g.start_x + g.item_w) {
+        int right_margin = std::min(g.start_x, 24);
+        int available_w = canvas_w - g.start_x - right_margin;
+        g.max_cols = std::max(1, (available_w - g.item_w) / g.col_spacing + 1);
+    }
+    return g;
+}
+
+std::vector<GridRect> collect_occupied_rects(const std::vector<std::shared_ptr<WidgetContainer>>& widgets,
+                                             const WidgetContainer* exclude_wc,
+                                             bool include_shortcuts) {
     constexpr int kWidgetPadding = 8;
-    std::vector<GridRect> reserved;
-    std::vector<std::shared_ptr<WidgetContainer>> shortcuts;
-
-    for (const auto& wc : m_widgets) {
-        if (!wc || !wc->get_widget()) continue;
-        if (wc->get_widget()->get_id().rfind("shortcut_", 0) == 0) {
-            shortcuts.push_back(wc);
+    std::vector<GridRect> occupied;
+    for (const auto& wc : widgets) {
+        if (!wc || !wc->get_widget() || wc.get() == exclude_wc) continue;
+        bool is_shortcut = (wc->get_widget()->get_id().rfind("shortcut_", 0) == 0);
+        if (is_shortcut) {
+            if (include_shortcuts) {
+                occupied.push_back({wc->get_x(), wc->get_y(), wc->get_width(), wc->get_height()});
+            }
         } else {
-            reserved.push_back({
+            occupied.push_back({
                 wc->get_x() - kWidgetPadding,
                 wc->get_y() - kWidgetPadding,
                 wc->get_width() + kWidgetPadding * 2,
@@ -351,50 +396,96 @@ void DesktopCanvas::arrange_shortcuts() {
             });
         }
     }
+    return occupied;
+}
+
+bool is_slot_free(int x, int y, const DesktopGridMetrics& g, const std::vector<GridRect>& occupied) {
+    GridRect candidate{x, y, g.item_w, g.item_h};
+    for (const auto& r : occupied) {
+        if (rects_intersect(candidate, r)) return false;
+    }
+    return true;
+}
+
+std::pair<int, int> find_free_grid_pos(const DesktopGridMetrics& g,
+                                       const std::vector<GridRect>& occupied,
+                                       int lx, int ly) {
+    if (lx >= 0 && ly >= 0) {
+        int target_col = std::clamp((lx - g.start_x) / g.col_spacing, 0, g.max_cols - 1);
+        int target_row = std::clamp((ly - g.start_y) / g.row_spacing, 0, g.rows_per_col - 1);
+
+        int best_x = g.start_x + target_col * g.col_spacing;
+        int best_y = g.start_y + target_row * g.row_spacing;
+        if (is_slot_free(best_x, best_y, g, occupied)) {
+            return {best_x, best_y};
+        }
+
+        long long best_dist = -1;
+        for (int col = 0; col < g.max_cols; ++col) {
+            for (int row = 0; row < g.rows_per_col; ++row) {
+                int cx = g.start_x + col * g.col_spacing;
+                int cy = g.start_y + row * g.row_spacing;
+                if (!is_slot_free(cx, cy, g, occupied)) continue;
+                long long dx = static_cast<long long>(cx + g.item_w / 2 - lx);
+                long long dy = static_cast<long long>(cy + g.item_h / 2 - ly);
+                long long dist = dx * dx + dy * dy;
+                if (best_dist < 0 || dist < best_dist) {
+                    best_dist = dist;
+                    best_x = cx;
+                    best_y = cy;
+                }
+            }
+        }
+        if (best_dist >= 0) {
+            return {best_x, best_y};
+        }
+    }
+
+    for (int col = 0; col < g.max_cols * 2; ++col) {
+        for (int row = 0; row < g.rows_per_col; ++row) {
+            int cx = g.start_x + col * g.col_spacing;
+            int cy = g.start_y + row * g.row_spacing;
+            if (is_slot_free(cx, cy, g, occupied)) {
+                return {cx, cy};
+            }
+        }
+    }
+    return {g.start_x, g.start_y};
+}
+
+} // namespace
+
+void DesktopCanvas::arrange_shortcuts() {
+    DesktopGridMetrics g = compute_grid_metrics(m_window, m_last_canvas_width, m_last_canvas_height);
+    std::vector<GridRect> reserved = collect_occupied_rects(m_widgets, nullptr, false);
+
+    std::vector<std::shared_ptr<WidgetContainer>> shortcuts;
+    for (const auto& wc : m_widgets) {
+        if (!wc || !wc->get_widget()) continue;
+        if (wc->get_widget()->get_id().rfind("shortcut_", 0) == 0) {
+            shortcuts.push_back(wc);
+        }
+    }
 
     if (shortcuts.empty()) return;
-
-    int canvas_h = (m_window && m_window->get_height() > 0) ? m_window->get_height() : m_last_canvas_height;
-    int start_x = cfg.shortcuts_start_x;
-    int start_y = cfg.shortcuts_start_y;
-    int col_spacing = std::max(1, cfg.col_spacing);
-    int row_spacing = std::max(1, cfg.row_spacing);
-    int item_w = cfg.shortcut_width;
-    int item_h = cfg.shortcut_height;
-
-    int rows_per_col = std::max(1, cfg.items_per_col);
-    if (canvas_h > start_y + item_h) {
-        int bottom_margin = std::min(start_y, 24);
-        int available_h = canvas_h - start_y - bottom_margin;
-        rows_per_col = std::max(1, (available_h - item_h) / row_spacing + 1);
-    }
 
     int col = 0;
     int row = 0;
     for (const auto& wc : shortcuts) {
-        int placed_x = start_x + col * col_spacing;
-        int placed_y = start_y + row * row_spacing;
+        int placed_x = g.start_x + col * g.col_spacing;
+        int placed_y = g.start_y + row * g.row_spacing;
 
         for (int attempts = 0; attempts < 2000; ++attempts) {
-            int cx = start_x + col * col_spacing;
-            int cy = start_y + row * row_spacing;
-            GridRect candidate{cx, cy, item_w, item_h};
-
-            bool blocked = false;
-            for (const auto& r : reserved) {
-                if (rects_intersect(candidate, r)) {
-                    blocked = true;
-                    break;
-                }
-            }
+            int cx = g.start_x + col * g.col_spacing;
+            int cy = g.start_y + row * g.row_spacing;
 
             ++row;
-            if (row >= rows_per_col) {
+            if (row >= g.rows_per_col) {
                 row = 0;
                 ++col;
             }
 
-            if (!blocked) {
+            if (is_slot_free(cx, cy, g, reserved)) {
                 placed_x = cx;
                 placed_y = cy;
                 break;
@@ -402,8 +493,48 @@ void DesktopCanvas::arrange_shortcuts() {
         }
 
         wc->set_position(placed_x, placed_y);
-        wc->set_size(item_w, item_h);
+        wc->set_size(g.item_w, g.item_h);
     }
+}
+
+void DesktopCanvas::resolve_unpositioned_shortcuts() {
+    DesktopGridMetrics g = compute_grid_metrics(m_window, m_last_canvas_width, m_last_canvas_height);
+    for (const auto& wc : m_widgets) {
+        if (!wc || !wc->get_widget()) continue;
+        const std::string id = wc->get_widget()->get_id();
+        if (id.rfind("shortcut_", 0) != 0) continue;
+        if (m_saved_widget_ids.count(id) > 0) continue;
+
+        auto occupied = collect_occupied_rects(m_widgets, wc.get(), true);
+        if (!is_slot_free(wc->get_x(), wc->get_y(), g, occupied)) {
+            auto [nx, ny] = find_free_grid_pos(g, occupied, -1, -1);
+            wc->set_position(nx, ny);
+            wc->set_size(g.item_w, g.item_h);
+        }
+    }
+}
+
+void DesktopCanvas::place_shortcut_near(const fs::path& item_path, int lx, int ly) {
+    if (item_path.empty()) return;
+    std::shared_ptr<WidgetContainer> target_wc;
+    for (const auto& wc : m_widgets) {
+        if (!wc || !wc->get_widget()) continue;
+        if (auto* sw = dynamic_cast<AppShortcutWidget*>(wc->get_widget().get())) {
+            if (sw->get_shortcut().path == item_path) {
+                target_wc = wc;
+                break;
+            }
+        }
+    }
+    if (!target_wc) return;
+
+    DesktopGridMetrics g = compute_grid_metrics(m_window, m_last_canvas_width, m_last_canvas_height);
+    auto occupied = collect_occupied_rects(m_widgets, target_wc.get(), true);
+    auto [nx, ny] = find_free_grid_pos(g, occupied, lx, ly);
+    target_wc->set_position(nx, ny);
+    target_wc->set_size(g.item_w, g.item_h);
+    save_config();
+    schedule_redraw();
 }
 
 void DesktopCanvas::reload_shortcuts(bool apply_saved_positions) {
@@ -419,7 +550,7 @@ void DesktopCanvas::reload_shortcuts(bool apply_saved_positions) {
     );
 
     // 2. Scan current desktop shortcuts
-    auto shortcuts = DesktopScanner::get_shortcuts(m_sort_field, m_sort_ascending);
+    auto shortcuts = DesktopScanner::get_shortcuts(m_sort_field, m_sort_ascending, m_folders_first);
     for (const auto& sc : shortcuts) {
         auto shortcut_w = std::make_shared<AppShortcutWidget>(sc);
         add_widget(shortcut_w, cfg.shortcuts_start_x, cfg.shortcuts_start_y, cfg.shortcut_width, cfg.shortcut_height);
@@ -431,6 +562,7 @@ void DesktopCanvas::reload_shortcuts(bool apply_saved_positions) {
     // 4. Re-apply any saved custom coordinates from desktop.conf unless sorting/auto-arranging
     if (apply_saved_positions) {
         load_config();
+        resolve_unpositioned_shortcuts();
     }
 }
 
@@ -500,6 +632,7 @@ static std::string get_config_path() {
 }
 
 void DesktopCanvas::load_config() {
+    m_saved_widget_ids.clear();
     std::string path = get_config_path();
     if (path.empty() || !fs::exists(path)) return;
 
@@ -532,8 +665,8 @@ void DesktopCanvas::load_config() {
         for (auto& wc : m_widgets) {
             if (wc && wc->get_widget() && wc->get_widget()->get_id() == current_section) {
                 try {
-                    if (key == "x") wc->set_position(std::stoi(val), wc->get_y());
-                    else if (key == "y") wc->set_position(wc->get_x(), std::stoi(val));
+                    if (key == "x") { wc->set_position(std::stoi(val), wc->get_y()); m_saved_widget_ids.insert(current_section); }
+                    else if (key == "y") { wc->set_position(wc->get_x(), std::stoi(val)); m_saved_widget_ids.insert(current_section); }
                     else if (key == "width") wc->set_size(std::stoi(val), wc->get_height());
                     else if (key == "height") wc->set_size(wc->get_width(), std::stoi(val));
                 } catch (...) {}

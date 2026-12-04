@@ -11,6 +11,10 @@
 
 namespace miquland {
 
+static struct fx_corner_radii to_fx_corner_radii(const Config::LayerRule::CornerRadii& r) {
+    return corner_radii_new(r.top_left, r.top_right, r.bottom_right, r.bottom_left);
+}
+
 LayerSurface::LayerSurface(Server* server, struct wlr_layer_surface_v1* layer_surface)
     : m_server(server), m_wlr_layer_surface(layer_surface)
 {
@@ -92,14 +96,14 @@ void LayerSurface::update_tree() {
 
 void LayerSurface::update_corner_radius() {
     if (!m_scene_layer_surface || !m_scene_layer_surface->tree) return;
-    Config::LayerRule rule = Config::get().get_layer_rule(m_namespace);
-    int r = (rule.blur_corner_radius >= 0) ? rule.blur_corner_radius :
-            ((rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : 0);
+    const auto& cfg = Config::get();
+    Config::LayerRule rule = cfg.get_layer_rule(m_namespace);
+    struct fx_corner_radii radii = to_fx_corner_radii(rule.resolve_corner_radii(cfg.get_layer_corner_radii()));
     wlr_scene_node_for_each_buffer(&m_scene_layer_surface->tree->node,
         [](struct wlr_scene_buffer* buffer, int sx, int sy, void* user_data) {
-            int radius = *static_cast<int*>(user_data);
-            wlr_scene_buffer_set_corner_radius(buffer, radius);
-        }, &r);
+            auto* r = static_cast<struct fx_corner_radii*>(user_data);
+            wlr_scene_buffer_set_corner_radii(buffer, *r);
+        }, &radii);
 }
 
 void LayerSurface::update_blur() {
@@ -156,9 +160,8 @@ void LayerSurface::update_blur() {
         Config::LayerRule rule = Config::get().get_layer_rule(ns);
         wlr_scene_blur_set_should_only_blur_bottom_layer(m_blur_node, rule.blur_bottom_only);
 
-        int r = (rule.blur_corner_radius >= 0) ? rule.blur_corner_radius :
-                ((rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : 0);
-        wlr_scene_blur_set_corner_radius(m_blur_node, r);
+        struct fx_corner_radii radii = to_fx_corner_radii(rule.resolve_blur_corner_radii(Config::get().get_layer_blur_corner_radii()));
+        wlr_scene_blur_set_corner_radii(m_blur_node, radii);
 
         float alpha = (rule.blur_alpha >= 0.0f) ? rule.blur_alpha : 1.0f;
         wlr_scene_blur_set_alpha(m_blur_node, alpha);
@@ -176,6 +179,9 @@ void LayerSurface::update_blur() {
                 }, &surf_buf);
 
             wlr_scene_blur_set_transparency_mask_source(m_blur_node, surf_buf);
+            if (surf_buf) {
+                wlr_scene_blur_set_ignore_alpha_threshold(m_blur_node, 0.1f);
+            }
         } else {
             wlr_scene_blur_set_transparency_mask_source(m_blur_node, nullptr);
         }
@@ -184,7 +190,7 @@ void LayerSurface::update_blur() {
     update_corner_radius();
 }
 
-void LayerSurface::sync_shadow_geometry(int w, int h, int r, float sigma, double ox, double oy) {
+void LayerSurface::sync_shadow_geometry(int w, int h, int r, struct fx_corner_radii clip_corners, float sigma, double ox, double oy) {
     if (!m_shadow_node) return;
     int pad = static_cast<int>(std::ceil(std::max(4.0f, sigma * 2.5f)));
     int int_ox = static_cast<int>(std::round(ox));
@@ -200,7 +206,7 @@ void LayerSurface::sync_shadow_geometry(int w, int h, int r, float sigma, double
     cr.area.y = pad - int_oy;
     cr.area.width = w;
     cr.area.height = h;
-    cr.corners = corner_radii_all(r);
+    cr.corners = clip_corners;
     wlr_scene_shadow_set_clipped_region(m_shadow_node, cr);
 }
 
@@ -241,7 +247,9 @@ void LayerSurface::update_shadow() {
         return;
     }
 
-    int radius = (rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : Config::get().get_window_border_radius();
+    CornerRadii shadow_radii = rule.resolve_shadow_corner_radii(Config::get().get_layer_shadow_corner_radii());
+    int radius = shadow_radii.max_radius();
+    struct fx_corner_radii clip_corners = to_fx_corner_radii(shadow_radii);
     double ox = rule.shadow_offset_specified ? rule.shadow_offset_x : Config::get().get_shadow_offset_x();
     double oy = rule.shadow_offset_specified ? rule.shadow_offset_y : Config::get().get_shadow_offset_y();
     const std::string& col_str = !rule.shadow_color.empty() ? rule.shadow_color : Config::get().get_shadow_color_active();
@@ -256,7 +264,7 @@ void LayerSurface::update_shadow() {
 
     if (!m_shadow_node) return;
 
-    sync_shadow_geometry(w, h, radius, sigma, ox, oy);
+    sync_shadow_geometry(w, h, radius, clip_corners, sigma, ox, oy);
 
     float sr = 0.0f, sg = 0.0f, sb = 0.0f, sa = 0.4f;
     BorderPaint::parse_hex_color(col_str, sr, sg, sb, sa);
@@ -344,16 +352,22 @@ void LayerSurface::apply_animation_transform(int offset_x, int offset_y, double 
 
     wlr_scene_node_set_position(&m_scene_layer_surface->tree->node, cur_x, cur_y);
 
-    Config::LayerRule rule = Config::get().get_layer_rule(m_namespace);
-    int r = (rule.blur_corner_radius >= 0) ? rule.blur_corner_radius :
-            ((rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : 0);
+    const auto& cfg = Config::get();
+    Config::LayerRule rule = cfg.get_layer_rule(m_namespace);
+    double min_scale = std::min(scale_x, scale_y);
+    struct fx_corner_radii scaled_radii = scale_fx_corner_radii(
+        to_fx_corner_radii(rule.resolve_corner_radii(cfg.get_layer_corner_radii())), min_scale);
+    struct fx_corner_radii scaled_blur_radii = scale_fx_corner_radii(
+        to_fx_corner_radii(rule.resolve_blur_corner_radii(cfg.get_layer_blur_corner_radii())), min_scale);
+    CornerRadii shadow_radii = rule.resolve_shadow_corner_radii(cfg.get_layer_shadow_corner_radii());
+    struct fx_corner_radii scaled_shadow_radii = scale_fx_corner_radii(to_fx_corner_radii(shadow_radii), min_scale);
 
     struct BufferAnimData {
         double scale_x;
         double scale_y;
         float opacity;
-        int corner_radius;
-    } data = { scale_x, scale_y, safe_opacity, r };
+        struct fx_corner_radii corner_radii;
+    } data = { scale_x, scale_y, safe_opacity, scaled_radii };
 
     wlr_scene_node_for_each_buffer(&m_scene_layer_surface->tree->node, [](struct wlr_scene_buffer* buf, int sx, int sy, void* user_data) {
         auto* d = static_cast<BufferAnimData*>(user_data);
@@ -365,8 +379,7 @@ void LayerSurface::apply_animation_transform(int offset_x, int offset_y, double 
             wlr_scene_buffer_set_dest_size(buf, 0, 0);
         }
         wlr_scene_buffer_set_opacity(buf, d->opacity);
-        int scaled_r = static_cast<int>(std::round(static_cast<double>(d->corner_radius) * std::min(d->scale_x, d->scale_y)));
-        wlr_scene_buffer_set_corner_radius(buf, scaled_r);
+        wlr_scene_buffer_set_corner_radii(buf, d->corner_radii);
     }, &data);
 
     if (m_blur_node) {
@@ -381,8 +394,7 @@ void LayerSurface::apply_animation_transform(int offset_x, int offset_y, double 
             float base_alpha = (rule.blur_alpha >= 0.0f) ? rule.blur_alpha : 1.0f;
             wlr_scene_blur_set_alpha(m_blur_node, safe_opacity * base_alpha);
 
-            int scaled_r = static_cast<int>(std::round(static_cast<double>(r) * std::min(scale_x, scale_y)));
-            wlr_scene_blur_set_corner_radius(m_blur_node, scaled_r);
+            wlr_scene_blur_set_corner_radii(m_blur_node, scaled_blur_radii);
         }
     }
 
@@ -394,12 +406,12 @@ void LayerSurface::apply_animation_transform(int offset_x, int offset_y, double 
             int sw = std::max(1, static_cast<int>(std::round(static_cast<double>(base_w) * scale_x)));
             int sh = std::max(1, static_cast<int>(std::round(static_cast<double>(base_h) * scale_y)));
             float sigma = (rule.shadow_blur_sigma >= 0.0f) ? rule.shadow_blur_sigma : Config::get().get_shadow_blur_sigma();
-            int radius = (rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : Config::get().get_window_border_radius();
+            int scaled_sr = std::max(0, static_cast<int>(std::round(static_cast<double>(shadow_radii.max_radius()) * min_scale)));
             double ox = rule.shadow_offset_specified ? rule.shadow_offset_x : Config::get().get_shadow_offset_x();
             double oy = rule.shadow_offset_specified ? rule.shadow_offset_y : Config::get().get_shadow_offset_y();
             const std::string& col_str = !rule.shadow_color.empty() ? rule.shadow_color : Config::get().get_shadow_color_active();
 
-            sync_shadow_geometry(sw, sh, radius, sigma, ox, oy);
+            sync_shadow_geometry(sw, sh, scaled_sr, scaled_shadow_radii, sigma, ox, oy);
 
             float sr = 0.0f, sg = 0.0f, sb = 0.0f, sa = 0.4f;
             BorderPaint::parse_hex_color(col_str, sr, sg, sb, sa);

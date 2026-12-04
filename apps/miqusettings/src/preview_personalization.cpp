@@ -3198,6 +3198,10 @@ static void load_gaps_border_config(GapsBorderConfig& cfg) {
                     } else if (k == "outer") {
                         try { cfg.outer_gap = std::max(0, std::stoi(v)); } catch (...) {}
                     }
+                } else if (top == "windows") {
+                    if (k == "corner_radius") {
+                        try { cfg.corner_radius = std::max(0, std::stoi(v)); } catch (...) {}
+                    }
                 } else if (top == "border") {
                     if (k == "width") {
                         try { cfg.border_width = std::max(0, std::stoi(v)); } catch (...) {}
@@ -3310,8 +3314,6 @@ static void save_gaps_border_config(const GapsBorderConfig& cfg) {
            << "    border {\n"
            << "        # Border thickness in pixels (0 disables window borders)\n"
            << "        width = " << cfg.border_width << "\n\n"
-           << "        # Corner radius rounding for windows (in pixels)\n"
-           << "        radius = " << cfg.corner_radius << "\n\n"
            << "        # Border color for active focused window:\n"
            << "        active = " << cfg.active_border_value << "\n\n"
            << "        # Border color for inactive unfocused windows:\n"
@@ -3380,13 +3382,18 @@ static void save_gaps_border_config(const GapsBorderConfig& cfg) {
                             modified = true;
                             continue;
                         }
+                    } else if (top == "windows") {
+                        if (k == "corner_radius" || k == "blur_corner_radius" || k == "shadow_corner_radius") {
+                            lines.push_back("        " + k + " = " + std::to_string(cfg.corner_radius));
+                            modified = true;
+                            continue;
+                        }
                     } else if (top == "border") {
                         if (k == "width") {
                             lines.push_back("        width = " + std::to_string(cfg.border_width));
                             modified = true;
                             continue;
                         } else if (k == "radius") {
-                            lines.push_back("        radius = " + std::to_string(cfg.corner_radius));
                             modified = true;
                             continue;
                         } else if (k == "active") {

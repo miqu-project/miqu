@@ -302,11 +302,13 @@ static int compare_by_name(const DesktopShortcut& a, const DesktopShortcut& b) {
 }
 
 static bool compare_shortcuts(const DesktopShortcut& a, const DesktopShortcut& b,
-                              DesktopSortField field, bool ascending) {
-    bool a_is_dir = (a.type == DesktopEntryType::Directory);
-    bool b_is_dir = (b.type == DesktopEntryType::Directory);
-    if (a_is_dir != b_is_dir) {
-        return a_is_dir;
+                              DesktopSortField field, bool ascending, bool folders_first) {
+    if (folders_first) {
+        bool a_is_dir = (a.type == DesktopEntryType::Directory);
+        bool b_is_dir = (b.type == DesktopEntryType::Directory);
+        if (a_is_dir != b_is_dir) {
+            return a_is_dir;
+        }
     }
 
     int cmp = 0;
@@ -361,7 +363,7 @@ std::string DesktopScanner::get_desktop_dir() {
     return "";
 }
 
-std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort_field, bool ascending) {
+std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort_field, bool ascending, bool folders_first) {
     std::vector<DesktopShortcut> shortcuts;
     std::string desktop_dir = get_desktop_dir();
     if (desktop_dir.empty()) return shortcuts;
@@ -433,8 +435,8 @@ std::vector<DesktopShortcut> DesktopScanner::get_shortcuts(DesktopSortField sort
         }
     }
 
-    std::sort(shortcuts.begin(), shortcuts.end(), [sort_field, ascending](const DesktopShortcut& a, const DesktopShortcut& b) {
-        return compare_shortcuts(a, b, sort_field, ascending);
+    std::sort(shortcuts.begin(), shortcuts.end(), [sort_field, ascending, folders_first](const DesktopShortcut& a, const DesktopShortcut& b) {
+        return compare_shortcuts(a, b, sort_field, ascending, folders_first);
     });
     return shortcuts;
 }

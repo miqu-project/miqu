@@ -478,38 +478,36 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
 std::shared_ptr<PopupMenu> ExplorerView::build_sort_menu() {
     SortField cur = get_sort_field();
     bool asc = is_sort_ascending();
+    bool folders_first = is_folders_first();
 
-    auto builder = ActionMenuBuilder::create()
-        ->minWidth(210)
+    return ActionMenuBuilder::create()
+        ->minWidth(200)
         ->maxVisibleItems(10)
-        ->itemHeight(34);
-
-    auto add_sort_field = [&](const std::string& label, SortField field,
-                              const std::string& opt1, bool opt1_asc,
-                              const std::string& opt2, bool opt2_asc) {
-        std::string item_label = label;
-        if (cur == field) {
-            item_label += " (" + (asc == opt1_asc ? opt1 : opt2) + ")";
-        }
-        builder->submenu(item_label, "", [this, cur, asc, field, opt1, opt1_asc, opt2, opt2_asc]() -> std::shared_ptr<PopupMenu> {
-            return ActionMenuBuilder::create()
-                ->minWidth(170)
-                ->itemHeight(34)
-                ->radio(opt1, 1, cur == field && asc == opt1_asc, [this, field, opt1_asc](bool) {
-                    set_sort(field, opt1_asc);
-                })
-                ->radio(opt2, 1, cur == field && asc == opt2_asc, [this, field, opt2_asc](bool) {
-                    set_sort(field, opt2_asc);
-                })
-                ->build();
-        });
-    };
-
-    add_sort_field("Name", SortField::Name, "A → Z", true, "Z → A", false);
-    add_sort_field("Kind", SortField::Type, "A → Z", true, "Z → A", false);
-    add_sort_field("Size", SortField::Size, "Large → Small", false, "Small → Large", true);
-    add_sort_field("Modified", SortField::Modified, "Latest → Oldest", false, "Oldest → Latest", true);
-    return builder->build();
+        ->itemHeight(34)
+        ->checkable("Name", cur == SortField::Name, [this](bool checked) {
+            if (checked) set_sort(SortField::Name, is_sort_ascending());
+        }, 1)
+        ->checkable("Kind", cur == SortField::Type, [this](bool checked) {
+            if (checked) set_sort(SortField::Type, is_sort_ascending());
+        }, 1)
+        ->checkable("Size", cur == SortField::Size, [this](bool checked) {
+            if (checked) set_sort(SortField::Size, is_sort_ascending());
+        }, 1)
+        ->checkable("Modified", cur == SortField::Modified, [this](bool checked) {
+            if (checked) set_sort(SortField::Modified, is_sort_ascending());
+        }, 1)
+        ->separator()
+        ->checkable("Ascending", asc, [this](bool checked) {
+            if (checked) set_sort_direction(true);
+        }, 2)
+        ->checkable("Descending", !asc, [this](bool checked) {
+            if (checked) set_sort_direction(false);
+        }, 2)
+        ->separator()
+        ->checkable("Folders First", folders_first, [this](bool checked) {
+            set_folders_first(checked);
+        })
+        ->build();
 }
 
 void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) {
@@ -620,32 +618,32 @@ void ExplorerView::populate_new_file_items(const std::shared_ptr<PopupMenuBuilde
         std::string def_name = tmpl.default_name;
         std::string content = tmpl.initial_content;
         builder->item(label, icon, [this, dir, def_name, content]() {
-            show_text_input_dialog("New File", def_name, "Create", [this, dir, content](const std::string& name) {
-                if (name.empty() || name.find('/') != std::string::npos) return;
-                fs::path target = dir / name;
-                std::error_code ec;
-                if (fs::exists(target, ec)) return;
-                std::ofstream ofs(target);
-                if (ofs.is_open()) {
-                    if (!content.empty()) ofs << content;
-                    ofs.close();
+            fs::path target = make_unique_path(dir, def_name);
+            std::error_code ec;
+            if (fs::exists(target, ec) || fs::is_symlink(target, ec)) return;
+            std::ofstream ofs(target);
+            if (ofs.is_open()) {
+                if (!content.empty()) ofs << content;
+                ofs.close();
+                if (dir == m_current_dir) {
+                    m_pending_rename_path = target.string();
                     reload_current_directory(target.string());
                 }
-            });
+            }
         });
     }
 }
 
 void ExplorerView::create_new_folder_in(const fs::path& dir) {
     if (dir.empty()) return;
-    show_text_input_dialog("New Folder", "New Folder", "Create", [this, dir](const std::string& name) {
-        if (name.empty() || name.find('/') != std::string::npos) return;
-        fs::path target = dir / name;
-        std::error_code ec;
-        if (fs::create_directory(target, ec)) {
+    fs::path target = make_unique_path(dir, "New Folder");
+    std::error_code ec;
+    if (fs::create_directory(target, ec)) {
+        if (dir == m_current_dir) {
+            m_pending_rename_path = target.string();
             reload_current_directory(target.string());
         }
-    });
+    }
 }
 
 void ExplorerView::rename_item(const std::shared_ptr<FileItem>& item) {

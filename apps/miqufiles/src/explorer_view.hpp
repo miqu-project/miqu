@@ -102,9 +102,11 @@ public:
     void set_sort(SortField field);
     void set_sort(SortField field, bool ascending);
     void set_sort_direction(bool ascending);
+    void set_folders_first(bool folders_first);
     std::shared_ptr<PopupMenu> build_sort_menu();
     SortField get_sort_field() const { return m_sort_field; }
     bool is_sort_ascending() const { return m_sort_ascending; }
+    bool is_folders_first() const { return m_folders_first; }
 
     // Search & Hidden
     void set_search_query(const std::string& query);
@@ -235,6 +237,7 @@ private:
     ExplorerViewMode m_view_mode = ExplorerViewMode::Details;
     SortField m_sort_field = SortField::Name;
     bool m_sort_ascending = true;
+    bool m_folders_first = true;
     bool m_preview_visible = true;
     bool m_sidebar_visible = true;
     ActivePillar m_active_pillar = ActivePillar::Middle;
@@ -246,6 +249,7 @@ private:
     std::shared_ptr<SelectionModel> m_selection_model;
     std::shared_ptr<FileItem> m_editing_item;
     std::shared_ptr<EditText> m_inline_edit;
+    std::string m_pending_rename_path;
 
     // UI Components
     std::shared_ptr<LinearLayout> m_sidebar_pillar;

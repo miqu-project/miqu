@@ -844,9 +844,16 @@ void AnimationManager::schedule_layer_unmap_close(LayerSurface* surface) {
     int base_w = (surface->get_width() > 0) ? surface->get_width() : (buf->width > 0 ? buf->width : 400);
     int base_h = (surface->get_height() > 0) ? surface->get_height() : (buf->height > 0 ? buf->height : 200);
 
-    Config::LayerRule rule = Config::get().get_layer_rule(surface->get_namespace());
-    int blur_radius = (rule.blur_corner_radius >= 0) ? rule.blur_corner_radius :
-                      ((rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : 0);
+    const auto& cfg = Config::get();
+    Config::LayerRule rule = cfg.get_layer_rule(surface->get_namespace());
+    auto to_fx = [](const CornerRadii& r) {
+        return corner_radii_new(r.top_left, r.top_right, r.bottom_right, r.bottom_left);
+    };
+    struct fx_corner_radii corner_radii = to_fx(rule.resolve_corner_radii(cfg.get_layer_corner_radii()));
+    struct fx_corner_radii blur_corner_radii = to_fx(rule.resolve_blur_corner_radii(cfg.get_layer_blur_corner_radii()));
+    CornerRadii resolved_shadow = rule.resolve_shadow_corner_radii(cfg.get_layer_shadow_corner_radii());
+    struct fx_corner_radii shadow_corner_radii = to_fx(resolved_shadow);
+    wlr_scene_buffer_set_corner_radii(scene_buf, corner_radii);
     float blur_alpha = (rule.blur_alpha >= 0.0f) ? rule.blur_alpha : 1.0f;
     float blur_strength = (rule.blur_strength >= 0.0f) ? rule.blur_strength : 1.0f;
 
@@ -854,11 +861,14 @@ void AnimationManager::schedule_layer_unmap_close(LayerSurface* surface) {
     if (Config::get().is_blur_enabled() && Config::get().is_layer_blur_enabled(surface->get_namespace())) {
         blur = wlr_scene_blur_create(closing_tree, base_w, base_h);
         if (blur) {
-            wlr_scene_blur_set_corner_radius(blur, blur_radius);
+            wlr_scene_blur_set_corner_radii(blur, blur_corner_radii);
             wlr_scene_blur_set_alpha(blur, blur_alpha);
             wlr_scene_blur_set_strength(blur, blur_strength);
             if (!rule.blur_ignore_opacity) {
                 wlr_scene_blur_set_transparency_mask_source(blur, scene_buf);
+                if (scene_buf) {
+                    wlr_scene_blur_set_ignore_alpha_threshold(blur, 0.1f);
+                }
             }
             if (rule.blur_bottom_only) {
                 wlr_scene_blur_set_should_only_blur_bottom_layer(blur, true);
@@ -876,7 +886,7 @@ void AnimationManager::schedule_layer_unmap_close(LayerSurface* surface) {
     if (rule.shadow_enabled &&
         surface->get_layer() != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
         shadow_sigma = (rule.shadow_blur_sigma >= 0.0f) ? rule.shadow_blur_sigma : Config::get().get_shadow_blur_sigma();
-        shadow_radius = (rule.shadow_corner_radius >= 0) ? rule.shadow_corner_radius : Config::get().get_window_border_radius();
+        shadow_radius = resolved_shadow.max_radius();
         shadow_ox = rule.shadow_offset_specified ? rule.shadow_offset_x : Config::get().get_shadow_offset_x();
         shadow_oy = rule.shadow_offset_specified ? rule.shadow_offset_y : Config::get().get_shadow_offset_y();
         const std::string& col_str = !rule.shadow_color.empty() ? rule.shadow_color : Config::get().get_shadow_color_active();
@@ -897,7 +907,7 @@ void AnimationManager::schedule_layer_unmap_close(LayerSurface* surface) {
                 cr.area.y = pad - int_oy;
                 cr.area.width = base_w;
                 cr.area.height = base_h;
-                cr.corners = corner_radii_all(shadow_radius);
+                cr.corners = shadow_corner_radii;
                 wlr_scene_shadow_set_clipped_region(shadow, cr);
             }
         }
@@ -961,7 +971,9 @@ void AnimationManager::schedule_layer_unmap_close(LayerSurface* surface) {
     anim.shadow_ox = shadow_ox;
     anim.shadow_oy = shadow_oy;
     std::copy(std::begin(shadow_col), std::end(shadow_col), anim.shadow_color);
-    anim.blur_radius = blur_radius;
+    anim.corner_radii = corner_radii;
+    anim.blur_corner_radii = blur_corner_radii;
+    anim.shadow_corner_radii = shadow_corner_radii;
     anim.blur_alpha = blur_alpha;
     anim.base_geo_x = surface->get_geo_x();
     anim.base_geo_y = surface->get_geo_y();
@@ -1058,6 +1070,9 @@ void AnimationManager::schedule_session_lock_unmap_close(SessionLockSurface* sur
         if (blur) {
             wlr_scene_node_lower_to_bottom(&blur->node);
             wlr_scene_blur_set_transparency_mask_source(blur, scene_buf);
+            if (scene_buf) {
+                wlr_scene_blur_set_ignore_alpha_threshold(blur, 0.1f);
+            }
             if (rule.blur_bottom_only) {
                 wlr_scene_blur_set_should_only_blur_bottom_layer(blur, true);
             }
@@ -1637,13 +1652,19 @@ void AnimationManager::tick(double now_ms) {
         }
         wlr_scene_node_set_position(&anim.scene_tree->node, cur_x, cur_y);
 
+        double min_scale = std::min(cur_scale_x, cur_scale_y);
+        struct fx_corner_radii scaled_radii = scale_fx_corner_radii(anim.corner_radii, min_scale);
+        struct fx_corner_radii scaled_blur_radii = scale_fx_corner_radii(anim.blur_corner_radii, min_scale);
+        struct fx_corner_radii scaled_shadow_radii = scale_fx_corner_radii(anim.shadow_corner_radii, min_scale);
+
         struct BufferAnimData {
             double scale_x;
             double scale_y;
             float opacity;
             int base_w;
             int base_h;
-        } bdata = { cur_scale_x, cur_scale_y, cur_opacity, anim.base_width, anim.base_height };
+            struct fx_corner_radii corner_radii;
+        } bdata = { cur_scale_x, cur_scale_y, cur_opacity, anim.base_width, anim.base_height, scaled_radii };
 
         wlr_scene_node_for_each_buffer(&anim.scene_tree->node, [](struct wlr_scene_buffer* buf, int sx, int sy, void* user_data) {
             auto* d = static_cast<BufferAnimData*>(user_data);
@@ -1655,6 +1676,7 @@ void AnimationManager::tick(double now_ms) {
                 wlr_scene_buffer_set_dest_size(buf, 0, 0);
             }
             wlr_scene_buffer_set_opacity(buf, d->opacity);
+            wlr_scene_buffer_set_corner_radii(buf, d->corner_radii);
         }, &bdata);
 
         if (anim.blur_node) {
@@ -1666,8 +1688,7 @@ void AnimationManager::tick(double now_ms) {
                 int bh = std::max(1, static_cast<int>(std::round(static_cast<double>(anim.base_height) * cur_scale_y)));
                 wlr_scene_blur_set_size(anim.blur_node, bw, bh);
                 wlr_scene_blur_set_alpha(anim.blur_node, cur_opacity * anim.blur_alpha);
-                int br = std::max(0, static_cast<int>(std::round(static_cast<double>(anim.blur_radius) * std::min(cur_scale_x, cur_scale_y))));
-                wlr_scene_blur_set_corner_radius(anim.blur_node, br);
+                wlr_scene_blur_set_corner_radii(anim.blur_node, scaled_blur_radii);
             }
         }
 
@@ -1685,7 +1706,7 @@ void AnimationManager::tick(double now_ms) {
                 wlr_scene_node_set_position(&anim.shadow_node->node, -pad + int_ox, -pad + int_oy);
                 wlr_scene_shadow_set_size(anim.shadow_node, sw + 2 * pad, sh + 2 * pad);
                 wlr_scene_shadow_set_blur_sigma(anim.shadow_node, anim.shadow_sigma);
-                int sr = std::max(0, static_cast<int>(std::round(static_cast<double>(anim.shadow_radius) * std::min(cur_scale_x, cur_scale_y))));
+                int sr = std::max(0, static_cast<int>(std::round(static_cast<double>(anim.shadow_radius) * min_scale)));
                 wlr_scene_shadow_set_corner_radius(anim.shadow_node, sr);
 
                 struct clipped_region cr = clipped_region_get_default();
@@ -1693,7 +1714,7 @@ void AnimationManager::tick(double now_ms) {
                 cr.area.y = pad - int_oy;
                 cr.area.width = sw;
                 cr.area.height = sh;
-                cr.corners = corner_radii_all(sr);
+                cr.corners = scaled_shadow_radii;
                 wlr_scene_shadow_set_clipped_region(anim.shadow_node, cr);
 
                 float final_col[4] = { anim.shadow_color[0], anim.shadow_color[1], anim.shadow_color[2], anim.shadow_color[3] * cur_opacity };

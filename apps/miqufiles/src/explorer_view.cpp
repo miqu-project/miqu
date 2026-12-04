@@ -754,6 +754,7 @@ void ExplorerView::navigate_to_dir(const fs::path& dir, bool push_history, const
     }
 
     m_current_dir = target;
+    m_pending_rename_path.clear();
     start_directory_load(m_current_dir, select_path);
 }
 
@@ -908,6 +909,13 @@ void ExplorerView::set_sort_direction(bool ascending) {
     notify_state_changed();
 }
 
+void ExplorerView::set_folders_first(bool folders_first) {
+    if (m_folders_first == folders_first) return;
+    m_folders_first = folders_first;
+    apply_sort_and_filter();
+    notify_state_changed();
+}
+
 void ExplorerView::set_search_query(const std::string& query) {
     m_search_query = query;
     apply_sort_and_filter();
@@ -940,7 +948,7 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
 
     std::sort(m_displayed_items.begin(), m_displayed_items.end(),
         [this](const std::shared_ptr<FileItem>& a, const std::shared_ptr<FileItem>& b) {
-            if (a->is_dir != b->is_dir) return a->is_dir > b->is_dir; // Folders always first
+            if (m_folders_first && a->is_dir != b->is_dir) return a->is_dir > b->is_dir;
             int cmp = 0;
             switch (m_sort_field) {
                 case SortField::Name:
@@ -964,10 +972,17 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
 
     rebuild_active_items();
 
+    std::string pending_rename = std::move(m_pending_rename_path);
+    m_pending_rename_path.clear();
+    std::shared_ptr<FileItem> item_to_rename;
+
     if (!prev_path.empty()) {
         for (size_t i = 0; i < m_displayed_items.size(); ++i) {
             if (m_displayed_items[i]->path.string() == prev_path) {
                 set_cursor_index(static_cast<int>(i));
+                if (!pending_rename.empty() && m_displayed_items[i]->path.string() == pending_rename) {
+                    item_to_rename = m_displayed_items[i];
+                }
                 break;
             }
         }
@@ -978,6 +993,9 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
 
     update_status_bar();
     rebuild_preview_pane();
+    if (item_to_rename) {
+        start_inline_rename(item_to_rename);
+    }
 }
 
 void ExplorerView::rebuild_active_items() {

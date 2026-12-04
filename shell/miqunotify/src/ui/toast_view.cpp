@@ -94,7 +94,8 @@ ToastView::ToastView(
 
     // Body
     if (!m_notif.body.empty()) {
-        m_body_view = std::make_shared<miqu::TextView>(m_notif.body);
+        m_body_view = std::make_shared<miqu::TextView>();
+        m_body_view->set_markup(m_notif.body);
         m_body_view->set_text_size(tk->metrics.font_size > 0 ? tk->metrics.font_size : 11);
         m_body_view->set_text_color(tk->colors.on_surface_variant);
         text_container->add_view(m_body_view, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));

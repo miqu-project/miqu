@@ -8,7 +8,8 @@
 #include <string>
 #include <vector>
 
-struct zwlr_screencopy_manager_v1;
+struct ext_image_copy_capture_manager_v1;
+struct ext_output_image_capture_source_manager_v1;
 
 namespace miqushot {
 
@@ -48,7 +49,7 @@ public:
     ScreenCapturer(const ScreenCapturer&) = delete;
     ScreenCapturer& operator=(const ScreenCapturer&) = delete;
 
-    bool is_supported() const { return m_screencopy_mgr != nullptr; }
+    bool is_supported() const { return m_capture_mgr != nullptr && m_source_mgr != nullptr; }
 
     std::vector<CapturedOutput> capture_all_outputs(bool include_cursor);
     std::optional<CapturedOutput> capture_output_by_name(const std::string& name, bool include_cursor);
@@ -91,7 +92,8 @@ private:
     struct wl_display* m_display = nullptr;
     struct wl_shm* m_shm = nullptr;
     struct wl_registry* m_registry = nullptr;
-    struct zwlr_screencopy_manager_v1* m_screencopy_mgr = nullptr;
+    struct ext_image_copy_capture_manager_v1* m_capture_mgr = nullptr;
+    struct ext_output_image_capture_source_manager_v1* m_source_mgr = nullptr;
 };
 
 } // namespace miqushot

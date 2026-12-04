@@ -33,13 +33,29 @@ public:
     int get_stroke_width() const { return m_stroke_width; }
     const Color& get_stroke_color() const { return m_stroke_color; }
 
-    void set_corner_radius(int radius) { m_corner_radius = radius; }
+    struct CornerRadii {
+        int top_left = 0;
+        int top_right = 0;
+        int bottom_right = 0;
+        int bottom_left = 0;
+    };
+
+    void set_corner_radius(int radius) {
+        m_corner_radius = radius;
+        m_has_per_corner_radii = false;
+    }
     int get_corner_radius() const { return m_corner_radius; }
+
+    void set_corner_radii(int top_left, int top_right, int bottom_right, int bottom_left);
+    const CornerRadii& get_corner_radii() const { return m_corner_radii; }
+    bool has_per_corner_radii() const { return m_has_per_corner_radii; }
 
     void set_focus_scope(bool scope) { m_is_focus_scope = scope; }
     bool is_focus_scope() const { return m_is_focus_scope; }
 
     static void draw_rounded_rect(cairo_t* cr, double x, double y, double w, double h, double r);
+    static void draw_rounded_rect(cairo_t* cr, double x, double y, double w, double h,
+                                  double tl, double tr, double br, double bl);
 
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
@@ -81,6 +97,8 @@ protected:
     int m_stroke_width = 0;
     Color m_stroke_color = Color::transparent();
     int m_corner_radius = 0;
+    CornerRadii m_corner_radii;
+    bool m_has_per_corner_radii = false;
     bool m_pressed = false;
     bool m_is_focus_scope = false;
 

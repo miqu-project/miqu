@@ -93,7 +93,7 @@ int main(int argc, char* argv[]) {
     const auto& cfg = miqupicker::PickerConfig::get();
     miqushot::ScreenCapturer capturer(engine->get_display(), engine->get_shm());
     if (!capturer.is_supported()) {
-        std::cerr << "[miqucolorpicker] Compositor does not expose zwlr_screencopy_manager_v1.\n";
+        std::cerr << "[miqucolorpicker] Compositor does not expose ext_image_copy_capture_manager_v1.\n";
         return 1;
     }
 

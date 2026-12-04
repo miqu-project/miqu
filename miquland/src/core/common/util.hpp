@@ -6,6 +6,8 @@
 #include <vector>
 #include <memory>
 #include <functional>
+#include <algorithm>
+#include <cmath>
 #include <spawn.h>
 #include <unistd.h>
 
@@ -27,6 +29,18 @@ inline void log_error(const std::string& msg) {
 
 inline void log_debug(const std::string& msg) {
     wlr_log(WLR_DEBUG, "%s", msg.c_str());
+}
+
+inline struct fx_corner_radii scale_fx_corner_radii(struct fx_corner_radii radii, double scale) {
+    auto scale_one = [scale](int v) {
+        return std::max(0, static_cast<int>(std::round(static_cast<double>(v) * scale)));
+    };
+    return corner_radii_new(
+        scale_one(radii.top_left),
+        scale_one(radii.top_right),
+        scale_one(radii.bottom_right),
+        scale_one(radii.bottom_left)
+    );
 }
 
 inline void safe_remove_listener(struct wl_listener& listener) {

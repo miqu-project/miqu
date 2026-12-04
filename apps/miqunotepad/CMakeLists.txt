@@ -19,6 +19,7 @@ pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 add_executable(miqunotepad
     src/main.cpp
     src/notepad_app.cpp
+    src/markdown_view.cpp
     src/portal_file_chooser.cpp
 )
 

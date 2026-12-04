@@ -152,7 +152,7 @@ private:
 
     void setup_foreign_toplevel();
     void destroy_foreign_toplevel();
-    void sync_shadow_geometry(int w, int h, int r, float sigma, double ox, double oy);
+    void sync_shadow_geometry(int w, int h, int r, struct fx_corner_radii clip_corners, float sigma, double ox, double oy);
 
     Server* m_server = nullptr;
     Workspace* m_workspace = nullptr;

@@ -436,9 +436,6 @@ std::shared_ptr<PopupMenu> FileOpener::build_open_with_menu(const fs::path& path
         ->maxVisibleItems(10)
         ->build();
 
-    std::string header = mime.empty() ? "Open with" : ("Open with (" + mime + ")");
-    menu->add_section_header(header);
-
     if (is_exec) {
         menu->add_item("Run", "system-run", [path]() {
             launch_executable(path, false);
@@ -451,9 +448,14 @@ std::shared_ptr<PopupMenu> FileOpener::build_open_with_menu(const fs::path& path
         }
     }
 
+    auto make_default = std::make_shared<bool>(false);
+
     for (const auto& h : handlers) {
         std::string label = h.is_default ? (h.name + " (Default)") : h.name;
-        menu->add_item(label, h.icon, [h, path]() {
+        menu->add_item(label, h.icon, [h, path, mime, make_default]() {
+            if (*make_default && !mime.empty()) {
+                set_default_handler(mime, h.desktop_id);
+            }
             launch_handler(h, path);
         });
     }
@@ -464,24 +466,11 @@ std::shared_ptr<PopupMenu> FileOpener::build_open_with_menu(const fs::path& path
         });
     }
 
-    if (!mime.empty()) {
-        bool has_non_default = false;
-        for (const auto& h : handlers) {
-            if (!h.is_default) {
-                has_non_default = true;
-                break;
-            }
-        }
-        if (has_non_default) {
-            menu->add_separator();
-            menu->add_section_header("Set Default for " + mime);
-            for (const auto& h : handlers) {
-                if (h.is_default) continue;
-                menu->add_item("Always use " + h.name, h.icon, [mime, h]() {
-                    set_default_handler(mime, h.desktop_id);
-                });
-            }
-        }
+    if (!mime.empty() && !handlers.empty()) {
+        menu->add_separator();
+        menu->add_checkable_item("Make Default", false, [make_default](bool checked) {
+            *make_default = checked;
+        });
     }
 
     return menu;

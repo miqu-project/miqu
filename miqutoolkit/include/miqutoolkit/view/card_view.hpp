@@ -23,6 +23,9 @@ public:
     const Color& get_card_background_color() const { return get_background_color(); }
 
     void set_radius(int radius) { set_corner_radius(radius); }
+    void set_radii(int top_left, int top_right, int bottom_right, int bottom_left) {
+        set_corner_radii(top_left, top_right, bottom_right, bottom_left);
+    }
     int get_radius() const { return get_corner_radius(); }
 
     void set_style(CardStyle style) { m_style = style; }

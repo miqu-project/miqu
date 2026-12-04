@@ -28,13 +28,40 @@ public:
     ~TextView() override;
 
     void set_text(std::string text) {
-        if (m_text != text) {
+        if (m_text != text || m_use_markup) {
             m_text = std::move(text);
+            m_use_markup = false;
             m_layout_dirty = true;
             request_redraw();
         }
     }
     const std::string& get_text() const { return m_text; }
+
+    void set_markup(std::string markup) {
+        if (m_text != markup || !m_use_markup) {
+            m_text = std::move(markup);
+            m_use_markup = true;
+            m_layout_dirty = true;
+            request_redraw();
+        }
+    }
+    bool is_markup() const { return m_use_markup; }
+
+    static std::string escape_markup(const std::string& text) {
+        std::string out;
+        out.reserve(text.size());
+        for (char c : text) {
+            switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                case '"': out += "&quot;"; break;
+                case '\'': out += "&apos;"; break;
+                default: out += c; break;
+            }
+        }
+        return out;
+    }
 
     void set_text_color(const Color& color) { m_color = color; m_has_custom_color = true; request_redraw(); }
     const Color& get_text_color() const { return m_color; }
@@ -200,6 +227,7 @@ public:
 
 private:
     std::string m_text;
+    bool m_use_markup = false;
     std::string m_font_family = "";
     Color m_color;
     bool m_has_custom_color = false;
@@ -247,6 +275,11 @@ public:
 
     std::shared_ptr<TextViewBuilder> text(std::string text) {
         m_view->set_text(std::move(text));
+        return shared_from_this();
+    }
+
+    std::shared_ptr<TextViewBuilder> markup(std::string markup) {
+        m_view->set_markup(std::move(markup));
         return shared_from_this();
     }
 

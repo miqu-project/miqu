@@ -12,6 +12,32 @@
 
 namespace miquland {
 
+struct CornerRadii {
+    int top_left = 0;
+    int top_right = 0;
+    int bottom_right = 0;
+    int bottom_left = 0;
+
+    int max_radius() const {
+        return std::max({top_left, top_right, bottom_right, bottom_left});
+    }
+    bool is_uniform() const {
+        return top_left == top_right && top_right == bottom_right && bottom_right == bottom_left;
+    }
+    bool is_zero() const {
+        return top_left == 0 && top_right == 0 && bottom_right == 0 && bottom_left == 0;
+    }
+    CornerRadii inset(int bw) const {
+        if (bw <= 0) return *this;
+        return {
+            std::max(0, top_left - bw),
+            std::max(0, top_right - bw),
+            std::max(0, bottom_right - bw),
+            std::max(0, bottom_left - bw)
+        };
+    }
+};
+
 struct MonitorRule {
     std::string name;             // eDP-1, HDMI-A-1, or "" / "*" for default
     bool disabled = false;        // true if "disable"
@@ -262,8 +288,21 @@ public:
     int get_window_border_width() const { return m_window_border_width; }
     void set_window_border_width(int w) { m_window_border_width = w; }
 
-    int get_window_border_radius() const { return m_window_border_radius; }
-    void set_window_border_radius(int r) { m_window_border_radius = r; }
+    int get_window_border_radius() const { return m_window_corner_radii.max_radius(); }
+    void set_window_border_radius(int r) { m_window_corner_radii = {r, r, r, r}; }
+    const CornerRadii& get_window_corner_radii() const { return m_window_corner_radii; }
+    void set_window_corner_radii(const CornerRadii& r) { m_window_corner_radii = r; }
+    const CornerRadii& get_window_blur_corner_radii() const { return m_window_blur_corner_radii; }
+    void set_window_blur_corner_radii(const CornerRadii& r) { m_window_blur_corner_radii = r; }
+    const CornerRadii& get_window_shadow_corner_radii() const { return m_window_shadow_corner_radii; }
+    void set_window_shadow_corner_radii(const CornerRadii& r) { m_window_shadow_corner_radii = r; }
+
+    const CornerRadii& get_layer_corner_radii() const { return m_layer_corner_radii; }
+    void set_layer_corner_radii(const CornerRadii& r) { m_layer_corner_radii = r; }
+    const CornerRadii& get_layer_blur_corner_radii() const { return m_layer_blur_corner_radii; }
+    void set_layer_blur_corner_radii(const CornerRadii& r) { m_layer_blur_corner_radii = r; }
+    const CornerRadii& get_layer_shadow_corner_radii() const { return m_layer_shadow_corner_radii; }
+    void set_layer_shadow_corner_radii(const CornerRadii& r) { m_layer_shadow_corner_radii = r; }
 
     bool is_resize_on_border_enabled() const { return m_resize_on_border; }
     void set_resize_on_border_enabled(bool enabled) { m_resize_on_border = enabled; }
@@ -343,8 +382,8 @@ public:
     bool is_blur_enabled() const { return m_blur_enabled; }
     void set_blur_enabled(bool enabled) { m_blur_enabled = enabled; }
 
-    int get_blur_radius() const { return m_blur_radius; }
-    void set_blur_radius(int r) { m_blur_radius = std::max(1, r); }
+    int get_blur_spread() const { return m_blur_spread; }
+    void set_blur_spread(int s) { m_blur_spread = std::max(1, s); }
 
     int get_blur_passes() const { return m_blur_num_passes; }
     void set_blur_passes(int p) { m_blur_num_passes = std::max(1, p); }
@@ -364,8 +403,12 @@ public:
     bool is_blur_popups_enabled() const { return m_blur_popups; }
     void set_blur_popups_enabled(bool enabled) { m_blur_popups = enabled; }
 
-    int get_blur_popups_corner_radius() const { return m_blur_popups_corner_radius; }
-    void set_blur_popups_corner_radius(int r) { m_blur_popups_corner_radius = r; }
+    const CornerRadii& get_popup_corner_radii() const { return m_popup_corner_radii; }
+    void set_popup_corner_radii(const CornerRadii& r) { m_popup_corner_radii = r; }
+    const CornerRadii& get_popup_blur_corner_radii() const { return m_popup_blur_corner_radii; }
+    void set_popup_blur_corner_radii(const CornerRadii& r) { m_popup_blur_corner_radii = r; }
+    const CornerRadii& get_popup_shadow_corner_radii() const { return m_popup_shadow_corner_radii; }
+    void set_popup_shadow_corner_radii(const CornerRadii& r) { m_popup_shadow_corner_radii = r; }
 
     bool is_blur_popups_ignore_opacity() const { return m_blur_popups_ignore_opacity; }
     void set_blur_popups_ignore_opacity(bool ign) { m_blur_popups_ignore_opacity = ign; }
@@ -406,22 +449,38 @@ public:
         int fade_close_duration_ms = -1;
         std::string fade_close_curve = "";
 
+        using CornerRadii = miquland::CornerRadii;
+
+        CornerRadii resolve_corner_radii(const CornerRadii& default_val) const {
+            return corner_radius_specified ? corner_radius : default_val;
+        }
+        CornerRadii resolve_blur_corner_radii(const CornerRadii& default_val) const {
+            return blur_corner_radius_specified ? blur_corner_radius : default_val;
+        }
+        CornerRadii resolve_shadow_corner_radii(const CornerRadii& default_val) const {
+            return shadow_corner_radius_specified ? shadow_corner_radius : default_val;
+        }
+
         // Shadow configuration
         bool shadow_enabled = false;
         bool shadow_enabled_specified = false;
         float shadow_blur_sigma = -1.0f;
-        int shadow_corner_radius = -1;
+        CornerRadii shadow_corner_radius;
+        bool shadow_corner_radius_specified = false;
         std::string shadow_color = "";
         double shadow_offset_x = 0.0;
         double shadow_offset_y = 0.0;
         bool shadow_offset_specified = false;
 
-        // Blur configuration
+        // Corner clipping & blur configuration
+        CornerRadii corner_radius;
+        bool corner_radius_specified = false;
+        CornerRadii blur_corner_radius;
+        bool blur_corner_radius_specified = false;
         bool blur_enabled = false;
         bool blur_enabled_specified = false;
         bool blur_bottom_only = false;
         bool blur_bottom_only_specified = false;
-        int blur_corner_radius = -1;
         float blur_alpha = -1.0f;
         float blur_strength = -1.0f;
         bool blur_ignore_opacity = true;
@@ -550,7 +609,9 @@ public:
     float get_window_shadow_blur_sigma(const std::string& app_id, const std::string& title, float default_val) const;
     bool get_window_shadow_offset(const std::string& app_id, const std::string& title, double& out_ox, double& out_oy) const;
     std::string get_window_shadow_color(const std::string& app_id, const std::string& title, const std::string& default_col) const;
-    int get_window_shadow_corner_radius(const std::string& app_id, const std::string& title, int default_val) const;
+    CornerRadii get_window_corner_radii(const std::string& app_id, const std::string& title) const;
+    CornerRadii get_window_blur_corner_radii(const std::string& app_id, const std::string& title) const;
+    CornerRadii get_window_shadow_corner_radii(const std::string& app_id, const std::string& title) const;
     bool is_window_blur_enabled(const std::string& app_id, const std::string& title, bool default_val) const;
     bool is_window_blur_bottom_only(const std::string& app_id, const std::string& title, bool default_val) const;
     bool should_use_csd(const std::string& app_id, const std::string& title) const;
@@ -701,7 +762,12 @@ private:
     int m_repeat_delay = 250;
 
     int m_window_border_width = 1;
-    int m_window_border_radius = 18;
+    CornerRadii m_window_corner_radii{18, 18, 18, 18};
+    CornerRadii m_window_blur_corner_radii{18, 18, 18, 18};
+    CornerRadii m_window_shadow_corner_radii{18, 18, 18, 18};
+    CornerRadii m_layer_corner_radii{0, 0, 0, 0};
+    CornerRadii m_layer_blur_corner_radii{0, 0, 0, 0};
+    CornerRadii m_layer_shadow_corner_radii{0, 0, 0, 0};
     bool m_resize_on_border = true;
     int m_border_grab_area = 8;
     int m_space_between_windows = 8;
@@ -710,14 +776,16 @@ private:
     float m_window_opacity_active = 1.0f;
     float m_window_opacity_inactive = 1.0f;
     bool m_blur_enabled = true;
-    int m_blur_radius = 18;
+    int m_blur_spread = 18;
     int m_blur_num_passes = 3;
     float m_blur_noise = 0.02f;
     float m_blur_brightness = 0.9f;
     float m_blur_contrast = 0.9f;
     float m_blur_saturation = 1.1f;
     bool m_blur_popups = true;
-    int m_blur_popups_corner_radius = -1;
+    CornerRadii m_popup_corner_radii{18, 18, 18, 18};
+    CornerRadii m_popup_blur_corner_radii{18, 18, 18, 18};
+    CornerRadii m_popup_shadow_corner_radii{18, 18, 18, 18};
     bool m_blur_popups_ignore_opacity = true;
     std::vector<std::string> m_blurred_layers;
     LayoutMode m_layout_mode = LayoutMode::Dwindle;
