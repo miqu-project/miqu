@@ -119,9 +119,43 @@ void ExplorerView::setup_context_menus() {
             return nullptr;
         });
     }
+
+    if (m_sidebar_list) {
+        m_sidebar_list->set_on_item_context_click_listener([this](size_t idx, std::shared_ptr<View>, int lx, int ly) {
+            if (idx >= m_places.size()) return;
+            const PlaceEntry place = m_places[idx];
+            if (!place.is_volume || place.device_path.empty()) return;
+
+            auto builder = ActionMenuBuilder::create()
+                ->minWidth(200)
+                ->itemHeight(34);
+            if (!place.is_mounted) {
+                builder->item("Mount", "drive-removable-media", [this, place]() {
+                    mount_place(place, true);
+                });
+            } else {
+                builder->item("Open", "folder-open", [this, place]() {
+                    if (!place.path.empty()) navigate_to_dir(place.path, true);
+                });
+                builder->item("Unmount", "media-eject", [this, place]() {
+                    unmount_place(place, false);
+                });
+                if (place.is_removable && !place.disk_path.empty()) {
+                    builder->item("Safely Remove", "media-eject", [this, place]() {
+                        unmount_place(place, true);
+                    });
+                }
+            }
+            m_context_menu = builder->build();
+            if (m_context_menu) {
+                m_context_menu->show_at_location(m_window.get(), lx, ly);
+            }
+        });
+    }
 }
 
 void ExplorerView::reload_current_directory(const std::string& select_path) {
+    refresh_places();
     if (m_current_dir.empty()) return;
     std::string target_path = select_path;
     if (target_path.empty()) {

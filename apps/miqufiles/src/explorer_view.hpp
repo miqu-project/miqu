@@ -35,6 +35,11 @@ struct PlaceEntry {
     std::string title;
     std::string icon;
     std::filesystem::path path;
+    std::string device_path;
+    std::string disk_path;
+    bool is_volume = false;
+    bool is_mounted = false;
+    bool is_removable = false;
 };
 
 struct FilesClipboard {
@@ -52,11 +57,16 @@ struct PickerConfig {
     std::function<void(const std::vector<std::filesystem::path>&)> on_activate;
 };
 
+struct FileOpProgressState;
+
 class ExplorerView : public LinearLayout {
 public:
     explicit ExplorerView(const std::string& start_path = "", bool show_hidden = false);
     ~ExplorerView() override {
         if (m_alive) m_alive->store(false);
+        if (m_progress_popup && m_progress_popup->is_showing()) {
+            m_progress_popup->dismiss();
+        }
         if (m_preview_debounce_timer != 0) {
             if (auto* eng = AppEngine::instance()) {
                 eng->cancel_delayed(m_preview_debounce_timer);
@@ -191,6 +201,11 @@ private:
     std::shared_ptr<View> create_details_row(const std::shared_ptr<FileItem>& item, const std::shared_ptr<Config>& config);
     std::shared_ptr<View> create_sidebar_row(const PlaceEntry& place, const std::shared_ptr<Config>& config);
 
+    // Removable drive / udisks2 management
+    void refresh_places();
+    void mount_place(const PlaceEntry& place, bool navigate_after = true);
+    void unmount_place(const PlaceEntry& place, bool power_off = false);
+
     // Selection helpers
     int get_cursor_index() const;
     void set_cursor_index(int index);
@@ -222,6 +237,12 @@ private:
                                 const std::string& confirm_label, std::function<void(const std::string&)> on_confirm);
     void show_confirm_dialog(const std::string& title, const std::string& message,
                              const std::string& confirm_label, bool destructive, std::function<void()> on_confirm);
+    void show_progress_popup(const std::shared_ptr<FileOpProgressState>& state);
+    void update_progress_popup(const std::shared_ptr<FileOpProgressState>& state);
+    void dismiss_progress_popup(const std::shared_ptr<FileOpProgressState>& state);
+    void start_file_operation(const std::string& title,
+                              std::function<void(const std::shared_ptr<FileOpProgressState>&)> worker,
+                              std::function<void(bool cancelled)> on_complete);
 
     void action_copy_items(const std::vector<std::shared_ptr<FileItem>>& items, bool is_cut);
     void action_paste_into(const std::filesystem::path& target_dir);
@@ -298,6 +319,8 @@ private:
     std::shared_ptr<PopupMenu> m_send_to_menu;
     std::shared_ptr<PopupWindow> m_info_popup;
     std::shared_ptr<PopupWindow> m_dialog_popup;
+    std::shared_ptr<PopupWindow> m_progress_popup;
+    std::shared_ptr<FileOpProgressState> m_active_file_op;
     FilesClipboard m_clipboard;
     uint64_t m_preview_load_gen = 0;
     uint64_t m_preview_debounce_timer = 0;

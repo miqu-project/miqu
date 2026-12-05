@@ -1,8 +1,264 @@
 #include "context_menu_helpers.hpp"
+#include "miqutoolkit/view/progress_bar.hpp"
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 
 namespace miqu {
+
+struct FileOpProgressState {
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> finished{false};
+    std::atomic<bool> ui_update_pending{false};
+    std::atomic<bool> show_requested{false};
+
+    std::mutex mtx;
+    std::string title;
+    std::string current_name = "Preparing...";
+    size_t items_done = 0;
+    size_t items_total = 0;
+    uint64_t bytes_done = 0;
+    uint64_t bytes_total = 0;
+    bool show_bytes = false;
+    bool indeterminate = true;
+
+    std::shared_ptr<TextView> title_view;
+    std::shared_ptr<TextView> item_view;
+    std::shared_ptr<TextView> pct_view;
+    std::shared_ptr<TextView> detail_view;
+    std::shared_ptr<ProgressBar> progress_bar;
+    std::shared_ptr<Button> cancel_btn;
+};
+
+namespace {
+
+static std::string truncate_middle_label(const std::string& s, size_t max_len = 42) {
+    if (s.size() <= max_len) return s;
+    size_t head = (max_len - 3) / 2;
+    size_t tail = max_len - 3 - head;
+    return s.substr(0, head) + "..." + s.substr(s.size() - tail);
+}
+
+static void scan_path_stats(const fs::path& src, size_t& out_items, uint64_t& out_bytes,
+                            const std::atomic<bool>& cancelled) {
+    if (cancelled.load()) return;
+    std::error_code ec;
+    auto st = fs::symlink_status(src, ec);
+    if (ec) return;
+    if (fs::is_symlink(st) || fs::is_regular_file(st)) {
+        out_items += 1;
+        if (fs::is_regular_file(st)) {
+            uintmax_t sz = fs::file_size(src, ec);
+            if (!ec) out_bytes += static_cast<uint64_t>(sz);
+        }
+        return;
+    }
+    if (fs::is_directory(st)) {
+        size_t before = out_items;
+        for (fs::recursive_directory_iterator it(src, fs::directory_options::skip_permission_denied, ec), end;
+             it != end && !ec; it.increment(ec)) {
+            if (cancelled.load()) return;
+            std::error_code eec;
+            auto est = it->symlink_status(eec);
+            if (eec) continue;
+            if (fs::is_symlink(est) || fs::is_regular_file(est)) {
+                out_items += 1;
+                if (fs::is_regular_file(est)) {
+                    uintmax_t sz = it->file_size(eec);
+                    if (!eec) out_bytes += static_cast<uint64_t>(sz);
+                }
+            }
+        }
+        if (out_items == before) out_items += 1;
+    }
+}
+
+static void count_delete_entries(const fs::path& target, size_t& out_items, const std::atomic<bool>& cancelled) {
+    if (cancelled.load()) return;
+    std::error_code ec;
+    auto st = fs::symlink_status(target, ec);
+    if (ec) return;
+    out_items += 1;
+    if (fs::is_directory(st) && !fs::is_symlink(st)) {
+        for (fs::recursive_directory_iterator it(target, fs::directory_options::skip_permission_denied, ec), end;
+             it != end && !ec; it.increment(ec)) {
+            if (cancelled.load()) return;
+            out_items += 1;
+        }
+    }
+}
+
+static bool copy_file_chunked(const fs::path& src, const fs::path& dst,
+                              const std::shared_ptr<FileOpProgressState>& state,
+                              const std::function<void()>& on_progress,
+                              std::error_code& ec) {
+    std::ifstream ifs(src, std::ios::binary);
+    if (!ifs.is_open()) {
+        ec = std::make_error_code(std::errc::io_error);
+        return false;
+    }
+    std::ofstream ofs(dst, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) {
+        ec = std::make_error_code(std::errc::io_error);
+        return false;
+    }
+
+    constexpr size_t kChunkSize = 256 * 1024;
+    std::vector<char> buf(kChunkSize);
+    while (ifs) {
+        if (state->cancelled.load()) {
+            ofs.close();
+            std::error_code rm_ec;
+            fs::remove(dst, rm_ec);
+            ec = std::make_error_code(std::errc::operation_canceled);
+            return false;
+        }
+        ifs.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        std::streamsize n = ifs.gcount();
+        if (n > 0) {
+            ofs.write(buf.data(), n);
+            if (!ofs) {
+                ofs.close();
+                std::error_code rm_ec;
+                fs::remove(dst, rm_ec);
+                ec = std::make_error_code(std::errc::io_error);
+                return false;
+            }
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->bytes_done += static_cast<uint64_t>(n);
+            }
+            on_progress();
+        }
+    }
+
+    ofs.flush();
+    if (!ofs) {
+        ofs.close();
+        std::error_code rm_ec;
+        fs::remove(dst, rm_ec);
+        ec = std::make_error_code(std::errc::io_error);
+        return false;
+    }
+    ofs.close();
+
+    std::error_code perm_ec;
+    auto st = fs::status(src, perm_ec);
+    if (!perm_ec) {
+        fs::permissions(dst, st.permissions(), perm_ec);
+    }
+    return true;
+}
+
+static bool copy_entry_with_progress(const fs::path& src, const fs::path& dst,
+                                     const std::shared_ptr<FileOpProgressState>& state,
+                                     const std::function<void()>& on_progress,
+                                     std::error_code& ec) {
+    if (state->cancelled.load()) {
+        ec = std::make_error_code(std::errc::operation_canceled);
+        return false;
+    }
+
+    auto st = fs::symlink_status(src, ec);
+    if (ec) return false;
+
+    if (fs::is_symlink(st)) {
+        {
+            std::lock_guard<std::mutex> lk(state->mtx);
+            state->current_name = src.filename().string();
+        }
+        fs::copy_symlink(src, dst, ec);
+        if (!ec) {
+            std::lock_guard<std::mutex> lk(state->mtx);
+            state->items_done += 1;
+        }
+        on_progress();
+        return !ec;
+    }
+
+    if (fs::is_directory(st)) {
+        fs::create_directories(dst, ec);
+        if (ec) return false;
+
+        bool has_children = false;
+        for (fs::directory_iterator it(src, ec), end; it != end && !ec; it.increment(ec)) {
+            has_children = true;
+            if (state->cancelled.load()) {
+                ec = std::make_error_code(std::errc::operation_canceled);
+                return false;
+            }
+            std::error_code child_ec;
+            copy_entry_with_progress(it->path(), dst / it->path().filename(), state, on_progress, child_ec);
+            if (child_ec && state->cancelled.load()) {
+                ec = child_ec;
+                return false;
+            }
+        }
+        if (!has_children) {
+            std::lock_guard<std::mutex> lk(state->mtx);
+            state->items_done += 1;
+            on_progress();
+        }
+        return !ec;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        state->current_name = src.filename().string();
+    }
+    on_progress();
+    bool ok = copy_file_chunked(src, dst, state, on_progress, ec);
+    if (ok) {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        state->items_done += 1;
+    }
+    on_progress();
+    return ok;
+}
+
+static bool remove_entry_with_progress(const fs::path& target,
+                                       const std::shared_ptr<FileOpProgressState>& state,
+                                       const std::function<void()>& on_progress,
+                                       std::error_code& ec) {
+    if (state->cancelled.load()) {
+        ec = std::make_error_code(std::errc::operation_canceled);
+        return false;
+    }
+    auto st = fs::symlink_status(target, ec);
+    if (ec) return false;
+
+    if (fs::is_directory(st) && !fs::is_symlink(st)) {
+        for (fs::directory_iterator it(target, ec), end; it != end && !ec; it.increment(ec)) {
+            if (state->cancelled.load()) {
+                ec = std::make_error_code(std::errc::operation_canceled);
+                return false;
+            }
+            std::error_code child_ec;
+            remove_entry_with_progress(it->path(), state, on_progress, child_ec);
+            if (child_ec && state->cancelled.load()) {
+                ec = child_ec;
+                return false;
+            }
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        state->current_name = target.filename().string();
+    }
+    fs::remove(target, ec);
+    {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        state->items_done += 1;
+    }
+    on_progress();
+    return !ec;
+}
+
+} // namespace
 
 void ExplorerView::create_new_folder_in(const fs::path& dir) {
     if (dir.empty()) return;
@@ -210,6 +466,254 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
     m_dialog_popup->show_at_location(m_window.get(), px, py);
 }
 
+void ExplorerView::show_progress_popup(const std::shared_ptr<FileOpProgressState>& state) {
+    auto config = Config::get();
+    if (!m_window || !config || !state || state->finished.load()) return;
+
+    if (m_progress_popup && m_progress_popup->is_showing()) {
+        m_progress_popup->dismiss();
+        m_progress_popup = nullptr;
+    }
+
+    int card_rad = get_card_radius(config);
+    int btn_rad = get_dialog_btn_radius(config);
+
+    auto container = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(18, 16)
+        ->spacing(10)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.35f))
+        ->cornerRadius(card_rad)
+        ->build();
+
+    auto header_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
+        ->build();
+
+    std::string initial_title;
+    bool initial_indeterminate = true;
+    {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        initial_title = state->title;
+        initial_indeterminate = state->indeterminate;
+    }
+
+    state->title_view = TextViewBuilder::create()
+        ->text(initial_title)
+        ->bold(true)
+        ->textSize(static_cast<int>(config->metrics.font_size * 1.05f))
+        ->textColor(config->colors.on_surface)
+        ->build();
+
+    state->pct_view = TextViewBuilder::create()
+        ->text("")
+        ->textSize(static_cast<int>(config->metrics.font_size * 0.92f))
+        ->textColor(config->colors.on_surface_variant)
+        ->gravity(Gravity::End | Gravity::CenterVertical)
+        ->build();
+
+    {
+        LayoutParams lp(0, WRAP_CONTENT);
+        lp.weight = 1.0f;
+        header_row->add_view(state->title_view, lp);
+    }
+    header_row->add_view(state->pct_view, LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+    container->add_view(header_row, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    state->item_view = TextViewBuilder::create()
+        ->text("Preparing...")
+        ->textSize(static_cast<int>(config->metrics.font_size * 0.94f))
+        ->textColor(config->colors.on_surface)
+        ->build();
+    container->add_view(state->item_view, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    state->progress_bar = ProgressBarBuilder::create()
+        ->trackHeight(6)
+        ->indeterminate(initial_indeterminate)
+        ->progress(0.0f)
+        ->build();
+    container->add_view(state->progress_bar, LayoutParams(MATCH_PARENT, 8));
+
+    auto footer_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(8)
+        ->gravity(Gravity::CenterVertical)
+        ->build();
+
+    state->detail_view = TextViewBuilder::create()
+        ->text("")
+        ->textSize(static_cast<int>(config->metrics.font_size * 0.86f))
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+
+    state->cancel_btn = ButtonBuilder::create()
+        ->text("Cancel")
+        ->flat(true)
+        ->padding(12, 6)
+        ->cornerRadius(btn_rad)
+        ->onClick([state]() {
+            state->cancelled.store(true);
+            if (state->cancel_btn) {
+                state->cancel_btn->set_enabled(false);
+                state->cancel_btn->set_text("Cancelling...");
+            }
+            if (state->item_view) {
+                state->item_view->set_text("Cancelling...");
+            }
+        })
+        ->build();
+
+    {
+        LayoutParams lp(0, WRAP_CONTENT);
+        lp.weight = 1.0f;
+        footer_row->add_view(state->detail_view, lp);
+    }
+    footer_row->add_view(state->cancel_btn, LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+    container->add_view(footer_row, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_progress_popup = PopupWindowBuilder::create()
+        ->content(container)
+        ->width(380)
+        ->elevation(6)
+        ->cornerRadius(card_rad)
+        ->dismissOnOutsideClick(false)
+        ->dismissOnEscape(false)
+        ->onDismiss([this, state]() {
+            if (m_active_file_op == state) {
+                m_progress_popup = nullptr;
+            }
+        })
+        ->build();
+
+    int px = std::max(16, (m_window->get_width() - 380) / 2);
+    int py = std::max(16, (m_window->get_height() - 170) / 2);
+    m_progress_popup->show_at_location(m_window.get(), px, py);
+    update_progress_popup(state);
+}
+
+void ExplorerView::update_progress_popup(const std::shared_ptr<FileOpProgressState>& state) {
+    if (!state || state != m_active_file_op || !m_progress_popup || !m_progress_popup->is_showing()) {
+        return;
+    }
+
+    std::string title;
+    std::string current_name;
+    size_t items_done = 0;
+    size_t items_total = 0;
+    uint64_t bytes_done = 0;
+    uint64_t bytes_total = 0;
+    bool show_bytes = false;
+    bool indeterminate = true;
+    {
+        std::lock_guard<std::mutex> lk(state->mtx);
+        title = state->title;
+        current_name = state->current_name;
+        items_done = state->items_done;
+        items_total = state->items_total;
+        bytes_done = state->bytes_done;
+        bytes_total = state->bytes_total;
+        show_bytes = state->show_bytes;
+        indeterminate = state->indeterminate;
+    }
+
+    if (state->title_view) state->title_view->set_text(title);
+    if (state->item_view) {
+        state->item_view->set_text(state->cancelled.load() ? "Cancelling..." : truncate_middle_label(current_name));
+    }
+
+    float frac = 0.0f;
+    if (!indeterminate) {
+        if (show_bytes && bytes_total > 0) {
+            frac = static_cast<float>(static_cast<double>(bytes_done) / static_cast<double>(bytes_total));
+        } else if (items_total > 0) {
+            frac = static_cast<float>(static_cast<double>(items_done) / static_cast<double>(items_total));
+        }
+        frac = std::clamp(frac, 0.0f, 1.0f);
+    }
+
+    if (state->progress_bar) {
+        if (state->progress_bar->is_indeterminate() != indeterminate) {
+            state->progress_bar->set_indeterminate(indeterminate);
+        }
+        if (!indeterminate) {
+            state->progress_bar->set_progress(frac);
+        }
+    }
+
+    if (state->pct_view) {
+        if (indeterminate) {
+            state->pct_view->set_text("");
+        } else {
+            int pct = static_cast<int>(frac * 100.0f + 0.5f);
+            state->pct_view->set_text(std::to_string(std::clamp(pct, 0, 100)) + "%");
+        }
+    }
+
+    if (state->detail_view) {
+        std::string detail;
+        if (items_total > 0) {
+            size_t shown_done = std::min(items_done, items_total);
+            detail = std::to_string(shown_done) + " of " + std::to_string(items_total)
+                + (items_total == 1 ? " item" : " items");
+        }
+        if (show_bytes && bytes_total > 0) {
+            if (!detail.empty()) detail += "  •  ";
+            detail += FilesModel::format_file_size(std::min(bytes_done, bytes_total))
+                + " / " + FilesModel::format_file_size(bytes_total);
+        }
+        state->detail_view->set_text(detail);
+    }
+}
+
+void ExplorerView::dismiss_progress_popup(const std::shared_ptr<FileOpProgressState>& state) {
+    if (state != m_active_file_op) return;
+    if (m_progress_popup && m_progress_popup->is_showing()) {
+        m_progress_popup->dismiss();
+    }
+    m_progress_popup = nullptr;
+    m_active_file_op = nullptr;
+}
+
+void ExplorerView::start_file_operation(const std::string& title,
+                                        std::function<void(const std::shared_ptr<FileOpProgressState>&)> worker,
+                                        std::function<void(bool cancelled)> on_complete) {
+    auto state = std::make_shared<FileOpProgressState>();
+    state->title = title;
+    m_active_file_op = state;
+
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+
+    if (auto* eng = AppEngine::instance()) {
+        eng->post_delayed(90, [weak_self, alive, state]() {
+            if (!*alive || state->finished.load()) return;
+            auto self = weak_self.lock();
+            if (!self || self->m_active_file_op != state) return;
+            if (!state->show_requested.exchange(true)) {
+                self->show_progress_popup(state);
+            }
+        });
+    }
+
+    std::thread([weak_self, alive, state, worker = std::move(worker), on_complete = std::move(on_complete)]() {
+        worker(state);
+        state->finished.store(true);
+        bool was_cancelled = state->cancelled.load();
+        if (auto* eng = AppEngine::instance()) {
+            eng->post([weak_self, alive, state, was_cancelled, on_complete = std::move(on_complete)]() {
+                if (!*alive) return;
+                auto self = weak_self.lock();
+                if (!self) return;
+                self->dismiss_progress_popup(state);
+                if (on_complete) on_complete(was_cancelled);
+            });
+        }
+    }).detach();
+}
+
 void ExplorerView::action_copy_items(const std::vector<std::shared_ptr<FileItem>>& items, bool is_cut) {
     m_clipboard.paths.clear();
     m_clipboard.is_cut = is_cut;
@@ -233,42 +737,143 @@ void ExplorerView::action_paste_into(const fs::path& target_dir) {
     std::error_code ec;
     if (!fs::exists(target_dir, ec) || !fs::is_directory(target_dir, ec)) return;
 
-    std::string last_pasted;
-    for (const auto& src : m_clipboard.paths) {
-        if (!fs::exists(src, ec) && !fs::is_symlink(src, ec)) continue;
-        if (fs::is_directory(src, ec) && is_subpath_of(target_dir, src)) continue;
+    auto paths = m_clipboard.paths;
+    bool is_cut = m_clipboard.is_cut;
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+    auto last_pasted = std::make_shared<std::string>();
 
-        fs::path dst = make_unique_path(target_dir, src.filename().string(), m_clipboard.is_cut ? "" : "copy");
-        if (m_clipboard.is_cut) {
-            fs::rename(src, dst, ec);
-            if (ec) {
-                ec.clear();
-                fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-                if (!ec) {
-                    fs::remove_all(src, ec);
+    start_file_operation(
+        is_cut ? "Moving..." : "Copying...",
+        [weak_self, alive, target_dir, paths = std::move(paths), is_cut, last_pasted](
+            const std::shared_ptr<FileOpProgressState>& state) {
+            auto notify = [weak_self, alive, state]() {
+                if (state->finished.load() || state->ui_update_pending.exchange(true)) return;
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        state->ui_update_pending.store(false);
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->update_progress_popup(state);
+                        }
+                    });
+                }
+            };
+
+            std::vector<fs::path> valid_srcs;
+            valid_srcs.reserve(paths.size());
+            for (const auto& src : paths) {
+                std::error_code ec;
+                if (!fs::exists(src, ec) && !fs::is_symlink(src, ec)) continue;
+                if (fs::is_directory(src, ec) && is_subpath_of(target_dir, src)) continue;
+                valid_srcs.push_back(src);
+            }
+            if (valid_srcs.empty()) return;
+
+            size_t total_items = 0;
+            uint64_t total_bytes = 0;
+            if (!is_cut) {
+                for (const auto& src : valid_srcs) {
+                    scan_path_stats(src, total_items, total_bytes, state->cancelled);
+                    if (state->cancelled.load()) return;
+                }
+            } else {
+                total_items = valid_srcs.size();
+            }
+
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->items_total = total_items;
+                state->bytes_total = total_bytes;
+                state->show_bytes = !is_cut && total_bytes > 0;
+                state->indeterminate = (total_items == 0);
+            }
+
+            if ((!is_cut && total_bytes >= 512 * 1024) || total_items > 2) {
+                if (!state->show_requested.exchange(true)) {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post([weak_self, alive, state]() {
+                            if (!*alive || state->finished.load()) return;
+                            if (auto self = weak_self.lock()) {
+                                self->show_progress_popup(state);
+                            }
+                        });
+                    }
                 }
             }
-        } else {
-            fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-        }
+            notify();
 
-        if (!ec) {
-            last_pasted = dst.string();
-        }
-    }
-
-    if (m_clipboard.is_cut) {
-        m_clipboard.paths.clear();
-        m_clipboard.is_cut = false;
-        notify_selection_changed();
-    }
-
-    reload_current_directory(last_pasted);
+            for (const auto& src : valid_srcs) {
+                if (state->cancelled.load()) break;
+                std::error_code ec;
+                fs::path dst = make_unique_path(target_dir, src.filename().string(), is_cut ? "" : "copy");
+                if (is_cut) {
+                    {
+                        std::lock_guard<std::mutex> lk(state->mtx);
+                        state->current_name = src.filename().string();
+                    }
+                    notify();
+                    fs::rename(src, dst, ec);
+                    if (!ec) {
+                        {
+                            std::lock_guard<std::mutex> lk(state->mtx);
+                            state->items_done += 1;
+                        }
+                        *last_pasted = dst.string();
+                        notify();
+                        continue;
+                    }
+                    // Cross-device move fallback: scan this item and copy+remove with byte progress.
+                    size_t fallback_items = 0;
+                    uint64_t fallback_bytes = 0;
+                    scan_path_stats(src, fallback_items, fallback_bytes, state->cancelled);
+                    if (state->cancelled.load()) break;
+                    {
+                        std::lock_guard<std::mutex> lk(state->mtx);
+                        state->items_total += (fallback_items > 0 ? fallback_items - 1 : 0);
+                        state->bytes_total += fallback_bytes;
+                        state->show_bytes = state->bytes_total > 0;
+                        state->indeterminate = false;
+                    }
+                    if (fallback_bytes >= 512 * 1024 && !state->show_requested.exchange(true)) {
+                        if (auto* eng = AppEngine::instance()) {
+                            eng->post([weak_self, alive, state]() {
+                                if (!*alive || state->finished.load()) return;
+                                if (auto self = weak_self.lock()) {
+                                    self->show_progress_popup(state);
+                                }
+                            });
+                        }
+                    }
+                    ec.clear();
+                    if (copy_entry_with_progress(src, dst, state, notify, ec) && !state->cancelled.load()) {
+                        fs::remove_all(src, ec);
+                        if (!ec) {
+                            *last_pasted = dst.string();
+                        }
+                    }
+                } else {
+                    if (copy_entry_with_progress(src, dst, state, notify, ec)) {
+                        *last_pasted = dst.string();
+                    }
+                }
+            }
+        },
+        [this, is_cut, target_dir, last_pasted](bool cancelled) {
+            if (is_cut && !cancelled) {
+                m_clipboard.paths.clear();
+                m_clipboard.is_cut = false;
+                notify_selection_changed();
+            }
+            if (m_current_dir == target_dir) {
+                reload_current_directory(*last_pasted);
+            }
+        });
 }
 
 void ExplorerView::action_trash_items(const std::vector<std::shared_ptr<FileItem>>& items) {
     fs::path trash_root = get_trash_dir();
-    if (trash_root.empty()) return;
+    if (trash_root.empty() || items.empty()) return;
 
     fs::path files_dir = trash_root / "files";
     fs::path info_dir = trash_root / "info";
@@ -277,44 +882,159 @@ void ExplorerView::action_trash_items(const std::vector<std::shared_ptr<FileItem
     fs::create_directories(info_dir, ec);
     if (ec) return;
 
-    std::string ts = current_iso_timestamp();
+    std::vector<fs::path> paths;
+    paths.reserve(items.size());
     for (const auto& item : items) {
-        if (!item || item->path.empty()) continue;
-        fs::path dst = make_unique_path(files_dir, item->path.filename().string());
-        fs::path info_file = info_dir / (dst.filename().string() + ".trashinfo");
-
-        {
-            std::ofstream ofs(info_file);
-            if (ofs.is_open()) {
-                ofs << "[Trash Info]\n"
-                    << "Path=" << url_encode_path(item->path.string()) << "\n"
-                    << "DeletionDate=" << ts << "\n";
-            }
-        }
-
-        fs::rename(item->path, dst, ec);
-        if (ec) {
-            ec.clear();
-            fs::copy(item->path, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-            if (!ec) {
-                fs::remove_all(item->path, ec);
-            }
-            if (ec) {
-                fs::remove(info_file, ec);
-            }
-        }
+        if (item && !item->path.empty()) paths.push_back(item->path);
     }
+    if (paths.empty()) return;
 
-    reload_current_directory();
+    fs::path op_dir = m_current_dir;
+    std::string ts = current_iso_timestamp();
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+
+    start_file_operation(
+        "Moving to Trash...",
+        [weak_self, alive, files_dir, info_dir, ts, paths = std::move(paths)](
+            const std::shared_ptr<FileOpProgressState>& state) {
+            auto notify = [weak_self, alive, state]() {
+                if (state->finished.load() || state->ui_update_pending.exchange(true)) return;
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        state->ui_update_pending.store(false);
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->update_progress_popup(state);
+                        }
+                    });
+                }
+            };
+
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->items_total = paths.size();
+                state->indeterminate = false;
+            }
+            notify();
+
+            for (const auto& src : paths) {
+                if (state->cancelled.load()) break;
+                {
+                    std::lock_guard<std::mutex> lk(state->mtx);
+                    state->current_name = src.filename().string();
+                }
+                notify();
+
+                fs::path dst = make_unique_path(files_dir, src.filename().string());
+                fs::path info_file = info_dir / (dst.filename().string() + ".trashinfo");
+                {
+                    std::ofstream ofs(info_file);
+                    if (ofs.is_open()) {
+                        ofs << "[Trash Info]\n"
+                            << "Path=" << url_encode_path(src.string()) << "\n"
+                            << "DeletionDate=" << ts << "\n";
+                    }
+                }
+
+                std::error_code ec;
+                fs::rename(src, dst, ec);
+                if (ec) {
+                    ec.clear();
+                    size_t fallback_items = 0;
+                    uint64_t fallback_bytes = 0;
+                    scan_path_stats(src, fallback_items, fallback_bytes, state->cancelled);
+                    if (!state->cancelled.load()) {
+                        {
+                            std::lock_guard<std::mutex> lk(state->mtx);
+                            state->items_total += (fallback_items > 0 ? fallback_items - 1 : 0);
+                            state->bytes_total += fallback_bytes;
+                            state->show_bytes = state->bytes_total > 0;
+                        }
+                        if (copy_entry_with_progress(src, dst, state, notify, ec) && !state->cancelled.load()) {
+                            fs::remove_all(src, ec);
+                        }
+                    }
+                    if (ec || state->cancelled.load()) {
+                        std::error_code rm_ec;
+                        fs::remove(info_file, rm_ec);
+                    }
+                } else {
+                    std::lock_guard<std::mutex> lk(state->mtx);
+                    state->items_done += 1;
+                }
+                notify();
+            }
+        },
+        [this, op_dir](bool) {
+            if (m_current_dir == op_dir) {
+                reload_current_directory();
+            }
+        });
 }
 
 void ExplorerView::action_delete_items(const std::vector<std::shared_ptr<FileItem>>& items) {
-    std::error_code ec;
+    if (items.empty()) return;
+    std::vector<fs::path> paths;
+    paths.reserve(items.size());
     for (const auto& item : items) {
-        if (!item || item->path.empty()) continue;
-        fs::remove_all(item->path, ec);
+        if (item && !item->path.empty()) paths.push_back(item->path);
     }
-    reload_current_directory();
+    if (paths.empty()) return;
+
+    fs::path op_dir = m_current_dir;
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+
+    start_file_operation(
+        "Deleting...",
+        [weak_self, alive, paths = std::move(paths)](const std::shared_ptr<FileOpProgressState>& state) {
+            auto notify = [weak_self, alive, state]() {
+                if (state->finished.load() || state->ui_update_pending.exchange(true)) return;
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        state->ui_update_pending.store(false);
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->update_progress_popup(state);
+                        }
+                    });
+                }
+            };
+
+            size_t total_items = 0;
+            for (const auto& p : paths) {
+                count_delete_entries(p, total_items, state->cancelled);
+                if (state->cancelled.load()) return;
+            }
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->items_total = total_items;
+                state->indeterminate = (total_items == 0);
+            }
+            if (total_items > 10 && !state->show_requested.exchange(true)) {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->show_progress_popup(state);
+                        }
+                    });
+                }
+            }
+            notify();
+
+            for (const auto& p : paths) {
+                if (state->cancelled.load()) break;
+                std::error_code ec;
+                remove_entry_with_progress(p, state, notify, ec);
+            }
+        },
+        [this, op_dir](bool) {
+            if (m_current_dir == op_dir) {
+                reload_current_directory();
+            }
+        });
 }
 
 static void notify_desktop_action(const std::string& title, const std::string& icon,
@@ -373,30 +1093,90 @@ void ExplorerView::action_copy_to_desktop(const std::vector<std::shared_ptr<File
     fs::create_directories(desktop, ec);
     if (ec) return;
 
-    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
-    size_t copied_count = 0;
-    std::string last_name;
+    std::vector<fs::path> paths;
+    paths.reserve(items.size());
     for (const auto& item : items) {
-        if (!item || item->path.empty()) continue;
-        std::error_code item_ec;
-        if (!fs::exists(item->path, item_ec) && !fs::is_symlink(item->path, item_ec)) continue;
-        if (item->is_dir && is_subpath_of(desktop, item->path)) continue;
-
-        fs::path dst = make_unique_path(desktop, item->path.filename().string(), "copy");
-        fs::copy(item->path, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, item_ec);
-        if (!item_ec) {
-            ++copied_count;
-            last_name = item->path.filename().string();
-        }
+        if (item && !item->path.empty()) paths.push_back(item->path);
     }
+    if (paths.empty()) return;
 
-    if (copied_count > 0) {
-        notify_desktop_action("Copied to Desktop", "user-desktop",
-                              copied_count, last_name, "Copied", "items copied to Desktop");
-        if (!m_current_dir.empty() && fs::weakly_canonical(m_current_dir, ec) == desktop_canon) {
-            reload_current_directory();
-        }
-    }
+    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+    auto copied_count = std::make_shared<size_t>(0);
+    auto last_name = std::make_shared<std::string>();
+
+    start_file_operation(
+        "Copying to Desktop...",
+        [weak_self, alive, desktop, paths = std::move(paths), copied_count, last_name](
+            const std::shared_ptr<FileOpProgressState>& state) {
+            auto notify = [weak_self, alive, state]() {
+                if (state->finished.load() || state->ui_update_pending.exchange(true)) return;
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        state->ui_update_pending.store(false);
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->update_progress_popup(state);
+                        }
+                    });
+                }
+            };
+
+            std::vector<fs::path> valid_srcs;
+            for (const auto& p : paths) {
+                std::error_code item_ec;
+                if (!fs::exists(p, item_ec) && !fs::is_symlink(p, item_ec)) continue;
+                if (fs::is_directory(p, item_ec) && is_subpath_of(desktop, p)) continue;
+                valid_srcs.push_back(p);
+            }
+            if (valid_srcs.empty()) return;
+
+            size_t total_items = 0;
+            uint64_t total_bytes = 0;
+            for (const auto& src : valid_srcs) {
+                scan_path_stats(src, total_items, total_bytes, state->cancelled);
+                if (state->cancelled.load()) return;
+            }
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->items_total = total_items;
+                state->bytes_total = total_bytes;
+                state->show_bytes = total_bytes > 0;
+                state->indeterminate = (total_items == 0);
+            }
+            if ((total_bytes >= 512 * 1024 || total_items > 2) && !state->show_requested.exchange(true)) {
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->show_progress_popup(state);
+                        }
+                    });
+                }
+            }
+            notify();
+
+            for (const auto& src : valid_srcs) {
+                if (state->cancelled.load()) break;
+                std::error_code item_ec;
+                fs::path dst = make_unique_path(desktop, src.filename().string(), "copy");
+                if (copy_entry_with_progress(src, dst, state, notify, item_ec)) {
+                    *copied_count += 1;
+                    *last_name = src.filename().string();
+                }
+            }
+        },
+        [this, desktop_canon, copied_count, last_name](bool) {
+            if (*copied_count > 0) {
+                notify_desktop_action("Copied to Desktop", "user-desktop",
+                                      *copied_count, *last_name, "Copied", "items copied to Desktop");
+                std::error_code ec;
+                if (!m_current_dir.empty() && fs::weakly_canonical(m_current_dir, ec) == desktop_canon) {
+                    reload_current_directory();
+                }
+            }
+        });
 }
 
 void ExplorerView::action_move_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items) {
@@ -408,40 +1188,116 @@ void ExplorerView::action_move_to_desktop(const std::vector<std::shared_ptr<File
     fs::create_directories(desktop, ec);
     if (ec) return;
 
-    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
-    size_t moved_count = 0;
-    std::string last_name;
+    std::vector<fs::path> paths;
+    paths.reserve(items.size());
     for (const auto& item : items) {
-        if (!item || item->path.empty()) continue;
-        std::error_code item_ec;
-        if (!fs::exists(item->path, item_ec) && !fs::is_symlink(item->path, item_ec)) continue;
-        fs::path item_canon = fs::weakly_canonical(item->path, item_ec);
-        fs::path parent_canon = fs::weakly_canonical(item->path.parent_path(), item_ec);
-        if (!desktop_canon.empty() && (item_canon == desktop_canon || parent_canon == desktop_canon)) {
-            continue;
-        }
-        if (item->is_dir && is_subpath_of(desktop, item->path)) continue;
+        if (item && !item->path.empty()) paths.push_back(item->path);
+    }
+    if (paths.empty()) return;
 
-        fs::path dst = make_unique_path(desktop, item->path.filename().string());
-        fs::rename(item->path, dst, item_ec);
-        if (item_ec) {
-            item_ec.clear();
-            fs::copy(item->path, dst, fs::copy_options::recursive | fs::copy_options::copy_symlinks, item_ec);
-            if (!item_ec) {
-                fs::remove_all(item->path, item_ec);
+    fs::path desktop_canon = fs::weakly_canonical(desktop, ec);
+    auto weak_self = std::weak_ptr<ExplorerView>(std::static_pointer_cast<ExplorerView>(shared_from_this()));
+    auto alive = m_alive;
+    auto moved_count = std::make_shared<size_t>(0);
+    auto last_name = std::make_shared<std::string>();
+
+    start_file_operation(
+        "Moving to Desktop...",
+        [weak_self, alive, desktop, desktop_canon, paths = std::move(paths), moved_count, last_name](
+            const std::shared_ptr<FileOpProgressState>& state) {
+            auto notify = [weak_self, alive, state]() {
+                if (state->finished.load() || state->ui_update_pending.exchange(true)) return;
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post([weak_self, alive, state]() {
+                        state->ui_update_pending.store(false);
+                        if (!*alive || state->finished.load()) return;
+                        if (auto self = weak_self.lock()) {
+                            self->update_progress_popup(state);
+                        }
+                    });
+                }
+            };
+
+            std::vector<fs::path> valid_srcs;
+            for (const auto& p : paths) {
+                std::error_code item_ec;
+                if (!fs::exists(p, item_ec) && !fs::is_symlink(p, item_ec)) continue;
+                fs::path item_canon = fs::weakly_canonical(p, item_ec);
+                fs::path parent_canon = fs::weakly_canonical(p.parent_path(), item_ec);
+                if (!desktop_canon.empty() && (item_canon == desktop_canon || parent_canon == desktop_canon)) {
+                    continue;
+                }
+                if (fs::is_directory(p, item_ec) && is_subpath_of(desktop, p)) continue;
+                valid_srcs.push_back(p);
             }
-        }
-        if (!item_ec) {
-            ++moved_count;
-            last_name = item->path.filename().string();
-        }
-    }
+            if (valid_srcs.empty()) return;
 
-    if (moved_count > 0) {
-        notify_desktop_action("Moved to Desktop", "edit-cut",
-                              moved_count, last_name, "Moved", "items moved to Desktop");
-        reload_current_directory();
-    }
+            {
+                std::lock_guard<std::mutex> lk(state->mtx);
+                state->items_total = valid_srcs.size();
+                state->indeterminate = false;
+            }
+            notify();
+
+            for (const auto& src : valid_srcs) {
+                if (state->cancelled.load()) break;
+                {
+                    std::lock_guard<std::mutex> lk(state->mtx);
+                    state->current_name = src.filename().string();
+                }
+                notify();
+
+                std::error_code item_ec;
+                fs::path dst = make_unique_path(desktop, src.filename().string());
+                fs::rename(src, dst, item_ec);
+                if (!item_ec) {
+                    {
+                        std::lock_guard<std::mutex> lk(state->mtx);
+                        state->items_done += 1;
+                    }
+                    *moved_count += 1;
+                    *last_name = src.filename().string();
+                    notify();
+                    continue;
+                }
+
+                size_t fallback_items = 0;
+                uint64_t fallback_bytes = 0;
+                scan_path_stats(src, fallback_items, fallback_bytes, state->cancelled);
+                if (state->cancelled.load()) break;
+                {
+                    std::lock_guard<std::mutex> lk(state->mtx);
+                    state->items_total += (fallback_items > 0 ? fallback_items - 1 : 0);
+                    state->bytes_total += fallback_bytes;
+                    state->show_bytes = state->bytes_total > 0;
+                }
+                if (fallback_bytes >= 512 * 1024 && !state->show_requested.exchange(true)) {
+                    if (auto* eng = AppEngine::instance()) {
+                        eng->post([weak_self, alive, state]() {
+                            if (!*alive || state->finished.load()) return;
+                            if (auto self = weak_self.lock()) {
+                                self->show_progress_popup(state);
+                            }
+                        });
+                    }
+                }
+                item_ec.clear();
+                if (copy_entry_with_progress(src, dst, state, notify, item_ec) && !state->cancelled.load()) {
+                    fs::remove_all(src, item_ec);
+                    if (!item_ec) {
+                        *moved_count += 1;
+                        *last_name = src.filename().string();
+                    }
+                }
+            }
+        },
+        [this, moved_count, last_name](bool) {
+            if (*moved_count > 0) {
+                notify_desktop_action("Moved to Desktop", "edit-cut",
+                                      *moved_count, *last_name, "Moved", "items moved to Desktop");
+                reload_current_directory();
+            }
+        });
 }
 
 void ExplorerView::action_set_as_wallpaper(const std::shared_ptr<FileItem>& item) {

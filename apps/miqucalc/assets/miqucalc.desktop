@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Miqu Calculator
+Exec=miqucalc
+Icon=accessories-calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculator;math;arithmetic;scientific;miqu;
+StartupNotify=true
+StartupWMClass=miqucalc

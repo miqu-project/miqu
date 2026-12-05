@@ -5,8 +5,11 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <sys/wait.h>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -56,7 +59,11 @@ void ExplorerView::setup_places() {
     auto add_if_exists = [&](const std::string& title, const std::string& icon, const fs::path& p, bool require_exists = true) {
         std::error_code ec;
         if (!require_exists || (fs::exists(p, ec) && fs::is_directory(p, ec))) {
-            m_places.push_back({title, icon, p});
+            PlaceEntry pe;
+            pe.title = title;
+            pe.icon = icon;
+            pe.path = p;
+            m_places.push_back(std::move(pe));
         }
     };
 
@@ -70,7 +77,87 @@ void ExplorerView::setup_places() {
     add_if_exists("Trash", "user-trash", home / ".local/share/Trash/files");
     add_if_exists("File System", "drive-harddisk", fs::path("/"));
 
-    // Mounted media volumes
+    std::unordered_set<std::string> seen_mounts;
+    std::unordered_set<std::string> seen_devices;
+
+    // Query block devices via lsblk -P for removable/external/mountable volumes
+    if (FILE* pipe = popen("lsblk -P -o NAME,PATH,LABEL,MOUNTPOINT,FSTYPE,RM,HOTPLUG,TYPE,SIZE,PKNAME 2>/dev/null", "r")) {
+        char buf[2048];
+        auto parse_kv_line = [](const std::string& line) {
+            std::unordered_map<std::string, std::string> kv;
+            size_t i = 0;
+            while (i < line.size()) {
+                while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+                size_t eq = line.find('=', i);
+                if (eq == std::string::npos) break;
+                std::string key = line.substr(i, eq - i);
+                i = eq + 1;
+                std::string val;
+                if (i < line.size() && line[i] == '"') {
+                    ++i;
+                    while (i < line.size() && line[i] != '"') {
+                        if (line[i] == '\\' && i + 1 < line.size()) {
+                            ++i;
+                        }
+                        val.push_back(line[i++]);
+                    }
+                    if (i < line.size() && line[i] == '"') ++i;
+                }
+                kv[key] = std::move(val);
+            }
+            return kv;
+        };
+
+        auto is_system_mount = [](const std::string& mp) {
+            return mp == "/" || mp == "/boot" || mp == "/boot/efi" || mp == "/home" ||
+                   mp == "/var" || mp == "/usr" || mp == "/tmp" || mp == "/etc" ||
+                   mp == "/opt" || mp == "/srv" || mp == "[SWAP]";
+        };
+
+        while (fgets(buf, sizeof(buf), pipe)) {
+            std::string line(buf);
+            auto kv = parse_kv_line(line);
+            const std::string& name = kv["NAME"];
+            const std::string& dev_path = kv["PATH"];
+            const std::string& label = kv["LABEL"];
+            const std::string& mountpoint = kv["MOUNTPOINT"];
+            const std::string& fstype = kv["FSTYPE"];
+            const std::string& rm = kv["RM"];
+            const std::string& hotplug = kv["HOTPLUG"];
+            const std::string& type = kv["TYPE"];
+            const std::string& size = kv["SIZE"];
+            const std::string& pkname = kv["PKNAME"];
+
+            if (dev_path.empty()) continue;
+            if (type == "loop" || type == "zram" || fstype == "swap") continue;
+            if (fstype.empty() && type != "rom") continue;
+            if (!mountpoint.empty() && is_system_mount(mountpoint)) continue;
+
+            bool removable = (rm == "1" || hotplug == "1" || type == "rom");
+            bool media_mount = mountpoint.rfind("/run/media/", 0) == 0 ||
+                               mountpoint.rfind("/media/", 0) == 0 ||
+                               mountpoint.rfind("/mnt/", 0) == 0;
+            if (!removable && !media_mount) continue;
+
+            PlaceEntry entry;
+            entry.title = !label.empty() ? label : (name + (size.empty() ? "" : " (" + size + ")"));
+            entry.icon = (type == "rom") ? "media-optical" : "drive-removable-media";
+            entry.device_path = dev_path;
+            entry.disk_path = !pkname.empty() ? ("/dev/" + pkname) : dev_path;
+            entry.is_volume = true;
+            entry.is_removable = removable;
+            if (!mountpoint.empty()) {
+                entry.path = fs::path(mountpoint);
+                entry.is_mounted = true;
+                seen_mounts.insert(mountpoint);
+            }
+            seen_devices.insert(dev_path);
+            m_places.push_back(std::move(entry));
+        }
+        pclose(pipe);
+    }
+
+    // Fallback: mounted media volumes not already discovered via lsblk (e.g. FUSE/network)
     const char* user_env = std::getenv("USER");
     std::vector<fs::path> media_roots;
     if (user_env) {
@@ -81,8 +168,14 @@ void ExplorerView::setup_places() {
         std::error_code ec;
         if (fs::exists(root, ec) && fs::is_directory(root, ec)) {
             for (const auto& entry : fs::directory_iterator(root, fs::directory_options::skip_permission_denied, ec)) {
-                if (entry.is_directory(ec)) {
-                    m_places.push_back({entry.path().filename().string(), "drive-removable-media", entry.path()});
+                if (entry.is_directory(ec) && seen_mounts.find(entry.path().string()) == seen_mounts.end()) {
+                    PlaceEntry pe;
+                    pe.title = entry.path().filename().string();
+                    pe.icon = "drive-removable-media";
+                    pe.path = entry.path();
+                    pe.is_volume = true;
+                    pe.is_mounted = true;
+                    m_places.push_back(std::move(pe));
                 }
             }
         }
@@ -120,6 +213,18 @@ void ExplorerView::setup_ui() {
     m_sidebar_header_title->set_bold(true);
 
     m_sidebar_header->add_view(m_sidebar_header_title, LayoutParams(0, 28, 1.0f));
+    auto refresh_drives_btn = ImageButtonBuilder::create()
+        ->icon("view-refresh")
+        ->iconSize(14)
+        ->circle(false)
+        ->cornerRadius(6)
+        ->backgroundColor(Color::transparent())
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.55f))
+        ->tooltip("Refresh Drives")
+        ->onClick([this]() { refresh_places(); })
+        ->build();
+    refresh_drives_btn->set_focusable(false);
+    m_sidebar_header->add_view(refresh_drives_btn, LayoutParams(24, 24, Gravity::CenterVertical));
     m_sidebar_pillar->add_view(m_sidebar_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     m_sidebar_header_divider = DividerViewBuilder::create()
@@ -140,7 +245,12 @@ void ExplorerView::setup_ui() {
         ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
             set_active_pillar(ActivePillar::Left);
             if (idx < m_places.size()) {
-                navigate_to_dir(m_places[idx].path, true);
+                const auto& place = m_places[idx];
+                if (place.is_volume && !place.is_mounted) {
+                    mount_place(place, true);
+                } else if (!place.path.empty()) {
+                    navigate_to_dir(place.path, true);
+                }
             }
         })
         ->build();
@@ -379,21 +489,42 @@ std::shared_ptr<View> ExplorerView::create_sidebar_row(const PlaceEntry& place, 
     auto row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->padding(8, 0)
-        ->spacing(10)
+        ->spacing(8)
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = make_themed_icon(place.icon, 18);
+    float alpha = (place.is_volume && !place.is_mounted) ? 0.55f : 1.0f;
+    auto icon = make_themed_icon(place.icon, 18, alpha);
     row->add_view(icon, LayoutParams(18, 18, Gravity::CenterVertical));
 
     auto label = TextViewBuilder::create()
         ->text(place.title)
         ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
+        ->textColor((place.is_volume && !place.is_mounted)
+                        ? config->colors.on_surface.with_alpha(0.62f)
+                        : config->colors.on_surface)
         ->ellipsize(true)
         ->maxLines(1)
         ->build();
     row->add_view(label, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+
+    if (place.is_volume && place.is_mounted && !place.device_path.empty()) {
+        PlaceEntry place_copy = place;
+        auto eject_btn = ImageButtonBuilder::create()
+            ->icon("media-eject")
+            ->iconSize(13)
+            ->circle(false)
+            ->cornerRadius(6)
+            ->backgroundColor(Color::transparent())
+            ->hoverColor(config->colors.surface_variant.with_alpha(0.65f))
+            ->tooltip(place.is_removable ? "Eject Drive" : "Unmount")
+            ->onClick([this, place_copy]() {
+                unmount_place(place_copy, place_copy.is_removable);
+            })
+            ->build();
+        eject_btn->set_focusable(false);
+        row->add_view(eject_btn, LayoutParams(22, 22, Gravity::CenterVertical));
+    }
 
     return row;
 }
@@ -1097,6 +1228,7 @@ void ExplorerView::sync_sidebar_selection() {
     std::error_code ec;
     int match = -1;
     for (size_t i = 0; i < m_places.size(); ++i) {
+        if (m_places[i].path.empty()) continue;
         if (m_places[i].path == m_current_dir || fs::equivalent(m_places[i].path, m_current_dir, ec)) {
             match = static_cast<int>(i);
             break;
@@ -1320,8 +1452,11 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
             if (event.is_repeat) return true;
             int sel = m_sidebar_list->get_selected_index();
             if (sel >= 0 && sel < static_cast<int>(m_places.size())) {
-                if (m_places[sel].path != m_current_dir) {
-                    navigate_to_dir(m_places[sel].path, true);
+                const auto& place = m_places[sel];
+                if (place.is_volume && !place.is_mounted) {
+                    mount_place(place, true);
+                } else if (!place.path.empty() && place.path != m_current_dir) {
+                    navigate_to_dir(place.path, true);
                 }
             }
             set_active_pillar(ActivePillar::Middle);
@@ -1331,7 +1466,7 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
         if (m_sidebar_list->on_key(event)) {
             int sel = m_sidebar_list->get_selected_index();
             if (sel != prev_sel && sel >= 0 && sel < static_cast<int>(m_places.size())) {
-                if (m_places[sel].path != m_current_dir) {
+                if (!m_places[sel].path.empty() && m_places[sel].path != m_current_dir) {
                     navigate_to_dir(m_places[sel].path, true);
                 }
             }
@@ -1547,6 +1682,136 @@ void ExplorerView::notify_state_changed() {
 
 void ExplorerView::notify_selection_changed() {
     if (m_on_selection_changed) m_on_selection_changed();
+}
+
+namespace {
+
+static std::string shell_quote_arg(const std::string& s) {
+    std::string out = "'";
+    for (char c : s) {
+        if (c == '\'') {
+            out += "'\\''";
+        } else {
+            out.push_back(c);
+        }
+    }
+    out.push_back('\'');
+    return out;
+}
+
+static std::pair<int, std::string> run_cmd_capture(const std::string& cmd) {
+    std::string output;
+    FILE* pipe = popen((cmd + " 2>&1").c_str(), "r");
+    if (!pipe) return {-1, "Failed to run command"};
+    char buf[512];
+    while (fgets(buf, sizeof(buf), pipe)) {
+        output += buf;
+    }
+    int status = pclose(pipe);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
+        output.pop_back();
+    }
+    return {code, output};
+}
+
+} // namespace
+
+void ExplorerView::refresh_places() {
+    setup_places();
+    if (m_sidebar_list) {
+        auto config = Config::get();
+        m_sidebar_list->clear_items();
+        for (const auto& place : m_places) {
+            m_sidebar_list->add_item(create_sidebar_row(place, config));
+        }
+        sync_sidebar_selection();
+        m_sidebar_list->request_redraw();
+    }
+}
+
+void ExplorerView::mount_place(const PlaceEntry& place, bool navigate_after) {
+    if (place.device_path.empty()) return;
+    std::string dev = place.device_path;
+    std::string title = place.title;
+    auto weak_self = std::weak_ptr<View>(shared_from_this());
+
+    ThreadPool::get().enqueue([this, weak_self, dev, title, navigate_after]() {
+        auto [code, out] = run_cmd_capture("udisksctl mount -b " + shell_quote_arg(dev) + " --no-user-interaction");
+        std::string mountpoint;
+        if (code == 0) {
+            // Output is typically: "Mounted /dev/sdb1 at /run/media/user/LABEL."
+            const std::string marker = " at ";
+            auto pos = out.rfind(marker);
+            if (pos != std::string::npos) {
+                mountpoint = out.substr(pos + marker.size());
+                if (!mountpoint.empty() && mountpoint.back() == '.') {
+                    mountpoint.pop_back();
+                }
+            }
+            if (mountpoint.empty()) {
+                auto [c2, mp] = run_cmd_capture("lsblk -no MOUNTPOINT " + shell_quote_arg(dev));
+                if (c2 == 0) mountpoint = mp;
+            }
+        }
+
+        if (auto* eng = AppEngine::instance()) {
+            eng->post([this, weak_self, code, out, mountpoint, title, navigate_after]() {
+                if (weak_self.expired()) return;
+                if (code != 0) {
+                    show_confirm_dialog("Mount Failed",
+                                        "Could not mount \"" + title + "\".\n" + out,
+                                        "OK", false, nullptr);
+                    refresh_places();
+                    return;
+                }
+                refresh_places();
+                if (navigate_after && !mountpoint.empty()) {
+                    navigate_to_dir(fs::path(mountpoint), true);
+                }
+            });
+        }
+    });
+}
+
+void ExplorerView::unmount_place(const PlaceEntry& place, bool power_off) {
+    if (place.device_path.empty()) return;
+    std::string dev = place.device_path;
+    std::string disk = place.disk_path;
+    std::string title = place.title;
+    fs::path old_mount = place.path;
+    auto weak_self = std::weak_ptr<View>(shared_from_this());
+
+    ThreadPool::get().enqueue([this, weak_self, dev, disk, title, old_mount, power_off]() {
+        auto [code, out] = run_cmd_capture("udisksctl unmount -b " + shell_quote_arg(dev) + " --no-user-interaction");
+        if (code == 0 && power_off && !disk.empty()) {
+            // Best-effort power-off if no other partitions on the same disk remain mounted
+            run_cmd_capture("udisksctl power-off -b " + shell_quote_arg(disk) + " --no-user-interaction");
+        }
+
+        if (auto* eng = AppEngine::instance()) {
+            eng->post([this, weak_self, code, out, title, old_mount]() {
+                if (weak_self.expired()) return;
+                if (code != 0) {
+                    show_confirm_dialog("Unmount Failed",
+                                        "Could not unmount \"" + title + "\".\n" + out,
+                                        "OK", false, nullptr);
+                    refresh_places();
+                    return;
+                }
+                if (!old_mount.empty()) {
+                    std::error_code ec;
+                    std::string cur_s = m_current_dir.string();
+                    std::string mnt_s = old_mount.string();
+                    if (cur_s == mnt_s || cur_s.rfind(mnt_s + "/", 0) == 0) {
+                        const char* home = std::getenv("HOME");
+                        navigate_to_dir(home ? fs::path(home) : fs::path("/"), true);
+                    }
+                }
+                refresh_places();
+            });
+        }
+    });
 }
 
 } // namespace miqu
