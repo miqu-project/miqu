@@ -101,17 +101,6 @@ bool FilesApp::init() {
             handle_key_press(ev);
             return true;
         })
-        ->onKey([this](const KeyPressEvent& ev) -> bool {
-            if (!ev.pressed) return false;
-            if (m_search_view && m_search_view->is_focused() && m_search_view->on_key(ev)) {
-                return true;
-            }
-            if (m_explorer_view && m_explorer_view->is_inline_renaming()) {
-                return false;
-            }
-            handle_key_press(ev);
-            return true;
-        })
         ->build();
 
     if (!m_window) return false;

@@ -2,6 +2,7 @@
 
 #include <miqutoolkit/miqutoolkit.hpp>
 #include "markdown_view.hpp"
+#include <atomic>
 #include <string>
 #include <memory>
 #include <vector>
@@ -27,7 +28,7 @@ struct NotepadConfig {
 class NotepadApp {
 public:
     explicit NotepadApp(std::shared_ptr<AppEngine> engine, const std::string& initial_file = "");
-    ~NotepadApp() = default;
+    ~NotepadApp() { if (m_alive) *m_alive = false; }
 
     bool init();
     void sync_theme();
@@ -36,6 +37,8 @@ public:
     std::shared_ptr<Window> get_window() const { return m_window; }
 
     void new_document();
+    void request_quit();
+    void confirm_discard_then(std::function<void()> next_action);
     void show_open_prompt();
     void show_save_prompt();
     void open_with_portal();
@@ -99,6 +102,7 @@ private:
     std::shared_ptr<DividerView> m_action_divider;
     std::shared_ptr<PopupMenu> m_open_with_menu;
     std::shared_ptr<PopupMenu> m_context_menu;
+    std::shared_ptr<PopupWindow> m_confirm_popup;
 
     // Quick file open/save action bar
     std::shared_ptr<LinearLayout> m_prompt_bar;
@@ -117,6 +121,7 @@ private:
     std::shared_ptr<LinearLayout> m_status_bar;
     std::shared_ptr<TextView> m_status_msg;
     std::shared_ptr<TextView> m_stats_label;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqu

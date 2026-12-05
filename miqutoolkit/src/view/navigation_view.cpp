@@ -268,13 +268,13 @@ bool NavigationView::on_key(const KeyPressEvent& event) {
         }
     }
 
-    // Automated keyboard back triggers (Escape or Alt + Left)
+    // Automated keyboard back trigger (BackSpace)
     if (event.pressed && m_auto_back && can_go_back()) {
         if (m_back_on_escape && event.keysym == XKB_KEY_Escape) {
             pop();
             return true;
         }
-        if (event.has_alt() && (event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_BackSpace)) {
+        if (event.keysym == XKB_KEY_BackSpace) {
             pop();
             return true;
         }

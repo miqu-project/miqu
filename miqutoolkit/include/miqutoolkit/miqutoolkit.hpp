@@ -45,6 +45,7 @@
 #include "miqutoolkit/view/scroll_view.hpp"
 #include "miqutoolkit/view/switch.hpp"
 #include "miqutoolkit/view/toolbar.hpp"
+#include "miqutoolkit/view/app_header_bar.hpp"
 #include "miqutoolkit/view/bottom_navigation_view.hpp"
 #include "miqutoolkit/view/spinner.hpp"
 #include "miqutoolkit/view/popup_window.hpp"
@@ -55,5 +56,6 @@
 #include "miqutoolkit/system/workspace_manager.hpp"
 #include "miqutoolkit/system/output_manager.hpp"
 #include "miqutoolkit/system/idle_manager.hpp"
+#include "miqutoolkit/system/portal_file_chooser.hpp"
 
 namespace miqutoolkit = miqu;

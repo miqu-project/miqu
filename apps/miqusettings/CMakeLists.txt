@@ -24,7 +24,10 @@ add_executable(miqusettings
     src/miller_view.cpp
     src/preview_form.cpp
     src/preview_network.cpp
+    src/preview_network_wifi_bt.cpp
+    src/preview_network_eth_vpn.cpp
     src/preview_personalization.cpp
+    src/preview_personalization_wallpaper.cpp
     src/preview_hardware.cpp
     src/preview_apps.cpp
     src/settings_app.cpp

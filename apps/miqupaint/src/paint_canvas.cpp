@@ -15,6 +15,27 @@ namespace miqu {
 
 namespace {
 
+struct GErrorDeleter {
+    void operator()(GError* e) const { if (e) g_error_free(e); }
+};
+using GErrorPtr = std::unique_ptr<GError, GErrorDeleter>;
+
+struct GObjectDeleter {
+    void operator()(gpointer p) const { if (p) g_object_unref(p); }
+};
+template <typename T>
+using GObjectPtr = std::unique_ptr<T, GObjectDeleter>;
+
+struct CairoDeleter {
+    void operator()(cairo_t* c) const { if (c) cairo_destroy(c); }
+};
+using CairoPtr = std::unique_ptr<cairo_t, CairoDeleter>;
+
+struct PangoDescDeleter {
+    void operator()(PangoFontDescription* d) const { if (d) pango_font_description_free(d); }
+};
+using PangoDescPtr = std::unique_ptr<PangoFontDescription, PangoDescDeleter>;
+
 uint32_t color_to_argb32(const Color& c) {
     uint8_t a = static_cast<uint8_t>(std::clamp(std::round(c.a * 255.0f), 0.0f, 255.0f));
     uint8_t r = static_cast<uint8_t>(std::clamp(std::round(c.r * 255.0f * c.a), 0.0f, 255.0f));
@@ -106,18 +127,16 @@ void PaintCanvasView::new_canvas(int w, int h, const Color& bg) {
 }
 
 bool PaintCanvasView::load_image(const std::string& path) {
-    GError* err = nullptr;
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file(path.c_str(), &err);
-    if (!pb) {
-        if (err) g_error_free(err);
-        return false;
-    }
+    GError* raw_err = nullptr;
+    GObjectPtr<GdkPixbuf> pb(gdk_pixbuf_new_from_file(path.c_str(), &raw_err));
+    GErrorPtr err(raw_err);
+    if (!pb) return false;
 
-    int w = gdk_pixbuf_get_width(pb);
-    int h = gdk_pixbuf_get_height(pb);
-    int n_ch = gdk_pixbuf_get_n_channels(pb);
-    int rowstride = gdk_pixbuf_get_rowstride(pb);
-    const guchar* pixels = gdk_pixbuf_get_pixels(pb);
+    int w = gdk_pixbuf_get_width(pb.get());
+    int h = gdk_pixbuf_get_height(pb.get());
+    int n_ch = gdk_pixbuf_get_n_channels(pb.get());
+    int rowstride = gdk_pixbuf_get_rowstride(pb.get());
+    const guchar* pixels = gdk_pixbuf_get_pixels(pb.get());
 
     commit_selection();
     commit_text();
@@ -148,7 +167,6 @@ bool PaintCanvasView::load_image(const std::string& path) {
         }
     }
     cairo_surface_mark_dirty(m_surface.get());
-    g_object_unref(pb);
 
     m_undo_stack.clear();
     m_redo_stack.clear();
@@ -179,10 +197,10 @@ bool PaintCanvasView::save_image(const std::string& path) const {
     const uint8_t* src = cairo_image_surface_get_data(m_surface.get());
     int src_stride = cairo_image_surface_get_stride(m_surface.get());
 
-    GdkPixbuf* pb = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, m_canvas_w, m_canvas_h);
+    GObjectPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, m_canvas_w, m_canvas_h));
     if (!pb) return false;
-    guchar* dst = gdk_pixbuf_get_pixels(pb);
-    int dst_stride = gdk_pixbuf_get_rowstride(pb);
+    guchar* dst = gdk_pixbuf_get_pixels(pb.get());
+    int dst_stride = gdk_pixbuf_get_rowstride(pb.get());
 
     for (int y = 0; y < m_canvas_h; ++y) {
         const uint32_t* srow = reinterpret_cast<const uint32_t*>(src + y * src_stride);
@@ -209,10 +227,9 @@ bool PaintCanvasView::save_image(const std::string& path) const {
                     : (ext == "bmp") ? "bmp"
                     : (ext == "webp") ? "webp"
                     : "png";
-    GError* err = nullptr;
-    gboolean ok = gdk_pixbuf_save(pb, path.c_str(), fmt, &err, nullptr);
-    if (err) g_error_free(err);
-    g_object_unref(pb);
+    GError* raw_err = nullptr;
+    gboolean ok = gdk_pixbuf_save(pb.get(), path.c_str(), fmt, &raw_err, nullptr);
+    GErrorPtr err(raw_err);
     return ok == TRUE;
 }
 
@@ -341,19 +358,16 @@ void PaintCanvasView::commit_text() {
     if (!m_text_active) return;
     if (!m_text_buffer.empty()) {
         push_undo();
-        cairo_t* cr = cairo_create(m_surface.get());
-        PangoLayout* layout = pango_cairo_create_layout(cr);
+        CairoPtr cr(cairo_create(m_surface.get()));
+        GObjectPtr<PangoLayout> layout(pango_cairo_create_layout(cr.get()));
         int pt = std::max(12, 10 + m_stroke_size * 2);
         std::string desc_str = "Sans " + std::to_string(pt);
-        PangoFontDescription* desc = pango_font_description_from_string(desc_str.c_str());
-        pango_layout_set_font_description(layout, desc);
-        pango_font_description_free(desc);
-        pango_layout_set_text(layout, m_text_buffer.c_str(), -1);
-        cairo_set_source_rgba(cr, m_primary_color.r, m_primary_color.g, m_primary_color.b, m_primary_color.a);
-        cairo_move_to(cr, m_text_x, m_text_y);
-        pango_cairo_show_layout(cr, layout);
-        g_object_unref(layout);
-        cairo_destroy(cr);
+        PangoDescPtr desc(pango_font_description_from_string(desc_str.c_str()));
+        pango_layout_set_font_description(layout.get(), desc.get());
+        pango_layout_set_text(layout.get(), m_text_buffer.c_str(), -1);
+        cairo_set_source_rgba(cr.get(), m_primary_color.r, m_primary_color.g, m_primary_color.b, m_primary_color.a);
+        cairo_move_to(cr.get(), m_text_x, m_text_y);
+        pango_cairo_show_layout(cr.get(), layout.get());
         notify_state_changed();
     }
     m_text_active = false;

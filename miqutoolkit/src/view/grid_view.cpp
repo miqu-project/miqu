@@ -366,16 +366,14 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
         double cell_y = bounds.y + m_padding.top + grid_row * row_stride - scroll_floor;
         Rect cell_rect(cell_x, static_cast<int>(cell_y), cell_w, m_cell_h);
 
+        bool is_selected = (m_selection_model && m_selection_model->is_selected(i));
         bool is_cursor = (m_selection_model && m_selection_model->is_cursor(i));
-        bool in_multi_select = (m_selection_model &&
-                                m_selection_model->mode() == SelectionMode::Multiple &&
-                                m_selection_model->is_marked(i));
-        bool is_hovered = (i == m_hovered_index && !is_cursor);
+        bool is_hovered = (i == m_hovered_index && !is_selected);
 
         double cell_radius = static_cast<double>(std::max(0, config->metrics.corner_radius));
 
-        // Tile background (Cursor / Selected / Hovered highlight)
-        if (is_cursor) {
+        // Tile background (Selected / Focus / Hovered highlight)
+        if (is_selected) {
             CardView::draw_rounded_rect(cr, cell_x, cell_y, cell_w, m_cell_h, cell_radius);
             cairo_set_source_rgba(cr, config->colors.primary_container.r,
                                       config->colors.primary_container.g,
@@ -392,20 +390,13 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
                 cairo_set_line_width(cr, 1.0);
                 cairo_stroke(cr);
             }
-        } else if (in_multi_select) {
-            CardView::draw_rounded_rect(cr, cell_x, cell_y, cell_w, m_cell_h, cell_radius);
+        } else if (is_cursor) {
+            CardView::draw_rounded_rect(cr, cell_x + 0.75, cell_y + 0.75, cell_w - 1.5, m_cell_h - 1.5, cell_radius);
             cairo_set_source_rgba(cr, config->colors.primary.r,
                                       config->colors.primary.g,
                                       config->colors.primary.b,
-                                      0.14f);
-            cairo_fill(cr);
-
-            CardView::draw_rounded_rect(cr, cell_x + 0.5, cell_y + 0.5, cell_w - 1.0, m_cell_h - 1.0, cell_radius);
-            cairo_set_source_rgba(cr, config->colors.primary.r,
-                                      config->colors.primary.g,
-                                      config->colors.primary.b,
-                                      0.5f);
-            cairo_set_line_width(cr, 1.0);
+                                      0.70f);
+            cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
         } else if (is_hovered) {
             CardView::draw_rounded_rect(cr, cell_x, cell_y, cell_w, m_cell_h, cell_radius);
@@ -418,33 +409,6 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
 
         // Delegate drawing the cell content to the child View!
         item->draw(cr, cell_rect);
-
-        // Visual indicator for marked items in Multiple mode:
-        // A check badge at top-right of cell
-        if (in_multi_select) {
-            double badge_size = 18.0;
-            double badge_x = cell_x + cell_w - badge_size - 6.0;
-            double badge_y = cell_y + 6.0;
-            CardView::draw_rounded_rect(cr, badge_x, badge_y, badge_size, badge_size, badge_size / 2.0);
-            cairo_set_source_rgba(cr, config->colors.primary.r,
-                                      config->colors.primary.g,
-                                      config->colors.primary.b,
-                                      0.95f);
-            cairo_fill(cr);
-
-            // Draw checkmark inside badge
-            cairo_set_source_rgba(cr, config->colors.on_primary.r,
-                                      config->colors.on_primary.g,
-                                      config->colors.on_primary.b,
-                                      1.0f);
-            cairo_set_line_width(cr, 1.8);
-            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-            cairo_move_to(cr, badge_x + 4.5, badge_y + 9.5);
-            cairo_line_to(cr, badge_x + 7.5, badge_y + 12.5);
-            cairo_line_to(cr, badge_x + 13.5, badge_y + 6.5);
-            cairo_stroke(cr);
-        }
     }
 
     // Scrollbar Thumb
@@ -600,9 +564,9 @@ bool GridView::on_key(const KeyPressEvent& event) {
     int cols = compute_columns(m_last_width, cell_w);
     int old_cursor = m_selection_model->cursor();
 
-    // Space: Toggle & step
+    // Space: Toggle selection
     if (event.keysym == XKB_KEY_space) {
-        if (m_selection_model->handle_space(total, true)) {
+        if (m_selection_model->handle_space(total, false)) {
             int row_stride = m_cell_h + m_space_y;
             ensure_visible(m_last_height, cols, row_stride);
             request_redraw();
@@ -689,7 +653,7 @@ bool GridView::on_key(const KeyPressEvent& event) {
     }
 
     if (target != old_cursor) {
-        m_selection_model->handle_nav(target, event.has_shift());
+        m_selection_model->handle_nav(target, event.has_shift(), event.has_ctrl());
         int row_stride = m_cell_h + m_space_y;
         ensure_visible(m_last_height, cols, row_stride);
         request_redraw();

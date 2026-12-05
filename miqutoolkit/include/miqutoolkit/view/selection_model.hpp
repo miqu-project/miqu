@@ -13,8 +13,8 @@ namespace miqu {
  */
 enum class SelectionMode {
     None,       // Selection disabled
-    Single,     // Only one item can be selected at a time (cursor is the selected item)
-    Multiple    // Multiple items can be marked/selected (hybrid Yazi/Desktop model)
+    Single,     // Only one item can be selected at a time
+    Multiple    // Multiple items can be selected (desktop Shift/Ctrl model)
 };
 
 /**
@@ -44,13 +44,8 @@ public:
     void set_anchor(int index) { m_anchor = index; }
 
     // --- Selection Queries ---
-    // In Multiple mode:
-    //   If explicit marks exist, returns true iff index is marked.
-    //   If NO explicit marks exist, returns true iff index == cursor (provided cursor >= 0).
-    // In Single mode:
-    //   Returns true iff index == cursor (provided cursor >= 0).
-    // In None mode:
-    //   Always returns false.
+    // Returns true iff index is in the selection set (for Single and Multiple modes).
+    // In None mode: always returns false.
     bool is_selected(int index) const;
 
     // Returns true if index is the active cursor.
@@ -120,8 +115,9 @@ public:
     // Keyboard Navigation (Up, Down, Left, Right, PageUp, PageDown, Home, End):
     // target_cursor: destination index
     // shift: Shift modifier held for range selection
+    // ctrl: Ctrl modifier held to move focus cursor without clearing selection
     // Returns true if cursor or selection changed.
-    bool handle_nav(int target_cursor, bool shift);
+    bool handle_nav(int target_cursor, bool shift, bool ctrl = false);
 
     // Keyboard Escape:
     // Clears explicit marks if any exist, collapsing back to single cursor.

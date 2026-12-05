@@ -1,5 +1,5 @@
 #include "paint_app.hpp"
-#include "portal_file_chooser.hpp"
+#include <miqutoolkit/system/portal_file_chooser.hpp>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <algorithm>
@@ -183,46 +183,13 @@ void PaintApp::setup_ui() {
         ->backgroundColor(cfg->colors.background)
         ->build();
 
-    // 1. Top Bar
-    m_top_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(6)
-        ->gravity(Gravity::CenterVertical)
-        ->backgroundColor(Color::transparent())
-        ->build();
-    m_root_layout->add_view(m_top_bar, LayoutParams(kMatchParent, kWrapContent));
-
-    auto app_icon = ImageViewBuilder::create()
-        ->source("applications-graphics")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-    auto app_logo_box = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(cfg->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip("Miqu Paint")
-        ->addView(app_icon)
-        ->build();
-    app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
-    app_logo_box->set_focusable(false);
-    m_top_bar->add_view(app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    m_title_label = TextViewBuilder::create("Paint")
-        ->bold(true)
-        ->textSize(cfg->metrics.font_size)
-        ->textColor(cfg->colors.on_surface)
-        ->build();
-    m_top_bar->add_view(m_title_label, LayoutParams(kWrapContent, kWrapContent, Gravity::CenterVertical));
-
-    m_doc_label = TextViewBuilder::create("untitled.png")
-        ->textSize(cfg->metrics.font_size - 1)
-        ->textColor(cfg->colors.on_surface_variant)
-        ->build();
-    m_top_bar->add_view(m_doc_label, LayoutParams(kWrapContent, kWrapContent, Gravity::CenterVertical));
+    // 1. Top Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("applications-graphics", "Paint", "Quit Paint");
+    m_header_bar->set_subtitle("untitled.png");
+    m_header_bar->set_on_close([this]() {
+        if (m_engine) m_engine->quit();
+    });
+    m_root_layout->add_view(m_header_bar, LayoutParams(kMatchParent, kWrapContent));
 
     auto add_icon_action = [&](const std::string& icon, const std::string& tip, const std::string& shortcut, std::function<void()> cb) {
         auto btn = ImageButtonBuilder::create()
@@ -237,11 +204,8 @@ void PaintApp::setup_ui() {
             ->onClick(std::move(cb))
             ->build();
         btn->set_focusable(false);
-        m_top_bar->add_view(btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+        m_header_bar->add_left_view(btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
     };
-
-    auto left_spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(left_spacer, LayoutParams(8, kToolbarItemH));
 
     add_icon_action("document-new", "New Canvas", "Ctrl+N", [this]() { new_document(); });
     add_icon_action("document-open", "Open Image", "Ctrl+O", [this]() { open_with_portal(); });
@@ -253,24 +217,6 @@ void PaintApp::setup_ui() {
     add_icon_action("zoom-in", "Zoom In", "Ctrl++", [this]() { if (m_canvas) m_canvas->zoom_in(); });
     add_icon_action("zoom-out", "Zoom Out", "Ctrl+-", [this]() { if (m_canvas) m_canvas->zoom_out(); });
     add_icon_action("zoom-original", "Reset Zoom", "Ctrl+0", [this]() { if (m_canvas) m_canvas->reset_zoom(); });
-
-    auto right_spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(right_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(cfg->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(cfg->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Paint")
-        ->onClick([this]() {
-            if (m_engine) m_engine->quit();
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -547,6 +493,7 @@ void PaintApp::setup_ui() {
 void PaintApp::sync_theme() {
     auto cfg = Config::get();
     if (m_root_layout) m_root_layout->set_background_color(cfg->colors.background);
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_window) m_window->schedule_redraw();
 }
 
@@ -555,7 +502,7 @@ void PaintApp::update_title() {
         ? "untitled.png"
         : fs::path(m_current_file).filename().string();
     if (m_is_modified) name += " ●";
-    if (m_doc_label) m_doc_label->set_text(name);
+    if (m_header_bar) m_header_bar->set_subtitle(name);
     if (m_window) m_window->set_title("Miqu Paint — " + name);
 }
 
@@ -622,10 +569,13 @@ void PaintApp::open_with_portal() {
     if (m_portal_pending) return;
     m_portal_pending = true;
     std::string dir = m_current_file.empty() ? "" : fs::path(m_current_file).parent_path().string();
-    std::thread([this, dir]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    std::thread([this, alive, engine, dir]() {
         auto res = PortalFileChooser::pick_open_file("Open Image", dir);
-        if (m_engine) {
-            m_engine->post([this, res]() {
+        if (engine && alive && *alive) {
+            engine->post([this, alive, res]() {
+                if (!alive || !*alive) return;
                 m_portal_pending = false;
                 if (res.available) {
                     if (res.accepted && !res.path.empty()) open_file(res.path);
@@ -650,10 +600,13 @@ void PaintApp::save_with_portal() {
     m_portal_pending = true;
     std::string dir = m_current_file.empty() ? "" : fs::path(m_current_file).parent_path().string();
     std::string name = m_current_file.empty() ? "Untitled.png" : fs::path(m_current_file).filename().string();
-    std::thread([this, dir, name]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    std::thread([this, alive, engine, dir, name]() {
         auto res = PortalFileChooser::pick_save_file("Save Image", name, dir);
-        if (m_engine) {
-            m_engine->post([this, res]() {
+        if (engine && alive && *alive) {
+            engine->post([this, alive, res]() {
+                if (!alive || !*alive) return;
                 m_portal_pending = false;
                 if (res.available) {
                     if (res.accepted && !res.path.empty()) save_file(res.path);

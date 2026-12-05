@@ -50,4 +50,5 @@ target_compile_options(miqugallery PRIVATE
 
 include(GNUInstallDirs)
 install(TARGETS miqugallery RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES assets/miqugallery.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miqugallery)
 install(FILES assets/miqugallery.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

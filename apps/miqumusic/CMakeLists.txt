@@ -19,6 +19,7 @@ pkg_check_modules(MPDCLIENT REQUIRED IMPORTED_TARGET libmpdclient)
 add_executable(miqumusic
     src/main.cpp
     src/music_app.cpp
+    src/music_pages.cpp
     src/mpd_backend.cpp
     src/visualizer_view.cpp
 )

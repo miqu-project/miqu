@@ -1,5 +1,5 @@
 #include "notepad_app.hpp"
-#include "portal_file_chooser.hpp"
+#include <miqutoolkit/system/portal_file_chooser.hpp>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <fstream>
 #include <sstream>
@@ -194,7 +194,7 @@ void NotepadApp::setup_ui() {
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
         ->tooltip("Quit Notepad")
         ->onClick([this]() {
-            if (m_engine) m_engine->quit();
+            request_quit();
         })
         ->build();
     m_close_btn->set_focusable(false);
@@ -246,10 +246,10 @@ void NotepadApp::setup_ui() {
     };
 
     m_new_btn = make_action_btn("document-new", "New File", "Ctrl+N", [this]() {
-        new_document();
+        confirm_discard_then([this]() { new_document(); });
     });
     m_open_btn = make_action_btn("document-open", "Open File", "Ctrl+O", [this]() {
-        open_with_portal();
+        confirm_discard_then([this]() { open_with_portal(); });
     });
     m_save_btn = make_action_btn("document-save", "Save File", "Ctrl+S", [this]() {
         save_file();
@@ -523,6 +523,110 @@ void NotepadApp::sync_theme() {
     }
 }
 
+void NotepadApp::request_quit() {
+    confirm_discard_then([this]() {
+        if (m_engine) m_engine->quit();
+    });
+}
+
+void NotepadApp::confirm_discard_then(std::function<void()> next_action) {
+    if (!m_is_modified || !m_window) {
+        if (next_action) next_action();
+        return;
+    }
+
+    auto cfg = Config::get();
+    if (!cfg) {
+        if (next_action) next_action();
+        return;
+    }
+
+    if (m_confirm_popup) {
+        m_confirm_popup->dismiss();
+        m_confirm_popup.reset();
+    }
+
+    std::string fname = m_current_file_path.empty()
+        ? "Untitled"
+        : fs::path(m_current_file_path).filename().string();
+
+    auto card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(18, 16, 18, 16)
+        ->spacing(12)
+        ->backgroundColor(cfg->colors.surface)
+        ->build();
+
+    auto title = TextViewBuilder::create("Unsaved Changes")
+        ->bold(true)
+        ->textSize(cfg->metrics.font_size + 1)
+        ->textColor(cfg->colors.on_surface)
+        ->build();
+    card->add_view(title, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                       static_cast<int>(LayoutDimension::WrapContent)));
+
+    auto msg = TextViewBuilder::create("Save changes to \"" + fname + "\" before continuing?")
+        ->textSize(cfg->metrics.font_size - 1)
+        ->textColor(cfg->colors.on_surface_variant)
+        ->build();
+    card->add_view(msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                     static_cast<int>(LayoutDimension::WrapContent)));
+
+    auto btn_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(8)
+        ->gravity(Gravity::Right)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    auto cancel_btn = ButtonBuilder::create()
+        ->text("Cancel")
+        ->style(ButtonStyle::Outlined)
+        ->onClick([this]() {
+            if (m_confirm_popup) m_confirm_popup->dismiss();
+        })
+        ->build();
+    btn_row->add_view(cancel_btn, LayoutParams(84, 30));
+
+    auto discard_btn = ButtonBuilder::create()
+        ->text("Discard")
+        ->style(ButtonStyle::Outlined)
+        ->onClick([this, next_action]() {
+            if (m_confirm_popup) m_confirm_popup->dismiss();
+            m_is_modified = false;
+            if (next_action) next_action();
+        })
+        ->build();
+    btn_row->add_view(discard_btn, LayoutParams(84, 30));
+
+    auto save_btn = ButtonBuilder::create()
+        ->text("Save")
+        ->style(ButtonStyle::Primary)
+        ->onClick([this, next_action]() {
+            if (m_confirm_popup) m_confirm_popup->dismiss();
+            if (!m_current_file_path.empty()) {
+                if (save_file(m_current_file_path) && next_action) {
+                    next_action();
+                }
+            } else {
+                save_with_portal();
+            }
+        })
+        ->build();
+    btn_row->add_view(save_btn, LayoutParams(84, 30));
+
+    card->add_view(btn_row, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                         static_cast<int>(LayoutDimension::WrapContent)));
+
+    m_confirm_popup = PopupWindowBuilder::create()
+        ->content(card)
+        ->width(360)
+        ->dismissOnOutsideClick(true)
+        ->dismissOnEscape(true)
+        ->build();
+    m_confirm_popup->show_at_location(m_window.get(), m_window->get_width() / 2, m_window->get_height() / 2, Gravity::Center);
+}
+
 void NotepadApp::new_document() {
     m_current_file_path.clear();
     m_editor->clear();
@@ -569,11 +673,13 @@ void NotepadApp::open_with_portal() {
         if (fs::exists(p, ec)) current_dir = p.string();
     }
 
+    auto alive = m_alive;
     auto engine = m_engine;
-    std::thread([this, engine, current_dir]() {
+    std::thread([this, alive, engine, current_dir]() {
         PortalPickResult res = PortalFileChooser::pick_open_file("Open File", current_dir);
-        if (!engine) return;
-        engine->post([this, res]() {
+        if (!engine || !alive || !*alive) return;
+        engine->post([this, alive, res]() {
+            if (!alive || !*alive) return;
             m_portal_picker_active = false;
             if (!res.available) {
                 show_open_prompt();
@@ -604,11 +710,13 @@ void NotepadApp::save_with_portal() {
         }
     }
 
+    auto alive = m_alive;
     auto engine = m_engine;
-    std::thread([this, engine, current_name, current_dir]() {
+    std::thread([this, alive, engine, current_name, current_dir]() {
         PortalPickResult res = PortalFileChooser::pick_save_file("Save File", current_name, current_dir);
-        if (!engine) return;
-        engine->post([this, res]() {
+        if (!engine || !alive || !*alive) return;
+        engine->post([this, alive, res]() {
+            if (!alive || !*alive) return;
             m_portal_picker_active = false;
             if (!res.available) {
                 show_save_prompt();
@@ -889,11 +997,11 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
     // 2. Window Shortcuts
     if (ev.has_ctrl()) {
         if (ev.keysym == XKB_KEY_n || ev.keysym == XKB_KEY_N) {
-            new_document();
+            confirm_discard_then([this]() { new_document(); });
             return true;
         }
         if (!ev.has_shift() && (ev.keysym == XKB_KEY_o || ev.keysym == XKB_KEY_O)) {
-            open_with_portal();
+            confirm_discard_then([this]() { open_with_portal(); });
             return true;
         }
         if (!ev.has_shift() && (ev.keysym == XKB_KEY_s || ev.keysym == XKB_KEY_S)) {

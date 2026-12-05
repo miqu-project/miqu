@@ -264,6 +264,7 @@ void ExplorerView::setup_ui() {
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
     m_grid_view->set_visibility(Visibility::Gone);
+    m_grid_view->set_focusable(false);
     m_grid_view->set_padding(12, 10, 12, 0);
 
     // List / Details View
@@ -281,6 +282,7 @@ void ExplorerView::setup_ui() {
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
     m_list_view->set_visibility(Visibility::Visible);
+    m_list_view->set_focusable(false);
     m_list_view->set_margin(10, 0, 10, 0);
 
     m_content_pillar->add_view(m_grid_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
@@ -797,10 +799,25 @@ bool ExplorerView::navigate_enter() {
     return true;
 }
 
+void ExplorerView::set_picker_mode(PickerConfig config) {
+    m_picker = std::move(config);
+    if (m_selection_model) {
+        m_selection_model->set_mode(
+            (m_picker.enabled && !m_picker.allow_multiple)
+                ? SelectionMode::Single
+                : SelectionMode::Multiple);
+    }
+    apply_sort_and_filter();
+}
+
 void ExplorerView::open_item(const std::shared_ptr<FileItem>& item) {
     if (!item || item->path.empty()) return;
     if (item->is_dir) {
         navigate_to_dir(item->path, true);
+    } else if (m_picker.enabled) {
+        if (m_picker.on_activate) {
+            m_picker.on_activate({item->path});
+        }
     } else if (FileOpener::is_executable_file(item->path) || !FileOpener::launch_default(item->path)) {
         if (!m_window) return;
         m_open_with_menu = FileOpener::build_open_with_menu(item->path);
@@ -942,6 +959,10 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
     for (const auto& item : m_all_items) {
         if (!q.empty()) {
             if (to_lower_copy(item->title).find(q) == std::string::npos) continue;
+        }
+        if (m_picker.enabled) {
+            if (m_picker.directory_only && !item->is_dir) continue;
+            if (m_picker.filter && !m_picker.filter(item->path, item->is_dir)) continue;
         }
         m_displayed_items.push_back(item);
     }
@@ -1299,11 +1320,21 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
             if (event.is_repeat) return true;
             int sel = m_sidebar_list->get_selected_index();
             if (sel >= 0 && sel < static_cast<int>(m_places.size())) {
-                navigate_to_dir(m_places[sel].path, true);
+                if (m_places[sel].path != m_current_dir) {
+                    navigate_to_dir(m_places[sel].path, true);
+                }
             }
+            set_active_pillar(ActivePillar::Middle);
             return true;
         }
+        int prev_sel = m_sidebar_list->get_selected_index();
         if (m_sidebar_list->on_key(event)) {
+            int sel = m_sidebar_list->get_selected_index();
+            if (sel != prev_sel && sel >= 0 && sel < static_cast<int>(m_places.size())) {
+                if (m_places[sel].path != m_current_dir) {
+                    navigate_to_dir(m_places[sel].path, true);
+                }
+            }
             return true;
         }
         return false;
@@ -1496,10 +1527,13 @@ bool ExplorerView::on_mouse_button(int lx, int ly, MouseButton button, bool pres
     if (button == MouseButton::Left && pressed) {
         Point pt(lx, ly);
         if (m_preview_pillar && m_preview_visible && m_preview_pillar->get_bounds().contains(pt)) {
+            if (m_window) m_window->clear_focus();
             set_active_pillar(ActivePillar::Right, false);
         } else if (m_content_pillar && m_content_pillar->get_bounds().contains(pt)) {
+            if (m_window) m_window->clear_focus();
             set_active_pillar(ActivePillar::Middle, false);
         } else if (m_sidebar_pillar && m_sidebar_visible && m_sidebar_pillar->get_bounds().contains(pt)) {
+            if (m_window) m_window->clear_focus();
             set_active_pillar(ActivePillar::Left, false);
         }
     }

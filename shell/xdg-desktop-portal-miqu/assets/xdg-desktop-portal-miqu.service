@@ -1,0 +1,12 @@
+[Unit]
+Description=Portal service (Miqu implementation)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.miqu
+ExecStart=/usr/bin/xdg-desktop-portal-miqu
+Restart=on-failure
+Slice=session.slice

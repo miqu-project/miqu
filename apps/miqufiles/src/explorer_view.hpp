@@ -44,6 +44,14 @@ struct FilesClipboard {
     void clear() { paths.clear(); is_cut = false; }
 };
 
+struct PickerConfig {
+    bool enabled = false;
+    bool allow_multiple = false;
+    bool directory_only = false;
+    std::function<bool(const std::filesystem::path&, bool is_dir)> filter;
+    std::function<void(const std::vector<std::filesystem::path>&)> on_activate;
+};
+
 class ExplorerView : public LinearLayout {
 public:
     explicit ExplorerView(const std::string& start_path = "", bool show_hidden = false);
@@ -60,6 +68,9 @@ public:
     void set_explorer_window(std::shared_ptr<Window> window) { m_window = std::move(window); }
     void set_on_state_changed(std::function<void()> cb) { m_on_state_changed = std::move(cb); }
     void set_on_selection_changed(std::function<void()> cb) { m_on_selection_changed = std::move(cb); }
+    void set_picker_mode(PickerConfig config);
+    void refresh_filter() { apply_sort_and_filter(); }
+    std::vector<std::shared_ptr<FileItem>> get_selected_items() const { return get_selected_or_cursor_items(); }
 
     // Navigation & History
     void navigate_to_dir(const std::filesystem::path& dir, bool push_history = true, const std::string& select_path = "");
@@ -241,6 +252,7 @@ private:
     bool m_preview_visible = true;
     bool m_sidebar_visible = true;
     ActivePillar m_active_pillar = ActivePillar::Middle;
+    PickerConfig m_picker;
 
     std::vector<PlaceEntry> m_places;
     std::vector<std::shared_ptr<FileItem>> m_all_items;

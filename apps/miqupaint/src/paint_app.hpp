@@ -2,6 +2,7 @@
 
 #include "paint_canvas.hpp"
 
+#include <atomic>
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <memory>
 #include <string>
@@ -41,6 +42,7 @@ private:
 class PaintApp {
 public:
     PaintApp(std::shared_ptr<AppEngine> engine, std::string initial_file = "");
+    ~PaintApp() { if (m_alive) *m_alive = false; }
     bool init();
     void sync_theme();
 
@@ -73,11 +75,8 @@ private:
     PaintAppConfig m_app_config;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_top_bar;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<DividerView> m_top_divider;
-    std::shared_ptr<TextView> m_title_label;
-    std::shared_ptr<TextView> m_doc_label;
-    std::shared_ptr<ImageButton> m_close_btn;
 
     // Inline prompt
     PromptMode m_prompt_mode = PromptMode::None;
@@ -123,6 +122,7 @@ private:
     int m_last_cx = -1;
     int m_last_cy = -1;
     bool m_last_inside = false;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqu

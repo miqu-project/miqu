@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.miqu
+Exec=/usr/bin/xdg-desktop-portal-miqu
+SystemdService=xdg-desktop-portal-miqu.service

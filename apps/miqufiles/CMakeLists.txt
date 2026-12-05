@@ -22,6 +22,7 @@ add_executable(miqufiles
     src/files_model.cpp
     src/preview_files.cpp
     src/context_menu.cpp
+    src/file_actions.cpp
 )
 
 target_include_directories(miqufiles PRIVATE

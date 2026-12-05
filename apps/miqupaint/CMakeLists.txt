@@ -21,7 +21,6 @@ add_executable(miqupaint
     src/main.cpp
     src/paint_app.cpp
     src/paint_canvas.cpp
-    src/portal_file_chooser.cpp
 )
 
 target_include_directories(miqupaint PRIVATE

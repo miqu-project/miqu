@@ -1379,7 +1379,7 @@ bool MillerView::navigate_up() {
             if (m_parent_list) {
                 m_parent_list->set_selected_index(m_left_index);
             }
-            request_redraw();
+            execute_sibling_swap(m_root_tree[m_left_index], static_cast<size_t>(m_left_index));
             return true;
         }
         return false;
@@ -1411,7 +1411,7 @@ bool MillerView::navigate_down() {
             if (m_parent_list) {
                 m_parent_list->set_selected_index(m_left_index);
             }
-            request_redraw();
+            execute_sibling_swap(m_root_tree[m_left_index], static_cast<size_t>(m_left_index));
             return true;
         }
         return false;
@@ -1447,8 +1447,7 @@ bool MillerView::navigate_enter() {
     if (m_active_pillar == ActivePillar::Left) {
         if (m_left_index >= 0 && m_left_index < static_cast<int>(m_root_tree.size())) {
             m_last_navigate_enter_time_ms = now_ms;
-            execute_sibling_swap(m_root_tree[m_left_index], static_cast<size_t>(m_left_index));
-            // No auto focus transfer! Focus stays on Left pillar.
+            set_active_pillar(ActivePillar::Middle);
             return true;
         }
         return false;
@@ -1468,11 +1467,12 @@ bool MillerView::navigate_enter() {
             }
         }
         execute_sibling_swap(item, root_idx);
+        set_active_pillar(ActivePillar::Middle);
         return true;
     } else if (item->has_action) {
         return trigger_active_action();
     }
-    // No auto focus transfer to Right pillar! Focus stays on Middle pillar.
+    set_active_pillar(ActivePillar::Right);
     return true;
 }
 

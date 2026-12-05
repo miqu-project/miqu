@@ -17,6 +17,7 @@ pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
 pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 pkg_check_modules(GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
+pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
@@ -183,6 +184,7 @@ add_library(miqutoolkit SHARED
     src/view/scroll_view.cpp
     src/view/switch.cpp
     src/view/toolbar.cpp
+    src/view/app_header_bar.cpp
     src/view/bottom_navigation_view.cpp
     src/view/spinner.cpp
     src/view/popup_window.cpp
@@ -194,6 +196,7 @@ add_library(miqutoolkit SHARED
     src/system/output_manager.cpp
     src/system/app_manager.cpp
     src/system/idle_manager.cpp
+    src/system/portal_file_chooser.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
     ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.c
     ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-client-protocol.h
@@ -244,6 +247,8 @@ target_link_libraries(miqutoolkit
         PkgConfig::CAIRO
         PkgConfig::PANGOCAIRO
         PkgConfig::GDK_PIXBUF
+    PRIVATE
+        PkgConfig::SYSTEMD
 )
 
 target_compile_options(miqutoolkit PRIVATE

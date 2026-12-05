@@ -306,14 +306,12 @@ void ListView::draw(cairo_t* cr, const Rect& bounds) {
         int h_margin = 4;
         Rect item_rect(bounds.x + h_margin, item_y, std::max(0, bounds.width - (h_margin * 2)), m_item_h);
 
+        bool is_selected = (m_selectable && m_selection_model && m_selection_model->is_selected(i));
         bool is_cursor = (m_selectable && m_selection_model && m_selection_model->is_cursor(i));
-        bool in_multi_select = (m_selectable && m_selection_model &&
-                                m_selection_model->mode() == SelectionMode::Multiple &&
-                                m_selection_model->is_marked(i));
-        bool is_hovered = (i == m_hovered_index && !is_cursor);
+        bool is_hovered = (i == m_hovered_index && !is_selected);
 
         // Background highlight
-        if (is_cursor) {
+        if (is_selected) {
             CardView::draw_rounded_rect(cr, item_rect.x, item_rect.y, item_rect.width, item_rect.height, radius);
             cairo_set_source_rgba(cr, config->colors.primary_container.r,
                                       config->colors.primary_container.g,
@@ -329,13 +327,15 @@ void ListView::draw(cairo_t* cr, const Rect& bounds) {
                                       0.45f);
             cairo_set_line_width(cr, 1.0);
             cairo_stroke(cr);
-        } else if (in_multi_select) {
-            CardView::draw_rounded_rect(cr, item_rect.x, item_rect.y, item_rect.width, item_rect.height, radius);
+        } else if (is_cursor) {
+            CardView::draw_rounded_rect(cr, item_rect.x + 0.75, item_rect.y + 0.75,
+                                        item_rect.width - 1.5, item_rect.height - 1.5, radius);
             cairo_set_source_rgba(cr, config->colors.primary.r,
                                       config->colors.primary.g,
                                       config->colors.primary.b,
-                                      0.12f);
-            cairo_fill(cr);
+                                      0.70f);
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
         } else if (is_hovered) {
             CardView::draw_rounded_rect(cr, item_rect.x, item_rect.y, item_rect.width, item_rect.height, radius);
             cairo_set_source_rgba(cr, config->colors.on_surface.r,
@@ -348,20 +348,6 @@ void ListView::draw(cairo_t* cr, const Rect& bounds) {
         // Child item
         if (m_items[i]) {
             m_items[i]->draw(cr, item_rect);
-        }
-
-        // Left accent bar for marked items (Yazi style)
-        if (in_multi_select) {
-            double bar_w = 3.5;
-            double bar_h = item_rect.height - 14.0;
-            double bar_x = item_rect.x + 3.0;
-            double bar_y = item_rect.y + 7.0;
-            CardView::draw_rounded_rect(cr, bar_x, bar_y, bar_w, bar_h, 1.75);
-            cairo_set_source_rgba(cr, config->colors.primary.r,
-                                      config->colors.primary.g,
-                                      config->colors.primary.b,
-                                      0.95f);
-            cairo_fill(cr);
         }
 
         // Divider
@@ -536,9 +522,9 @@ bool ListView::on_key(const KeyPressEvent& event) {
         return false;
     }
 
-    // Space: Toggle & step
+    // Space: Toggle selection
     if (event.keysym == XKB_KEY_space) {
-        if (m_selection_model->handle_space(count, true)) {
+        if (m_selection_model->handle_space(count, false)) {
             if (m_last_height > 0) {
                 ensure_visible(m_last_height);
             }
@@ -603,7 +589,7 @@ bool ListView::on_key(const KeyPressEvent& event) {
     }
 
     if (target != old_cursor) {
-        m_selection_model->handle_nav(target, event.has_shift());
+        m_selection_model->handle_nav(target, event.has_shift(), event.has_ctrl());
         if (m_last_height > 0) {
             ensure_visible(m_last_height);
         }

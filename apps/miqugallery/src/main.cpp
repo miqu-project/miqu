@@ -13,13 +13,22 @@ int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--help" || arg == "-h") {
-            std::cout << "miqugallery — Full-Quality Wayland Image Viewer\n\n"
-                      << "Usage: miqugallery [OPTIONS] [IMAGE_PATH]\n\n"
+            std::cout << "miqugallery — Native Wayland Image Browser & Viewer\n\n"
+                      << "Usage: miqugallery [OPTIONS] [IMAGE_OR_FOLDER_PATH]\n\n"
                       << "Options:\n"
+                      << "  --init-config           Generate user configuration (~/.config/miqugallery/miqugallery.conf)\n"
                       << "  --auto-exit             Initialize UI and exit immediately\n"
                       << "  -h, --help              Display this help message and exit\n\n"
                       << "Keybindings:\n"
-                      << "  [i]                     Toggle metadata overlay HUD\n";
+                      << "  [Esc / Alt+Left]        Navigate back (Viewer -> Gallery -> Home)\n"
+                      << "  [Left / Right / PgUp/Dn] Previous / Next image (when fit)\n"
+                      << "  [+ / - / 0 / 1]         Zoom in / out / fit / actual size\n"
+                      << "  [Ctrl+Left / Right]     Rotate left / right\n"
+                      << "  [i / Alt+Enter]         Properties popup\n";
+            return 0;
+        } else if (arg == "--init-config") {
+            std::string path = FsUtils::init_user_config("miqugallery");
+            std::cout << "[miqugallery] Configuration initialized at: " << path << "\n";
             return 0;
         } else if (arg == "--auto-exit") {
             auto_exit = true;

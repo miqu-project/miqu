@@ -12,21 +12,34 @@ void SelectionModel::set_mode(SelectionMode mode) {
     if (m_mode == mode) return;
     m_mode = mode;
     if (m_mode == SelectionMode::Single) {
-        clear_marks();
+        if (m_cursor >= 0) {
+            select_single(m_cursor);
+        } else {
+            clear_marks();
+        }
     } else if (m_mode == SelectionMode::None) {
         reset();
     }
 }
 
 void SelectionModel::set_cursor(int index, bool notify) {
-    if (m_cursor == index) return;
+    bool needs_single_sync = (m_mode != SelectionMode::None && m_marks.size() <= 1 &&
+                              ((index >= 0 && m_marks.find(index) == m_marks.end()) ||
+                               (index < 0 && !m_marks.empty())));
+    if (m_cursor == index && !needs_single_sync) return;
     m_cursor = index;
-    if (m_anchor < 0) {
+    if (m_marks.size() <= 1) {
+        m_marks.clear();
+        if (m_mode != SelectionMode::None && index >= 0) {
+            m_marks.insert(index);
+        }
+        m_anchor = index;
+    } else if (m_anchor < 0) {
         m_anchor = index;
     }
     if (notify) {
         notify_cursor();
-        if (m_marks.empty()) {
+        if (m_marks.size() <= 1) {
             notify_selection();
         }
     }
@@ -34,37 +47,28 @@ void SelectionModel::set_cursor(int index, bool notify) {
 
 bool SelectionModel::is_selected(int index) const {
     if (m_mode == SelectionMode::None || index < 0) return false;
-    if (m_mode == SelectionMode::Multiple && !m_marks.empty()) {
-        return m_marks.find(index) != m_marks.end();
-    }
-    return index == m_cursor && m_cursor >= 0;
+    return m_marks.find(index) != m_marks.end();
 }
 
 size_t SelectionModel::selection_count() const {
     if (m_mode == SelectionMode::None) return 0;
-    if (m_mode == SelectionMode::Multiple && !m_marks.empty()) {
-        return m_marks.size();
-    }
-    return (m_cursor >= 0) ? 1 : 0;
+    return m_marks.size();
 }
 
 std::vector<int> SelectionModel::effective_indices() const {
     if (m_mode == SelectionMode::None) return {};
-    if (m_mode == SelectionMode::Multiple && !m_marks.empty()) {
-        std::vector<int> res(m_marks.begin(), m_marks.end());
-        std::sort(res.begin(), res.end());
-        return res;
-    }
-    if (m_cursor >= 0) {
-        return {m_cursor};
-    }
-    return {};
+    std::vector<int> res(m_marks.begin(), m_marks.end());
+    std::sort(res.begin(), res.end());
+    return res;
 }
 
 void SelectionModel::select_single(int index) {
     m_cursor = index;
     m_anchor = index;
     m_marks.clear();
+    if (m_mode != SelectionMode::None && index >= 0) {
+        m_marks.insert(index);
+    }
     notify_cursor();
     notify_selection();
 }
@@ -217,43 +221,46 @@ bool SelectionModel::handle_space(size_t total_count, bool step) {
     return true;
 }
 
-bool SelectionModel::handle_nav(int target_cursor, bool shift) {
+bool SelectionModel::handle_nav(int target_cursor, bool shift, bool ctrl) {
     if (m_mode == SelectionMode::None) return false;
     int old_cursor = m_cursor;
-    m_cursor = target_cursor;
 
-    if (m_mode == SelectionMode::Multiple) {
-        if (shift) {
-            int from = (m_anchor >= 0 ? m_anchor : (old_cursor >= 0 ? old_cursor : target_cursor));
-            int s = std::min(from, target_cursor);
-            int e = std::max(from, target_cursor);
+    if (m_mode == SelectionMode::Multiple && shift) {
+        m_cursor = target_cursor;
+        int from = (m_anchor >= 0 ? m_anchor : (old_cursor >= 0 ? old_cursor : target_cursor));
+        int s = std::min(from, target_cursor);
+        int e = std::max(from, target_cursor);
+        if (!ctrl) {
             m_marks.clear();
-            for (int i = s; i <= e; ++i) {
-                m_marks.insert(i);
-            }
-            m_anchor = from;
-            notify_cursor();
-            notify_selection();
-            return true;
-        } else {
-            m_anchor = target_cursor;
-            notify_cursor();
-            if (m_marks.empty()) {
-                notify_selection();
-            }
-            return true;
         }
-    } else {
-        m_anchor = target_cursor;
+        for (int i = s; i <= e; ++i) {
+            m_marks.insert(i);
+        }
+        m_anchor = from;
         notify_cursor();
         notify_selection();
         return true;
     }
+
+    if (m_mode == SelectionMode::Multiple && ctrl) {
+        if (m_cursor == target_cursor) return false;
+        m_cursor = target_cursor;
+        m_anchor = target_cursor;
+        notify_cursor();
+        return true;
+    }
+
+    select_single(target_cursor);
+    return true;
 }
 
 bool SelectionModel::handle_escape() {
-    if (m_mode == SelectionMode::Multiple && !m_marks.empty()) {
-        clear_marks();
+    if (m_mode == SelectionMode::Multiple && m_marks.size() > 1) {
+        if (m_cursor >= 0) {
+            select_single(m_cursor);
+        } else {
+            clear_marks();
+        }
         return true;
     }
     return false;

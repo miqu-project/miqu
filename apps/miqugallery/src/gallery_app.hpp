@@ -1,6 +1,7 @@
 #pragma once
 
 #include <miqutoolkit/miqutoolkit.hpp>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -125,6 +126,7 @@ private:
     std::shared_ptr<PopupWindow> m_properties_popup;
     int m_rotation_deg = 0;
     bool m_is_grid_mode = true;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqu

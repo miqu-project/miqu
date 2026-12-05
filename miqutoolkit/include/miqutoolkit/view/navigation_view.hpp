@@ -75,7 +75,7 @@ private:
 
     std::vector<NavigationPage> m_stack;
     bool m_auto_back = true;
-    bool m_back_on_escape = true;
+    bool m_back_on_escape = false;
     std::function<void(const NavigationPage&, bool)> m_on_navigation;
     static const std::string s_empty_str;
 };
