@@ -394,6 +394,36 @@ void ExplorerView::setup_ui() {
     m_list_view->set_visibility(Visibility::Visible);
     m_list_view->set_focusable(false);
     m_list_view->set_margin(10, 0, 10, 0);
+    m_list_view->set_wrap_content_items(m_view_mode == ExplorerViewMode::List);
+    m_list_view->set_item_content_width_provider([this](int idx, int max_row_w) -> int {
+        if (idx < 0 || static_cast<size_t>(idx) >= m_displayed_items.size()) return max_row_w;
+        const auto& item = m_displayed_items[static_cast<size_t>(idx)];
+        if (item && item->is_editing) return max_row_w;
+        if (!m_list_view) return max_row_w;
+        const auto& rows = m_list_view->get_items();
+        if (static_cast<size_t>(idx) >= rows.size() || !rows[static_cast<size_t>(idx)]) return max_row_w;
+        auto row_layout = std::dynamic_pointer_cast<LinearLayout>(rows[static_cast<size_t>(idx)]);
+        if (!row_layout) return max_row_w;
+        const size_t child_count = row_layout->get_child_count();
+        auto name_child = (child_count >= 2) ? row_layout->get_child_at(1) : nullptr;
+        if (!name_child) return max_row_w;
+
+        if (m_view_mode == ExplorerViewMode::List) {
+            int w = 10 + 20 + 10 + name_child->measure_size(-1).width;
+            if (child_count >= 3) {
+                if (auto sub_child = row_layout->get_child_at(2)) {
+                    w += 10 + sub_child->measure_size(-1).width;
+                }
+            }
+            return std::min(max_row_w, w + 10);
+        }
+
+        // Details mode: only [icon + filename] counts as item drag content;
+        // trailing whitespace and Kind/Size/Modified columns allow marquee drag.
+        int name_col_max = std::max(0, max_row_w - 411);
+        int name_w = std::min(name_col_max, name_child->measure_size(-1).width);
+        return std::min(max_row_w, 12 + 22 + 10 + name_w + 8);
+    });
 
     m_content_pillar->add_view(m_grid_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
     m_content_pillar->add_view(m_list_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
@@ -983,6 +1013,7 @@ void ExplorerView::set_view_mode(ExplorerViewMode mode) {
     }
     if (m_list_view) {
         m_list_view->set_item_height(mode == ExplorerViewMode::Details ? 44 : 38);
+        m_list_view->set_wrap_content_items(mode == ExplorerViewMode::List);
     }
 
     update_details_header();

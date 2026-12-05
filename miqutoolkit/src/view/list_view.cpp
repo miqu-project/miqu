@@ -250,9 +250,24 @@ void ListView::ensure_visible(int viewport_height) {
     m_scroll_y = std::clamp(m_scroll_y, 0.0, max_scroll);
 }
 
+int ListView::item_content_width(int index, int max_row_width) const {
+    if (index < 0 || index >= static_cast<int>(m_items.size()) || max_row_width <= 0) {
+        return 0;
+    }
+    if (m_item_content_width_fn) {
+        return std::clamp(m_item_content_width_fn(index, max_row_width), 0, max_row_width);
+    }
+    if (m_items[index]) {
+        return std::clamp(m_items[index]->measure_size(-1).width, 0, max_row_width);
+    }
+    return max_row_width;
+}
+
 int ListView::item_at(int lx, int ly, const Rect& bounds) const {
     if (m_items.empty()) return -1;
-    if (lx < bounds.x || lx >= bounds.x + bounds.width) return -1;
+    const int h_margin = 4;
+    const int max_row_w = std::max(0, bounds.width - h_margin * 2);
+    if (lx < bounds.x + h_margin || lx >= bounds.x + h_margin + max_row_w) return -1;
 
     double relative_y = ly - bounds.y + std::floor(m_scroll_y);
     if (relative_y < 0) return -1;
@@ -263,6 +278,10 @@ int ListView::item_at(int lx, int ly, const Rect& bounds) const {
     if (index >= 0 && index < static_cast<int>(m_items.size())) {
         double offset_in_row = relative_y - (index * row_stride);
         if (offset_in_row <= m_item_h) {
+            if (m_wrap_content_items) {
+                int row_w = item_content_width(index, max_row_w);
+                if (lx >= bounds.x + h_margin + row_w) return -1;
+            }
             return index;
         }
     }
@@ -304,7 +323,9 @@ void ListView::draw(cairo_t* cr, const Rect& bounds) {
     for (int i = start_idx; i < end_idx; ++i) {
         int item_y = bounds.y + i * row_stride - static_cast<int>(scroll_floor);
         int h_margin = 4;
-        Rect item_rect(bounds.x + h_margin, item_y, std::max(0, bounds.width - (h_margin * 2)), m_item_h);
+        int max_row_w = std::max(0, bounds.width - (h_margin * 2));
+        int row_w = m_wrap_content_items ? item_content_width(i, max_row_w) : max_row_w;
+        Rect item_rect(bounds.x + h_margin, item_y, row_w, m_item_h);
 
         bool is_selected = (m_selectable && m_selection_model && m_selection_model->is_selected(i));
         bool is_cursor = (m_selectable && m_selection_model && m_selection_model->is_cursor(i));
@@ -381,10 +402,58 @@ void ListView::draw(cairo_t* cr, const Rect& bounds) {
         cairo_fill(cr);
     }
 
+    m_marquee.draw(cr, scroll_floor);
+
     cairo_restore(cr);
 }
 
 bool ListView::on_mouse_move(int lx, int ly, const Rect& bounds) {
+    if (m_marquee.candidate) {
+        bool was_active = m_marquee.active;
+        bool active = m_marquee.update(lx, ly, m_scroll_y, bounds);
+        if (active && !was_active) {
+            m_marquee_pending_row = -1;
+            m_last_click_index = -1;
+            if (m_clear_on_empty_click && !m_marquee.shift && !m_marquee.ctrl &&
+                m_selectable && m_selection_model) {
+                m_selection_model->clear_marks();
+                m_selection_model->set_cursor(-1);
+            }
+        }
+        if (active && m_selectable && m_selection_model) {
+            int row_stride = m_item_h + m_spacing;
+            int count = static_cast<int>(m_items.size());
+            int h_margin = 4;
+            int max_row_w = std::max(0, bounds.width - h_margin * 2);
+            double item_x1 = bounds.x + h_margin;
+            double item_x2 = item_x1 + max_row_w;
+
+            double rx1, ry1, rx2, ry2;
+            m_marquee.normalized_content_rect(rx1, ry1, rx2, ry2);
+
+            std::unordered_set<int> hits;
+            if (count > 0 && rx1 < item_x2 && rx2 > item_x1) {
+                int r_min = std::max(0, static_cast<int>(std::floor((ry1 - bounds.y) / row_stride)));
+                int r_max = std::min(count - 1, static_cast<int>(std::floor((ry2 - bounds.y) / row_stride)));
+                for (int i = r_min; i <= r_max; ++i) {
+                    double iy1 = bounds.y + i * row_stride;
+                    double iy2 = iy1 + m_item_h;
+                    double row_x2 = item_x1 + (m_wrap_content_items ? item_content_width(i, max_row_w) : max_row_w);
+                    if (MarqueeState::rects_intersect(rx1, ry1, rx2, ry2, item_x1, iy1, row_x2, iy2)) {
+                        hits.insert(i);
+                    }
+                }
+            }
+
+            auto new_marks = m_marquee.combine_marks(hits);
+            if (new_marks != m_selection_model->marks()) {
+                m_selection_model->set_marks(new_marks);
+            }
+        }
+        request_redraw();
+        return true;
+    }
+
     int old_hover = m_hovered_index;
     m_hovered_index = item_at(lx, ly, bounds);
 
@@ -393,6 +462,40 @@ bool ListView::on_mouse_move(int lx, int ly, const Rect& bounds) {
         return true;
     }
     return false;
+}
+
+void ListView::handle_item_left_click(int idx, bool is_shift, bool is_ctrl) {
+    int count = static_cast<int>(m_items.size());
+    if (idx < 0 || idx >= count) return;
+
+    auto now = std::chrono::steady_clock::now();
+    bool is_double = (!is_shift && !is_ctrl && idx == m_last_click_index &&
+                      std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count() <= 400);
+
+    if (is_double) {
+        m_last_click_index = -1;
+        if (m_selectable && m_selection_model) {
+            m_selection_model->handle_click(idx, false, false, count);
+        }
+        if (m_on_item_double_click) {
+            m_on_item_double_click(idx, m_items[idx]);
+        } else if (m_on_item_click) {
+            m_on_item_click(idx, m_items[idx]);
+        }
+        request_redraw();
+        return;
+    }
+
+    m_last_click_index = idx;
+    m_last_click_time = now;
+
+    if (m_selectable && m_selection_model) {
+        m_selection_model->handle_click(idx, is_shift, is_ctrl, count);
+    }
+    if (m_on_item_click) {
+        m_on_item_click(idx, m_items[idx]);
+    }
+    request_redraw();
 }
 
 bool ListView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
@@ -435,43 +538,53 @@ bool ListView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed,
         bool is_ctrl = win && win->has_ctrl();
 
         if (idx >= 0 && idx < count) {
-            auto now = std::chrono::steady_clock::now();
-            bool is_double = (!is_shift && !is_ctrl && idx == m_last_click_index &&
-                              std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count() <= 400);
-
-            if (is_double) {
-                m_last_click_index = -1;
-                if (m_selectable && m_selection_model) {
-                    m_selection_model->handle_click(idx, false, false, count);
+            if (!m_wrap_content_items && m_item_content_width_fn &&
+                m_marquee_selection_enabled && m_selectable && m_selection_model &&
+                m_selection_model->mode() == SelectionMode::Multiple) {
+                const int h_margin = 4;
+                const int max_row_w = std::max(0, bounds.width - h_margin * 2);
+                const int content_w = item_content_width(idx, max_row_w);
+                if (lx >= bounds.x + h_margin + content_w) {
+                    m_marquee_pending_row = idx;
+                    m_marquee.begin(lx, ly, m_scroll_y, is_shift, is_ctrl, &m_selection_model->marks());
+                    request_redraw();
+                    return true;
                 }
-                if (m_on_item_double_click) {
-                    m_on_item_double_click(idx, m_items[idx]);
-                } else if (m_on_item_click) {
-                    m_on_item_click(idx, m_items[idx]);
+            }
+            handle_item_left_click(idx, is_shift, is_ctrl);
+            return true;
+        } else {
+            m_last_click_index = -1;
+            m_marquee_pending_row = -1;
+            if (m_marquee_selection_enabled && m_selectable && m_selection_model && m_selection_model->mode() == SelectionMode::Multiple) {
+                m_marquee.begin(lx, ly, m_scroll_y, is_shift, is_ctrl, &m_selection_model->marks());
+                if (m_clear_on_empty_click && !is_shift && !is_ctrl) {
+                    m_selection_model->clear_marks();
+                    m_selection_model->set_cursor(-1);
                 }
                 request_redraw();
                 return true;
             }
-
-            m_last_click_index = idx;
-            m_last_click_time = now;
-
-            if (m_selectable && m_selection_model) {
-                m_selection_model->handle_click(idx, is_shift, is_ctrl, count);
-            }
-            if (m_on_item_click) {
-                m_on_item_click(idx, m_items[idx]);
-            }
-            request_redraw();
-            return true;
-        } else {
-            m_last_click_index = -1;
             if (m_clear_on_empty_click && !is_shift && !is_ctrl && m_selectable && m_selection_model) {
                 m_selection_model->clear_marks();
                 m_selection_model->set_cursor(-1);
                 request_redraw();
                 return true;
             }
+        }
+    } else if (button == MouseButton::Left && !pressed) {
+        if (m_marquee.candidate) {
+            bool was_active = m_marquee.active;
+            int pending_row = m_marquee_pending_row;
+            m_marquee_pending_row = -1;
+            m_marquee.end();
+            if (!was_active && pending_row >= 0 && pending_row < count) {
+                Window* win = get_window();
+                handle_item_left_click(pending_row, win && win->has_shift(), win && win->has_ctrl());
+            } else {
+                request_redraw();
+            }
+            return true;
         }
     }
     return false;

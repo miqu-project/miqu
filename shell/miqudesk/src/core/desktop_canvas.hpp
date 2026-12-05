@@ -31,6 +31,7 @@ public:
 private:
     class DesktopCanvas* m_canvas;
     std::shared_ptr<WidgetContainer> m_captured_widget;
+    miqu::MarqueeState m_marquee;
 };
 
 class DesktopCanvas {

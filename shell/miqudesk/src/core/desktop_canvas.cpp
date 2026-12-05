@@ -32,10 +32,15 @@ void CanvasRootView::draw(cairo_t* cr, const miqu::Rect& bounds) {
             container->draw(cr);
         }
     }
+
+    m_marquee.draw(cr, 0.0);
 }
 
 bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, bool pressed, const miqu::Rect& bounds) {
     if (!m_canvas) return false;
+    auto win = m_canvas->get_window();
+    bool is_shift = win && win->has_shift();
+    bool is_ctrl = win && win->has_ctrl();
 
     if (pressed) {
         if (button == miqu::MouseButton::Right) {
@@ -43,6 +48,11 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
             for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
                 if (*it && (*it)->contains(lx, ly)) {
                     auto widget = *it;
+                    if (!widget->is_selected()) {
+                        for (const auto& w : widgets) {
+                            if (w) w->set_selected(w == widget);
+                        }
+                    }
                     if (auto* shortcut_w = dynamic_cast<AppShortcutWidget*>(widget->get_widget().get())) {
                         m_canvas->show_item_context_menu(shortcut_w->get_shortcut(), lx, ly);
                         return true;
@@ -54,6 +64,10 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
                     break;
                 }
             }
+            for (const auto& w : widgets) {
+                if (w) w->set_selected(false);
+            }
+            m_canvas->schedule_redraw();
             m_canvas->show_empty_context_menu(lx, ly);
             return true;
         }
@@ -63,6 +77,13 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
         for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
             if (*it && (*it)->contains(lx, ly)) {
                 auto widget = *it;
+                if (is_ctrl) {
+                    widget->set_selected(!widget->is_selected());
+                } else if (!widget->is_selected()) {
+                    for (const auto& w : widgets) {
+                        if (w) w->set_selected(w == widget);
+                    }
+                }
                 m_canvas->bring_to_front(widget);
                 m_captured_widget = widget;
                 if (widget->handle_mouse_button(lx, ly, button, true)) {
@@ -72,7 +93,29 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
                 break;
             }
         }
+
+        if (button == miqu::MouseButton::Left) {
+            std::unordered_set<int> existing;
+            for (size_t i = 0; i < widgets.size(); ++i) {
+                if (widgets[i] && widgets[i]->is_selected()) {
+                    existing.insert(static_cast<int>(i));
+                }
+            }
+            m_marquee.begin(lx, ly, 0.0, is_shift, is_ctrl, &existing);
+            if (!is_shift && !is_ctrl) {
+                for (const auto& w : widgets) {
+                    if (w) w->set_selected(false);
+                }
+            }
+            m_canvas->schedule_redraw();
+            return true;
+        }
     } else {
+        if (button == miqu::MouseButton::Left && m_marquee.candidate) {
+            m_marquee.end();
+            m_canvas->schedule_redraw();
+            return true;
+        }
         // Pointer release
         if (m_captured_widget) {
             auto widget = m_captured_widget;
@@ -90,8 +133,52 @@ bool CanvasRootView::on_mouse_button(int lx, int ly, miqu::MouseButton button, b
 bool CanvasRootView::on_mouse_move(int lx, int ly, const miqu::Rect& bounds) {
     if (!m_canvas) return false;
 
+    if (m_marquee.candidate) {
+        if (m_marquee.update(lx, ly, 0.0, bounds)) {
+            double rx1, ry1, rx2, ry2;
+            m_marquee.normalized_content_rect(rx1, ry1, rx2, ry2);
+
+            const auto& widgets = m_canvas->get_widgets();
+            std::unordered_set<int> hits;
+            for (size_t i = 0; i < widgets.size(); ++i) {
+                const auto& w = widgets[i];
+                if (!w) continue;
+                double wx1 = w->get_x();
+                double wy1 = w->get_y();
+                double wx2 = wx1 + w->get_width();
+                double wy2 = wy1 + w->get_height();
+                if (miqu::MarqueeState::rects_intersect(rx1, ry1, rx2, ry2, wx1, wy1, wx2, wy2)) {
+                    hits.insert(static_cast<int>(i));
+                }
+            }
+
+            auto new_sel = m_marquee.combine_marks(hits);
+            for (size_t i = 0; i < widgets.size(); ++i) {
+                if (widgets[i]) {
+                    widgets[i]->set_selected(new_sel.count(static_cast<int>(i)) > 0);
+                }
+            }
+        }
+        m_canvas->schedule_redraw();
+        return true;
+    }
+
     if (m_captured_widget) {
+        int prev_x = m_captured_widget->get_x();
+        int prev_y = m_captured_widget->get_y();
         if (m_captured_widget->handle_mouse_move(lx, ly)) {
+            if (m_captured_widget->is_dragging() && m_captured_widget->is_selected()) {
+                int dx = m_captured_widget->get_x() - prev_x;
+                int dy = m_captured_widget->get_y() - prev_y;
+                if (dx != 0 || dy != 0) {
+                    for (const auto& w : m_canvas->get_widgets()) {
+                        if (w && w != m_captured_widget && w->is_selected()) {
+                            w->set_position(std::max(0, w->get_x() + dx),
+                                            std::max(0, w->get_y() + dy));
+                        }
+                    }
+                }
+            }
             m_canvas->schedule_redraw();
             return true;
         }

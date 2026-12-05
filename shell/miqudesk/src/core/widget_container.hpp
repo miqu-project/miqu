@@ -27,6 +27,8 @@ public:
     bool contains(int canvas_x, int canvas_y) const;
     bool is_dragging() const { return m_is_dragging; }
     bool is_resizing() const { return m_is_resizing; }
+    bool is_selected() const { return m_selected; }
+    void set_selected(bool selected) { m_selected = selected; }
 
     std::shared_ptr<Widget> get_widget() const { return m_widget; }
     std::shared_ptr<miqu::ResizableContainer> get_container_view() const { return m_container; }
@@ -44,6 +46,7 @@ private:
     bool m_is_dragging = false;
     bool m_is_resizing = false;
     bool m_hover_resize = false;
+    bool m_selected = false;
 
     int m_drag_start_x = 0;
     int m_drag_start_y = 0;

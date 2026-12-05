@@ -315,6 +315,9 @@ int GridView::item_at(int lx, int ly, const Rect& bounds) const {
     int row = rel_y / (m_cell_h + m_space_y);
 
     if (col >= cols) return -1;
+    if ((rel_x % (cell_w + m_space_x)) >= cell_w || (rel_y % (m_cell_h + m_space_y)) >= m_cell_h) {
+        return -1;
+    }
 
     int idx = row * cols + col;
     if (idx >= 0 && idx < static_cast<int>(get_item_count())) {
@@ -429,10 +432,55 @@ void GridView::draw(cairo_t* cr, const Rect& bounds) {
         cairo_restore(cr);
     }
 
+    m_marquee.draw(cr, scroll_floor);
+
     cairo_restore(cr);
 }
 
 bool GridView::on_mouse_move(int lx, int ly, const Rect& bounds) {
+    if (m_marquee.candidate) {
+        if (m_marquee.update(lx, ly, m_scroll_y, bounds) && m_selection_model) {
+            int cell_w = m_effective_cell_w;
+            int cols = compute_columns(bounds.width, cell_w);
+            int col_stride = cell_w + m_space_x;
+            int row_stride = m_cell_h + m_space_y;
+            int origin_x = bounds.x + m_padding.left;
+            int origin_y = bounds.y + m_padding.top;
+            int count = static_cast<int>(get_item_count());
+            int total_rows = (count + cols - 1) / cols;
+
+            double rx1, ry1, rx2, ry2;
+            m_marquee.normalized_content_rect(rx1, ry1, rx2, ry2);
+
+            int c_min = std::max(0, static_cast<int>(std::floor((rx1 - origin_x) / col_stride)));
+            int c_max = std::min(cols - 1, static_cast<int>(std::floor((rx2 - origin_x) / col_stride)));
+            int r_min = std::max(0, static_cast<int>(std::floor((ry1 - origin_y) / row_stride)));
+            int r_max = std::min(std::max(0, total_rows - 1), static_cast<int>(std::floor((ry2 - origin_y) / row_stride)));
+
+            std::unordered_set<int> hits;
+            if (count > 0 && c_min <= c_max && r_min <= r_max) {
+                for (int r = r_min; r <= r_max; ++r) {
+                    for (int c = c_min; c <= c_max; ++c) {
+                        int idx = r * cols + c;
+                        if (idx >= count) break;
+                        double cx = origin_x + c * col_stride;
+                        double cy = origin_y + r * row_stride;
+                        if (MarqueeState::rects_intersect(rx1, ry1, rx2, ry2, cx, cy, cx + cell_w, cy + m_cell_h)) {
+                            hits.insert(idx);
+                        }
+                    }
+                }
+            }
+
+            auto new_marks = m_marquee.combine_marks(hits);
+            if (new_marks != m_selection_model->marks()) {
+                m_selection_model->set_marks(new_marks);
+            }
+        }
+        request_redraw();
+        return true;
+    }
+
     int old_hover = m_hovered_index;
     m_hovered_index = item_at(lx, ly, bounds);
 
@@ -484,12 +532,27 @@ bool GridView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed,
             return true;
         } else {
             m_last_click_index = -1;
+            if (m_marquee_selection_enabled && m_selection_model && m_selection_model->mode() == SelectionMode::Multiple) {
+                m_marquee.begin(lx, ly, m_scroll_y, is_shift, is_ctrl, &m_selection_model->marks());
+                if (m_clear_on_empty_click && !is_shift && !is_ctrl) {
+                    m_selection_model->clear_marks();
+                    m_selection_model->set_cursor(-1);
+                }
+                request_redraw();
+                return true;
+            }
             if (m_clear_on_empty_click && !is_shift && !is_ctrl && m_selection_model) {
                 m_selection_model->clear_marks();
                 m_selection_model->set_cursor(-1);
                 request_redraw();
                 return true;
             }
+        }
+    } else if (button == MouseButton::Left && !pressed) {
+        if (m_marquee.candidate) {
+            m_marquee.end();
+            request_redraw();
+            return true;
         }
     } else if (button == MouseButton::Right && pressed) {
         int idx = item_at(lx, ly, bounds);

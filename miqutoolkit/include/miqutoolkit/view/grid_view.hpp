@@ -4,6 +4,7 @@
 #include "miqutoolkit/view/view_builder.hpp"
 
 #include "miqutoolkit/view/selection_model.hpp"
+#include "miqutoolkit/view/marquee_selection.hpp"
 #include <vector>
 #include <memory>
 #include <functional>
@@ -31,6 +32,8 @@ public:
     void set_vertical_spacing(int sy) { m_space_y = sy; }
     void set_bottom_padding(int px) { m_bottom_padding = std::max(0, px); }
     void set_clear_selection_on_empty_click(bool clear) { m_clear_on_empty_click = clear; }
+    void set_marquee_selection_enabled(bool enabled) { m_marquee_selection_enabled = enabled; }
+    bool is_marquee_selection_enabled() const { return m_marquee_selection_enabled; }
     void set_stretch_mode(StretchMode mode) { m_stretch_mode = mode; }
 
     using ItemProviderCallback = std::function<std::shared_ptr<View>(size_t index)>;
@@ -152,6 +155,8 @@ private:
 
     int m_bottom_padding = 0;
     bool m_clear_on_empty_click = false;
+    bool m_marquee_selection_enabled = true;
+    MarqueeState m_marquee;
     int m_last_click_index = -1;
     std::chrono::steady_clock::time_point m_last_click_time{};
 
@@ -244,6 +249,11 @@ public:
 
     std::shared_ptr<GridViewBuilder> clearSelectionOnEmptyClick(bool clear) {
         m_view->set_clear_selection_on_empty_click(clear);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<GridViewBuilder> marqueeSelection(bool enabled) {
+        m_view->set_marquee_selection_enabled(enabled);
         return shared_from_this();
     }
 

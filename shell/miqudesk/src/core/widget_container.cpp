@@ -37,6 +37,26 @@ void WidgetContainer::draw(cairo_t* cr) {
     if (!cr || !m_container) return;
 
     miqu::Rect bounds(m_x, m_y, m_width, m_height);
+    if (m_selected) {
+        if (auto cfg = miqu::Config::get()) {
+            double r = static_cast<double>(std::max(4, DeskConfig::get().shortcut_corner_radius));
+            cairo_save(cr);
+            miqu::CardView::draw_rounded_rect(cr, bounds.x, bounds.y, bounds.width, bounds.height, r);
+            cairo_set_source_rgba(cr, cfg->colors.primary.r,
+                                      cfg->colors.primary.g,
+                                      cfg->colors.primary.b,
+                                      0.20f);
+            cairo_fill_preserve(cr);
+            cairo_set_source_rgba(cr, cfg->colors.primary.r,
+                                      cfg->colors.primary.g,
+                                      cfg->colors.primary.b,
+                                      0.80f);
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+        }
+    }
+
     m_container->set_resizable(m_widget && m_widget->is_resizable());
     m_container->set_active(m_is_dragging || m_is_resizing);
     m_container->set_hover_resize(m_is_resizing || m_hover_resize);

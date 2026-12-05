@@ -4,6 +4,7 @@
 #include "miqutoolkit/view/view_builder.hpp"
 
 #include "miqutoolkit/view/selection_model.hpp"
+#include "miqutoolkit/view/marquee_selection.hpp"
 #include <vector>
 #include <memory>
 #include <functional>
@@ -84,6 +85,15 @@ public:
     // Event listeners
     void set_bottom_padding(int px) { m_bottom_padding = std::max(0, px); }
     void set_clear_selection_on_empty_click(bool clear) { m_clear_on_empty_click = clear; }
+    void set_marquee_selection_enabled(bool enabled) { m_marquee_selection_enabled = enabled; }
+    bool is_marquee_selection_enabled() const { return m_marquee_selection_enabled; }
+    void set_wrap_content_items(bool enabled) { m_wrap_content_items = enabled; request_redraw(); }
+    bool is_wrap_content_items() const { return m_wrap_content_items; }
+    void set_item_content_width_provider(std::function<int(int index, int max_row_width)> fn) {
+        m_item_content_width_fn = std::move(fn);
+        request_redraw();
+    }
+    const std::vector<std::shared_ptr<View>>& get_items() const { return m_items; }
     void set_on_item_click_listener(std::function<void(size_t index, std::shared_ptr<View> item)> cb) {
         m_on_item_click = std::move(cb);
     }
@@ -110,6 +120,8 @@ private:
     void teardown_selection_model_listeners();
     void ensure_visible(int viewport_height);
     int item_at(int lx, int ly, const Rect& bounds) const;
+    int item_content_width(int index, int max_row_width) const;
+    void handle_item_left_click(int idx, bool is_shift, bool is_ctrl);
 
     int m_item_h = 44;
     int m_spacing = 2;
@@ -139,6 +151,11 @@ private:
 
     int m_bottom_padding = 0;
     bool m_clear_on_empty_click = false;
+    bool m_marquee_selection_enabled = true;
+    bool m_wrap_content_items = false;
+    std::function<int(int index, int max_row_width)> m_item_content_width_fn;
+    MarqueeState m_marquee;
+    int m_marquee_pending_row = -1;
     int m_last_click_index = -1;
     std::chrono::steady_clock::time_point m_last_click_time{};
 
@@ -229,6 +246,16 @@ public:
 
     std::shared_ptr<ListViewBuilder> clearSelectionOnEmptyClick(bool clear) {
         m_view->set_clear_selection_on_empty_click(clear);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<ListViewBuilder> marqueeSelection(bool enabled) {
+        m_view->set_marquee_selection_enabled(enabled);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<ListViewBuilder> wrapContentItems(bool enabled) {
+        m_view->set_wrap_content_items(enabled);
         return shared_from_this();
     }
 
