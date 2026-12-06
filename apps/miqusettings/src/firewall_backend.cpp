@@ -17,19 +17,8 @@ namespace miqu {
 
 namespace {
 
-struct PipeCloser {
-    void operator()(FILE* fp) const { if (fp) pclose(fp); }
-};
-
-std::string exec_cmd(const std::string& cmd) {
-    std::array<char, 256> buffer;
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return "";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return StringUtils::trim(result);
+inline std::string exec_cmd(const std::string& cmd) {
+    return StringUtils::trim(run_shell_capture(cmd));
 }
 
 

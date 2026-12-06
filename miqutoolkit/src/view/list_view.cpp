@@ -198,6 +198,8 @@ std::vector<std::shared_ptr<View>> ListView::get_selected_items() const {
 void ListView::set_items(std::vector<std::shared_ptr<View>> items) {
     m_items = std::move(items);
     m_hovered_index = -1;
+    m_pressed_child.reset();
+    m_touched_child.reset();
     if (m_selection_model) {
         if (m_items.empty()) {
             m_selection_model->reset();
@@ -216,6 +218,8 @@ void ListView::add_item(std::shared_ptr<View> item) {
 void ListView::clear_items() {
     m_items.clear();
     m_hovered_index = -1;
+    m_pressed_child.reset();
+    m_touched_child.reset();
     if (m_selection_model) {
         m_selection_model->reset(false);
     }
@@ -301,9 +305,21 @@ int ListView::item_content_width(int index, int max_row_width) const {
         return std::clamp(m_item_content_width_fn(index, max_row_width), 0, max_row_width);
     }
     if (m_items[index]) {
+        if (m_items[index]->get_layout_params().width == static_cast<int>(LayoutDimension::MatchParent)) {
+            return max_row_width;
+        }
         return std::clamp(m_items[index]->measure_size(-1).width, 0, max_row_width);
     }
     return max_row_width;
+}
+
+Rect ListView::item_rect_at(int index, const Rect& bounds) const {
+    const int h_margin = 4;
+    const int max_row_w = std::max(0, bounds.width - h_margin * 2);
+    const int row_w = m_wrap_content_items ? item_content_width(index, max_row_w) : max_row_w;
+    const int row_stride = m_item_h + m_spacing;
+    const int item_y = bounds.y + index * row_stride - static_cast<int>(std::floor(m_scroll_y));
+    return Rect(bounds.x + h_margin, item_y, row_w, m_item_h);
 }
 
 int ListView::item_at(int lx, int ly, const Rect& bounds) const {
@@ -581,6 +597,13 @@ bool ListView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed,
         bool is_ctrl = win && win->has_ctrl();
 
         if (idx >= 0 && idx < count) {
+            Rect item_rect = item_rect_at(idx, bounds);
+            if (m_items[idx] && m_items[idx]->on_mouse_button(lx, ly, button, true, item_rect)) {
+                m_pressed_child = m_items[idx];
+                m_pressed_child_bounds = item_rect;
+                request_redraw();
+                return true;
+            }
             if (!m_wrap_content_items && m_item_content_width_fn &&
                 m_marquee_selection_enabled && m_selectable && m_selection_model &&
                 m_selection_model->mode() == SelectionMode::Multiple) {
@@ -616,6 +639,14 @@ bool ListView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed,
             }
         }
     } else if (button == MouseButton::Left && !pressed) {
+        if (m_pressed_child) {
+            auto child = std::move(m_pressed_child);
+            Rect child_bounds = m_pressed_child_bounds;
+            m_pressed_child.reset();
+            child->on_mouse_button(lx, ly, button, false, child_bounds);
+            request_redraw();
+            return true;
+        }
         if (m_marquee.candidate) {
             bool was_active = m_marquee.active;
             int pending_row = m_marquee_pending_row;
@@ -693,16 +724,21 @@ bool ListView::on_key(const KeyPressEvent& event) {
     int old_cursor = m_selection_model->cursor();
     int target = old_cursor;
 
+    const bool no_ctrl_alt = !event.has_ctrl() && !event.has_alt();
     switch (event.keysym) {
-        case XKB_KEY_Up:
         case XKB_KEY_k:
         case XKB_KEY_K:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Up:
             if (old_cursor > 0) target = old_cursor - 1;
             break;
 
-        case XKB_KEY_Down:
         case XKB_KEY_j:
         case XKB_KEY_J:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Down:
             if (old_cursor < count - 1) target = old_cursor + 1;
             break;
 
@@ -775,7 +811,16 @@ bool ListView::on_touch(const TouchEvent& event, const Rect& bounds) {
                 m_touch_start_y = event.y;
                 m_touch_last_y = event.y;
                 m_touch_scrolling = false;
-                m_hovered_index = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
+                m_touched_child.reset();
+                int idx = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
+                m_hovered_index = idx;
+                if (idx >= 0 && idx < static_cast<int>(m_items.size()) && m_items[idx]) {
+                    Rect item_rect = item_rect_at(idx, bounds);
+                    if (m_items[idx]->on_touch(event, item_rect)) {
+                        m_touched_child = m_items[idx];
+                        m_touched_child_bounds = item_rect;
+                    }
+                }
                 request_redraw();
                 return true;
             }
@@ -790,11 +835,23 @@ bool ListView::on_touch(const TouchEvent& event, const Rect& bounds) {
                 if (!m_touch_scrolling && total_dy > 8.0 && total_dy > total_dx) {
                     m_touch_scrolling = true;
                     m_hovered_index = -1;
+                    if (m_touched_child) {
+                        TouchEvent cancel_ev = event;
+                        cancel_ev.phase = TouchPhase::Cancel;
+                        cancel_ev.x = -1.0;
+                        cancel_ev.y = -1.0;
+                        auto child = std::move(m_touched_child);
+                        Rect child_bounds = m_touched_child_bounds;
+                        m_touched_child.reset();
+                        child->on_touch(cancel_ev, child_bounds);
+                    }
                 }
 
                 if (m_touch_scrolling) {
                     m_scroll_y = std::clamp(m_scroll_y - dy, 0.0, max_scroll);
                     request_redraw();
+                } else if (m_touched_child) {
+                    m_touched_child->on_touch(event, m_touched_child_bounds);
                 }
                 m_touch_last_y = event.y;
                 return true;
@@ -805,13 +862,22 @@ bool ListView::on_touch(const TouchEvent& event, const Rect& bounds) {
             if (event.id == m_touch_id) {
                 m_touch_id = -1;
                 if (!m_touch_scrolling) {
-                    int idx = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
-                    if (idx >= 0 && idx < static_cast<int>(m_items.size())) {
-                        set_selected_index(idx);
-                        if (m_on_item_click) {
-                            m_on_item_click(idx, m_items[idx]);
+                    if (m_touched_child) {
+                        auto child = std::move(m_touched_child);
+                        Rect child_bounds = m_touched_child_bounds;
+                        m_touched_child.reset();
+                        child->on_touch(event, child_bounds);
+                    } else {
+                        int idx = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
+                        if (idx >= 0 && idx < static_cast<int>(m_items.size())) {
+                            set_selected_index(idx);
+                            if (m_on_item_click) {
+                                m_on_item_click(idx, m_items[idx]);
+                            }
                         }
                     }
+                } else {
+                    m_touched_child.reset();
                 }
                 m_touch_scrolling = false;
                 m_hovered_index = -1;
@@ -823,6 +889,15 @@ bool ListView::on_touch(const TouchEvent& event, const Rect& bounds) {
         case TouchPhase::Cancel: {
             if (event.id == m_touch_id) {
                 m_touch_id = -1;
+                if (m_touched_child) {
+                    TouchEvent cancel_ev = event;
+                    cancel_ev.x = -1.0;
+                    cancel_ev.y = -1.0;
+                    auto child = std::move(m_touched_child);
+                    Rect child_bounds = m_touched_child_bounds;
+                    m_touched_child.reset();
+                    child->on_touch(cancel_ev, child_bounds);
+                }
                 m_touch_scrolling = false;
                 m_hovered_index = -1;
                 request_redraw();

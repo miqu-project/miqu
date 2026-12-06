@@ -28,6 +28,10 @@ bool atomic_write_file(const std::string& target_path, const std::string& conten
 /// Format a floating-point number using the C locale (dot decimal separator).
 std::string format_c_float(double value, int precision = 2);
 
+/// Execute a command via /bin/sh (popen) with RAII pipe cleanup and capture stdout.
+/// Use exec_capture() when shell pipelines/redirections are not needed.
+std::string run_shell_capture(const std::string& cmd, bool trim_trailing_newlines = false);
+
 /// Split an nmcli -t line on unescaped ':' characters and unescape '\:' / '\\'.
 std::vector<std::string> split_nmcli_terse(const std::string& line);
 

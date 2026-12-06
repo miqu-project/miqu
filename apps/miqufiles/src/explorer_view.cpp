@@ -1596,14 +1596,16 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
             set_active_pillar(ActivePillar::Middle);
             return true;
         }
-        if (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_j || event.keysym == XKB_KEY_J) {
+        if (!event.has_ctrl() && !event.has_alt() &&
+            (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_j || event.keysym == XKB_KEY_J)) {
             if (m_preview_scroll) {
                 m_preview_scroll->on_scroll(1.5);
                 request_redraw();
                 return true;
             }
         }
-        if (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_k || event.keysym == XKB_KEY_K) {
+        if (!event.has_ctrl() && !event.has_alt() &&
+            (event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_k || event.keysym == XKB_KEY_K)) {
             if (m_preview_scroll) {
                 m_preview_scroll->on_scroll(-1.5);
                 request_redraw();
@@ -1706,11 +1708,8 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
     // If nothing is selected yet in Middle pillar, first navigation keypress starts cleanly at index 0
     if (m_active_pillar == ActivePillar::Middle && get_cursor_index() < 0 && !m_displayed_items.empty() &&
         m_selection_model) {
+        const bool no_ctrl_alt = !event.has_ctrl() && !event.has_alt();
         switch (event.keysym) {
-            case XKB_KEY_Down:
-            case XKB_KEY_Up:
-            case XKB_KEY_Left:
-            case XKB_KEY_Right:
             case XKB_KEY_j:
             case XKB_KEY_J:
             case XKB_KEY_k:
@@ -1719,6 +1718,12 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
             case XKB_KEY_H:
             case XKB_KEY_l:
             case XKB_KEY_L:
+                if (!no_ctrl_alt) break;
+                [[fallthrough]];
+            case XKB_KEY_Down:
+            case XKB_KEY_Up:
+            case XKB_KEY_Left:
+            case XKB_KEY_Right:
             case XKB_KEY_Page_Down:
             case XKB_KEY_Page_Up:
             case XKB_KEY_Home:

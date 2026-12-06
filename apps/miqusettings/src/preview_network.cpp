@@ -6,7 +6,6 @@
 #include "bluetooth_agent.hpp"
 #include "ethernet_backend.hpp"
 #include "firewall_backend.hpp"
-#include "airplane_backend.hpp"
 #include "dns_backend.hpp"
 #include "vpn_backend.hpp"
 #include <miqutoolkit/view/popup_window.hpp>

@@ -657,28 +657,37 @@ bool GridView::on_key(const KeyPressEvent& event) {
     int target = old_cursor;
 
     // Navigation keys
+    const bool no_ctrl_alt = !event.has_ctrl() && !event.has_alt();
     switch (event.keysym) {
-        case XKB_KEY_Left:
         case XKB_KEY_h:
         case XKB_KEY_H:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Left:
             if (old_cursor > 0) target = old_cursor - 1;
             break;
 
-        case XKB_KEY_Right:
         case XKB_KEY_l:
         case XKB_KEY_L:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Right:
             if (old_cursor < total - 1) target = old_cursor + 1;
             break;
 
-        case XKB_KEY_Up:
         case XKB_KEY_k:
         case XKB_KEY_K:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Up:
             if (old_cursor - cols >= 0) target = old_cursor - cols;
             break;
 
-        case XKB_KEY_Down:
         case XKB_KEY_j:
         case XKB_KEY_J:
+            if (!no_ctrl_alt) return false;
+            [[fallthrough]];
+        case XKB_KEY_Down:
             if (old_cursor + cols < total) target = old_cursor + cols;
             else if (old_cursor < total - 1) target = total - 1;
             break;

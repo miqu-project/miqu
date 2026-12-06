@@ -1,5 +1,5 @@
 #include "input_backend.hpp"
-#include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
@@ -322,7 +322,7 @@ InputConfigState InputBackend::get_state() {
     state.edge_resistance = s_edge_resistance;
 
     // Introspect live devices via miquland IPC
-    std::string json = AppsBackend::run_cmd("miquctl -j devices 2>/dev/null");
+    std::string json = run_shell_capture("miquctl -j devices 2>/dev/null", true);
     if (json.empty()) {
         KeyboardDevice def_kb;
         def_kb.name = "Standard PS/2 Keyboard";

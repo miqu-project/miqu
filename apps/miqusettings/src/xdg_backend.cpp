@@ -1,5 +1,5 @@
 #include "xdg_backend.hpp"
-#include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
@@ -245,7 +245,7 @@ std::string XdgBackend::get_default_desktop_id(const std::string& primary_mime) 
 
     // Fallback: query xdg-mime
     std::string cmd = "xdg-mime query default \"" + primary_mime + "\" 2>/dev/null";
-    std::string res = AppsBackend::run_cmd(cmd);
+    std::string res = run_shell_capture(cmd, true);
     if (!res.empty()) {
         std::lock_guard<std::mutex> lock(s_xdg_mutex);
         s_defaults[primary_mime] = res;

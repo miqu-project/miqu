@@ -1,5 +1,6 @@
 #include "bluetooth_backend.hpp"
 #include "bluetooth_agent.hpp"
+#include "process_utils.hpp"
 #include <sdbus-c++/sdbus-c++.h>
 #include <cstdio>
 #include <cstdlib>
@@ -20,12 +21,6 @@ static std::mutex s_dbus_mutex;
 static std::unique_ptr<sdbus::IConnection> s_dbus_conn;
 static std::unique_ptr<sdbus::IProxy> s_adapter_proxy;
 static std::string s_adapter_path = "/org/bluez/hci0";
-
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
 
 static void ensure_adapter_proxy() {
     std::lock_guard<std::mutex> lock(s_dbus_mutex);
@@ -57,15 +52,7 @@ static void ensure_adapter_proxy() {
 }
 
 std::string BluetoothBackend::run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get())) {
-        result += buffer;
-    }
-    return result;
+    return run_shell_capture(cmd);
 }
 
 void BluetoothBackend::run_cmd_async(const std::string& cmd) {

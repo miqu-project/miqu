@@ -38,7 +38,7 @@ add_executable(miqusettings
     src/monitor_backend.cpp
     src/ethernet_backend.cpp
     src/firewall_backend.cpp
-    src/airplane_backend.cpp
+    src/isolation_backend.cpp
     src/dns_backend.cpp
     src/vpn_backend.cpp
     src/apps_backend.cpp

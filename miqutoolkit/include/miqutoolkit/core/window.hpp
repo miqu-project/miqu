@@ -257,6 +257,10 @@ private:
     int32_t m_primary_touch_id = -1;
     bool m_touch_active = false;
     bool m_touch_consumed_by_view = false;
+    bool m_long_press_triggered = false;
+    double m_touch_down_x = 0.0;
+    double m_touch_down_y = 0.0;
+    uint64_t m_long_press_timer_id = 0;
     struct wl_callback* m_frame_callback = nullptr;
     struct wl_cursor_theme* m_cursor_theme = nullptr;
     struct wl_surface* m_cursor_surface = nullptr;
@@ -299,6 +303,9 @@ private:
 
     void handle_key_event(uint32_t keycode, bool pressed);
     void stop_key_repeat();
+    void start_long_press_timer(int32_t touch_id, double x, double y);
+    void cancel_long_press_timer();
+    void trigger_long_press();
 
     int32_t m_repeat_rate = 25;
     int32_t m_repeat_delay = 400;

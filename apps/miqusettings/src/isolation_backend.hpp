@@ -15,9 +15,12 @@ struct RadioDeviceInfo {
     bool hard_blocked = false;
 };
 
-struct AirplaneState {
+struct IsolationState {
     bool is_airplane_mode = false;
+    bool is_total_isolation = false;
     bool global_networking_enabled = true;
+    bool netfilter_killswitch_active = false;
+    bool all_links_down = false;
     bool wifi_blocked = false;
     bool bluetooth_blocked = false;
     bool wwan_blocked = false;
@@ -25,12 +28,14 @@ struct AirplaneState {
     std::vector<RadioDeviceInfo> radios;
 };
 
-class AirplaneBackend {
+class ConnectivityIsolationBackend {
 public:
     static bool is_available();
-    static AirplaneState get_state();
+    static IsolationState get_state();
     static bool set_airplane_mode(bool enable);
-    static void sync_item_state(const std::shared_ptr<SettingItem>& item);
+    static bool set_total_isolation(bool enable);
+    static void sync_airplane_state(const std::shared_ptr<SettingItem>& item);
+    static void sync_isolation_state(const std::shared_ptr<SettingItem>& item);
 
     // Direct hardware / kernel control
     static bool set_rfkill_all(bool block);

@@ -16,12 +16,6 @@ namespace miqu {
 
 namespace fs = std::filesystem;
 
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
-
 struct DesktopEntry {
     std::string id;
     std::string name;
@@ -35,18 +29,7 @@ struct DesktopEntry {
 };
 
 std::string AppsBackend::run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get())) {
-        result += buffer;
-    }
-    while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) {
-        result.pop_back();
-    }
-    return result;
+    return run_shell_capture(cmd, true);
 }
 
 static bool parse_desktop_file(const std::string& path, DesktopEntry& entry) {

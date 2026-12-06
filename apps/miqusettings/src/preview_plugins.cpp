@@ -7,7 +7,12 @@ namespace miqu {
 void MillerView::render_plugin_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
     if (!item) return;
 
-    // 1. Header / Hero Switch Card
+    auto sw_it = m_plugin_switches.find(item->id);
+    if (sw_it != m_plugin_switches.end() && sw_it->second && sw_it->second->is_checked() != item->plugin_info.is_active) {
+        sw_it->second->set_checked(item->plugin_info.is_active);
+    }
+
+    // 1. Header / Status Card
     auto hero_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->padding(16, 14)
@@ -50,30 +55,6 @@ void MillerView::render_plugin_preview(const std::shared_ptr<SettingItem>& item,
     left_lp.weight = 1.0f;
     left_lp.gravity = Gravity::CenterVertical;
     hero_card->add_view(left_box, left_lp);
-
-    if (!item->plugin_info.path.empty()) {
-        auto sw = SwitchBuilder::create()
-            ->checked(item->plugin_info.is_active)
-            ->onCheckedChanged([this, item](bool checked) {
-                if (PluginBackend::set_plugin_active(item->plugin_info.path, checked)) {
-                    item->plugin_info.is_active = checked;
-                    item->subtitle = checked ? "Active" : "Inactive";
-                    item->last_action_message = "";
-                } else {
-                    item->last_action_message = "Error updating plugins.conf";
-                }
-                rebuild_current_column();
-                deferred_rebuild_preview();
-                notify_state_changed();
-            })
-            ->build();
-
-        LayoutParams sw_lp;
-        sw_lp.width = 44;
-        sw_lp.height = 24;
-        sw_lp.gravity = Gravity::CenterVertical;
-        hero_card->add_view(sw, sw_lp);
-    }
 
     add_preview_card(hero_card);
 

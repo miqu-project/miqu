@@ -4,7 +4,6 @@
 #include "display_backend.hpp"
 #include "ethernet_backend.hpp"
 #include "firewall_backend.hpp"
-#include "airplane_backend.hpp"
 #include "dns_backend.hpp"
 #include "monitor_backend.hpp"
 #include "apps_backend.hpp"
@@ -103,6 +102,11 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         airplane->has_switch = true;
         airplane->switch_label = "Airplane Mode";
 
+        // 1.6 Total Isolation (Leaf)
+        auto isolation = SettingItem::create_leaf("net_isolation", "Total Isolation", "", "network-offline");
+        isolation->has_switch = true;
+        isolation->switch_label = "Total Isolation";
+
         // 1.6 Private DNS (Leaf)
         auto private_dns = SettingItem::create_leaf("net_private_dns", "Private DNS", "", "security-high");
         private_dns->is_private_dns = true;
@@ -126,7 +130,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
 
         root.push_back(SettingItem::create_category(
             "cat_connectivity", "Connectivity", "network-wireless",
-            {wifi, bt, eth, vpn, airplane, private_dns, firewall, per_app_net}
+            {wifi, bt, eth, vpn, airplane, isolation, private_dns, firewall, per_app_net}
         ));
     }
 

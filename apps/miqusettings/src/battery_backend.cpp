@@ -1,5 +1,5 @@
 #include "battery_backend.hpp"
-#include "apps_backend.hpp"
+#include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -343,7 +343,7 @@ bool BatteryBackend::set_power_profile(const std::string& profile, std::string& 
     else if (profile == "Performance") cli_arg = "performance";
 
     std::string cmd = "powerprofilesctl set " + cli_arg + " 2>&1";
-    std::string out = AppsBackend::run_cmd(cmd);
+    std::string out = run_shell_capture(cmd, true);
     if (!out.empty() && out.find("Failed") != std::string::npos) {
         err_msg = out;
         return false;

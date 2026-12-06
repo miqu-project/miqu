@@ -462,15 +462,10 @@ void MillerView::render_timeout_lock_preview(const std::shared_ptr<SettingItem>&
 }
 
 static std::string exec_command_trimmed(const std::string& cmd) {
-    FILE* fp = popen(cmd.c_str(), "r");
-    if (!fp) return "";
-    char buf[512];
-    std::string out;
-    if (fgets(buf, sizeof(buf), fp)) {
-        out = buf;
-    }
-    pclose(fp);
-    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ' || out.back() == '\'')) {
+    std::string out = run_shell_capture(cmd, true);
+    size_t nl = out.find_first_of("\r\n");
+    if (nl != std::string::npos) out.resize(nl);
+    while (!out.empty() && (out.back() == ' ' || out.back() == '\'')) {
         out.pop_back();
     }
     while (!out.empty() && (out.front() == '\'' || out.front() == ' ')) {
@@ -665,21 +660,29 @@ static bool extract_cursor_to_tga(const std::string& cursor_file, const std::str
     static auto destroy_fn = (FnDestroy)dlsym(lib_handle, "XcursorImageDestroy");
     if (!load_fn || !destroy_fn) return false;
 
-    FILE* fp = fopen(cursor_file.c_str(), "rb");
+    struct FileCloser {
+        void operator()(FILE* f) const { if (f) fclose(f); }
+    };
+
+    std::unique_ptr<FILE, FileCloser> fp(fopen(cursor_file.c_str(), "rb"));
     if (!fp) return false;
 
-    XcursorImageRaw* img = load_fn(fp, 32);
-    fclose(fp);
+    XcursorImageRaw* img = load_fn(fp.get(), 32);
+    fp.reset();
     if (!img) return false;
 
+    struct XcursorImageDeleter {
+        FnDestroy fn;
+        void operator()(XcursorImageRaw* p) const { if (p && fn) fn(p); }
+    };
+    std::unique_ptr<XcursorImageRaw, XcursorImageDeleter> img_guard(img, XcursorImageDeleter{destroy_fn});
+
     if (img->width == 0 || img->height == 0 || !img->pixels) {
-        destroy_fn(img);
         return false;
     }
 
-    FILE* out_fp = fopen(out_tga.c_str(), "wb");
+    std::unique_ptr<FILE, FileCloser> out_fp(fopen(out_tga.c_str(), "wb"));
     if (!out_fp) {
-        destroy_fn(img);
         return false;
     }
 
@@ -693,11 +696,8 @@ static bool extract_cursor_to_tga(const std::string& cursor_file, const std::str
         32, 0x28
     };
 
-    fwrite(tga_header, 1, sizeof(tga_header), out_fp);
-    fwrite(img->pixels, sizeof(uint32_t), img->width * img->height, out_fp);
-    fclose(out_fp);
-
-    destroy_fn(img);
+    fwrite(tga_header, 1, sizeof(tga_header), out_fp.get());
+    fwrite(img->pixels, sizeof(uint32_t), img->width * img->height, out_fp.get());
     return true;
 }
 

@@ -227,6 +227,29 @@ std::string format_c_float(double value, int precision) {
     return oss.str();
 }
 
+std::string run_shell_capture(const std::string& cmd, bool trim_trailing_newlines) {
+    struct PipeCloser {
+        void operator()(FILE* fp) const {
+            if (fp) pclose(fp);
+        }
+    };
+
+    std::string result;
+    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
+    if (!pipe) return result;
+
+    char buffer[256];
+    while (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr) {
+        result += buffer;
+    }
+    if (trim_trailing_newlines) {
+        while (!result.empty() && (result.back() == '\r' || result.back() == '\n')) {
+            result.pop_back();
+        }
+    }
+    return result;
+}
+
 std::vector<std::string> split_nmcli_terse(const std::string& line) {
     std::vector<std::string> fields;
     std::string cur;

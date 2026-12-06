@@ -28,22 +28,8 @@ namespace miqu {
 
 namespace {
 
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
-
-std::string run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get()) != nullptr) {
-        result += buffer;
-    }
-    return result;
+inline std::string run_cmd(const std::string& cmd) {
+    return run_shell_capture(cmd);
 }
 
 static std::mutex s_test_mutex;

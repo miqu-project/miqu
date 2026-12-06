@@ -593,8 +593,12 @@ const struct wl_touch_listener Window::s_touch_listener = {
         double tx = wl_fixed_to_double(x);
         double ty = wl_fixed_to_double(y);
 
+        if (self->m_touch_active) {
+            self->cancel_long_press_timer();
+        }
         self->m_primary_touch_id = id;
         self->m_touch_active = true;
+        self->m_long_press_triggered = false;
         self->m_last_x = tx;
         self->m_last_y = ty;
 
@@ -626,6 +630,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
             int target = (hit >= 0) ? hit : static_cast<int>(stack.size()) - 1;
             auto view = stack[target].view;
             Rect bounds = stack[target].bounds;
+            self->start_long_press_timer(id, tx, ty);
             if (view && view->on_touch(event, bounds)) {
                 self->m_touch_consumed_by_view = true;
                 self->schedule_redraw();
@@ -655,6 +660,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
 
         // 3. Root View
         if (self->m_root_view) {
+            self->start_long_press_timer(id, tx, ty);
             View* prev_focused = self->m_focused_view;
             if (self->m_root_view->on_touch(event, self->m_allocated_content_bounds)) {
                 self->m_touch_consumed_by_view = true;
@@ -685,6 +691,16 @@ const struct wl_touch_listener Window::s_touch_listener = {
         Window::s_touch_down = false;
         if (!self) return;
         auto keep_alive = self->shared_from_this();
+        if (id == self->m_primary_touch_id) {
+            self->cancel_long_press_timer();
+            if (self->m_long_press_triggered) {
+                self->m_primary_touch_id = -1;
+                self->m_touch_active = false;
+                self->m_touch_consumed_by_view = false;
+                self->m_long_press_triggered = false;
+                return;
+            }
+        }
         TouchEvent event{ id, self->m_last_x, self->m_last_y, TouchPhase::Up, time };
 
         if (!self->m_popup_stack.empty()) {
@@ -726,6 +742,17 @@ const struct wl_touch_listener Window::s_touch_listener = {
         self->m_last_x = tx;
         self->m_last_y = ty;
 
+        if (id == self->m_primary_touch_id) {
+            if (self->m_long_press_triggered) {
+                return;
+            }
+            double dx = tx - self->m_touch_down_x;
+            double dy = ty - self->m_touch_down_y;
+            if ((dx * dx + dy * dy) > 100.0) {
+                self->cancel_long_press_timer();
+            }
+        }
+
         TouchEvent event{ id, tx, ty, TouchPhase::Motion, time };
 
         if (!self->m_popup_stack.empty()) {
@@ -758,6 +785,8 @@ const struct wl_touch_listener Window::s_touch_listener = {
         auto* self = static_cast<Window*>(data);
         if (!self) return;
         auto keep_alive = self->shared_from_this();
+        self->cancel_long_press_timer();
+        self->m_long_press_triggered = false;
         TouchEvent event{ self->m_primary_touch_id, self->m_last_x, self->m_last_y, TouchPhase::Cancel, 0 };
 
         if (!self->m_popup_stack.empty()) {
@@ -1315,6 +1344,7 @@ void Window::dismiss_tooltip_overlay() {
 
 void Window::close() {
     stop_key_repeat();
+    cancel_long_press_timer();
     std::shared_ptr<Window> keep_alive;
     try {
         keep_alive = shared_from_this();
@@ -1872,6 +1902,94 @@ void Window::stop_key_repeat() {
         m_repeat_interval_timer_id = 0;
     }
     m_repeat_keycode = 0;
+}
+
+void Window::start_long_press_timer(int32_t touch_id, double x, double y) {
+    cancel_long_press_timer();
+    m_touch_down_x = x;
+    m_touch_down_y = y;
+    auto* engine = AppEngine::instance();
+    if (!engine) return;
+    std::weak_ptr<Window> weak_self = shared_from_this();
+    m_long_press_timer_id = engine->post_delayed(500, [weak_self, touch_id]() {
+        auto self = weak_self.lock();
+        if (!self) return;
+        self->m_long_press_timer_id = 0;
+        if (!self->m_touch_active || self->m_primary_touch_id != touch_id || self->m_long_press_triggered) {
+            return;
+        }
+        self->trigger_long_press();
+    });
+}
+
+void Window::cancel_long_press_timer() {
+    if (m_long_press_timer_id != 0) {
+        if (auto* engine = AppEngine::instance()) {
+            engine->cancel_delayed(m_long_press_timer_id);
+        }
+        m_long_press_timer_id = 0;
+    }
+}
+
+void Window::trigger_long_press() {
+    auto keep_alive = shared_from_this();
+    m_long_press_triggered = true;
+
+    const int rx = static_cast<int>(m_touch_down_x);
+    const int ry = static_cast<int>(m_touch_down_y);
+
+    // Cancel any active left-touch / left-press state before firing right-click
+    if (!m_popup_stack.empty()) {
+        auto entry = m_popup_stack.back();
+        if (entry.view) {
+            if (m_touch_consumed_by_view) {
+                TouchEvent cancel_ev{ m_primary_touch_id, -1.0, -1.0, TouchPhase::Cancel, 0 };
+                entry.view->on_touch(cancel_ev, entry.bounds);
+            } else {
+                entry.view->on_mouse_button(-1, -1, MouseButton::Left, false, entry.bounds);
+            }
+        }
+    } else if (m_root_view) {
+        if (m_touch_consumed_by_view) {
+            TouchEvent cancel_ev{ m_primary_touch_id, -1.0, -1.0, TouchPhase::Cancel, 0 };
+            m_root_view->on_touch(cancel_ev, m_allocated_content_bounds);
+        } else {
+            m_root_view->on_mouse_button(-1, -1, MouseButton::Left, false, m_allocated_content_bounds);
+        }
+    }
+    m_touch_consumed_by_view = false;
+
+    // Synthesize right-click (press + release) at the touch-down coordinates
+    if (!m_popup_stack.empty()) {
+        auto stack = m_popup_stack;
+        int hit = -1;
+        for (int i = static_cast<int>(stack.size()) - 1; i >= 0; --i) {
+            if (stack[i].bounds.contains(rx, ry)) {
+                hit = i;
+                break;
+            }
+        }
+        int target = (hit >= 0) ? hit : static_cast<int>(stack.size()) - 1;
+        auto view = stack[target].view;
+        Rect bounds = stack[target].bounds;
+        if (view) {
+            view->on_mouse_button(rx, ry, MouseButton::Right, true, bounds);
+            view->on_mouse_button(rx, ry, MouseButton::Right, false, bounds);
+        }
+    } else {
+        bool handled = false;
+        auto root = m_root_view;
+        Rect bounds = m_allocated_content_bounds;
+        if (root) {
+            handled = root->on_mouse_button(rx, ry, MouseButton::Right, true, bounds);
+            root->on_mouse_button(rx, ry, MouseButton::Right, false, bounds);
+        }
+        if (!handled && m_on_context_click) {
+            m_on_context_click(rx, ry);
+        }
+    }
+
+    schedule_redraw();
 }
 
 void Window::handle_key_event(uint32_t keycode, bool pressed) {

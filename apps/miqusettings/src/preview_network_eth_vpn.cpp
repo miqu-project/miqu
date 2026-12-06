@@ -6,7 +6,7 @@
 #include "bluetooth_agent.hpp"
 #include "ethernet_backend.hpp"
 #include "firewall_backend.hpp"
-#include "airplane_backend.hpp"
+#include "isolation_backend.hpp"
 #include "dns_backend.hpp"
 #include "vpn_backend.hpp"
 #include <miqutoolkit/view/popup_window.hpp>
@@ -732,81 +732,26 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
 }
 
 
-void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
-    // 1. Live synchronization with AirplaneBackend
-    AirplaneBackend::sync_item_state(item);
-    auto state = AirplaneBackend::get_state();
+namespace {
 
-    // 1. Airplane Mode Primary Switch Card
-    auto airplane_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(16, 14)
-        ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
+struct SubsystemImpact {
+    std::string name;
+    std::string icon;
+    std::string desc;
+    bool is_blocked;
+};
 
-    auto plane_icon = ImageViewBuilder::create()
-        ->source("airplane-mode")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(state.is_airplane_mode ? 1.0f : 0.6f)
-        ->build();
-    LayoutParams picon_lp;
-    picon_lp.width = 24;
-    picon_lp.height = 24;
-    picon_lp.gravity = Gravity::CenterVertical;
-    airplane_card->add_view(plane_icon, picon_lp);
+} // namespace
 
-    auto plane_lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto plane_title = TextViewBuilder::create()
-        ->text("Airplane Mode")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    plane_lbl_box->add_view(plane_title);
-
-    std::string plane_sub = state.is_airplane_mode
-        ? "Ultimate air-gapped isolation • Outer network connectivity severed"
-        : "Standard operational mode • Wireless & wired communications active";
-    auto plane_hint = TextViewBuilder::create()
-        ->text(plane_sub)
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    plane_lbl_box->add_view(plane_hint);
-
-    LayoutParams plbl_lp;
-    plbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    plbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    plbl_lp.weight = 1.0f;
-    plbl_lp.gravity = Gravity::CenterVertical;
-    airplane_card->add_view(plane_lbl_box, plbl_lp);
-
-    auto primary_sw = SwitchBuilder::create()
-        ->checked(state.is_airplane_mode)
-        ->onCheckedChanged([this, item](bool checked) {
-            AirplaneBackend::set_airplane_mode(checked);
-            AirplaneBackend::sync_item_state(item);
-            rebuild_current_column();
-            deferred_rebuild_preview(50);
-            notify_state_changed();
-        })
-        ->build();
-
-    LayoutParams sw_lp;
-    sw_lp.width = 44;
-    sw_lp.height = 24;
-    sw_lp.gravity = Gravity::CenterVertical;
-    airplane_card->add_view(primary_sw, sw_lp);
-    add_preview_card(airplane_card);
-
-    // 2. Subsystems Protection & Isolation Grid Card
+static void render_radio_isolation_cards(
+    MillerView* view,
+    const std::shared_ptr<Config>& config,
+    const IsolationState& state,
+    const std::string& card_title,
+    const std::string& blocked_label,
+    const std::vector<SubsystemImpact>& subsystems,
+    const std::function<void(const std::shared_ptr<View>&)>& add_card) {
+    (void)view;
     auto info_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(8)
@@ -817,26 +762,11 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
         ->build();
 
     auto info_title = TextViewBuilder::create()
-        ->text("Communications Subsystems & Isolation")
+        ->text(card_title)
         ->caption(true)
         ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
         ->build();
     info_card->add_view(info_title);
-
-    struct SubsystemImpact {
-        std::string name;
-        std::string icon;
-        std::string desc;
-        bool is_blocked;
-    };
-
-    std::vector<SubsystemImpact> subsystems = {
-        {"Wi-Fi Radio (802.11)", "network-wireless", "Shuts down wireless transmitters, background probe requests, and AP associations", state.wifi_blocked || state.is_airplane_mode},
-        {"Bluetooth Controller", "bluetooth", "Powers off Bluetooth hardware, halts BLE advertising, peripherals, and discovery", state.bluetooth_blocked || state.is_airplane_mode},
-        {"Wired Ethernet & LAN", "network-wired", "Drops physical network links, releases DHCP leases, and flushes default routes", !state.global_networking_enabled || state.is_airplane_mode},
-        {"Cellular & WWAN", "network-cellular-signal-good", "Powers down mobile broadband modems, SIM card interfaces, and packet data", state.wwan_blocked || state.is_airplane_mode},
-        {"Global Network Stack", "network-workgroup", "Halts NetworkManager daemon sockets, active VPN tunnels, and wireguard bridges", !state.global_networking_enabled || state.is_airplane_mode}
-    };
 
     for (const auto& sub : subsystems) {
         auto row_content = LinearLayoutBuilder::create()
@@ -883,7 +813,7 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
         tb_lp.gravity = Gravity::CenterVertical;
         row_content->add_view(text_box, tb_lp);
 
-        std::string status_str = sub.is_blocked ? "Isolated" : "Active";
+        std::string status_str = sub.is_blocked ? blocked_label : "Active";
         Color badge_bg = sub.is_blocked ? config->colors.surface_variant.with_alpha(0.6f) : config->colors.primary_container.with_alpha(0.45f);
         Color badge_fg = sub.is_blocked ? config->colors.on_surface_variant : config->colors.primary;
 
@@ -919,9 +849,9 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
 
         info_card->add_view(row_card);
     }
-    add_preview_card(info_card);
+    add_card(info_card);
 
-    // 3. Hardware RFKill Devices Card (Physical & Kernel Devices from /sys/class/rfkill)
+    // Hardware RFKill Devices Card (Physical & Kernel Devices from /sys/class/rfkill)
     if (!state.radios.empty()) {
         auto rf_card = LinearLayoutBuilder::create()
             ->orientation(Orientation::Vertical)
@@ -977,8 +907,47 @@ void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& ite
 
             rf_card->add_view(dev_row);
         }
-        add_preview_card(rf_card);
+        add_card(rf_card);
     }
+}
+
+void MillerView::render_airplane_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
+    ConnectivityIsolationBackend::sync_airplane_state(item);
+    auto state = ConnectivityIsolationBackend::get_state();
+    if (m_airplane_switch && m_airplane_switch->is_checked() != state.is_airplane_mode) {
+        m_airplane_switch->set_checked(state.is_airplane_mode);
+    }
+
+    std::vector<SubsystemImpact> subsystems = {
+        {"Wi-Fi Radio (802.11)", "network-wireless", "Disables wireless transmitters, probe requests, and AP associations", state.wifi_blocked || state.is_airplane_mode},
+        {"Bluetooth Controller", "bluetooth", "Powers off Bluetooth hardware, BLE advertising, and discovery", state.bluetooth_blocked || state.is_airplane_mode},
+        {"Cellular & WWAN", "network-cellular-signal-good", "Powers down mobile broadband modems and packet data", state.wwan_blocked || state.is_airplane_mode}
+    };
+
+    render_radio_isolation_cards(
+        this, config, state, "Wireless Subsystems", "Off", subsystems,
+        [this](const std::shared_ptr<View>& c) { add_preview_card(c); });
+}
+
+void MillerView::render_isolation_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
+    ConnectivityIsolationBackend::sync_isolation_state(item);
+    auto state = ConnectivityIsolationBackend::get_state();
+    if (m_isolation_switch && m_isolation_switch->is_checked() != state.is_total_isolation) {
+        m_isolation_switch->set_checked(state.is_total_isolation);
+    }
+
+    std::vector<SubsystemImpact> subsystems = {
+        {"Kernel Netfilter Kill Switch", "security-high", "Drops all non-loopback IPv4/IPv6, container, and hotplugged NIC traffic", state.netfilter_killswitch_active},
+        {"Wi-Fi Radio (802.11)", "network-wireless", "Shuts down wireless transmitters, background probe requests, and AP associations", state.wifi_blocked || state.is_total_isolation},
+        {"Bluetooth Controller", "bluetooth", "Powers off Bluetooth hardware, halts BLE advertising, peripherals, and discovery", state.bluetooth_blocked || state.is_total_isolation},
+        {"Wired Ethernet & LAN", "network-wired", "Drops physical and unmanaged links (ip link down), DHCP leases, and routes", (!state.global_networking_enabled && state.all_links_down) || state.is_total_isolation},
+        {"Cellular & WWAN", "network-cellular-signal-good", "Powers down mobile broadband modems, SIM card interfaces, and packet data", state.wwan_blocked || state.is_total_isolation},
+        {"Global Network Stack", "network-workgroup", "Halts NetworkManager daemon sockets, active VPN tunnels, and wireguard bridges", !state.global_networking_enabled || state.is_total_isolation}
+    };
+
+    render_radio_isolation_cards(
+        this, config, state, "Communications Subsystems & Isolation", "Isolated", subsystems,
+        [this](const std::shared_ptr<View>& c) { add_preview_card(c); });
 }
 
 void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {

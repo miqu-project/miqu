@@ -125,8 +125,18 @@ void MillerView::render_show_system_preview(const std::shared_ptr<SettingItem>& 
         ->cornerRadius(get_card_radius(config))
         ->build();
 
+    std::string status_text;
+    if (!m_show_system_apps) {
+        status_text = "Enable to show system binaries. Caution: The list will grow massively.";
+    } else if (m_system_packages_loading) {
+        status_text = "System binaries are enabled. Loading system packages...";
+    } else {
+        status_text = "System binaries are currently shown (" + std::to_string(m_system_packages.size()) +
+                      " system packages). Disable to hide them.";
+    }
+
     auto msg = TextViewBuilder::create()
-        ->text("Enable to show system binaries. Caution: The list will grow massively.")
+        ->text(status_text)
         ->textColor(config->colors.on_surface_variant)
         ->multiline(true)
         ->ellipsize(false)

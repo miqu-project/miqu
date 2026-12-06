@@ -123,6 +123,7 @@ private:
     void ensure_visible(int viewport_height);
     int item_at(int lx, int ly, const Rect& bounds) const;
     int item_content_width(int index, int max_row_width) const;
+    Rect item_rect_at(int index, const Rect& bounds) const;
     void handle_item_left_click(int idx, bool is_shift, bool is_ctrl);
 
     int m_item_h = 44;
@@ -158,6 +159,10 @@ private:
     std::function<int(int index, int max_row_width)> m_item_content_width_fn;
     MarqueeState m_marquee;
     int m_marquee_pending_row = -1;
+    std::shared_ptr<View> m_pressed_child;
+    Rect m_pressed_child_bounds;
+    std::shared_ptr<View> m_touched_child;
+    Rect m_touched_child_bounds;
     int m_last_click_index = -1;
     std::chrono::steady_clock::time_point m_last_click_time{};
 

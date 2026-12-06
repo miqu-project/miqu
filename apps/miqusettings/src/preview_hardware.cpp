@@ -473,13 +473,10 @@ void MillerView::render_sound_preview(const std::shared_ptr<SettingItem>& item, 
 
 
 void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
-    // 1. Sync state with hardware via DisplayBackend
     DisplayBackend::sync_item_state(item);
-    auto b_info = DisplayBackend::get_brightness_info();
 
     int current_pct = static_cast<int>(std::round(item->brightness_val * 100.0f));
 
-    // 1. Brightness Adjustment Card
     auto bright_card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->padding(16, 14)
@@ -494,46 +491,17 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source("display-brightness")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->build();
-    LayoutParams icon_lp;
-    icon_lp.width = 24;
-    icon_lp.height = 24;
-    icon_lp.gravity = Gravity::CenterVertical;
-    header_row->add_view(icon, icon_lp);
-
-    auto lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
     auto title = TextViewBuilder::create()
-        ->text("Display Brightness")
+        ->text("Brightness")
         ->textSize(config->metrics.font_size)
         ->textColor(config->colors.on_surface)
         ->build();
-    lbl_box->add_view(title);
-
-    std::string hint_str = b_info.available
-        ? ("Backlight level: " + std::to_string(current_pct) + "% · " + b_info.device_name)
-        : "Adjust panel backlight luminance";
-
-    auto hint = TextViewBuilder::create()
-        ->text(hint_str)
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    lbl_box->add_view(hint);
-
-    LayoutParams lbl_lp;
-    lbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    lbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    lbl_lp.weight = 1.0f;
-    lbl_lp.gravity = Gravity::CenterVertical;
-    header_row->add_view(lbl_box, lbl_lp);
+    LayoutParams title_lp;
+    title_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    title_lp.height = static_cast<int>(LayoutDimension::WrapContent);
+    title_lp.weight = 1.0f;
+    title_lp.gravity = Gravity::CenterVertical;
+    header_row->add_view(title, title_lp);
 
     auto val_label = TextViewBuilder::create()
         ->text(std::to_string(current_pct) + "%")
@@ -548,45 +516,57 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
 
     bright_card->add_view(header_row);
 
-    // Slider Row with Dim and Bright icon indicators
     auto slider_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->spacing(10)
         ->gravity(Gravity::CenterVertical)
         ->build();
 
-    auto icon_dim = ImageViewBuilder::create()
-        ->source("display-brightness")
-        ->targetSize(16)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(0.6f)
-        ->build();
-    LayoutParams idim_lp;
-    idim_lp.width = 16;
-    idim_lp.height = 16;
-    idim_lp.gravity = Gravity::CenterVertical;
-    slider_row->add_view(icon_dim, idim_lp);
+    auto slider_holder = std::make_shared<std::weak_ptr<Slider>>();
+    auto apply_brightness = [this, item, val_label, slider_holder](float val, bool update_slider) {
+        float clamped = std::clamp(val, 0.01f, 1.0f);
+        item->brightness_val = clamped;
+        int pct = static_cast<int>(std::round(clamped * 100.0f));
+        if (update_slider) {
+            if (auto s = slider_holder->lock()) {
+                s->set_value(clamped);
+                s->request_redraw();
+            }
+        }
+        val_label->set_text(std::to_string(pct) + "%");
+        val_label->request_redraw();
+        DisplayBackend::set_brightness_percent(pct);
+        notify_state_changed();
+    };
 
     auto slider = SliderBuilder::create()
         ->value(item->brightness_val)
-        ->onValueChanged([this, item, val_label, hint, b_info](float val, bool user) {
-            (void)user;
-            float clamped = std::clamp(val, 0.01f, 1.0f);
-            item->brightness_val = clamped;
-            int pct = static_cast<int>(std::round(clamped * 100.0f));
-            val_label->set_text(std::to_string(pct) + "%");
-            val_label->request_redraw();
-
-            if (b_info.available) {
-                hint->set_text("Backlight level: " + std::to_string(pct) + "% · " + b_info.device_name);
-                hint->request_redraw();
-            }
-
-            // Real-time hardware adjustment via DisplayBackend
-            DisplayBackend::set_brightness_percent(pct);
-            notify_state_changed();
+        ->onValueChanged([apply_brightness](float val, bool user) {
+            if (!user) return;
+            apply_brightness(val, false);
         })
         ->build();
+    *slider_holder = slider;
+
+    auto make_bound_btn = [&](const std::string& text, float target_val) {
+        return ButtonBuilder::create()
+            ->text(text)
+            ->textSize(config->metrics.caption_size)
+            ->style(ButtonStyle::Standard)
+            ->cornerRadius(get_btn_radius(config))
+            ->padding(10, 6)
+            ->onClick([apply_brightness, target_val]() {
+                apply_brightness(target_val, true);
+            })
+            ->build();
+    };
+
+    LayoutParams btn_lp;
+    btn_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    btn_lp.height = 30;
+    btn_lp.gravity = Gravity::CenterVertical;
+
+    slider_row->add_view(make_bound_btn("Min", 0.01f), btn_lp);
 
     LayoutParams sl_lp;
     sl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
@@ -595,84 +575,10 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
     sl_lp.gravity = Gravity::CenterVertical;
     slider_row->add_view(slider, sl_lp);
 
-    auto icon_bright = ImageViewBuilder::create()
-        ->source("display-brightness")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->build();
-    LayoutParams ibright_lp;
-    ibright_lp.width = 20;
-    ibright_lp.height = 20;
-    ibright_lp.gravity = Gravity::CenterVertical;
-    slider_row->add_view(icon_bright, ibright_lp);
+    slider_row->add_view(make_bound_btn("Max", 1.0f), btn_lp);
 
     bright_card->add_view(slider_row);
     add_preview_card(bright_card);
-
-    // 2. Quick Brightness Presets Card
-    auto presets_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->padding(14, 12)
-        ->spacing(10)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
-
-    auto presets_title = TextViewBuilder::create()
-        ->text("QUICK PRESETS")
-        ->bold(true)
-        ->caption(true)
-        ->textColor(config->colors.outline)
-        ->build();
-    presets_card->add_view(presets_title);
-
-    auto presets_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(8)
-        ->build();
-
-    struct Preset {
-        std::string label;
-        float value;
-    };
-    std::vector<Preset> presets = {
-        {"25% Dim", 0.25f},
-        {"50% Balanced", 0.50f},
-        {"75% Bright", 0.75f},
-        {"100% Max", 1.00f}
-    };
-
-    for (const auto& p : presets) {
-        int cur_p = static_cast<int>(std::round(item->brightness_val * 100.0f));
-        int target_p = static_cast<int>(std::round(p.value * 100.0f));
-        bool is_sel = (std::abs(cur_p - target_p) <= 5);
-
-        auto btn = ButtonBuilder::create()
-            ->text(p.label)
-            ->textSize(config->metrics.caption_size)
-            ->primary(is_sel)
-            ->style(is_sel ? ButtonStyle::Primary : ButtonStyle::Standard)
-            ->cornerRadius(get_btn_radius(config))
-            ->padding(8, 6)
-            ->onClick([this, item, p, target_p]() {
-                item->brightness_val = p.value;
-                DisplayBackend::set_brightness_percent(target_p);
-                DisplayBackend::sync_item_state(item);
-                deferred_rebuild_preview();
-                notify_state_changed();
-            })
-            ->build();
-
-        LayoutParams btn_lp;
-        btn_lp.width = 0;
-        btn_lp.height = 32;
-        btn_lp.weight = 1.0f;
-        presets_row->add_view(btn, btn_lp);
-    }
-    presets_card->add_view(presets_row);
-    add_preview_card(presets_card);
-    return;
 }
 
 void MillerView::render_night_light_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
@@ -680,75 +586,34 @@ void MillerView::render_night_light_preview(const std::shared_ptr<SettingItem>& 
         DisplayBackend::sync_nightlight_state(item);
     }
 
-    // 1. Hero switch card (Enable or Disable)
     bool is_nl_on = item->nightlight_cfg.enabled;
-    auto hero_sw_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(16, 14)
-        ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
+    if (m_nightlight_switch && m_nightlight_switch->is_checked() != is_nl_on) {
+        m_nightlight_switch->set_checked(is_nl_on);
+    }
 
-    auto nl_icon = ImageViewBuilder::create()
-        ->source("preferences-desktop-display")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->build();
-    LayoutParams nlicon_lp;
-    nlicon_lp.width = 24;
-    nlicon_lp.height = 24;
-    nlicon_lp.gravity = Gravity::CenterVertical;
-    hero_sw_card->add_view(nl_icon, nlicon_lp);
+    if (!is_nl_on) {
+        auto off_card = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->padding(16, 14)
+            ->spacing(8)
+            ->backgroundColor(config->colors.surface)
+            ->stroke(1, config->colors.outline.with_alpha(0.3f))
+            ->cornerRadius(get_card_radius(config))
+            ->build();
 
-    auto nl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
+        auto off_msg = TextViewBuilder::create()
+            ->text("Night Light is turned off. Turn on Night Light in the list to adjust color warmth and reduce blue light.")
+            ->textColor(config->colors.on_surface_variant)
+            ->multiline(true)
+            ->ellipsize(false)
+            ->build();
+        off_card->add_view(off_msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                                 static_cast<int>(LayoutDimension::WrapContent)));
+        add_preview_card(off_card);
+        return;
+    }
 
-    auto nl_title = TextViewBuilder::create()
-        ->text("Night Light")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    nl_box->add_view(nl_title);
-
-    auto nl_hint = TextViewBuilder::create()
-        ->text(is_nl_on ? "Screen tinted amber to reduce blue light" : "Disabled • Normal display color temperature")
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    nl_box->add_view(nl_hint);
-
-    LayoutParams nlbox_lp;
-    nlbox_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    nlbox_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    nlbox_lp.weight = 1.0f;
-    nlbox_lp.gravity = Gravity::CenterVertical;
-    hero_sw_card->add_view(nl_box, nlbox_lp);
-
-    auto nl_switch = SwitchBuilder::create()
-        ->checked(is_nl_on)
-        ->onCheckedChanged([this, item](bool checked) {
-            item->nightlight_cfg.enabled = checked;
-            int k = DisplayBackend::kelvin_from_warmth(item->nightlight_cfg.warmth);
-            DisplayBackend::set_night_light_enabled(checked, k);
-            DisplayBackend::sync_nightlight_state(item);
-            deferred_rebuild_preview();
-            notify_state_changed();
-        })
-        ->build();
-
-    LayoutParams nlsw_lp;
-    nlsw_lp.width = 44;
-    nlsw_lp.height = 24;
-    nlsw_lp.gravity = Gravity::CenterVertical;
-    hero_sw_card->add_view(nl_switch, nlsw_lp);
-
-    add_preview_card(hero_sw_card);
-
-    // 2. If enabled, adjust warmth card
+    // Adjust warmth card
     if (is_nl_on) {
         auto warmth_card = LinearLayoutBuilder::create()
             ->orientation(Orientation::Vertical)

@@ -13,22 +13,8 @@ namespace miqu {
 
 namespace fs = std::filesystem;
 
-struct PipeCloser {
-    void operator()(FILE* fp) const {
-        if (fp) pclose(fp);
-    }
-};
-
-static std::string run_cmd(const std::string& cmd) {
-    std::string result;
-    std::unique_ptr<FILE, PipeCloser> pipe(popen(cmd.c_str(), "r"));
-    if (!pipe) return result;
-
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe.get())) {
-        result += buffer;
-    }
-    return result;
+static inline std::string run_cmd(const std::string& cmd) {
+    return run_shell_capture(cmd);
 }
 
 bool EthernetBackend::is_networkmanager_available() {

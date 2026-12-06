@@ -1,7 +1,12 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
 #include "bluetooth_agent.hpp"
+#include "bluetooth_backend.hpp"
+#include "isolation_backend.hpp"
+#include "display_backend.hpp"
+#include "plugin_backend.hpp"
 #include "apps_backend.hpp"
+#include "wifi_backend.hpp"
 #include <algorithm>
 #include <chrono>
 #include <iomanip>
@@ -375,7 +380,7 @@ void MillerView::init() {
         ->spacing(4)
         ->itemCornerRadius(inner_rad)
         ->scrollbar(false)
-        ->wrapContentItems(true)
+        ->wrapContentItems(false)
         ->build();
     m_parent_list->set_focusable(false);
     m_parent_list->set_draw_focus_ring(false);
@@ -433,7 +438,7 @@ void MillerView::init() {
         ->spacing(4)
         ->itemCornerRadius(inner_rad)
         ->scrollbar(false)
-        ->wrapContentItems(true)
+        ->wrapContentItems(false)
         ->build();
     m_current_list->set_focusable(false);
     m_current_list->set_draw_focus_ring(false);
@@ -849,6 +854,42 @@ bool MillerView::on_key(const KeyPressEvent& event) {
             }
             return true;
         }
+        if (cur && cur->id == "net_wifi") {
+            if (!event.is_repeat) {
+                set_wifi_enabled(cur, !cur->switch_val);
+            }
+            return true;
+        }
+        if (cur && cur->id == "net_bluetooth") {
+            if (!event.is_repeat) {
+                set_bluetooth_enabled(cur, !cur->switch_val);
+            }
+            return true;
+        }
+        if (cur && cur->id == "net_airplane") {
+            if (!event.is_repeat) {
+                set_airplane_enabled(cur, !cur->switch_val);
+            }
+            return true;
+        }
+        if (cur && cur->id == "net_isolation") {
+            if (!event.is_repeat) {
+                set_isolation_enabled(cur, !cur->switch_val);
+            }
+            return true;
+        }
+        if (cur && cur->is_display_nightlight) {
+            if (!event.is_repeat) {
+                set_nightlight_enabled(cur, !cur->nightlight_cfg.enabled);
+            }
+            return true;
+        }
+        if (cur && cur->is_plugin && !cur->plugin_info.path.empty()) {
+            if (!event.is_repeat) {
+                set_plugin_enabled(cur, !cur->plugin_info.is_active);
+            }
+            return true;
+        }
     }
     return false;
 }
@@ -1086,14 +1127,85 @@ std::shared_ptr<View> MillerView::create_list_row_item(const std::shared_ptr<Set
     item_row->add_view(title_view, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
 
     if (item->is_show_system_toggle) {
+        item_row->set_layout_params(LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         auto sw = SwitchBuilder::create()
             ->checked(m_show_system_apps)
             ->onCheckedChanged([this](bool val) {
+                if (m_show_system_apps != val) {
+                    m_current_index = 0;
+                }
                 set_show_system_apps(val);
             })
             ->build();
         sw->set_focusable(false);
         m_show_system_switch = sw;
+        item_row->add_view(sw, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+    } else if (item->id == "net_wifi" || item->id == "net_bluetooth" || item->id == "net_airplane" ||
+               item->id == "net_isolation" || item->is_display_nightlight ||
+               (item->is_plugin && !item->plugin_info.path.empty())) {
+        item_row->set_layout_params(LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        bool initial_checked = false;
+        if (item->id == "net_wifi") {
+            initial_checked = item->switch_val;
+        } else if (item->id == "net_bluetooth") {
+            if (BluetoothBackend::is_bluetooth_installed() && BluetoothBackend::is_bluetooth_available() &&
+                item->last_action_message.find("Turning") == std::string::npos) {
+                BluetoothBackend::sync_item_state(item);
+            }
+            initial_checked = item->switch_val;
+        } else if (item->id == "net_airplane") {
+            ConnectivityIsolationBackend::sync_airplane_state(item);
+            initial_checked = item->switch_val;
+        } else if (item->id == "net_isolation") {
+            ConnectivityIsolationBackend::sync_isolation_state(item);
+            initial_checked = item->switch_val;
+        } else if (item->is_display_nightlight) {
+            if (DisplayBackend::is_available()) {
+                DisplayBackend::sync_nightlight_state(item);
+            }
+            initial_checked = item->nightlight_cfg.enabled;
+        } else if (item->is_plugin) {
+            initial_checked = item->plugin_info.is_active;
+        }
+
+        auto sw = SwitchBuilder::create()
+            ->checked(initial_checked)
+            ->onCheckedChanged([this, item](bool val) {
+                if (item->id == "net_wifi") {
+                    if (item->switch_val != val) select_current_item(item);
+                    set_wifi_enabled(item, val);
+                } else if (item->id == "net_bluetooth") {
+                    if (item->switch_val != val) select_current_item(item);
+                    set_bluetooth_enabled(item, val);
+                } else if (item->id == "net_airplane") {
+                    if (item->switch_val != val) select_current_item(item);
+                    set_airplane_enabled(item, val);
+                } else if (item->id == "net_isolation") {
+                    if (item->switch_val != val) select_current_item(item);
+                    set_isolation_enabled(item, val);
+                } else if (item->is_display_nightlight) {
+                    if (item->nightlight_cfg.enabled != val) select_current_item(item);
+                    set_nightlight_enabled(item, val);
+                } else if (item->is_plugin) {
+                    if (item->plugin_info.is_active != val) select_current_item(item);
+                    set_plugin_enabled(item, val);
+                }
+            })
+            ->build();
+        sw->set_focusable(false);
+        if (item->id == "net_wifi") {
+            m_wifi_switch = sw;
+        } else if (item->id == "net_bluetooth") {
+            m_bluetooth_switch = sw;
+        } else if (item->id == "net_airplane") {
+            m_airplane_switch = sw;
+        } else if (item->id == "net_isolation") {
+            m_isolation_switch = sw;
+        } else if (item->is_display_nightlight) {
+            m_nightlight_switch = sw;
+        } else if (item->is_plugin) {
+            m_plugin_switches[item->id] = sw;
+        }
         item_row->add_view(sw, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
     }
 
@@ -1261,6 +1373,183 @@ void MillerView::set_show_system_apps(bool show) {
     request_redraw();
 }
 
+void MillerView::set_wifi_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->switch_val == enabled) return;
+
+    item->switch_val = enabled;
+    if (m_wifi_switch && m_wifi_switch->is_checked() != enabled) {
+        m_wifi_switch->set_checked(enabled);
+    }
+    item->last_action_message = enabled ? "Turning Wi-Fi on..." : "Turning Wi-Fi off...";
+
+    std::weak_ptr<bool> weak_alive = m_alive;
+    std::thread([this, weak_alive, item, enabled]() {
+        bool ok = WifiBackend::set_radio_enabled(enabled);
+        if (auto* eng = AppEngine::instance()) {
+            eng->post_delayed(800, [this, weak_alive, item, ok]() {
+                auto a = weak_alive.lock();
+                if (!a || !*a) return;
+                WifiBackend::sync_item_state(item);
+                item->last_action_message = ok ? "" : "Failed to change Wi-Fi radio state";
+                if (m_wifi_switch && m_wifi_switch->is_checked() != item->switch_val) {
+                    m_wifi_switch->set_checked(item->switch_val);
+                }
+                rebuild_current_column();
+                deferred_rebuild_preview();
+                notify_state_changed();
+            });
+        }
+    }).detach();
+
+    rebuild_current_column();
+    rebuild_preview_column();
+    notify_state_changed();
+    request_redraw();
+}
+
+void MillerView::select_current_item(const std::shared_ptr<SettingItem>& item) {
+    if (!item) return;
+    const auto& list = get_current_list();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == item) {
+            m_current_index = static_cast<int>(i);
+            break;
+        }
+    }
+}
+
+void MillerView::set_bluetooth_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->switch_val == enabled) return;
+
+    item->switch_val = enabled;
+    if (m_bluetooth_switch && m_bluetooth_switch->is_checked() != enabled) {
+        m_bluetooth_switch->set_checked(enabled);
+    }
+    item->last_action_message = enabled ? "Turning Bluetooth on..." : "Turning Bluetooth off...";
+
+    std::weak_ptr<bool> weak_alive = m_alive;
+    std::thread([this, weak_alive, item, enabled]() {
+        if (BluetoothBackend::is_bluetooth_installed() && BluetoothBackend::is_bluetooth_available()) {
+            BluetoothBackend::set_powered(enabled);
+            if (auto* eng = AppEngine::instance()) {
+                eng->post_delayed(600, [this, weak_alive, item]() {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
+                    BluetoothBackend::sync_item_state(item);
+                    item->last_action_message = "";
+                    if (m_bluetooth_switch && m_bluetooth_switch->is_checked() != item->switch_val) {
+                        m_bluetooth_switch->set_checked(item->switch_val);
+                    }
+                    rebuild_current_column();
+                    deferred_rebuild_preview();
+                    notify_state_changed();
+                });
+            }
+        } else {
+            if (auto* eng = AppEngine::instance()) {
+                eng->post_delayed(300, [this, weak_alive, item]() {
+                    auto a = weak_alive.lock();
+                    if (!a || !*a) return;
+                    item->last_action_message = "";
+                    rebuild_current_column();
+                    deferred_rebuild_preview();
+                    notify_state_changed();
+                });
+            }
+        }
+    }).detach();
+
+    rebuild_current_column();
+    rebuild_preview_column();
+    notify_state_changed();
+    request_redraw();
+}
+
+void MillerView::set_airplane_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->switch_val == enabled) return;
+
+    ConnectivityIsolationBackend::set_airplane_mode(enabled);
+    ConnectivityIsolationBackend::sync_airplane_state(item);
+    if (m_airplane_switch && m_airplane_switch->is_checked() != item->switch_val) {
+        m_airplane_switch->set_checked(item->switch_val);
+    }
+    for (const auto& cur_item : m_displayed_current_items) {
+        if (cur_item && cur_item->id == "net_isolation") {
+            ConnectivityIsolationBackend::sync_isolation_state(cur_item);
+            if (m_isolation_switch && m_isolation_switch->is_checked() != cur_item->switch_val) {
+                m_isolation_switch->set_checked(cur_item->switch_val);
+            }
+            break;
+        }
+    }
+    rebuild_current_column();
+    deferred_rebuild_preview(50);
+    notify_state_changed();
+    request_redraw();
+}
+
+void MillerView::set_isolation_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->switch_val == enabled) return;
+
+    ConnectivityIsolationBackend::set_total_isolation(enabled);
+    ConnectivityIsolationBackend::sync_isolation_state(item);
+    if (m_isolation_switch && m_isolation_switch->is_checked() != item->switch_val) {
+        m_isolation_switch->set_checked(item->switch_val);
+    }
+    for (const auto& cur_item : m_displayed_current_items) {
+        if (cur_item && cur_item->id == "net_airplane") {
+            ConnectivityIsolationBackend::sync_airplane_state(cur_item);
+            if (m_airplane_switch && m_airplane_switch->is_checked() != cur_item->switch_val) {
+                m_airplane_switch->set_checked(cur_item->switch_val);
+            }
+            break;
+        }
+    }
+    rebuild_current_column();
+    deferred_rebuild_preview(50);
+    notify_state_changed();
+    request_redraw();
+}
+
+void MillerView::set_nightlight_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->nightlight_cfg.enabled == enabled) return;
+
+    item->nightlight_cfg.enabled = enabled;
+    if (m_nightlight_switch && m_nightlight_switch->is_checked() != enabled) {
+        m_nightlight_switch->set_checked(enabled);
+    }
+    int k = DisplayBackend::kelvin_from_warmth(item->nightlight_cfg.warmth);
+    DisplayBackend::set_night_light_enabled(enabled, k);
+    DisplayBackend::sync_nightlight_state(item);
+    if (m_nightlight_switch && m_nightlight_switch->is_checked() != item->nightlight_cfg.enabled) {
+        m_nightlight_switch->set_checked(item->nightlight_cfg.enabled);
+    }
+    rebuild_current_column();
+    deferred_rebuild_preview();
+    notify_state_changed();
+    request_redraw();
+}
+
+void MillerView::set_plugin_enabled(const std::shared_ptr<SettingItem>& item, bool enabled) {
+    if (!item || item->plugin_info.path.empty() || item->plugin_info.is_active == enabled) return;
+
+    if (PluginBackend::set_plugin_active(item->plugin_info.path, enabled)) {
+        item->plugin_info.is_active = enabled;
+        item->subtitle = enabled ? "Active" : "Inactive";
+        item->last_action_message = "";
+    } else {
+        item->last_action_message = "Error updating plugins.conf";
+    }
+    auto it = m_plugin_switches.find(item->id);
+    if (it != m_plugin_switches.end() && it->second && it->second->is_checked() != item->plugin_info.is_active) {
+        it->second->set_checked(item->plugin_info.is_active);
+    }
+    rebuild_current_column();
+    deferred_rebuild_preview();
+    notify_state_changed();
+    request_redraw();
+}
+
 void MillerView::rebuild_current_column() {
     auto config = Config::get();
     if (m_current_header_title) {
@@ -1328,6 +1617,12 @@ void MillerView::rebuild_current_column() {
                 m_current_list->set_selected_index(desired_sel);
             }
         } else {
+            m_wifi_switch.reset();
+            m_bluetooth_switch.reset();
+            m_airplane_switch.reset();
+            m_isolation_switch.reset();
+            m_nightlight_switch.reset();
+            m_plugin_switches.clear();
             m_displayed_current_items = list;
             std::vector<std::shared_ptr<View>> row_views;
             row_views.reserve(list.size());
@@ -1352,11 +1647,8 @@ void MillerView::add_preview_card(std::shared_ptr<View> card) {
 
 // ==============================================================================
 void MillerView::deferred_rebuild_preview(int delay_ms) {
-    if (auto* eng = AppEngine::instance()) {
-        std::weak_ptr<bool> weak_alive = m_alive;
-        eng->post_delayed(delay_ms, [this, weak_alive]() {
-            auto a = weak_alive.lock();
-            if (!a || !*a) return;
+    if (AppEngine::instance()) {
+        post_ui_safe(delay_ms, [this]() {
             rebuild_preview_column();
             notify_state_changed();
         });
@@ -1430,6 +1722,8 @@ void MillerView::rebuild_preview_column() {
         render_vpn_preview(item, config);
     } else if (item->id == "net_airplane") {
         render_airplane_preview(item, config);
+    } else if (item->id == "net_isolation") {
+        render_isolation_preview(item, config);
     } else if (item->is_private_dns) {
         render_dns_preview(item, config);
     } else if (item->is_firewall) {
@@ -1609,11 +1903,6 @@ bool MillerView::navigate_enter() {
     if (!item) return false;
 
     m_last_navigate_enter_time_ms = now_ms;
-
-    if (item->is_show_system_toggle) {
-        set_show_system_apps(!m_show_system_apps);
-        return true;
-    }
 
     if (item->is_category) {
         size_t root_idx = 0;

@@ -6,6 +6,7 @@
 #include <memory>
 #include <functional>
 #include <string>
+#include <unordered_map>
 
 namespace miqu {
 
@@ -134,6 +135,7 @@ private:
     void render_ethernet_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_vpn_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_airplane_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
+    void render_isolation_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_dns_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_firewall_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_app_network_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
@@ -171,7 +173,14 @@ private:
     void handle_parent_item_click(size_t idx);
     void execute_sibling_swap(const std::shared_ptr<SettingItem>& item, size_t index);
     bool is_apps_view() const;
+    void select_current_item(const std::shared_ptr<SettingItem>& item);
     void set_show_system_apps(bool show);
+    void set_wifi_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
+    void set_bluetooth_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
+    void set_airplane_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
+    void set_isolation_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
+    void set_nightlight_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
+    void set_plugin_enabled(const std::shared_ptr<SettingItem>& item, bool enabled);
     void rebuild_combined_apps_list();
 
     uint64_t m_last_click_time_ms = 0;
@@ -208,6 +217,12 @@ private:
     std::shared_ptr<DividerView> m_current_divider;
     std::shared_ptr<Switch> m_show_system_switch;
     std::shared_ptr<SettingItem> m_show_system_item;
+    std::shared_ptr<Switch> m_wifi_switch;
+    std::shared_ptr<Switch> m_bluetooth_switch;
+    std::shared_ptr<Switch> m_airplane_switch;
+    std::shared_ptr<Switch> m_isolation_switch;
+    std::shared_ptr<Switch> m_nightlight_switch;
+    std::unordered_map<std::string, std::shared_ptr<Switch>> m_plugin_switches;
     std::shared_ptr<ListView> m_current_list;
     std::shared_ptr<View> m_empty_search_box;
 

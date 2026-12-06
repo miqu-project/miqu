@@ -1,4 +1,5 @@
 #include "hardware_backend.hpp"
+#include "process_utils.hpp"
 #include "sound_backend.hpp"
 #include "battery_backend.hpp"
 #include "monitor_backend.hpp"
@@ -38,18 +39,7 @@ std::string HardwareBackend::read_file_trimmed(const std::string& path) {
 }
 
 std::string HardwareBackend::run_cmd(const std::string& cmd) {
-    std::string result;
-    FILE* pipe = popen(cmd.c_str(), "r");
-    if (!pipe) return result;
-    char buffer[256];
-    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-        result += buffer;
-    }
-    pclose(pipe);
-    while (!result.empty() && (result.back() == '\r' || result.back() == '\n')) {
-        result.pop_back();
-    }
-    return result;
+    return run_shell_capture(cmd, true);
 }
 
 std::string HardwareBackend::format_bytes(unsigned long long bytes) {

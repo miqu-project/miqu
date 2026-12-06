@@ -6,7 +6,6 @@
 #include "bluetooth_agent.hpp"
 #include "ethernet_backend.hpp"
 #include "firewall_backend.hpp"
-#include "airplane_backend.hpp"
 #include "dns_backend.hpp"
 #include "vpn_backend.hpp"
 #include <miqutoolkit/view/popup_window.hpp>
@@ -23,119 +22,46 @@ namespace fs = std::filesystem;
 
 namespace miqu {
 void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
-    // Sync with live backend if available and not actively in a background connect/scan
+    // Sync with live backend if available and not actively in a background connect/scan/toggle
     if (WifiBackend::is_wifi_available()) {
         if (item->last_action_message.find("Connecting") == std::string::npos &&
-            item->last_action_message.find("Scanning") == std::string::npos) {
+            item->last_action_message.find("Scanning") == std::string::npos &&
+            item->last_action_message.find("Turning Wi-Fi") == std::string::npos) {
             WifiBackend::sync_item_state(item);
         }
     }
-
-    // Determine connected SSID
-    std::string connected_ssid;
-    if (item->switch_val) {
-        for (const auto& n : item->wifi_networks) {
-            if (n.status == "Connected") {
-                connected_ssid = n.ssid;
-                break;
-            }
-        }
+    if (m_wifi_switch && m_wifi_switch->is_checked() != item->switch_val) {
+        m_wifi_switch->set_checked(item->switch_val);
     }
 
-    // 1. Wi-Fi Power Toggle Card (Just like mute button of speaker)
-    auto wifi_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(16, 14)
-        ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
-
-    std::string wifi_top_icon = !item->switch_val ? "network-wireless-offline" : (!connected_ssid.empty() ? "network-wireless-signal-excellent" : "network-wireless-signal-weak");
-
-    auto wifi_icon = ImageViewBuilder::create()
-        ->source(wifi_top_icon)
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha((!item->switch_val || connected_ssid.empty()) ? 0.6f : 1.0f)
-        ->build();
-    LayoutParams wicon_lp;
-    wicon_lp.width = 24;
-    wicon_lp.height = 24;
-    wicon_lp.gravity = Gravity::CenterVertical;
-    wifi_card->add_view(wifi_icon, wicon_lp);
-
-    auto wifi_lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto wifi_title = TextViewBuilder::create()
-        ->text("Wi-Fi")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    wifi_lbl_box->add_view(wifi_title);
-
-    std::string wifi_hint_str;
     if (!item->switch_val) {
-        wifi_hint_str = "Wi-Fi is turned off";
-    } else if (!connected_ssid.empty()) {
-        wifi_hint_str = "Connected to " + connected_ssid;
-    } else {
-        wifi_hint_str = "Not connected to any network";
+        auto off_card = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->padding(16, 14)
+            ->spacing(8)
+            ->backgroundColor(config->colors.surface)
+            ->stroke(1, config->colors.outline.with_alpha(0.3f))
+            ->cornerRadius(get_card_radius(config))
+            ->build();
+
+        std::string off_text = item->last_action_message.empty()
+            ? "Wi-Fi is turned off. Turn on Wi-Fi in the list to view and connect to available networks."
+            : item->last_action_message;
+
+        auto off_msg = TextViewBuilder::create()
+            ->text(off_text)
+            ->textColor(config->colors.on_surface_variant)
+            ->multiline(true)
+            ->ellipsize(false)
+            ->build();
+        off_card->add_view(off_msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                                 static_cast<int>(LayoutDimension::WrapContent)));
+        add_preview_card(off_card);
+        return;
     }
 
-    auto wifi_hint = TextViewBuilder::create()
-        ->text(wifi_hint_str)
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    wifi_lbl_box->add_view(wifi_hint);
-
-    LayoutParams wlbl_lp;
-    wlbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    wlbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    wlbl_lp.weight = 1.0f;
-    wlbl_lp.gravity = Gravity::CenterVertical;
-    wifi_card->add_view(wifi_lbl_box, wlbl_lp);
-
-    auto primary_sw = SwitchBuilder::create()
-        ->checked(item->switch_val)
-        ->onCheckedChanged([this, item](bool checked) {
-            item->switch_val = checked;
-            item->last_action_message = checked ? "Turning Wi-Fi on..." : "Turning Wi-Fi off...";
-            std::weak_ptr<bool> weak_alive = m_alive;
-            std::thread([this, weak_alive, item, checked]() {
-                bool ok = WifiBackend::set_radio_enabled(checked);
-                if (auto* eng = AppEngine::instance()) {
-                    eng->post_delayed(800, [this, weak_alive, item, ok]() {
-                        auto a = weak_alive.lock();
-                        if (!a || !*a) return;
-                        WifiBackend::sync_item_state(item);
-                        item->last_action_message = ok ? "" : "Failed to change Wi-Fi radio state";
-                        rebuild_current_column();
-                        deferred_rebuild_preview();
-                        notify_state_changed();
-                    });
-                }
-            }).detach();
-            rebuild_current_column();
-            deferred_rebuild_preview();
-            notify_state_changed();
-        })
-        ->build();
-
-    LayoutParams sw_lp;
-    sw_lp.width = 44;
-    sw_lp.height = 24;
-    sw_lp.gravity = Gravity::CenterVertical;
-    wifi_card->add_view(primary_sw, sw_lp);
-    add_preview_card(wifi_card);
-
-    // 2. Networks Section (Visible when Wi-Fi is enabled)
-    if (item->switch_val) {
+    // Networks Section (Visible when Wi-Fi is enabled)
+    {
         auto net_card = LinearLayoutBuilder::create()
             ->orientation(Orientation::Vertical)
             ->spacing(8)
@@ -1098,121 +1024,37 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
         }
     }
 
-    // 1. Bluetooth Power Toggle Card
-    auto bt_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(16, 14)
-        ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.3f))
-        ->cornerRadius(get_card_radius(config))
-        ->build();
-
-    auto bt_icon = ImageViewBuilder::create()
-        ->source("bluetooth")
-        ->targetSize(24)
-        ->fitMode(FitMode::Contain)->autoTint(true)
-        ->alpha(item->switch_val ? 1.0f : 0.6f)
-        ->build();
-    LayoutParams bicon_lp;
-    bicon_lp.width = 24;
-    bicon_lp.height = 24;
-    bicon_lp.gravity = Gravity::CenterVertical;
-    bt_card->add_view(bt_icon, bicon_lp);
-
-    auto bt_lbl_box = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->spacing(2)
-        ->build();
-
-    auto bt_title = TextViewBuilder::create()
-        ->text("Bluetooth")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    bt_lbl_box->add_view(bt_title);
-
-    std::string connected_device_name;
-    for (const auto& dev : item->bt_devices) {
-        if (dev.status == "Connected") {
-            connected_device_name = dev.name;
-            break;
-        }
+    if (m_bluetooth_switch && m_bluetooth_switch->is_checked() != item->switch_val) {
+        m_bluetooth_switch->set_checked(item->switch_val);
     }
 
-    std::string bt_hint_str;
     if (!item->switch_val) {
-        bt_hint_str = "Bluetooth is turned off";
-    } else if (!connected_device_name.empty()) {
-        bt_hint_str = "Connected to " + connected_device_name;
-    } else {
-        BluetoothAdapterInfo adapter = BluetoothBackend::get_adapter_info();
-        if (!adapter.name.empty()) {
-            bt_hint_str = "Discoverable as " + adapter.name;
-        } else {
-            bt_hint_str = "Discoverable as Miqu-Desktop";
-        }
+        auto off_card = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->padding(16, 14)
+            ->spacing(8)
+            ->backgroundColor(config->colors.surface)
+            ->stroke(1, config->colors.outline.with_alpha(0.3f))
+            ->cornerRadius(get_card_radius(config))
+            ->build();
+
+        std::string off_text = item->last_action_message.empty()
+            ? "Bluetooth is turned off. Turn on Bluetooth in the list to view and connect to devices."
+            : item->last_action_message;
+
+        auto off_msg = TextViewBuilder::create()
+            ->text(off_text)
+            ->textColor(config->colors.on_surface_variant)
+            ->multiline(true)
+            ->ellipsize(false)
+            ->build();
+        off_card->add_view(off_msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                                 static_cast<int>(LayoutDimension::WrapContent)));
+        add_preview_card(off_card);
+        return;
     }
 
-    auto bt_hint = TextViewBuilder::create()
-        ->text(bt_hint_str)
-        ->caption(true)
-        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-        ->build();
-    bt_lbl_box->add_view(bt_hint);
-
-    LayoutParams blbl_lp;
-    blbl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    blbl_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    blbl_lp.weight = 1.0f;
-    blbl_lp.gravity = Gravity::CenterVertical;
-    bt_card->add_view(bt_lbl_box, blbl_lp);
-
-    auto primary_sw = SwitchBuilder::create()
-        ->checked(item->switch_val)
-        ->onCheckedChanged([this, item](bool checked) {
-            item->switch_val = checked;
-            item->last_action_message = checked ? "Turning Bluetooth on..." : "Turning Bluetooth off...";
-            std::weak_ptr<bool> weak_alive = m_alive;
-            std::thread([this, weak_alive, item, checked]() {
-                if (BluetoothBackend::is_bluetooth_installed() && BluetoothBackend::is_bluetooth_available()) {
-                    BluetoothBackend::set_powered(checked);
-                    if (auto* eng = AppEngine::instance()) {
-                        eng->post_delayed(600, [this, weak_alive, item]() {
-                            auto a = weak_alive.lock();
-                            if (!a || !*a) return;
-                            BluetoothBackend::sync_item_state(item);
-                            item->last_action_message = "";
-                            rebuild_current_column();
-                            deferred_rebuild_preview();
-                            notify_state_changed();
-                        });
-                    }
-                } else {
-                    if (auto* eng = AppEngine::instance()) {
-                        eng->post_delayed(300, [this, item]() {
-                            item->last_action_message = "";
-                            rebuild_current_column();
-                            deferred_rebuild_preview();
-                            notify_state_changed();
-                        });
-                    }
-                }
-            }).detach();
-            rebuild_current_column();
-            deferred_rebuild_preview();
-            notify_state_changed();
-        })
-        ->build();
-
-    LayoutParams sw_lp;
-    sw_lp.width = 44;
-    sw_lp.height = 24;
-    sw_lp.gravity = Gravity::CenterVertical;
-    bt_card->add_view(primary_sw, sw_lp);
-    add_preview_card(bt_card);
-
-    // 2. Devices Section (Visible when Bluetooth is enabled)
+    // Devices Section (Visible when Bluetooth is enabled)
     if (item->switch_val) {
         auto dev_card = LinearLayoutBuilder::create()
             ->orientation(Orientation::Vertical)
@@ -1246,59 +1088,54 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
             notify_state_changed();
 
             std::weak_ptr<bool> weak_alive = m_alive;
-            std::thread([this, weak_alive, item]() {
-                if (BluetoothBackend::is_bluetooth_installed() && BluetoothBackend::is_bluetooth_available()) {
-                    BluetoothBackend::start_scan();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(3500));
-                    BluetoothBackend::stop_scan();
-                    if (auto* eng = AppEngine::instance()) {
-                        eng->post_delayed(0, [this, weak_alive, item]() {
-                            auto a = weak_alive.lock();
-                            if (!a || !*a) return;
-                            BluetoothBackend::sync_item_state(item);
-                            item->last_action_message = "Scan completed";
-                            rebuild_preview_column();
-                            notify_state_changed();
-                        });
-                    }
-                } else {
-                    if (auto* eng = AppEngine::instance()) {
-                        eng->post_delayed(1000, [this, item]() {
-                            bool found_new = false;
-                            bool already_has_bose = false;
-                            for (const auto& d : item->bt_devices) {
-                                if (d.name == "Bose QuietComfort 45") {
-                                    already_has_bose = true;
-                                    break;
-                                }
-                            }
-                            if (!already_has_bose) {
-                                item->bt_devices.push_back({"Bose QuietComfort 45", "Tap to pair", "audio-headphones", ""});
-                                item->last_action_message = "Scan completed • Found Bose QuietComfort 45";
-                                found_new = true;
-                            } else {
-                                bool already_has_mx = false;
-                                for (const auto& d : item->bt_devices) {
-                                    if (d.name == "MX Anywhere 3S") {
-                                        already_has_mx = true;
-                                        break;
-                                    }
-                                }
-                                if (!already_has_mx) {
-                                    item->bt_devices.push_back({"MX Anywhere 3S", "Tap to pair", "input-mouse", ""});
-                                    item->last_action_message = "Scan completed • Found MX Anywhere 3S";
-                                    found_new = true;
-                                }
-                            }
-                            if (!found_new) {
-                                item->last_action_message = "Scan completed • All nearby devices discovered";
-                            }
-                            rebuild_preview_column();
-                            notify_state_changed();
-                        });
-                    }
+            if (BluetoothBackend::is_bluetooth_installed() && BluetoothBackend::is_bluetooth_available()) {
+                BluetoothBackend::start_scan();
+                if (auto* eng = AppEngine::instance()) {
+                    eng->post_delayed(3500, [this, weak_alive, item]() {
+                        BluetoothBackend::stop_scan();
+                        auto a = weak_alive.lock();
+                        if (!a || !*a) return;
+                        BluetoothBackend::sync_item_state(item);
+                        item->last_action_message = "Scan completed";
+                        rebuild_preview_column();
+                        notify_state_changed();
+                    });
                 }
-            }).detach();
+            } else {
+                post_ui_safe(1000, [this, item]() {
+                    bool found_new = false;
+                    bool already_has_bose = false;
+                    for (const auto& d : item->bt_devices) {
+                        if (d.name == "Bose QuietComfort 45") {
+                            already_has_bose = true;
+                            break;
+                        }
+                    }
+                    if (!already_has_bose) {
+                        item->bt_devices.push_back({"Bose QuietComfort 45", "Tap to pair", "audio-headphones", ""});
+                        item->last_action_message = "Scan completed • Found Bose QuietComfort 45";
+                        found_new = true;
+                    } else {
+                        bool already_has_mx = false;
+                        for (const auto& d : item->bt_devices) {
+                            if (d.name == "MX Anywhere 3S") {
+                                already_has_mx = true;
+                                break;
+                            }
+                        }
+                        if (!already_has_mx) {
+                            item->bt_devices.push_back({"MX Anywhere 3S", "Tap to pair", "input-mouse", ""});
+                            item->last_action_message = "Scan completed • Found MX Anywhere 3S";
+                            found_new = true;
+                        }
+                    }
+                    if (!found_new) {
+                        item->last_action_message = "Scan completed • All nearby devices discovered";
+                    }
+                    rebuild_preview_column();
+                    notify_state_changed();
+                });
+            }
         };
 
         auto scan_btn = ButtonBuilder::create()
