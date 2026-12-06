@@ -9,6 +9,15 @@
 
 namespace miqu {
 
+struct MiquToolkitSourceSetupResult {
+    bool config_created = false;
+    bool source_uncommented = false;
+    bool needs_first_time_note() const {
+        return config_created || source_uncommented;
+    }
+};
+
+MiquToolkitSourceSetupResult ensure_miqutoolkit_source_enabled();
 void ensure_active_theme_initialized();
 
 inline std::shared_ptr<ConfigFileConfig> get_config_file_cfg(const std::shared_ptr<SettingItem>& item) {

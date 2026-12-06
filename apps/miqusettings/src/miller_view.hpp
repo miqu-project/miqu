@@ -153,6 +153,7 @@ private:
     void render_monitors_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_plugin_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_installed_app_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
+    void render_show_system_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_default_app_role_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_autostart_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_keyboards_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
@@ -170,8 +171,6 @@ private:
     void handle_parent_item_click(size_t idx);
     void execute_sibling_swap(const std::shared_ptr<SettingItem>& item, size_t index);
     bool is_apps_view() const;
-    void update_apps_split_ui();
-    void update_show_system_row_style();
     void set_show_system_apps(bool show);
     void rebuild_combined_apps_list();
 
@@ -186,7 +185,6 @@ private:
     int m_left_index = 0;
     int m_current_index = 0;
     bool m_show_system_apps = false;
-    bool m_show_system_focused = false;
     bool m_system_packages_loading = false;
 
     // Focus state: which of the 3 fixed pillars is currently active
@@ -208,10 +206,8 @@ private:
     std::shared_ptr<LinearLayout> m_current_header;
     std::shared_ptr<TextView> m_current_header_title;
     std::shared_ptr<DividerView> m_current_divider;
-    std::shared_ptr<LinearLayout> m_show_system_row;
-    std::shared_ptr<TextView> m_show_system_label;
     std::shared_ptr<Switch> m_show_system_switch;
-    std::shared_ptr<DividerView> m_show_system_divider;
+    std::shared_ptr<SettingItem> m_show_system_item;
     std::shared_ptr<ListView> m_current_list;
     std::shared_ptr<View> m_empty_search_box;
 
@@ -249,6 +245,8 @@ private:
     std::shared_ptr<PopupWindow> m_active_popup;
     std::shared_ptr<PopupWindow> m_active_pairing_popup;
     uint64_t m_preview_load_gen = 0;
+    int m_latched_current_width = 0;
+    std::shared_ptr<SettingItem> m_loading_children_item;
     const SettingItem* m_last_wallpaper_item = nullptr;
     bool m_wallpaper_ready = false;
 
@@ -257,7 +255,10 @@ private:
     void show_passkey_display_dialog(const std::string& dev_name, const std::string& mac, uint32_t passkey);
     void show_authorization_dialog(const std::string& dev_name, const std::string& mac, std::function<void(bool)> cb);
     void show_pin_request_dialog(const std::string& dev_name, const std::string& mac, std::function<void(const std::string&)> cb);
+    void show_first_time_theming_note_popup();
+    void maybe_setup_miqutoolkit_source_and_notify(int delay_ms = 0);
 
+    bool m_shown_first_time_theming_note = false;
     std::unique_ptr<BluetoothAgent> m_bt_agent;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

@@ -944,6 +944,216 @@ void ensure_active_theme_initialized() {
     }
 }
 
+MiquToolkitSourceSetupResult ensure_miqutoolkit_source_enabled() {
+    MiquToolkitSourceSetupResult result;
+    const char* home = std::getenv("HOME");
+    if (!home || !*home) return result;
+
+    fs::path tk_dir = fs::path(home) / ".config" / "miqutoolkit";
+    fs::path tk_conf = tk_dir / "miqutoolkit.conf";
+    std::error_code ec;
+
+    if (!fs::is_regular_file(tk_conf, ec)) {
+        std::system("miqutoolkit-cli --init-config >/dev/null 2>&1");
+        if (!fs::is_regular_file(tk_conf, ec)) {
+            fs::create_directories(tk_dir, ec);
+            for (const char* p : {
+                "/usr/share/miqutoolkit/miqutoolkit.conf",
+                "/usr/local/share/miqutoolkit/miqutoolkit.conf",
+                "/etc/miqutoolkit/miqutoolkit.conf",
+                "/etc/xdg/miqutoolkit/miqutoolkit.conf",
+                "assets/miqutoolkit.conf",
+                "../assets/miqutoolkit.conf"
+            }) {
+                if (fs::exists(p, ec)) {
+                    fs::copy_file(p, tk_conf, fs::copy_options::overwrite_existing, ec);
+                    break;
+                }
+            }
+        }
+        if (fs::is_regular_file(tk_conf, ec)) {
+            result.config_created = true;
+        }
+    }
+
+    if (!fs::is_regular_file(tk_conf, ec)) {
+        return result;
+    }
+
+    auto trim_ws = [](std::string s) {
+        size_t first = s.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) return std::string();
+        size_t last = s.find_last_not_of(" \t\r\n");
+        return s.substr(first, last - first + 1);
+    };
+
+    const std::string target_source = "source = ~/.config/miqusettings/current/miqutoolkit.conf";
+    const std::string target_needle = "miqusettings/current/miqutoolkit.conf";
+
+    std::ifstream in(tk_conf);
+    if (!in.is_open()) return result;
+
+    std::vector<std::string> lines;
+    std::string line;
+    bool already_active = false;
+    bool modified = false;
+
+    while (std::getline(in, line)) {
+        std::string t = trim_ws(line);
+        if (!t.empty() && t[0] == '#') {
+            std::string uncommented = trim_ws(t.substr(1));
+            if (uncommented.rfind("source", 0) == 0 &&
+                uncommented.find('=') != std::string::npos &&
+                uncommented.find(target_needle) != std::string::npos) {
+                if (!already_active && !modified) {
+                    lines.push_back(target_source);
+                    modified = true;
+                    result.source_uncommented = true;
+                    continue;
+                }
+            }
+        } else if (!t.empty()) {
+            size_t c_pos = t.find('#');
+            std::string no_comment = trim_ws((c_pos != std::string::npos) ? t.substr(0, c_pos) : t);
+            if (no_comment.rfind("source", 0) == 0 &&
+                no_comment.find('=') != std::string::npos &&
+                no_comment.find(target_needle) != std::string::npos) {
+                already_active = true;
+            }
+        }
+        lines.push_back(line);
+    }
+    in.close();
+
+    if (!already_active && !modified) {
+        lines.push_back("");
+        lines.push_back(target_source);
+        modified = true;
+        result.source_uncommented = true;
+    }
+
+    if (modified) {
+        std::ofstream out(tk_conf);
+        if (out.is_open()) {
+            for (const auto& l : lines) {
+                out << l << "\n";
+            }
+            out.flush();
+        }
+    }
+
+    return result;
+}
+
+void MillerView::show_first_time_theming_note_popup() {
+    if (m_active_popup) {
+        m_active_popup->dismiss();
+        m_active_popup = nullptr;
+    }
+    auto config = Config::get();
+
+    auto card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(20, 18)
+        ->spacing(10)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.35f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    auto title = TextViewBuilder::create()
+        ->text("Important First-Time Note")
+        ->bold(true)
+        ->textSize(static_cast<int>(config->metrics.font_size * 1.15f))
+        ->textColor(config->colors.on_surface)
+        ->build();
+    card->add_view(title);
+
+    auto para1 = TextViewBuilder::create()
+        ->text("App and shell components of miqu-project use miqutoolkit theming, which includes a built-in hardcoded default theme.")
+        ->caption(true)
+        ->multiline(true)
+        ->ellipsize(false)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    card->add_view(para1);
+
+    auto para2 = TextViewBuilder::create()
+        ->text("Because miqutoolkit user configuration was missing or had its theme source disabled, miqusettings initialized ~/.config/miqutoolkit/miqutoolkit.conf (via miqutoolkit-cli --init-config) and uncommented 'source = ~/.config/miqusettings/current/miqutoolkit.conf' (removing '#') so miqusettings color variables override the defaults with live reload.")
+        ->caption(true)
+        ->multiline(true)
+        ->ellipsize(false)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    card->add_view(para2);
+
+    auto para3 = TextViewBuilder::create()
+        ->text("GTK apps: miqusettings toggles dark/light mode via gsettings. For full color scheme styling on GTK 3 and GTK 4 apps, point ~/.config/gtk-3.0 and ~/.config/gtk-4.0 to miqusettings' generated palette (~/.config/miqusettings/current/gtk.css, e.g. symlinked as colors.css and imported in gtk.css).")
+        ->caption(true)
+        ->multiline(true)
+        ->ellipsize(false)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    card->add_view(para3);
+
+    auto btn_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::End)
+        ->build();
+
+    auto ok_btn = ButtonBuilder::create()
+        ->text("Got it")
+        ->primary(true)
+        ->padding(14, 6)
+        ->cornerRadius(get_btn_radius(config))
+        ->onClick([this]() {
+            if (m_active_popup) {
+                m_active_popup->dismiss();
+                m_active_popup = nullptr;
+            }
+        })
+        ->build();
+    btn_row->add_view(ok_btn);
+    card->add_view(btn_row);
+
+    m_active_popup = PopupWindowBuilder::create()
+        ->content(card)
+        ->width(460)
+        ->elevation(12)
+        ->cornerRadius(get_card_radius(config))
+        ->dismissOnOutsideClick(true)
+        ->dismissOnEscape(true)
+        ->build();
+
+    auto anchor = m_preview_pillar ? m_preview_pillar : shared_from_this();
+    m_active_popup->show_as_dropdown(anchor, PopupGravity::Center);
+    request_redraw();
+    if (auto* win = get_window()) {
+        win->schedule_redraw();
+    }
+}
+
+void MillerView::maybe_setup_miqutoolkit_source_and_notify(int delay_ms) {
+    auto res = ensure_miqutoolkit_source_enabled();
+    if (!res.needs_first_time_note() || m_shown_first_time_theming_note) {
+        return;
+    }
+    m_shown_first_time_theming_note = true;
+
+    if (delay_ms > 0) {
+        if (auto* eng = AppEngine::instance()) {
+            std::weak_ptr<bool> weak_alive = m_alive;
+            eng->post_delayed(delay_ms, [this, weak_alive]() {
+                auto a = weak_alive.lock();
+                if (!a || !*a) return;
+                show_first_time_theming_note_popup();
+            });
+            return;
+        }
+    }
+    show_first_time_theming_note_popup();
+}
+
 class ColorSchemePreviewView : public View {
 public:
     ColorSchemePreviewView(Color c1, Color c2, Color c3, std::string name, bool selected = false)
@@ -1577,6 +1787,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         }
         rebuild_preview_column();
         notify_state_changed();
+        maybe_setup_miqutoolkit_source_and_notify();
     });
 
     LayoutParams sw_lp(44, 24);
@@ -1699,6 +1910,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
             }
             rebuild_preview_column();
             notify_state_changed();
+            maybe_setup_miqutoolkit_source_and_notify();
         });
 
         if (i < split_idx) {
@@ -1840,14 +2052,50 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
 
     trans_card->add_view(trans_header);
 
+    auto transparency_notice = TextViewBuilder::create()
+        ->text("")
+        ->caption(true)
+        ->multiline(true)
+        ->ellipsize(false)
+        ->textColor(config->colors.on_surface_variant)
+        ->build();
+    transparency_notice->set_visibility(Visibility::Gone);
+
+    auto update_transparency_notice = [transparency_notice](int pct) {
+        if (!transparency_notice) return;
+        if (pct < 65) {
+            transparency_notice->set_text(
+                "Too much transparency can cause readability issues for apps, floating windows, and popups—"
+                "for example, opening miqulauncher or a popup over a white webpage/wallpaper in Dark Mode, "
+                "or over a dark wallpaper/webpage in Light Mode. Adjusting blur brightness, contrast, saturation, "
+                "or passes for one mode also affects the other mode. Avoid excessive transparency for clean blur "
+                "(or disable blur if you prefer). Alternatively, set a mode-specific wallpaper and enable blur x-ray "
+                "so windows and popups always blur the wallpaper consistently. Mode-specific blur rules are planned "
+                "for a future update."
+            );
+            transparency_notice->set_visibility(Visibility::Visible);
+        } else if (pct > 95) {
+            transparency_notice->set_text(
+                "Above 95% opacity, surfaces are nearly opaque and compositor blur will barely be visible."
+            );
+            transparency_notice->set_visibility(Visibility::Visible);
+        } else {
+            transparency_notice->set_text("");
+            transparency_notice->set_visibility(Visibility::Gone);
+        }
+        transparency_notice->request_redraw();
+    };
+    update_transparency_notice(curr_transparency);
+
     auto transparency_slider = SliderBuilder::create()
         ->value(curr_transparency / 100.0f)
-        ->onValueChanged([this, item, transparency_badge](float val, bool from_user) {
+        ->onValueChanged([this, item, transparency_badge, update_transparency_notice](float val, bool from_user) {
             int pct = std::clamp(static_cast<int>(std::round(val * 100.0f)), 0, 100);
             if (transparency_badge) {
                 transparency_badge->set_text(std::to_string(pct) + "%");
                 transparency_badge->request_redraw();
             }
+            update_transparency_notice(pct);
             if (from_user) {
                 set_transparency(pct);
                 std::string cur_scheme = get_current_scheme_id();
@@ -1858,11 +2106,13 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
                     item->last_action_message = "Failed to update transparency";
                 }
                 notify_state_changed();
+                maybe_setup_miqutoolkit_source_and_notify();
             }
         })
         ->build();
     LayoutParams slider_lp(static_cast<int>(LayoutDimension::MatchParent), 28);
     trans_card->add_view(transparency_slider, slider_lp);
+    trans_card->add_view(transparency_notice);
 
     add_preview_card(trans_card);
 }

@@ -62,6 +62,7 @@ void MillerView::render_category_children_preview(const std::shared_ptr<SettingI
 
         auto provider = std::move(item->children_provider);
         item->children_provider = nullptr;
+        m_loading_children_item = item;
         uint64_t gen = m_preview_load_gen;
         std::weak_ptr<View> weak_self = weak_from_this();
         std::thread([this, weak_self, gen, item, provider = std::move(provider)]() mutable {
@@ -69,7 +70,18 @@ void MillerView::render_category_children_preview(const std::shared_ptr<SettingI
             if (auto* eng = AppEngine::instance()) {
                 eng->post([this, weak_self, gen, item, loaded = std::move(loaded)]() mutable {
                     if (weak_self.expired()) return;
+                    if (m_loading_children_item == item) {
+                        m_loading_children_item.reset();
+                    }
                     item->children = std::move(loaded);
+                    if (!m_path.empty() && m_path.back() == item) {
+                        if (m_window) m_window->set_busy(false);
+                        rebuild_current_column();
+                        rebuild_preview_column();
+                        notify_state_changed();
+                        request_redraw();
+                        return;
+                    }
                     if (gen != m_preview_load_gen) return;
                     if (m_window) m_window->set_busy(false);
                     rebuild_preview_column();
@@ -102,6 +114,28 @@ void MillerView::render_category_children_preview(const std::shared_ptr<SettingI
     }
 }
 
+
+void MillerView::render_show_system_preview(const std::shared_ptr<SettingItem>& /*item*/, const std::shared_ptr<Config>& config) {
+    auto card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(8)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    auto msg = TextViewBuilder::create()
+        ->text("Enable to show system binaries. Caution: The list will grow massively.")
+        ->textColor(config->colors.on_surface_variant)
+        ->multiline(true)
+        ->ellipsize(false)
+        ->build();
+    card->add_view(msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                     static_cast<int>(LayoutDimension::WrapContent)));
+
+    add_preview_card(card);
+}
 
 void MillerView::render_installed_app_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
     AppsBackend::populate_app_details(item->app_info, item->telemetry);

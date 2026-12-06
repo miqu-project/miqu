@@ -299,7 +299,6 @@ void MillerView::execute_sibling_swap(const std::shared_ptr<SettingItem>& item, 
         set_preview_expanded(false);
     }
     m_current_index = 0;
-    m_show_system_focused = false;
     m_active_pillar = ActivePillar::Left;
     if (m_window) {
         m_window->clear_focus();
@@ -386,12 +385,7 @@ void MillerView::init() {
         handle_parent_item_click(idx);
     });
     m_parent_pillar->add_view(m_parent_list, LayoutParams(WRAP_CONTENT, MATCH_PARENT, 1.0f));
-    {
-        LayoutParams parent_lp(WRAP_CONTENT, MATCH_PARENT);
-        parent_lp.min_width = 180;
-        parent_lp.max_width = 320;
-        add_view(m_parent_pillar, parent_lp);
-    }
+    add_view(m_parent_pillar, LayoutParams(WRAP_CONTENT, MATCH_PARENT));
 
     // 2. Column 2: Middle Pillar - Category Items / Search Results (wrap content)
     m_current_pillar = LinearLayoutBuilder::create()
@@ -429,44 +423,6 @@ void MillerView::init() {
     m_current_divider->set_margin(10, 0, 10, 0);
     m_current_pillar->add_view(m_current_divider, LayoutParams(MATCH_PARENT, 1));
 
-    m_show_system_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->padding(12, 4, 12, 4)
-        ->spacing(8)
-        ->cornerRadius(inner_rad)
-        ->backgroundColor(Color::transparent())
-        ->build();
-    m_show_system_row->set_margin(10, 0, 10, 0);
-    m_show_system_row->set_visibility(Visibility::Gone);
-
-    m_show_system_label = TextViewBuilder::create()
-        ->text("Show System")
-        ->textColor(config->colors.on_surface)
-        ->ellipsize(true)
-        ->verticalAlignment(TextVerticalAlignment::Center)
-        ->build();
-    m_show_system_row->add_view(m_show_system_label, LayoutParams(0, WRAP_CONTENT, 1.0f));
-
-    m_show_system_switch = SwitchBuilder::create()
-        ->checked(false)
-        ->onCheckedChanged([this](bool val) {
-            set_show_system_apps(val);
-        })
-        ->build();
-    m_show_system_switch->set_focusable(false);
-    m_show_system_row->add_view(m_show_system_switch, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-    m_current_pillar->add_view(m_show_system_row, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-    m_show_system_divider = DividerViewBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->thickness(1)
-        ->color(config->colors.outline.with_alpha(0.20f))
-        ->build();
-    m_show_system_divider->set_margin(10, 0, 10, 0);
-    m_show_system_divider->set_visibility(Visibility::Gone);
-    m_current_pillar->add_view(m_show_system_divider, LayoutParams(MATCH_PARENT, 1));
-
     m_empty_search_box = create_empty_search_box(config);
     m_empty_search_box->set_visibility(Visibility::Gone);
     m_empty_search_box->set_margin(10, 0, 10, 0);
@@ -486,10 +442,7 @@ void MillerView::init() {
     m_current_list->set_on_item_click_listener([this](size_t idx, std::shared_ptr<View>) {
         if (!check_and_update_click_debounce()) return;
         int clicked_idx = static_cast<int>(idx);
-        bool was_switch_focused = m_show_system_focused;
-        m_show_system_focused = false;
-        update_show_system_row_style();
-        if (clicked_idx != m_current_index || was_switch_focused) {
+        if (clicked_idx != m_current_index) {
             auto cur_item = get_current_selected_item();
             if (auto cfg = get_config_file_cfg(cur_item); cfg && cfg->is_editing) {
                 cfg->raw_content = std::move(cfg->edit_backup_content);
@@ -515,12 +468,7 @@ void MillerView::init() {
         }
     });
     m_current_pillar->add_view(m_current_list, LayoutParams(WRAP_CONTENT, 0, 1.0f));
-    {
-        LayoutParams current_lp(WRAP_CONTENT, MATCH_PARENT);
-        current_lp.min_width = 200;
-        current_lp.max_width = 360;
-        add_view(m_current_pillar, current_lp);
-    }
+    add_view(m_current_pillar, LayoutParams(WRAP_CONTENT, MATCH_PARENT));
 
     // 3. Column 3: Preview (Right) Pillar Container (weight 1.0f)
     m_preview_pillar = LinearLayoutBuilder::create()
@@ -746,16 +694,12 @@ void MillerView::sync_theme() {
         Color div_col = config->colors.outline.with_alpha(0.20f);
         if (m_parent_divider) m_parent_divider->set_color(div_col);
         if (m_current_divider) m_current_divider->set_color(div_col);
-        if (m_show_system_divider) m_show_system_divider->set_color(div_col);
         if (m_preview_divider) m_preview_divider->set_color(div_col);
         if (m_parent_header_title) {
             m_parent_header_title->set_text_color(config->colors.on_surface_variant);
         }
         if (m_current_header_title) {
             m_current_header_title->set_text_color(config->colors.on_surface_variant);
-        }
-        if (m_show_system_label) {
-            m_show_system_label->set_text_color(config->colors.on_surface);
         }
         if (m_preview_title) {
             m_preview_title->set_text_color(config->colors.on_surface_variant);
@@ -764,7 +708,6 @@ void MillerView::sync_theme() {
     m_displayed_parent_items.clear();
     m_displayed_current_items.clear();
     m_displayed_category_items.clear();
-    update_show_system_row_style();
     update_preview_ribbon();
     update_pillar_styles();
     rebuild_parent_column();
@@ -795,7 +738,6 @@ void MillerView::update_pillar_styles() {
         m_current_pillar->set_stroke(show_border ? 1 : 0, show_border ? active_border : Color::transparent());
         m_current_pillar->set_background_color(Color::transparent());
     }
-    update_show_system_row_style();
 
     // 3. Column 3: Right (Preview) Pillar Container
     if (m_preview_pillar) {
@@ -899,12 +841,14 @@ bool MillerView::on_key(const KeyPressEvent& event) {
             return true;
         }
     }
-    if (event.pressed && event.keysym == XKB_KEY_space &&
-        m_active_pillar == ActivePillar::Middle && is_apps_view() && m_show_system_focused) {
-        if (!event.is_repeat) {
-            set_show_system_apps(!m_show_system_apps);
+    if (event.pressed && event.keysym == XKB_KEY_space && m_active_pillar == ActivePillar::Middle) {
+        auto cur = get_current_selected_item();
+        if (cur && cur->is_show_system_toggle) {
+            if (!event.is_repeat) {
+                set_show_system_apps(!m_show_system_apps);
+            }
+            return true;
         }
-        return true;
     }
     return false;
 }
@@ -1051,7 +995,7 @@ const std::vector<std::shared_ptr<SettingItem>>& MillerView::get_current_list() 
         return m_root_tree;
     }
     m_path.back()->ensure_children();
-    if (is_apps_view() && m_show_system_apps) {
+    if (is_apps_view()) {
         return m_combined_apps;
     }
     return m_path.back()->children;
@@ -1141,6 +1085,18 @@ std::shared_ptr<View> MillerView::create_list_row_item(const std::shared_ptr<Set
         ->build();
     item_row->add_view(title_view, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
 
+    if (item->is_show_system_toggle) {
+        auto sw = SwitchBuilder::create()
+            ->checked(m_show_system_apps)
+            ->onCheckedChanged([this](bool val) {
+                set_show_system_apps(val);
+            })
+            ->build();
+        sw->set_focusable(false);
+        m_show_system_switch = sw;
+        item_row->add_view(sw, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+    }
+
     return item_row;
 }
 
@@ -1208,57 +1164,37 @@ bool MillerView::is_apps_view() const {
            m_path.back()->id == "cat_apps";
 }
 
-void MillerView::update_show_system_row_style() {
-    if (!m_show_system_row) return;
-    auto config = Config::get();
-    if (!config) return;
-    bool focused = is_apps_view() && m_active_pillar == ActivePillar::Middle && m_show_system_focused;
-    m_show_system_row->set_background_color(
-        focused ? config->colors.primary.with_alpha(0.14f) : Color::transparent());
-    m_show_system_row->set_stroke(
-        focused ? 1 : 0,
-        focused ? config->colors.primary.with_alpha(0.55f) : Color::transparent());
-}
-
-void MillerView::update_apps_split_ui() {
-    bool in_desktop_apps = is_apps_view();
-
-    if (m_show_system_row) {
-        m_show_system_row->set_visibility(in_desktop_apps ? Visibility::Visible : Visibility::Gone);
-    }
-    if (m_show_system_divider) {
-        m_show_system_divider->set_visibility(in_desktop_apps ? Visibility::Visible : Visibility::Gone);
-    }
-    if (m_show_system_switch && m_show_system_switch->is_checked() != m_show_system_apps) {
-        m_show_system_switch->set_checked(m_show_system_apps);
-    }
-    update_show_system_row_style();
-}
-
 void MillerView::rebuild_combined_apps_list() {
     m_combined_apps.clear();
     if (m_path.empty() || !m_path.back()) return;
     m_path.back()->ensure_children();
     const auto& desktop_apps = m_path.back()->children;
-    m_combined_apps.reserve(desktop_apps.size() + m_system_packages.size());
+    if (!m_show_system_item) {
+        m_show_system_item = SettingItem::create_leaf(
+            "apps_show_system", "Show System", "", "preferences-system");
+        m_show_system_item->is_show_system_toggle = true;
+    }
+    m_combined_apps.reserve(1 + desktop_apps.size() + (m_show_system_apps ? m_system_packages.size() : 0));
+    m_combined_apps.push_back(m_show_system_item);
     m_combined_apps.insert(m_combined_apps.end(), desktop_apps.begin(), desktop_apps.end());
-    m_combined_apps.insert(m_combined_apps.end(), m_system_packages.begin(), m_system_packages.end());
-
-    auto to_lower_copy = [](const std::string& s) {
-        std::string out = s;
-        std::transform(out.begin(), out.end(), out.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return out;
-    };
-    std::sort(m_combined_apps.begin(), m_combined_apps.end(),
-              [&](const std::shared_ptr<SettingItem>& a, const std::shared_ptr<SettingItem>& b) {
-                  std::string ta = a ? to_lower_copy(a->title) : "";
-                  std::string tb = b ? to_lower_copy(b->title) : "";
-                  if (ta != tb) return ta < tb;
-                  std::string ia = a ? a->id : "";
-                  std::string ib = b ? b->id : "";
-                  return ia < ib;
-              });
+    if (m_show_system_apps) {
+        m_combined_apps.insert(m_combined_apps.end(), m_system_packages.begin(), m_system_packages.end());
+        auto to_lower_copy = [](const std::string& s) {
+            std::string out = s;
+            std::transform(out.begin(), out.end(), out.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return out;
+        };
+        std::sort(m_combined_apps.begin() + 1, m_combined_apps.end(),
+                  [&](const std::shared_ptr<SettingItem>& a, const std::shared_ptr<SettingItem>& b) {
+                      std::string ta = a ? to_lower_copy(a->title) : "";
+                      std::string tb = b ? to_lower_copy(b->title) : "";
+                      if (ta != tb) return ta < tb;
+                      std::string ia = a ? a->id : "";
+                      std::string ib = b ? b->id : "";
+                      return ia < ib;
+                  });
+    }
 }
 
 void MillerView::set_show_system_apps(bool show) {
@@ -1338,11 +1274,25 @@ void MillerView::rebuild_current_column() {
         }
         m_current_header_title->set_text(middle_title);
     }
-    update_apps_split_ui();
-    if (is_apps_view() && m_show_system_apps && m_combined_apps.empty()) {
+    if (is_apps_view()) {
         rebuild_combined_apps_list();
     }
     const auto& list = get_current_list();
+
+    if (m_current_pillar) {
+        int cur_w = m_current_pillar->get_bounds().width;
+        if (cur_w > 0 && !m_displayed_current_items.empty()) {
+            m_latched_current_width = cur_w;
+        }
+        bool loading_current_children = (!m_path.empty() && m_loading_children_item == m_path.back());
+        bool should_latch_width = list.empty() || m_system_packages_loading || loading_current_children;
+        auto lp = m_current_pillar->get_layout_params();
+        int target_min_w = should_latch_width ? m_latched_current_width : 0;
+        if (lp.min_width != target_min_w) {
+            lp.min_width = target_min_w;
+            m_current_pillar->set_layout_params(lp);
+        }
+    }
 
     if (list.empty()) {
         m_displayed_current_items.clear();
@@ -1361,7 +1311,7 @@ void MillerView::rebuild_current_column() {
         m_current_list->set_visibility(Visibility::Visible);
 
         m_current_index = std::clamp(m_current_index, 0, static_cast<int>(list.size()) - 1);
-        int desired_sel = (is_apps_view() && m_show_system_focused) ? -1 : m_current_index;
+        int desired_sel = m_current_index;
 
         bool items_match = (m_displayed_current_items.size() == list.size());
         if (items_match) {
@@ -1379,11 +1329,12 @@ void MillerView::rebuild_current_column() {
             }
         } else {
             m_displayed_current_items = list;
-            m_current_list->clear_items();
+            std::vector<std::shared_ptr<View>> row_views;
+            row_views.reserve(list.size());
             for (size_t i = 0; i < list.size(); ++i) {
-                const auto& item = list[i];
-                m_current_list->add_item(create_list_row_item(item, config));
+                row_views.push_back(create_list_row_item(list[i], config));
             }
+            m_current_list->set_items(std::move(row_views));
             m_current_list->set_selected_index(desired_sel);
         }
     }
@@ -1513,6 +1464,8 @@ void MillerView::rebuild_preview_column() {
         render_monitors_preview(item, config);
     } else if (item->is_plugin) {
         render_plugin_preview(item, config);
+    } else if (item->is_show_system_toggle) {
+        render_show_system_preview(item, config);
     } else if (item->is_installed_app) {
         render_installed_app_preview(item, config);
     } else if (item->is_default_app_role) {
@@ -1584,20 +1537,6 @@ bool MillerView::navigate_up() {
         return false;
     }
     const auto& list = get_current_list();
-    if (is_apps_view()) {
-        if (m_show_system_focused) {
-            return false;
-        }
-        if (m_current_index == 0 || list.empty()) {
-            m_show_system_focused = true;
-            if (m_current_list) {
-                m_current_list->set_selected_index(-1);
-            }
-            update_show_system_row_style();
-            notify_state_changed();
-            return true;
-        }
-    }
     if (list.empty()) return false;
 
     if (m_current_index > 0) {
@@ -1630,20 +1569,6 @@ bool MillerView::navigate_down() {
         return false;
     }
     const auto& list = get_current_list();
-    if (is_apps_view() && m_show_system_focused) {
-        m_show_system_focused = false;
-        update_show_system_row_style();
-        if (!list.empty()) {
-            m_current_index = 0;
-            if (m_current_list) {
-                m_current_list->set_selected_index(m_current_index);
-            }
-            rebuild_preview_column();
-            notify_state_changed();
-            return true;
-        }
-        return false;
-    }
     if (list.empty()) return false;
 
     if (m_current_index < static_cast<int>(list.size()) - 1) {
@@ -1680,16 +1605,15 @@ bool MillerView::navigate_enter() {
         return false;
     }
 
-    if (is_apps_view() && m_show_system_focused) {
-        m_last_navigate_enter_time_ms = now_ms;
-        set_show_system_apps(!m_show_system_apps);
-        return true;
-    }
-
     auto item = get_current_selected_item();
     if (!item) return false;
 
     m_last_navigate_enter_time_ms = now_ms;
+
+    if (item->is_show_system_toggle) {
+        set_show_system_apps(!m_show_system_apps);
+        return true;
+    }
 
     if (item->is_category) {
         size_t root_idx = 0;
@@ -1719,7 +1643,6 @@ void MillerView::set_search_query(const std::string& query) {
     m_search_query = query;
     m_search_results.clear();
     m_current_index = 0;
-    m_show_system_focused = false;
     if (m_preview_expanded) {
         set_preview_expanded(false);
     }
@@ -1782,7 +1705,6 @@ bool MillerView::navigate_back() {
         m_search_query.clear();
         m_search_results.clear();
         m_current_index = 0;
-        m_show_system_focused = false;
         if (m_preview_expanded) {
             set_preview_expanded(false);
         }

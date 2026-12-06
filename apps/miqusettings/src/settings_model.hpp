@@ -430,6 +430,7 @@ public:
     FirewallConfig firewall_cfg;
 
     bool is_per_app_network = false;
+    bool is_show_system_toggle = false;
 
     bool is_display_brightness = false;
     float brightness_val = 0.85f;

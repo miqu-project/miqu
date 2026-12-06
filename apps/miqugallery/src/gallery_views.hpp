@@ -120,6 +120,7 @@ public:
 
     bool on_pinch_begin(int lx, int ly, uint32_t /*fingers*/) override {
         if (!is_visible() || !is_enabled()) return false;
+        m_dragging = false;
         m_pinch_active = true;
         m_pinch_start_zoom = get_zoom();
         m_pinch_start_pan_x = get_pan_x();
@@ -133,6 +134,7 @@ public:
 
     bool on_pinch_update(int /*lx*/, int /*ly*/, double scale, double dx, double dy) override {
         if (!m_pinch_active) return false;
+        if (!std::isfinite(scale) || scale <= 0.0) return false;
         m_pinch_accum_dx += dx;
         m_pinch_accum_dy += dy;
 

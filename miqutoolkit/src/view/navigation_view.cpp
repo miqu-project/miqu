@@ -193,6 +193,7 @@ void NavigationView::draw(cairo_t* cr, const Rect& bounds) {
         auto& top = m_stack.back();
         if (top.view && top.view->is_visible() && content_rect.width > 0 && content_rect.height > 0) {
             m_child_entries.push_back({top.view, content_rect});
+            top.view->set_bounds(content_rect);
             top.view->draw(cr, content_rect);
         }
     }
@@ -239,11 +240,47 @@ bool NavigationView::on_scroll(double delta, uint32_t axis_source) {
     return false;
 }
 
+bool NavigationView::on_scroll_2d(double dx, double dy, uint32_t axis_source) {
+    if (!is_visible() || m_stack.empty()) return false;
+    auto& top = m_stack.back();
+    if (top.view && top.view->is_visible()) {
+        return top.view->on_scroll_2d(dx, dy, axis_source);
+    }
+    return false;
+}
+
 bool NavigationView::on_scroll_stop(uint32_t axis_source) {
     if (!is_visible() || m_stack.empty()) return false;
     auto& top = m_stack.back();
     if (top.view && top.view->is_visible()) {
         return top.view->on_scroll_stop(axis_source);
+    }
+    return false;
+}
+
+bool NavigationView::on_pinch_begin(int lx, int ly, uint32_t fingers) {
+    if (!is_visible() || m_stack.empty()) return false;
+    auto& top = m_stack.back();
+    if (top.view && top.view->is_visible() && top.view->contains_point(lx, ly)) {
+        return top.view->on_pinch_begin(lx, ly, fingers);
+    }
+    return false;
+}
+
+bool NavigationView::on_pinch_update(int lx, int ly, double scale, double dx, double dy) {
+    if (!is_visible() || m_stack.empty()) return false;
+    auto& top = m_stack.back();
+    if (top.view && top.view->is_visible()) {
+        return top.view->on_pinch_update(lx, ly, scale, dx, dy);
+    }
+    return false;
+}
+
+bool NavigationView::on_pinch_end(bool cancelled) {
+    if (!is_visible() || m_stack.empty()) return false;
+    auto& top = m_stack.back();
+    if (top.view && top.view->is_visible()) {
+        return top.view->on_pinch_end(cancelled);
     }
     return false;
 }

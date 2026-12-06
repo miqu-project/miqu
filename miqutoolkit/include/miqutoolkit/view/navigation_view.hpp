@@ -64,7 +64,11 @@ public:
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
     bool on_scroll(double delta, uint32_t axis_source = 0) override;
+    bool on_scroll_2d(double dx, double dy, uint32_t axis_source = 0) override;
     bool on_scroll_stop(uint32_t axis_source = 0) override;
+    bool on_pinch_begin(int lx, int ly, uint32_t fingers) override;
+    bool on_pinch_update(int lx, int ly, double scale, double dx, double dy) override;
+    bool on_pinch_end(bool cancelled) override;
     bool on_key(const KeyPressEvent& event) override;
     bool on_touch(const TouchEvent& event, const Rect& bounds) override;
 

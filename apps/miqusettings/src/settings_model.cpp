@@ -121,7 +121,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         firewall->firewall_cfg.monitor_enabled = true;
 
         // 1.8 Per App Network Access (Leaf)
-        auto per_app_net = SettingItem::create_leaf("net_per_app", "Per App Network Access", "", "applications-system");
+        auto per_app_net = SettingItem::create_leaf("net_per_app", "Network Access", "", "applications-system");
         per_app_net->is_per_app_network = true;
 
         root.push_back(SettingItem::create_category(
@@ -393,7 +393,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         auto ws_gaps_border = SettingItem::create_leaf("ws_gaps_border", "Window Gaps and Border", "", "preferences-system-windows");
         ws_gaps_border->is_gaps_border = true;
 
-        auto ws_login_screen = SettingItem::create_leaf("ws_login_screen", "Login Screen (Display Manager)", "", "system-lock-screen");
+        auto ws_login_screen = SettingItem::create_leaf("ws_login_screen", "Login Screen", "", "system-lock-screen");
         ws_login_screen->is_login_screen = true;
 
         root.push_back(SettingItem::create_category(

@@ -992,6 +992,7 @@ void MillerView::render_icon_packs_preview(const std::shared_ptr<SettingItem>& i
             item->icon_packs_cfg->icon_theme = val;
             std::string cmd = "gsettings set org.gnome.desktop.interface icon-theme '" + val + "' 2>/dev/null &";
             std::system(cmd.c_str());
+            maybe_setup_miqutoolkit_source_and_notify(25);
             sync_miqutoolkit_icon_theme(val);
             item->last_action_message = "System icon pack set to: " + val;
             deferred_rebuild_preview(10);
@@ -1242,6 +1243,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
             sync_miquland_cursor_config(val, item->cursor_cfg->cursor_size);
             item->last_action_message = "Cursor theme set to: " + val;
             deferred_rebuild_preview(10);
+            maybe_setup_miqutoolkit_source_and_notify(25);
         }
     );
 
@@ -1274,6 +1276,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
                 sync_miquland_cursor_config(item->cursor_cfg->cursor_theme, sz);
                 item->last_action_message = "Cursor size set to: " + std::to_string(sz) + " px";
                 deferred_rebuild_preview(10);
+                maybe_setup_miqutoolkit_source_and_notify(25);
             }
         }
     );
