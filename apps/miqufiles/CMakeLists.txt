@@ -10,6 +10,7 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
+pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
 if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
@@ -23,6 +24,7 @@ add_executable(miqufiles
     src/preview_files.cpp
     src/context_menu.cpp
     src/file_actions.cpp
+    src/udisks2_client.cpp
 )
 
 target_include_directories(miqufiles PRIVATE
@@ -31,6 +33,7 @@ target_include_directories(miqufiles PRIVATE
 
 target_link_libraries(miqufiles PRIVATE
     PkgConfig::MIQUTOOLKIT
+    PkgConfig::SYSTEMD
     Threads::Threads
     stdc++fs
 )

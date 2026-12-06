@@ -128,11 +128,11 @@ std::string Config::init_user_config() {
             << "[general]\n"
             << "# Default wallpaper applied across all monitors\n"
             << "# Syntax: wallpaper = [monitor], <path>, [fit_mode], [bg_color]\n"
-            << "wallpaper = , /usr/share/miqubg/wallpaper.png, cover, #000000\n"
+            << "wallpaper = , /usr/share/miqubg/wallpaper.jpg, cover, #000000\n"
             << "\n"
             << "# Per-monitor overrides:\n"
-            << "# wallpaper = HDMI-A-1, /usr/share/miqubg/wallpaper.png, cover, #000000\n"
-            << "# wallpaper = eDP-1, /usr/share/miqubg/wallpaper.png, fit, #1e1e2e\n";
+            << "# wallpaper = HDMI-A-1, /usr/share/miqubg/wallpaper.jpg, cover, #000000\n"
+            << "# wallpaper = eDP-1, /usr/share/miqubg/wallpaper.jpg, fit, #1e1e2e\n";
         return user_conf;
     }
 
@@ -450,8 +450,8 @@ bool Config::save(const std::string& custom_path) {
         lines.push_back("# Per-Monitor Overrides");
         lines.push_back("# ==============================================================================");
         if (m_output_configs.empty()) {
-            lines.push_back("# wallpaper = HDMI-A-1, /usr/share/miqubg/wallpaper.png, cover, #000000");
-            lines.push_back("# wallpaper = eDP-1, /usr/share/miqubg/wallpaper.png, fit, #1e1e2e");
+            lines.push_back("# wallpaper = HDMI-A-1, /usr/share/miqubg/wallpaper.jpg, cover, #000000");
+            lines.push_back("# wallpaper = eDP-1, /usr/share/miqubg/wallpaper.jpg, fit, #1e1e2e");
         } else {
             for (const auto& [mon, cfg] : m_output_configs) {
                 lines.push_back("wallpaper = " + mon + ", " + cfg.image_path + ", "

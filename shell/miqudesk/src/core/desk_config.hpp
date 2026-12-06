@@ -48,8 +48,8 @@ struct DeskConfig {
     bool clock_enabled = true;
     bool clock_24h = true;
     bool clock_show_seconds = true;
-    int clock_x = 780;
-    int clock_y = 460;
+    int clock_x = -1;
+    int clock_y = -1;
     int clock_width = 360;
     int clock_height = 145;
 

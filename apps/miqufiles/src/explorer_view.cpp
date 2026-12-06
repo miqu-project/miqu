@@ -49,10 +49,21 @@ ExplorerView::ExplorerView(const std::string& start_path, bool show_hidden)
     setup_ui();
     setup_context_menus();
     navigate_to_dir(initial, false);
+
+    auto alive = m_alive;
+    m_udisks2.start_monitor([this, alive]() {
+        if (!alive || !alive->load()) return;
+        if (auto* eng = AppEngine::instance()) {
+            eng->post([this, alive]() {
+                if (!alive || !alive->load()) return;
+                refresh_places();
+            });
+        }
+    });
 }
 
-void ExplorerView::setup_places() {
-    m_places.clear();
+void ExplorerView::setup_bookmarks() {
+    m_bookmarks.clear();
     const char* home_env = std::getenv("HOME");
     fs::path home = home_env ? fs::path(home_env) : fs::path("/");
 
@@ -63,7 +74,7 @@ void ExplorerView::setup_places() {
             pe.title = title;
             pe.icon = icon;
             pe.path = p;
-            m_places.push_back(std::move(pe));
+            m_bookmarks.push_back(std::move(pe));
         }
     };
 
@@ -76,88 +87,32 @@ void ExplorerView::setup_places() {
     add_if_exists("Videos", "folder-videos", home / "Videos");
     add_if_exists("Trash", "user-trash", home / ".local/share/Trash/files");
     add_if_exists("File System", "drive-harddisk", fs::path("/"));
+}
 
+void ExplorerView::setup_devices() {
+    m_devices.clear();
     std::unordered_set<std::string> seen_mounts;
-    std::unordered_set<std::string> seen_devices;
 
-    // Query block devices via lsblk -P for removable/external/mountable volumes
-    if (FILE* pipe = popen("lsblk -P -o NAME,PATH,LABEL,MOUNTPOINT,FSTYPE,RM,HOTPLUG,TYPE,SIZE,PKNAME 2>/dev/null", "r")) {
-        char buf[2048];
-        auto parse_kv_line = [](const std::string& line) {
-            std::unordered_map<std::string, std::string> kv;
-            size_t i = 0;
-            while (i < line.size()) {
-                while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
-                size_t eq = line.find('=', i);
-                if (eq == std::string::npos) break;
-                std::string key = line.substr(i, eq - i);
-                i = eq + 1;
-                std::string val;
-                if (i < line.size() && line[i] == '"') {
-                    ++i;
-                    while (i < line.size() && line[i] != '"') {
-                        if (line[i] == '\\' && i + 1 < line.size()) {
-                            ++i;
-                        }
-                        val.push_back(line[i++]);
-                    }
-                    if (i < line.size() && line[i] == '"') ++i;
-                }
-                kv[key] = std::move(val);
-            }
-            return kv;
-        };
-
-        auto is_system_mount = [](const std::string& mp) {
-            return mp == "/" || mp == "/boot" || mp == "/boot/efi" || mp == "/home" ||
-                   mp == "/var" || mp == "/usr" || mp == "/tmp" || mp == "/etc" ||
-                   mp == "/opt" || mp == "/srv" || mp == "[SWAP]";
-        };
-
-        while (fgets(buf, sizeof(buf), pipe)) {
-            std::string line(buf);
-            auto kv = parse_kv_line(line);
-            const std::string& name = kv["NAME"];
-            const std::string& dev_path = kv["PATH"];
-            const std::string& label = kv["LABEL"];
-            const std::string& mountpoint = kv["MOUNTPOINT"];
-            const std::string& fstype = kv["FSTYPE"];
-            const std::string& rm = kv["RM"];
-            const std::string& hotplug = kv["HOTPLUG"];
-            const std::string& type = kv["TYPE"];
-            const std::string& size = kv["SIZE"];
-            const std::string& pkname = kv["PKNAME"];
-
-            if (dev_path.empty()) continue;
-            if (type == "loop" || type == "zram" || fstype == "swap") continue;
-            if (fstype.empty() && type != "rom") continue;
-            if (!mountpoint.empty() && is_system_mount(mountpoint)) continue;
-
-            bool removable = (rm == "1" || hotplug == "1" || type == "rom");
-            bool media_mount = mountpoint.rfind("/run/media/", 0) == 0 ||
-                               mountpoint.rfind("/media/", 0) == 0 ||
-                               mountpoint.rfind("/mnt/", 0) == 0;
-            if (!removable && !media_mount) continue;
-
-            PlaceEntry entry;
-            entry.title = !label.empty() ? label : (name + (size.empty() ? "" : " (" + size + ")"));
-            entry.icon = (type == "rom") ? "media-optical" : "drive-removable-media";
-            entry.device_path = dev_path;
-            entry.disk_path = !pkname.empty() ? ("/dev/" + pkname) : dev_path;
-            entry.is_volume = true;
-            entry.is_removable = removable;
-            if (!mountpoint.empty()) {
-                entry.path = fs::path(mountpoint);
-                entry.is_mounted = true;
-                seen_mounts.insert(mountpoint);
-            }
-            seen_devices.insert(dev_path);
-            m_places.push_back(std::move(entry));
+    for (const auto& vol : Udisks2Client::list_volumes()) {
+        PlaceEntry entry;
+        entry.title = vol.title;
+        entry.icon = vol.icon;
+        entry.path = vol.mount_point;
+        entry.object_path = vol.object_path;
+        entry.drive_object_path = vol.drive_object_path;
+        entry.device_path = vol.device_path;
+        entry.is_volume = true;
+        entry.is_mounted = vol.is_mounted;
+        entry.is_removable = vol.is_removable;
+        entry.is_optical = vol.is_optical;
+        entry.can_power_off = vol.can_power_off;
+        if (vol.is_mounted && !vol.mount_point.empty()) {
+            seen_mounts.insert(vol.mount_point.string());
         }
-        pclose(pipe);
+        m_devices.push_back(std::move(entry));
     }
 
-    // Fallback: mounted media volumes not already discovered via lsblk (e.g. FUSE/network)
+    // Fallback: mounted media volumes not managed by UDisks2 (e.g. FUSE/network)
     const char* user_env = std::getenv("USER");
     std::vector<fs::path> media_roots;
     if (user_env) {
@@ -175,11 +130,16 @@ void ExplorerView::setup_places() {
                     pe.path = entry.path();
                     pe.is_volume = true;
                     pe.is_mounted = true;
-                    m_places.push_back(std::move(pe));
+                    m_devices.push_back(std::move(pe));
                 }
             }
         }
     }
+}
+
+void ExplorerView::setup_places() {
+    setup_bookmarks();
+    setup_devices();
 }
 
 void ExplorerView::setup_ui() {
@@ -213,6 +173,60 @@ void ExplorerView::setup_ui() {
     m_sidebar_header_title->set_bold(true);
 
     m_sidebar_header->add_view(m_sidebar_header_title, LayoutParams(0, 28, 1.0f));
+    m_sidebar_pillar->add_view(m_sidebar_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_sidebar_header_divider = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.20f))
+        ->build();
+    m_sidebar_header_divider->set_margin(10, 0, 10, 0);
+    m_sidebar_pillar->add_view(m_sidebar_header_divider, LayoutParams(MATCH_PARENT, 1));
+
+    m_bookmarks_list = ListViewBuilder::create()
+        ->itemHeight(34)
+        ->spacing(2)
+        ->itemCornerRadius(inner_rad)
+        ->scrollbar(false)
+        ->selectionMode(SelectionMode::Single)
+        ->keyboardNavigation(true)
+        ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
+            set_active_pillar(ActivePillar::Left);
+            if (m_devices_list) m_devices_list->set_selected_index(-1);
+            if (idx < m_bookmarks.size() && !m_bookmarks[idx].path.empty()) {
+                navigate_to_dir(m_bookmarks[idx].path, true);
+            }
+        })
+        ->build();
+    m_bookmarks_list->set_focusable(false);
+    m_bookmarks_list->set_margin(10, 0, 10, 4);
+
+    for (const auto& place : m_bookmarks) {
+        m_bookmarks_list->add_item(create_sidebar_row(place, config));
+    }
+
+    int bookmarks_h = m_bookmarks.empty() ? 0 : static_cast<int>(m_bookmarks.size()) * 36 - 2;
+    m_sidebar_pillar->add_view(m_bookmarks_list, LayoutParams(MATCH_PARENT, bookmarks_h));
+
+    // Devices section (below Bookmarks)
+    m_devices_header = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(12, 5, 12, 5)
+        ->spacing(8)
+        ->backgroundColor(Color::transparent())
+        ->build();
+
+    m_devices_header_title = TextViewBuilder::create()
+        ->text("Devices")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->ellipsize(true)
+        ->verticalAlignment(TextVerticalAlignment::Center)
+        ->build();
+    m_devices_header_title->set_bold(true);
+    m_devices_header->add_view(m_devices_header_title, LayoutParams(0, 28, 1.0f));
+
     auto refresh_drives_btn = ImageButtonBuilder::create()
         ->icon("view-refresh")
         ->iconSize(14)
@@ -224,18 +238,26 @@ void ExplorerView::setup_ui() {
         ->onClick([this]() { refresh_places(); })
         ->build();
     refresh_drives_btn->set_focusable(false);
-    m_sidebar_header->add_view(refresh_drives_btn, LayoutParams(24, 24, Gravity::CenterVertical));
-    m_sidebar_pillar->add_view(m_sidebar_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    m_devices_header->add_view(refresh_drives_btn, LayoutParams(24, 24, Gravity::CenterVertical));
+    m_sidebar_pillar->add_view(m_devices_header, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-    m_sidebar_header_divider = DividerViewBuilder::create()
+    m_devices_header_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->thickness(1)
         ->color(config->colors.outline.with_alpha(0.20f))
         ->build();
-    m_sidebar_header_divider->set_margin(10, 0, 10, 0);
-    m_sidebar_pillar->add_view(m_sidebar_header_divider, LayoutParams(MATCH_PARENT, 1));
+    m_devices_header_divider->set_margin(10, 0, 10, 0);
+    m_sidebar_pillar->add_view(m_devices_header_divider, LayoutParams(MATCH_PARENT, 1));
 
-    m_sidebar_list = ListViewBuilder::create()
+    m_devices_empty_label = TextViewBuilder::create()
+        ->text("No devices")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant.with_alpha(0.65f))
+        ->padding(18, 8, 12, 8)
+        ->build();
+    m_sidebar_pillar->add_view(m_devices_empty_label, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+    m_devices_list = ListViewBuilder::create()
         ->itemHeight(34)
         ->spacing(2)
         ->itemCornerRadius(inner_rad)
@@ -244,8 +266,9 @@ void ExplorerView::setup_ui() {
         ->keyboardNavigation(true)
         ->onItemClick([this](size_t idx, std::shared_ptr<View>) {
             set_active_pillar(ActivePillar::Left);
-            if (idx < m_places.size()) {
-                const auto& place = m_places[idx];
+            if (m_bookmarks_list) m_bookmarks_list->set_selected_index(-1);
+            if (idx < m_devices.size()) {
+                const auto& place = m_devices[idx];
                 if (place.is_volume && !place.is_mounted) {
                     mount_place(place, true);
                 } else if (!place.path.empty()) {
@@ -254,14 +277,11 @@ void ExplorerView::setup_ui() {
             }
         })
         ->build();
-    m_sidebar_list->set_focusable(false);
-    m_sidebar_list->set_margin(10, 0, 10, 0);
+    m_devices_list->set_focusable(false);
+    m_devices_list->set_margin(10, 0, 10, 0);
 
-    for (const auto& place : m_places) {
-        m_sidebar_list->add_item(create_sidebar_row(place, config));
-    }
-
-    m_sidebar_pillar->add_view(m_sidebar_list, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
+    rebuild_devices_ui(config);
+    m_sidebar_pillar->add_view(m_devices_list, LayoutParams(MATCH_PARENT, 0, 1.0f));
     add_view(m_sidebar_pillar, LayoutParams(190, MATCH_PARENT));
 
     m_sidebar_divider = DividerViewBuilder::create()
@@ -1171,7 +1191,7 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
         }
     } else if (m_selection_model) {
         m_selection_model->clear_marks();
-        m_selection_model->set_cursor(m_displayed_items.empty() ? -1 : 0);
+        m_selection_model->set_cursor(-1);
     }
 
     update_status_bar();
@@ -1255,17 +1275,27 @@ void ExplorerView::update_status_bar() {
 }
 
 void ExplorerView::sync_sidebar_selection() {
-    if (!m_sidebar_list) return;
     std::error_code ec;
-    int match = -1;
-    for (size_t i = 0; i < m_places.size(); ++i) {
-        if (m_places[i].path.empty()) continue;
-        if (m_places[i].path == m_current_dir || fs::equivalent(m_places[i].path, m_current_dir, ec)) {
-            match = static_cast<int>(i);
+    int bm_match = -1;
+    int dev_match = -1;
+    for (size_t i = 0; i < m_bookmarks.size(); ++i) {
+        if (m_bookmarks[i].path.empty()) continue;
+        if (m_bookmarks[i].path == m_current_dir || fs::equivalent(m_bookmarks[i].path, m_current_dir, ec)) {
+            bm_match = static_cast<int>(i);
             break;
         }
     }
-    m_sidebar_list->set_selected_index(match);
+    if (bm_match < 0) {
+        for (size_t i = 0; i < m_devices.size(); ++i) {
+            if (m_devices[i].path.empty()) continue;
+            if (m_devices[i].path == m_current_dir || fs::equivalent(m_devices[i].path, m_current_dir, ec)) {
+                dev_match = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    if (m_bookmarks_list) m_bookmarks_list->set_selected_index(bm_match);
+    if (m_devices_list) m_devices_list->set_selected_index(dev_match);
 }
 
 int ExplorerView::get_cursor_index() const {
@@ -1397,12 +1427,16 @@ void ExplorerView::set_active_pillar(ActivePillar pillar, bool auto_select) {
         }
     }
     if (auto_select) {
-        if (m_active_pillar == ActivePillar::Left && m_sidebar_list && m_sidebar_list->get_selected_index() < 0 && !m_places.empty()) {
-            m_sidebar_list->set_selected_index(0);
-        } else if (m_active_pillar == ActivePillar::Middle && get_cursor_index() < 0 && !m_displayed_items.empty()) {
-            set_cursor_index(0);
-            update_status_bar();
-            rebuild_preview_pane();
+        if (m_active_pillar == ActivePillar::Left) {
+            int bm_sel = m_bookmarks_list ? m_bookmarks_list->get_selected_index() : -1;
+            int dev_sel = m_devices_list ? m_devices_list->get_selected_index() : -1;
+            if (bm_sel < 0 && dev_sel < 0) {
+                if (m_bookmarks_list && !m_bookmarks.empty()) {
+                    m_bookmarks_list->set_selected_index(0);
+                } else if (m_devices_list && !m_devices.empty()) {
+                    m_devices_list->set_selected_index(0);
+                }
+            }
         }
     }
     request_redraw();
@@ -1433,6 +1467,10 @@ void ExplorerView::cycle_active_pillar(bool reverse) {
 
 bool ExplorerView::handle_key(const KeyPressEvent& event) {
     if (!event.pressed) return false;
+    if (is_inline_renaming()) return false;
+    if (m_window && m_window->get_focused_view() && m_window->get_focused_view()->captures_text_input()) {
+        return false;
+    }
 
     // Tab / Shift+Tab switches active pillar (Places Sidebar <-> Content <-> Preview)
     if (event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab) {
@@ -1473,35 +1511,81 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
         return navigate_forward();
     }
 
-    // Sidebar-focused keyboard navigation (Left Pillar)
-    if (m_active_pillar == ActivePillar::Left && m_sidebar_visible && m_sidebar_list) {
+    // Sidebar-focused keyboard navigation (Left Pillar: Bookmarks + Devices)
+    if (m_active_pillar == ActivePillar::Left && m_sidebar_visible && (m_bookmarks_list || m_devices_list)) {
         if (event.keysym == XKB_KEY_Escape) {
             set_active_pillar(ActivePillar::Middle);
             return true;
         }
+
+        int bm_sel = m_bookmarks_list ? m_bookmarks_list->get_selected_index() : -1;
+        int dev_sel = m_devices_list ? m_devices_list->get_selected_index() : -1;
+        bool in_devices = (dev_sel >= 0 && dev_sel < static_cast<int>(m_devices.size()));
+        bool in_bookmarks = !in_devices && (bm_sel >= 0 && bm_sel < static_cast<int>(m_bookmarks.size()));
+
         if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
             if (event.is_repeat) return true;
-            int sel = m_sidebar_list->get_selected_index();
-            if (sel >= 0 && sel < static_cast<int>(m_places.size())) {
-                const auto& place = m_places[sel];
+            if (in_devices) {
+                const auto& place = m_devices[dev_sel];
                 if (place.is_volume && !place.is_mounted) {
                     mount_place(place, true);
                 } else if (!place.path.empty() && place.path != m_current_dir) {
+                    navigate_to_dir(place.path, true);
+                }
+            } else if (in_bookmarks) {
+                const auto& place = m_bookmarks[bm_sel];
+                if (!place.path.empty() && place.path != m_current_dir) {
                     navigate_to_dir(place.path, true);
                 }
             }
             set_active_pillar(ActivePillar::Middle);
             return true;
         }
-        int prev_sel = m_sidebar_list->get_selected_index();
-        if (m_sidebar_list->on_key(event)) {
-            int sel = m_sidebar_list->get_selected_index();
-            if (sel != prev_sel && sel >= 0 && sel < static_cast<int>(m_places.size())) {
-                if (!m_places[sel].path.empty() && m_places[sel].path != m_current_dir) {
-                    navigate_to_dir(m_places[sel].path, true);
-                }
+
+        if (event.keysym == XKB_KEY_Down && in_bookmarks &&
+            bm_sel + 1 >= static_cast<int>(m_bookmarks.size()) &&
+            !m_devices.empty() && m_devices_list) {
+            m_bookmarks_list->set_selected_index(-1);
+            m_devices_list->set_selected_index(0);
+            if (!m_devices[0].path.empty() && m_devices[0].path != m_current_dir) {
+                navigate_to_dir(m_devices[0].path, true);
             }
             return true;
+        }
+
+        if (event.keysym == XKB_KEY_Up && in_devices && dev_sel == 0 &&
+            !m_bookmarks.empty() && m_bookmarks_list) {
+            m_devices_list->set_selected_index(-1);
+            int last_bm = static_cast<int>(m_bookmarks.size()) - 1;
+            m_bookmarks_list->set_selected_index(last_bm);
+            if (!m_bookmarks[last_bm].path.empty() && m_bookmarks[last_bm].path != m_current_dir) {
+                navigate_to_dir(m_bookmarks[last_bm].path, true);
+            }
+            return true;
+        }
+
+        if (in_devices && m_devices_list) {
+            int prev_sel = m_devices_list->get_selected_index();
+            if (m_devices_list->on_key(event)) {
+                int sel = m_devices_list->get_selected_index();
+                if (sel != prev_sel && sel >= 0 && sel < static_cast<int>(m_devices.size())) {
+                    if (!m_devices[sel].path.empty() && m_devices[sel].path != m_current_dir) {
+                        navigate_to_dir(m_devices[sel].path, true);
+                    }
+                }
+                return true;
+            }
+        } else if (m_bookmarks_list) {
+            int prev_sel = m_bookmarks_list->get_selected_index();
+            if (m_bookmarks_list->on_key(event)) {
+                int sel = m_bookmarks_list->get_selected_index();
+                if (sel != prev_sel && sel >= 0 && sel < static_cast<int>(m_bookmarks.size())) {
+                    if (!m_bookmarks[sel].path.empty() && m_bookmarks[sel].path != m_current_dir) {
+                        navigate_to_dir(m_bookmarks[sel].path, true);
+                    }
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -1619,6 +1703,35 @@ bool ExplorerView::handle_key(const KeyPressEvent& event) {
         return true;
     }
 
+    // If nothing is selected yet in Middle pillar, first navigation keypress starts cleanly at index 0
+    if (m_active_pillar == ActivePillar::Middle && get_cursor_index() < 0 && !m_displayed_items.empty() &&
+        m_selection_model) {
+        switch (event.keysym) {
+            case XKB_KEY_Down:
+            case XKB_KEY_Up:
+            case XKB_KEY_Left:
+            case XKB_KEY_Right:
+            case XKB_KEY_j:
+            case XKB_KEY_J:
+            case XKB_KEY_k:
+            case XKB_KEY_K:
+            case XKB_KEY_h:
+            case XKB_KEY_H:
+            case XKB_KEY_l:
+            case XKB_KEY_L:
+            case XKB_KEY_Page_Down:
+            case XKB_KEY_Page_Up:
+            case XKB_KEY_Home:
+                m_selection_model->handle_nav(0, event.has_shift(), event.has_ctrl());
+                update_status_bar();
+                rebuild_preview_pane();
+                request_redraw();
+                return true;
+            default:
+                break;
+        }
+    }
+
     // Active view keyboard navigation (Grid vs List/Details)
     if (m_view_mode == ExplorerViewMode::Grid && m_grid_view) {
         if (m_grid_view->on_key(event)) return true;
@@ -1644,20 +1757,24 @@ void ExplorerView::sync_theme() {
     if (m_preview_divider) m_preview_divider->set_color(config->colors.outline.with_alpha(0.25f));
     Color div_col = config->colors.outline.with_alpha(0.20f);
     if (m_sidebar_header_divider) m_sidebar_header_divider->set_color(div_col);
+    if (m_devices_header_divider) m_devices_header_divider->set_color(div_col);
     if (m_content_header_divider) m_content_header_divider->set_color(div_col);
     if (m_preview_header_divider) m_preview_header_divider->set_color(div_col);
     if (m_sidebar_header_title) m_sidebar_header_title->set_text_color(config->colors.on_surface_variant);
+    if (m_devices_header_title) m_devices_header_title->set_text_color(config->colors.on_surface_variant);
+    if (m_devices_empty_label) m_devices_empty_label->set_text_color(config->colors.on_surface_variant.with_alpha(0.65f));
     if (m_preview_header_title) m_preview_header_title->set_text_color(config->colors.on_surface_variant);
     if (m_details_header) m_details_header->set_background_color(Color::transparent());
     if (m_status_label) m_status_label->set_text_color(config->colors.on_surface_variant);
 
-    if (m_sidebar_list) {
-        m_sidebar_list->clear_items();
-        for (const auto& place : m_places) {
-            m_sidebar_list->add_item(create_sidebar_row(place, config));
+    if (m_bookmarks_list) {
+        m_bookmarks_list->clear_items();
+        for (const auto& place : m_bookmarks) {
+            m_bookmarks_list->add_item(create_sidebar_row(place, config));
         }
-        sync_sidebar_selection();
     }
+    rebuild_devices_ui(config);
+    sync_sidebar_selection();
 
     update_details_header();
     rebuild_active_items();
@@ -1715,90 +1832,50 @@ void ExplorerView::notify_selection_changed() {
     if (m_on_selection_changed) m_on_selection_changed();
 }
 
-namespace {
-
-static std::string shell_quote_arg(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') {
-            out += "'\\''";
-        } else {
-            out.push_back(c);
+void ExplorerView::rebuild_devices_ui(const std::shared_ptr<Config>& config) {
+    if (m_devices_empty_label) {
+        m_devices_empty_label->set_visibility(
+            m_devices.empty() ? Visibility::Visible : Visibility::Gone);
+    }
+    if (m_devices_list) {
+        m_devices_list->clear_items();
+        for (const auto& place : m_devices) {
+            m_devices_list->add_item(create_sidebar_row(place, config));
         }
+        m_devices_list->set_visibility(
+            m_devices.empty() ? Visibility::Gone : Visibility::Visible);
+        m_devices_list->request_redraw();
     }
-    out.push_back('\'');
-    return out;
 }
-
-static std::pair<int, std::string> run_cmd_capture(const std::string& cmd) {
-    std::string output;
-    FILE* pipe = popen((cmd + " 2>&1").c_str(), "r");
-    if (!pipe) return {-1, "Failed to run command"};
-    char buf[512];
-    while (fgets(buf, sizeof(buf), pipe)) {
-        output += buf;
-    }
-    int status = pclose(pipe);
-    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
-        output.pop_back();
-    }
-    return {code, output};
-}
-
-} // namespace
 
 void ExplorerView::refresh_places() {
-    setup_places();
-    if (m_sidebar_list) {
-        auto config = Config::get();
-        m_sidebar_list->clear_items();
-        for (const auto& place : m_places) {
-            m_sidebar_list->add_item(create_sidebar_row(place, config));
-        }
-        sync_sidebar_selection();
-        m_sidebar_list->request_redraw();
-    }
+    setup_devices();
+    rebuild_devices_ui(Config::get());
+    sync_sidebar_selection();
 }
 
 void ExplorerView::mount_place(const PlaceEntry& place, bool navigate_after) {
-    if (place.device_path.empty()) return;
-    std::string dev = place.device_path;
+    if (place.object_path.empty()) return;
+    std::string obj_path = place.object_path;
     std::string title = place.title;
     auto weak_self = std::weak_ptr<View>(shared_from_this());
 
-    ThreadPool::get().enqueue([this, weak_self, dev, title, navigate_after]() {
-        auto [code, out] = run_cmd_capture("udisksctl mount -b " + shell_quote_arg(dev) + " --no-user-interaction");
-        std::string mountpoint;
-        if (code == 0) {
-            // Output is typically: "Mounted /dev/sdb1 at /run/media/user/LABEL."
-            const std::string marker = " at ";
-            auto pos = out.rfind(marker);
-            if (pos != std::string::npos) {
-                mountpoint = out.substr(pos + marker.size());
-                if (!mountpoint.empty() && mountpoint.back() == '.') {
-                    mountpoint.pop_back();
-                }
-            }
-            if (mountpoint.empty()) {
-                auto [c2, mp] = run_cmd_capture("lsblk -no MOUNTPOINT " + shell_quote_arg(dev));
-                if (c2 == 0) mountpoint = mp;
-            }
-        }
+    ThreadPool::get().enqueue([this, weak_self, obj_path, title, navigate_after]() {
+        Udisks2Result res = Udisks2Client::mount(obj_path);
 
         if (auto* eng = AppEngine::instance()) {
-            eng->post([this, weak_self, code, out, mountpoint, title, navigate_after]() {
+            eng->post([this, weak_self, res, title, navigate_after]() {
                 if (weak_self.expired()) return;
-                if (code != 0) {
+                if (!res.ok) {
                     show_confirm_dialog("Mount Failed",
-                                        "Could not mount \"" + title + "\".\n" + out,
+                                        "Could not mount \"" + title + "\".\n" + res.error,
                                         "OK", false, nullptr);
                     refresh_places();
                     return;
                 }
                 refresh_places();
-                if (navigate_after && !mountpoint.empty()) {
-                    navigate_to_dir(fs::path(mountpoint), true);
+                if (navigate_after && !res.mount_point.empty()) {
+                    navigate_to_dir(fs::path(res.mount_point), true);
                 }
             });
         }
@@ -1806,32 +1883,32 @@ void ExplorerView::mount_place(const PlaceEntry& place, bool navigate_after) {
 }
 
 void ExplorerView::unmount_place(const PlaceEntry& place, bool power_off) {
-    if (place.device_path.empty()) return;
-    std::string dev = place.device_path;
-    std::string disk = place.disk_path;
+    if (place.object_path.empty()) return;
+    std::string obj_path = place.object_path;
+    std::string drive_obj_path = place.drive_object_path;
+    bool is_optical = place.is_optical;
     std::string title = place.title;
     fs::path old_mount = place.path;
     auto weak_self = std::weak_ptr<View>(shared_from_this());
 
-    ThreadPool::get().enqueue([this, weak_self, dev, disk, title, old_mount, power_off]() {
-        auto [code, out] = run_cmd_capture("udisksctl unmount -b " + shell_quote_arg(dev) + " --no-user-interaction");
-        if (code == 0 && power_off && !disk.empty()) {
-            // Best-effort power-off if no other partitions on the same disk remain mounted
-            run_cmd_capture("udisksctl power-off -b " + shell_quote_arg(disk) + " --no-user-interaction");
+    ThreadPool::get().enqueue([this, weak_self, obj_path, drive_obj_path, is_optical, title, old_mount, power_off]() {
+        Udisks2Result res = Udisks2Client::unmount(obj_path);
+        if (res.ok && power_off && !drive_obj_path.empty()) {
+            // Best-effort power-off/eject if no other partitions on the same drive remain mounted
+            Udisks2Client::power_off_or_eject(drive_obj_path, is_optical);
         }
 
         if (auto* eng = AppEngine::instance()) {
-            eng->post([this, weak_self, code, out, title, old_mount]() {
+            eng->post([this, weak_self, res, title, old_mount]() {
                 if (weak_self.expired()) return;
-                if (code != 0) {
+                if (!res.ok) {
                     show_confirm_dialog("Unmount Failed",
-                                        "Could not unmount \"" + title + "\".\n" + out,
+                                        "Could not unmount \"" + title + "\".\n" + res.error,
                                         "OK", false, nullptr);
                     refresh_places();
                     return;
                 }
                 if (!old_mount.empty()) {
-                    std::error_code ec;
                     std::string cur_s = m_current_dir.string();
                     std::string mnt_s = old_mount.string();
                     if (cur_s == mnt_s || cur_s.rfind(mnt_s + "/", 0) == 0) {

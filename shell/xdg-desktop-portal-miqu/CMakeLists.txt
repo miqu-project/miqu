@@ -25,6 +25,7 @@ add_executable(xdg-desktop-portal-miqu
     "${MIQUFILES_SHARED_DIR}/preview_files.cpp"
     "${MIQUFILES_SHARED_DIR}/context_menu.cpp"
     "${MIQUFILES_SHARED_DIR}/file_actions.cpp"
+    "${MIQUFILES_SHARED_DIR}/udisks2_client.cpp"
 )
 
 target_include_directories(xdg-desktop-portal-miqu PRIVATE

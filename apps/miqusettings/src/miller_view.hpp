@@ -169,6 +169,11 @@ private:
 
     void handle_parent_item_click(size_t idx);
     void execute_sibling_swap(const std::shared_ptr<SettingItem>& item, size_t index);
+    bool is_apps_view() const;
+    void update_apps_split_ui();
+    void update_show_system_row_style();
+    void set_show_system_apps(bool show);
+    void rebuild_combined_apps_list();
 
     uint64_t m_last_click_time_ms = 0;
     uint64_t m_last_navigate_enter_time_ms = 0;
@@ -180,6 +185,9 @@ private:
     std::vector<std::shared_ptr<SettingItem>> m_path;
     int m_left_index = 0;
     int m_current_index = 0;
+    bool m_show_system_apps = false;
+    bool m_show_system_focused = false;
+    bool m_system_packages_loading = false;
 
     // Focus state: which of the 3 fixed pillars is currently active
     ActivePillar m_active_pillar = ActivePillar::Left;
@@ -200,6 +208,10 @@ private:
     std::shared_ptr<LinearLayout> m_current_header;
     std::shared_ptr<TextView> m_current_header_title;
     std::shared_ptr<DividerView> m_current_divider;
+    std::shared_ptr<LinearLayout> m_show_system_row;
+    std::shared_ptr<TextView> m_show_system_label;
+    std::shared_ptr<Switch> m_show_system_switch;
+    std::shared_ptr<DividerView> m_show_system_divider;
     std::shared_ptr<ListView> m_current_list;
     std::shared_ptr<View> m_empty_search_box;
 
@@ -224,6 +236,8 @@ private:
 
     std::vector<std::shared_ptr<SettingItem>> m_displayed_parent_items;
     std::vector<std::shared_ptr<SettingItem>> m_displayed_current_items;
+    std::vector<std::shared_ptr<SettingItem>> m_system_packages;
+    std::vector<std::shared_ptr<SettingItem>> m_combined_apps;
     std::vector<std::shared_ptr<SettingItem>> m_displayed_category_items;
 
     // Reference to active widgets for direct manipulation

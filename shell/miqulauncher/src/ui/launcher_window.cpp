@@ -129,7 +129,7 @@ bool LauncherWindow::init() {
     m_view_toggle_btn = ImageButtonBuilder::create()
         ->icon(m_is_list_view ? "view-grid" : "view-list")
         ->iconSize(18)
-        ->tooltip("Toggle View (Ctrl+V)")
+        ->tooltip("Toggle View (Ctrl+1 / Ctrl+2)")
         ->cornerRadius(config->metrics.corner_radius)
         ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
         ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
@@ -301,9 +301,15 @@ bool LauncherWindow::init() {
                 }
             }
 
-            if (event.has_ctrl() && (event.keysym == XKB_KEY_v || event.keysym == XKB_KEY_V)) {
-                toggle_view_mode();
-                return true;
+            if (event.has_ctrl() && !event.has_alt()) {
+                if (event.keysym == XKB_KEY_1) {
+                    set_view_mode(false);
+                    return true;
+                }
+                if (event.keysym == XKB_KEY_2) {
+                    set_view_mode(true);
+                    return true;
+                }
             }
 
             if (m_config.allow_mode_switch && m_config.modes.size() > 1) {
@@ -622,9 +628,14 @@ void LauncherWindow::apply_view_mode() {
     }
 }
 
-void LauncherWindow::toggle_view_mode() {
-    m_is_list_view = !m_is_list_view;
+void LauncherWindow::set_view_mode(bool is_list_view) {
+    if (m_is_list_view == is_list_view) return;
+    m_is_list_view = is_list_view;
     apply_view_mode();
+}
+
+void LauncherWindow::toggle_view_mode() {
+    set_view_mode(!m_is_list_view);
 }
 
 std::shared_ptr<View> LauncherWindow::create_grid_item_view(size_t index) const {

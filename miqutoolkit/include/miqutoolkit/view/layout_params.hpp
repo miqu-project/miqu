@@ -40,6 +40,8 @@ inline bool operator&(Gravity a, Gravity b) {
 struct LayoutParams {
     int width = static_cast<int>(LayoutDimension::WrapContent);
     int height = static_cast<int>(LayoutDimension::WrapContent);
+    int min_width = 0;
+    int max_width = 0;
     float weight = 0.0f;
     Gravity gravity = Gravity::None;
 

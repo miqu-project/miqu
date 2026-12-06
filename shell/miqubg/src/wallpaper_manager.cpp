@@ -29,23 +29,23 @@ std::string WallpaperManager::resolve_default_wallpaper() {
 
     // Installed system asset paths
 #ifdef MIQUBG_ASSET_DIR
-    candidates.push_back(std::string(MIQUBG_ASSET_DIR) + "/wallpaper.png");
+    candidates.push_back(std::string(MIQUBG_ASSET_DIR) + "/wallpaper.jpg");
 #endif
-    candidates.push_back("/usr/share/miqubg/wallpaper.png");
-    candidates.push_back("/usr/local/share/miqubg/wallpaper.png");
+    candidates.push_back("/usr/share/miqubg/wallpaper.jpg");
+    candidates.push_back("/usr/local/share/miqubg/wallpaper.jpg");
 
     // Relative to executable location
     if (!exe_dir.empty()) {
-        candidates.push_back(exe_dir + "/assets/wallpaper.png");
-        candidates.push_back(exe_dir + "/../assets/wallpaper.png");
-        candidates.push_back(exe_dir + "/../share/miqubg/wallpaper.png");
-        candidates.push_back(exe_dir + "/../../shell/miqubg/assets/wallpaper.png");
+        candidates.push_back(exe_dir + "/assets/wallpaper.jpg");
+        candidates.push_back(exe_dir + "/../assets/wallpaper.jpg");
+        candidates.push_back(exe_dir + "/../share/miqubg/wallpaper.jpg");
+        candidates.push_back(exe_dir + "/../../shell/miqubg/assets/wallpaper.jpg");
     }
 
     // Relative to working directory
-    candidates.push_back("assets/wallpaper.png");
-    candidates.push_back("../assets/wallpaper.png");
-    candidates.push_back("shell/miqubg/assets/wallpaper.png");
+    candidates.push_back("assets/wallpaper.jpg");
+    candidates.push_back("../assets/wallpaper.jpg");
+    candidates.push_back("shell/miqubg/assets/wallpaper.jpg");
 
 
     for (const auto& path : candidates) {

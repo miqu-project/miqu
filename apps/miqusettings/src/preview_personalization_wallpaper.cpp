@@ -1219,7 +1219,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
             if (!has_pending) {
                 loaded_cfg = load_miqubg_wallpaper_config(active_path, active_mode, active_color, resolved_target);
                 if (!loaded_cfg && (existing_wp.empty() || !fs::exists(expand_wallpaper_path(existing_wp)))) {
-                    for (const char* wp : {"/usr/share/miqubg/wallpaper.png", "/usr/local/share/miqubg/wallpaper.png", "shell/miqubg/assets/wallpaper.png"}) {
+                    for (const char* wp : {"/usr/share/miqubg/wallpaper.jpg", "/usr/local/share/miqubg/wallpaper.jpg", "shell/miqubg/assets/wallpaper.jpg"}) {
                         if (fs::exists(wp)) {
                             fallback_path = wp;
                             break;
@@ -1252,7 +1252,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
                             }
                         } else if (!fallback_path.empty()) {
                             item->wallpaper_cfg->wallpaper_path = fallback_path;
-                            item->wallpaper_cfg->current_wallpaper = "wallpaper.png";
+                            item->wallpaper_cfg->current_wallpaper = fs::path(fallback_path).filename().string();
                         }
                     }
 

@@ -250,6 +250,49 @@ void ListView::ensure_visible(int viewport_height) {
     m_scroll_y = std::clamp(m_scroll_y, 0.0, max_scroll);
 }
 
+Size ListView::measure_size() const {
+    return measure_size(-1);
+}
+
+Size ListView::measure_size(int avail_width) const {
+    int w = 0;
+    if (m_layout_params.width >= 0) {
+        w = m_layout_params.width;
+    } else if (m_layout_params.width == static_cast<int>(LayoutDimension::WrapContent)) {
+        constexpr int h_margin = 4;
+        int max_row_limit = (avail_width > 0) ? std::max(0, avail_width - h_margin * 2) : 10000;
+        int max_item_w = 0;
+        for (size_t i = 0; i < m_items.size(); ++i) {
+            if (m_item_content_width_fn) {
+                max_item_w = std::max(max_item_w, m_item_content_width_fn(static_cast<int>(i), max_row_limit));
+            } else if (m_items[i]) {
+                max_item_w = std::max(max_item_w, m_items[i]->measure_size(-1).width);
+            }
+        }
+        if (max_item_w > 0) {
+            w = max_item_w + h_margin * 2;
+            if (avail_width >= 0) {
+                w = std::min(w, avail_width);
+            }
+        }
+    } else {
+        w = m_bounds.width;
+    }
+
+    int h = 0;
+    if (m_layout_params.height >= 0) {
+        h = m_layout_params.height;
+    } else if (m_layout_params.height == static_cast<int>(LayoutDimension::WrapContent)) {
+        if (!m_items.empty()) {
+            h = static_cast<int>(m_items.size()) * (m_item_h + m_spacing) - m_spacing + m_bottom_padding;
+        }
+    } else {
+        h = m_bounds.height;
+    }
+
+    return Size(w, h);
+}
+
 int ListView::item_content_width(int index, int max_row_width) const {
     if (index < 0 || index >= static_cast<int>(m_items.size()) || max_row_width <= 0) {
         return 0;

@@ -95,6 +95,14 @@ bool FilesApp::init() {
                 }
                 return false;
             }
+            if (auto* focused = m_window ? m_window->get_focused_view() : nullptr;
+                focused && focused->captures_text_input()) {
+                if (ev.keysym == XKB_KEY_Escape) {
+                    m_window->clear_focus();
+                    return true;
+                }
+                return false;
+            }
             if (m_explorer_view && m_explorer_view->is_inline_renaming()) {
                 return false;
             }

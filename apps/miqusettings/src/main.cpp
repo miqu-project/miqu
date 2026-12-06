@@ -18,10 +18,10 @@ int main(int argc, char* argv[]) {
             std::cout << "miqusettings — Centralized System Settings Manager\n\n"
                       << "Usage: miqusettings [OPTIONS]\n\n"
                       << "Options:\n"
-                      << "  --page <category>    Open a specific category (e.g. desktop_apps, network)\n"
+                      << "  --page <category>    Open a specific category (e.g. apps, network)\n"
                       << "  --item <id_or_name>  Select a specific item inside the category\n"
                       << "  --expand             Expand the selected item leaf to full view\n"
-                      << "  --app-info <app_id>  Jump directly to Desktop Applications -> <app> (expanded)\n"
+                      << "  --app-info <app_id>  Jump directly to Apps -> <app> (expanded)\n"
                       << "  --init-config        Safely generate user configuration file (~/.config/miqusettings/miqusettings.conf)\n"
                       << "  --auto-exit          Initialize UI components and exit immediately without entering event loop\n"
                       << "  -h, --help           Display this help message and exit\n\n"
@@ -46,7 +46,7 @@ int main(int argc, char* argv[]) {
         } else if (arg == "--expand") {
             expand_leaf = true;
         } else if (arg == "--app-info" && i + 1 < argc) {
-            target_page = "cat_desktop_apps";
+            target_page = "cat_apps";
             target_item = argv[++i];
             expand_leaf = true;
         }

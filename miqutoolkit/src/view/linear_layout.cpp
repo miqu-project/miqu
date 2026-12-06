@@ -4,6 +4,16 @@
 
 namespace miqu {
 
+namespace {
+
+int clamp_child_width(int w, const LayoutParams& params) {
+    if (params.min_width > 0) w = std::max(w, params.min_width);
+    if (params.max_width > 0) w = std::min(w, params.max_width);
+    return w;
+}
+
+} // namespace
+
 Size LinearLayout::measure_size() const {
     return measure_size(-1);
 }
@@ -30,7 +40,7 @@ Size LinearLayout::measure_size(int avail_width) const {
                 used_fixed += margin.left + margin.right;
             } else {
                 Size child_size = child->measure_size(-1);
-                int child_w = (params.width >= 0) ? params.width : child_size.width;
+                int child_w = clamp_child_width((params.width >= 0) ? params.width : child_size.width, params);
                 used_fixed += child_w + margin.left + margin.right;
             }
             visible_child_count++;
@@ -61,7 +71,9 @@ Size LinearLayout::measure_size(int avail_width) const {
 
             Size child_size = child->measure_size(child_avail_w);
             if (child_w <= 0) {
-                child_w = (params.width >= 0) ? params.width : child_size.width;
+                child_w = clamp_child_width((params.width >= 0) ? params.width : child_size.width, params);
+            } else if (params.weight <= 0.0f) {
+                child_w = clamp_child_width(child_w, params);
             }
             int child_h = (params.height >= 0) ? params.height : child_size.height;
 
@@ -86,7 +98,7 @@ Size LinearLayout::measure_size(int avail_width) const {
 
             Size child_size = child->measure_size(child_avail_w);
 
-            int child_w = (params.width >= 0) ? params.width : child_size.width;
+            int child_w = clamp_child_width((params.width >= 0) ? params.width : child_size.width, params);
             int child_h = (params.height >= 0) ? params.height : child_size.height;
 
             int child_total_w = child_w + margin.left + margin.right;
@@ -160,7 +172,7 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
         } else {
             if (m_orientation == Orientation::Horizontal) {
                 Size measured = child->measure_size();
-                int child_w = (params.width >= 0) ? params.width : measured.width;
+                int child_w = clamp_child_width((params.width >= 0) ? params.width : measured.width, params);
                 used_fixed_space += child_w + margin.left + margin.right;
             } else {
                 int child_avail_w = std::max(0, avail_w - margin.left - margin.right);
@@ -204,11 +216,11 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
             } else if (params.width == static_cast<int>(LayoutDimension::MatchParent)) {
                 child_w = child_avail_w;
             } else if (params.width >= 0) {
-                child_w = params.width;
+                child_w = clamp_child_width(params.width, params);
             } else {
                 Size measured = child->measure_size();
                 if (measured.width > 0) {
-                    child_w = measured.width;
+                    child_w = std::min(clamp_child_width(measured.width, params), child_avail_w);
                 } else {
                     child_w = child_avail_w;
                 }
@@ -273,9 +285,9 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
             if (params.width == static_cast<int>(LayoutDimension::MatchParent)) {
                 child_w = child_avail_w;
             } else if (params.width >= 0) {
-                child_w = std::min(params.width, child_avail_w);
+                child_w = std::min(clamp_child_width(params.width, params), child_avail_w);
             } else if (measured.width > 0) {
-                child_w = std::min(measured.width, child_avail_w);
+                child_w = std::min(clamp_child_width(measured.width, params), child_avail_w);
             } else {
                 child_w = child_avail_w;
             }

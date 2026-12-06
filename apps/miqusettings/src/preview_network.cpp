@@ -1305,13 +1305,15 @@ void MillerView::render_app_network_preview(const std::shared_ptr<SettingItem>& 
     card->add_view(icon, icon_lp);
 
     auto hint = TextViewBuilder::create()
-        ->text("Please go to Applications->Installed App->App Info->Network Access.")
+        ->text("Please go to Apps -> Installed App -> Network Access.")
         ->textSize(config->metrics.font_size)
         ->textColor(config->colors.on_surface_variant)
+        ->wrap(true)
+        ->ellipsize(false)
         ->build();
 
     LayoutParams hint_lp;
-    hint_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    hint_lp.width = 0;
     hint_lp.height = static_cast<int>(LayoutDimension::WrapContent);
     hint_lp.weight = 1.0f;
     hint_lp.gravity = Gravity::CenterVertical;

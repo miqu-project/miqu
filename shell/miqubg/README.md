@@ -86,7 +86,7 @@ miqubg quit
 | `get` | `-g`, `--get` | Prints raw wallpaper path (e.g. for `pywal`, `waybar`, lockscreens). |
 | `img` / `set` | `-i`, `--image <path>` | Sets wallpaper image across all or targeted monitor(s) (persists to `miqubg.conf`). |
 | `clear [color]` | — | Clears image and shows solid background color (default `#000000`). |
-| `default` | `-d`, `--default` | Resets wallpaper to system default asset (`/usr/share/miqubg/wallpaper.png`). |
+| `default` | `-d`, `--default` | Resets wallpaper to system default asset (`/usr/share/miqubg/wallpaper.jpg`). |
 | `reload` | `-r`, `--reload` | Reloads active wallpapers across all monitors in place. |
 | `status` / `ping` | — | Checks if daemon is running and displays UNIX socket path. |
 | `kill` / `quit` | — | Gracefully stops the running daemon via IPC. |
@@ -115,7 +115,7 @@ Wallpapers and monitor overrides are written in unified Hyprland / Miqu syntax:
 [general]
 # Default wallpaper across all connected displays
 # Syntax: wallpaper = [monitor], <path>, [fit_mode], [bg_color]
-wallpaper = , /usr/share/miqubg/wallpaper.png, cover, #000000
+wallpaper = , /usr/share/miqubg/wallpaper.jpg, cover, #000000
 
 # Per-monitor overrides:
 wallpaper = HDMI-A-1, ~/Pictures/wallpapers/nature.jpg, fit, #1e1e2e
@@ -132,7 +132,7 @@ Whenever you change a wallpaper using CLI commands (e.g., `miqubg img <path>`) o
 - **`center`**: Center image at 1:1 scale without scaling.
 - **`tile`**: Tile the image repeatedly across the output.
 
-Default asset wallpaper location: `/usr/share/miqubg/wallpaper.png`.  
+Default asset wallpaper location: `/usr/share/miqubg/wallpaper.jpg`.  
 Config location: `~/.config/miqubg/miqubg.conf`.
 
 ---

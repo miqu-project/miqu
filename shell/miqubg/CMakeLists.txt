@@ -54,4 +54,4 @@ target_compile_definitions(miqubg PRIVATE
 )
 
 install(TARGETS miqubg RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES assets/wallpaper.png assets/miqubg.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miqubg)
+install(FILES assets/wallpaper.jpg assets/miqubg.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miqubg)

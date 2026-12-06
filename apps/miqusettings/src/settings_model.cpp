@@ -158,11 +158,11 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
     // 3. Applications (Depth 1)
     // ==============================================================================
     {
-        // 3.1 Desktop Applications (Category)
-        auto cat_desktop_apps = SettingItem::create_category(
-            "cat_desktop_apps", "Desktop Applications", "applications-system"
+        // 3.1 Apps (Category)
+        auto cat_apps = SettingItem::create_category(
+            "cat_apps", "Apps", "applications-system"
         );
-        cat_desktop_apps->children_provider = []() {
+        cat_apps->children_provider = []() {
             std::vector<std::shared_ptr<SettingItem>> desktop_items = AppsBackend::get_desktop_app_items();
             if (desktop_items.empty()) {
                 auto app_firefox = SettingItem::create_leaf("app_firefox", "Firefox Web Browser", "", "firefox");
@@ -175,15 +175,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
             return desktop_items;
         };
 
-        // 3.2 System Packages (Category)
-        auto cat_system_packages = SettingItem::create_category(
-            "cat_system_packages", "System Packages", "system-software-install"
-        );
-        cat_system_packages->children_provider = []() {
-            return AppsBackend::get_system_package_items();
-        };
-
-        // 3.2 Default Applications (Category)
+        // 3.2 App Defaults (Category)
         auto def_browser = SettingItem::create_leaf("def_browser", "Web Browser", XdgBackend::get_default_app_name("text/html", "Firefox"), "web-browser");
         def_browser->is_default_app_role = true;
         def_browser->default_app_role = {
@@ -292,14 +284,13 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
             {"Specification", "XDG MIME Applications Specification v1.4"}
         };
 
-        auto cat_default_apps = SettingItem::create_category(
-            "cat_default_apps", "Default Applications", "preferences-desktop-default-applications",
+        auto cat_app_defaults = SettingItem::create_category(
+            "cat_app_defaults", "App Defaults", "preferences-desktop-default-applications",
             {def_browser, def_filemanager, def_pdf, def_image, def_editor, def_video, def_music, def_mail, def_terminal}
         );
 
-        root.push_back(cat_desktop_apps);
-        root.push_back(cat_system_packages);
-        root.push_back(cat_default_apps);
+        root.push_back(cat_apps);
+        root.push_back(cat_app_defaults);
     }
 
     // ==============================================================================

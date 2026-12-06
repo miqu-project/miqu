@@ -120,11 +120,11 @@ void ExplorerView::setup_context_menus() {
         });
     }
 
-    if (m_sidebar_list) {
-        m_sidebar_list->set_on_item_context_click_listener([this](size_t idx, std::shared_ptr<View>, int lx, int ly) {
-            if (idx >= m_places.size()) return;
-            const PlaceEntry place = m_places[idx];
-            if (!place.is_volume || place.device_path.empty()) return;
+    if (m_devices_list) {
+        m_devices_list->set_on_item_context_click_listener([this](size_t idx, std::shared_ptr<View>, int lx, int ly) {
+            if (idx >= m_devices.size()) return;
+            const PlaceEntry place = m_devices[idx];
+            if (!place.is_volume || (place.object_path.empty() && place.device_path.empty())) return;
 
             auto builder = ActionMenuBuilder::create()
                 ->minWidth(200)
@@ -140,7 +140,7 @@ void ExplorerView::setup_context_menus() {
                 builder->item("Unmount", "media-eject", [this, place]() {
                     unmount_place(place, false);
                 });
-                if (place.is_removable && !place.disk_path.empty()) {
+                if (place.is_removable && !place.drive_object_path.empty()) {
                     builder->item("Safely Remove", "media-eject", [this, place]() {
                         unmount_place(place, true);
                     });

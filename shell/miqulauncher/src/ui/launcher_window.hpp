@@ -28,6 +28,7 @@ private:
     void switch_mode(size_t mode_index);
     void refresh_current_mode();
     void apply_view_mode();
+    void set_view_mode(bool is_list_view);
     void toggle_view_mode();
     std::shared_ptr<View> create_grid_item_view(size_t index) const;
     std::shared_ptr<View> create_list_item_view(size_t index) const;

@@ -397,6 +397,13 @@ void DesktopCanvas::update_canvas_bounds(int width, int height) {
 
     for (const auto& wc : m_widgets) {
         if (!wc) continue;
+        if (wc->get_widget() && wc->get_widget()->get_id() == "clock" &&
+            m_saved_widget_ids.find("clock") == m_saved_widget_ids.end()) {
+            const auto& cfg = DeskConfig::get();
+            int target_x = (cfg.clock_x < 0) ? (width - wc->get_width()) / 2 : wc->get_x();
+            int target_y = (cfg.clock_y < 0) ? (height - wc->get_height()) / 2 : wc->get_y();
+            wc->set_position(target_x, target_y);
+        }
         int max_x = std::max(0, width - wc->get_width());
         int max_y = std::max(0, height - wc->get_height());
         int clamped_x = std::clamp(wc->get_x(), 0, max_x);
@@ -664,7 +671,12 @@ void DesktopCanvas::sync_builtin_widgets() {
     if (cfg.clock_enabled) {
         if (clock_it == m_widgets.end()) {
             auto clock_w = std::make_shared<ClockWidget>();
-            add_widget(clock_w, cfg.clock_x, cfg.clock_y, cfg.clock_width, cfg.clock_height);
+            auto win = get_window();
+            int cw = (win && win->get_width() > 0) ? win->get_width() : m_last_canvas_width;
+            int ch = (win && win->get_height() > 0) ? win->get_height() : m_last_canvas_height;
+            int cx = (cfg.clock_x < 0) ? ((cw > 0 ? cw : 1920) - cfg.clock_width) / 2 : cfg.clock_x;
+            int cy = (cfg.clock_y < 0) ? ((ch > 0 ? ch : 1080) - cfg.clock_height) / 2 : cfg.clock_y;
+            add_widget(clock_w, cx, cy, cfg.clock_width, cfg.clock_height);
         }
     } else {
         if (clock_it != m_widgets.end()) {

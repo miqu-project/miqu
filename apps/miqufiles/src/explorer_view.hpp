@@ -1,6 +1,7 @@
 #pragma once
 
 #include "files_model.hpp"
+#include "udisks2_client.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <filesystem>
 #include <memory>
@@ -35,11 +36,14 @@ struct PlaceEntry {
     std::string title;
     std::string icon;
     std::filesystem::path path;
+    std::string object_path;       // UDisks2 block object path
+    std::string drive_object_path; // UDisks2 drive object path
     std::string device_path;
-    std::string disk_path;
     bool is_volume = false;
     bool is_mounted = false;
     bool is_removable = false;
+    bool is_optical = false;
+    bool can_power_off = false;
 };
 
 struct FilesClipboard {
@@ -63,6 +67,7 @@ class ExplorerView : public LinearLayout {
 public:
     explicit ExplorerView(const std::string& start_path = "", bool show_hidden = false);
     ~ExplorerView() override {
+        m_udisks2.stop_monitor();
         if (m_alive) m_alive->store(false);
         if (m_progress_popup && m_progress_popup->is_showing()) {
             m_progress_popup->dismiss();
@@ -182,7 +187,10 @@ public:
 
 private:
     void setup_ui();
+    void setup_bookmarks();
+    void setup_devices();
     void setup_places();
+    void rebuild_devices_ui(const std::shared_ptr<Config>& config);
     void sync_sidebar_selection();
     void setup_context_menus();
     void start_directory_load(const std::filesystem::path& dir, const std::string& select_path = "");
@@ -275,7 +283,8 @@ private:
     ActivePillar m_active_pillar = ActivePillar::Middle;
     PickerConfig m_picker;
 
-    std::vector<PlaceEntry> m_places;
+    std::vector<PlaceEntry> m_bookmarks;
+    std::vector<PlaceEntry> m_devices;
     std::vector<std::shared_ptr<FileItem>> m_all_items;
     std::vector<std::shared_ptr<FileItem>> m_displayed_items;
     std::vector<std::shared_ptr<View>> m_grid_tiles;
@@ -289,8 +298,14 @@ private:
     std::shared_ptr<LinearLayout> m_sidebar_header;
     std::shared_ptr<TextView> m_sidebar_header_title;
     std::shared_ptr<DividerView> m_sidebar_header_divider;
-    std::shared_ptr<ListView> m_sidebar_list;
+    std::shared_ptr<ListView> m_bookmarks_list;
+    std::shared_ptr<LinearLayout> m_devices_header;
+    std::shared_ptr<TextView> m_devices_header_title;
+    std::shared_ptr<DividerView> m_devices_header_divider;
+    std::shared_ptr<TextView> m_devices_empty_label;
+    std::shared_ptr<ListView> m_devices_list;
     std::shared_ptr<DividerView> m_sidebar_divider;
+    Udisks2Client m_udisks2;
 
     std::shared_ptr<LinearLayout> m_content_pillar;
     std::shared_ptr<LinearLayout> m_details_header;
