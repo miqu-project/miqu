@@ -647,6 +647,63 @@ static cairo_surface_t* apply_dim(cairo_surface_t* surf, float dim_alpha) {
     return surf;
 }
 
+static GdkPixbuf* rasterize_icon_pixbuf(const std::string& file_to_decode, int req_w, int req_h,
+                                        gboolean preserve_aspect, bool normalize_symbolic, GError** error) {
+    if (!normalize_symbolic || !preserve_aspect || req_w <= 0 || req_w != req_h) {
+        return gdk_pixbuf_new_from_file_at_scale(file_to_decode.c_str(), req_w, req_h, preserve_aspect, error);
+    }
+
+    int probe_sz = std::max(72, req_w * 4);
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(file_to_decode.c_str(), probe_sz, probe_sz, TRUE, error);
+    if (!pb) return nullptr;
+
+    int pw = gdk_pixbuf_get_width(pb);
+    int ph = gdk_pixbuf_get_height(pb);
+    int n_channels = gdk_pixbuf_get_n_channels(pb);
+    int rowstride = gdk_pixbuf_get_rowstride(pb);
+    const guchar* pixels = gdk_pixbuf_get_pixels(pb);
+
+    int min_x = pw, min_y = ph, max_x = -1, max_y = -1;
+    if (n_channels >= 4 && pixels) {
+        for (int y = 0; y < ph; ++y) {
+            const guchar* row = pixels + y * rowstride;
+            for (int x = 0; x < pw; ++x) {
+                if (row[x * n_channels + 3] >= 8) {
+                    if (x < min_x) min_x = x;
+                    if (x > max_x) max_x = x;
+                    if (y < min_y) min_y = y;
+                    if (y > max_y) max_y = y;
+                }
+            }
+        }
+    }
+
+    int content_w = max_x - min_x + 1;
+    int content_h = max_y - min_y + 1;
+    int max_dim = std::max(content_w, content_h);
+    if (max_x < min_x || max_y < min_y || max_dim < static_cast<int>(probe_sz * 0.35)) {
+        g_object_unref(pb);
+        return gdk_pixbuf_new_from_file_at_scale(file_to_decode.c_str(), req_w, req_h, preserve_aspect, error);
+    }
+
+    GdkPixbuf* dst = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, req_w, req_h);
+    if (!dst) {
+        g_object_unref(pb);
+        return nullptr;
+    }
+    gdk_pixbuf_fill(dst, 0x00000000);
+
+    double scale = (req_w * 0.88) / static_cast<double>(max_dim);
+    double scaled_w = content_w * scale;
+    double scaled_h = content_h * scale;
+    double offset_x = (req_w - scaled_w) / 2.0 - min_x * scale;
+    double offset_y = (req_h - scaled_h) / 2.0 - min_y * scale;
+
+    gdk_pixbuf_composite(pb, dst, 0, 0, req_w, req_h, offset_x, offset_y, scale, scale, GDK_INTERP_HYPER, 255);
+    g_object_unref(pb);
+    return dst;
+}
+
 static cairo_surface_t* load_surface(const std::string& path_or_name, int box_w, int box_h, FitMode fit_mode, int target_size, ImageQuality quality, float dim_alpha = 0.0f, bool full_res = false) {
     if (path_or_name.empty() || box_w <= 0 || box_h <= 0) return nullptr;
 
@@ -759,11 +816,27 @@ static cairo_surface_t* load_surface(const std::string& path_or_name, int box_w,
         preserve_aspect = TRUE;
     }
 
+    bool is_svg = false;
+    bool is_symbolic_svg = false;
+    {
+        std::string lower = file_to_decode;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+            return std::tolower(c);
+        });
+        if (lower.length() >= 4 && lower.substr(lower.length() - 4) == ".svg") {
+            is_svg = true;
+            is_symbolic_svg = (lower.find("symbolic") != std::string::npos);
+        }
+    }
+
     bool decode_full = full_res && (quality == ImageQuality::FullOriginal);
     std::string cache_key = decode_full
         ? (file_to_decode + "@full")
         : (file_to_decode + "@" + std::to_string(req_w) + "x" + std::to_string(req_h) +
            (preserve_aspect ? "p" : "s"));
+    if (is_symbolic_svg && !decode_full) {
+        cache_key += "n1";
+    }
     if (dim_alpha > 0.001f) {
         cache_key += "d" + std::to_string(static_cast<int>(std::round(dim_alpha * 100)));
     }
@@ -778,16 +851,6 @@ static cairo_surface_t* load_surface(const std::string& path_or_name, int box_w,
     }
 
     // Fast disk cache for rendered SVGs / icons (only for clean un-dimmed icons)
-    bool is_svg = false;
-    {
-        std::string lower = file_to_decode;
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
-            return std::tolower(c);
-        });
-        if (lower.length() >= 4 && lower.substr(lower.length() - 4) == ".svg") {
-            is_svg = true;
-        }
-    }
     bool is_small_icon = !decode_full && (req_w <= 256 && req_h <= 256);
     bool should_disk_cache = (is_svg || is_small_icon) && (dim_alpha <= 0.001f);
 
@@ -810,7 +873,7 @@ static cairo_surface_t* load_surface(const std::string& path_or_name, int box_w,
         pixbuf = gdk_pixbuf_new_from_file(file_to_decode.c_str(), &error);
     } else if (quality == ImageQuality::FullOriginal) {
         // Full photos & wallpapers: decode synchronously from disk for instant frame 0 display
-        pixbuf = gdk_pixbuf_new_from_file_at_scale(file_to_decode.c_str(), req_w, req_h, preserve_aspect, &error);
+        pixbuf = rasterize_icon_pixbuf(file_to_decode, req_w, req_h, preserve_aspect, is_symbolic_svg, &error);
     } else {
         // Cold SVG & icon decodes for launchers/grids: Asynchronously rasterize on ThreadPool without stalling the UI loop!
         {
@@ -818,9 +881,9 @@ static cairo_surface_t* load_surface(const std::string& path_or_name, int box_w,
             if (s_pending_thumbnails.count(cache_key) == 0) {
                 s_pending_thumbnails.insert(cache_key);
 
-                ThreadPool::get().enqueue([file_to_decode, req_w, req_h, preserve_aspect, disk_cache_file, dim_alpha, cache_key]() {
+                ThreadPool::get().enqueue([file_to_decode, req_w, req_h, preserve_aspect, is_symbolic_svg, disk_cache_file, dim_alpha, cache_key]() {
                     GError* err = nullptr;
-                    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(file_to_decode.c_str(), req_w, req_h, preserve_aspect, &err);
+                    GdkPixbuf* pb = rasterize_icon_pixbuf(file_to_decode, req_w, req_h, preserve_aspect, is_symbolic_svg, &err);
                     if (pb) {
                         if (!disk_cache_file.empty()) {
                             std::string tmp_file = disk_cache_file + ".tmp." + std::to_string(getpid()) + "." + std::to_string(rand());

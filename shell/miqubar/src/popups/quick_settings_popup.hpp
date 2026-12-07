@@ -1,6 +1,6 @@
 #pragma once
 
-#include "miqutoolkit/view/card_view.hpp"
+#include "miqutoolkit/view/frame_layout.hpp"
 #include "miqutoolkit/view/linear_layout.hpp"
 #include "miqutoolkit/view/button.hpp"
 #include "miqutoolkit/view/slider.hpp"
@@ -10,7 +10,7 @@
 
 namespace miqubar {
 
-class SoundControlPopupView : public miqu::CardView {
+class SoundControlPopupView : public miqu::FrameLayout {
 public:
     explicit SoundControlPopupView(std::function<void()> on_close);
     ~SoundControlPopupView() override;

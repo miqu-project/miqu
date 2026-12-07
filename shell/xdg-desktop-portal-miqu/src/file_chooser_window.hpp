@@ -54,11 +54,8 @@ private:
     std::shared_ptr<miqu::Window> m_window;
     std::shared_ptr<miqu::ExplorerView> m_explorer;
 
-    // 1. Top Header Bar (miqufiles style)
-    std::shared_ptr<miqu::LinearLayout> m_top_bar;
-    std::shared_ptr<miqu::CardView> m_app_logo_box;
-    std::shared_ptr<miqu::TextView> m_title_label;
-    std::shared_ptr<miqu::ImageButton> m_close_btn;
+    // 1. Top Header Bar (shared AppHeaderBar)
+    std::shared_ptr<miqu::AppHeaderBar> m_header_bar;
 
     // 2. Navigation / Address Ribbon (miqufiles style)
     std::shared_ptr<miqu::LinearLayout> m_nav_ribbon;

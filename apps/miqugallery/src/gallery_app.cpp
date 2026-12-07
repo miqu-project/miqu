@@ -286,63 +286,17 @@ void GalleryApp::setup_ui() {
     constexpr int kToolbarItemH = 28;
     const int btn_rad = std::max(0, config->metrics.corner_radius - 6);
 
-    // 1. Top Bar (Back + Logo + Title + Spacer + Grid/List + Refresh + Power)
-    m_top_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(Gravity::CenterVertical)
-        ->backgroundColor(Color::transparent())
-        ->build();
-    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-    m_back_btn = ImageButtonBuilder::create()
-        ->icon("go-previous")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Back")
-        ->tooltipShortcut("Esc")
-        ->onClick([this]() {
-            if (m_nav_view && m_nav_view->can_go_back()) {
-                m_nav_view->pop();
-            }
-        })
-        ->build();
-    m_back_btn->set_focusable(false);
-    m_back_btn->set_visibility(Visibility::Gone);
-    m_top_bar->add_view(m_back_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    m_app_icon = ImageViewBuilder::create()
-        ->source("image-x-generic")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    m_app_logo_box = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip("Gallery")
-        ->addView(m_app_icon)
-        ->build();
-    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
-    m_app_logo_box->set_focusable(false);
-    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    m_title_label = TextViewBuilder::create("Gallery")
-        ->bold(true)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    m_top_bar->add_view(m_title_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-
-    auto top_spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
+    // 1. Top Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("image-x-generic", "Gallery", "Quit Gallery");
+    m_header_bar->set_on_back([this]() {
+        if (m_nav_view && m_nav_view->can_go_back()) {
+            m_nav_view->pop();
+        }
+    });
+    m_header_bar->set_on_close([this]() {
+        if (m_engine) m_engine->quit(0);
+    });
+    m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     m_view_mode_btn = ImageButtonBuilder::create()
         ->icon("view-list-symbolic")
@@ -355,7 +309,7 @@ void GalleryApp::setup_ui() {
         ->onClick([this]() { toggle_view_mode(); })
         ->build();
     m_view_mode_btn->set_focusable(false);
-    m_top_bar->add_view(m_view_mode_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_view_mode_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
     m_refresh_btn = ImageButtonBuilder::create()
         ->icon("view-refresh")
@@ -375,22 +329,7 @@ void GalleryApp::setup_ui() {
         })
         ->build();
     m_refresh_btn->set_focusable(false);
-    m_top_bar->add_view(m_refresh_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Gallery")
-        ->onClick([this]() {
-            if (m_engine) m_engine->quit(0);
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_refresh_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -952,8 +891,8 @@ void GalleryApp::update_nav_chrome() {
     bool can_back = m_nav_view && m_nav_view->can_go_back();
     std::string tag = m_nav_view ? m_nav_view->get_current_tag() : "home";
 
-    if (m_back_btn) {
-        m_back_btn->set_visibility(can_back ? Visibility::Visible : Visibility::Gone);
+    if (m_header_bar) {
+        m_header_bar->set_back_visible(can_back);
     }
     bool show_browser_btns = (tag == "home" || tag == "gallery");
     if (m_view_mode_btn) {
@@ -976,7 +915,7 @@ void GalleryApp::update_title() {
     } else if (tag == "viewer" && !m_image_path.empty() && !m_image_path.filename().empty()) {
         title = m_image_path.filename().string();
     }
-    if (m_title_label) m_title_label->set_text(title);
+    if (m_header_bar) m_header_bar->set_title(title);
     if (m_window) m_window->set_title(title);
 }
 
@@ -1032,10 +971,9 @@ void GalleryApp::show_properties_popup() {
         ->orientation(Orientation::Vertical)
         ->padding(16, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    popup_col->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                              static_cast<int>(LayoutDimension::WrapContent)));
 
     auto header = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -1208,18 +1146,13 @@ void GalleryApp::sync_theme() {
     auto config = Config::get();
     if (config) {
         Color div_col = config->colors.outline.with_alpha(0.25f);
-        if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
+        if (m_header_bar) m_header_bar->sync_theme();
         if (m_command_bar) m_command_bar->set_background_color(Color::transparent());
         if (m_top_divider) m_top_divider->set_color(div_col);
         if (m_command_divider) m_command_divider->set_color(div_col);
         if (m_cmd_sep0) m_cmd_sep0->set_color(div_col);
         if (m_cmd_sep1) m_cmd_sep1->set_color(div_col);
         if (m_cmd_sep2) m_cmd_sep2->set_color(div_col);
-        if (m_title_label) m_title_label->set_text_color(config->colors.on_surface);
-        if (m_app_icon) {
-            m_app_icon->invalidate_surface_cache();
-            m_app_icon->request_redraw();
-        }
         for (const auto& icon : {m_prev_icon, m_next_icon,
                                  m_zoom_out_icon, m_zoom_in_icon, m_zoom_fit_icon, m_zoom_native_icon,
                                  m_rotate_left_icon, m_rotate_right_icon,
@@ -1227,17 +1160,13 @@ void GalleryApp::sync_theme() {
             if (icon) icon->invalidate_cache();
         }
         int rad = std::max(0, config->metrics.corner_radius - 6);
-        if (m_app_logo_box) {
-            m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
-            m_app_logo_box->set_corner_radius(rad);
-        }
         for (const auto& btn : {m_prev_btn, m_next_btn,
                                 m_zoom_out_btn, m_zoom_in_btn, m_zoom_fit_btn, m_zoom_native_btn,
                                 m_rotate_left_btn, m_rotate_right_btn,
                                 m_wallpaper_btn, m_copy_path_btn, m_properties_btn}) {
             if (btn) btn->set_corner_radius(rad);
         }
-        for (const auto& tb_btn : {m_back_btn, m_view_mode_btn, m_refresh_btn, m_close_btn}) {
+        for (const auto& tb_btn : {m_view_mode_btn, m_refresh_btn}) {
             if (tb_btn) {
                 tb_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
                 tb_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));

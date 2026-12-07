@@ -938,6 +938,10 @@ void ExplorerView::navigate_to_dir(const fs::path& dir, bool push_history, const
 
     m_current_dir = target;
     m_pending_rename_path.clear();
+    if (!m_search_query.empty() || m_global_search_active) {
+        m_search_query.clear();
+        cancel_global_search();
+    }
     start_directory_load(m_current_dir, select_path);
 }
 
@@ -1115,9 +1119,132 @@ void ExplorerView::set_folders_first(bool folders_first) {
     notify_state_changed();
 }
 
+void ExplorerView::cancel_global_search() {
+    if (m_global_search_debounce_timer != 0) {
+        if (auto* eng = AppEngine::instance()) {
+            eng->cancel_delayed(m_global_search_debounce_timer);
+        }
+        m_global_search_debounce_timer = 0;
+    }
+    if (m_global_search_gen) {
+        m_global_search_gen->fetch_add(1);
+    }
+    m_global_search_active = false;
+    m_focus_first_on_search_result = false;
+    m_global_search_items.clear();
+}
+
+void ExplorerView::start_global_search(const std::string& query, bool immediate) {
+    if (m_global_search_debounce_timer != 0) {
+        if (auto* eng = AppEngine::instance()) {
+            eng->cancel_delayed(m_global_search_debounce_timer);
+        }
+        m_global_search_debounce_timer = 0;
+    }
+
+    uint64_t gen = m_global_search_gen->fetch_add(1) + 1;
+    if (query.empty()) {
+        m_global_search_active = false;
+        m_global_search_items.clear();
+        apply_sort_and_filter();
+        return;
+    }
+
+    m_global_search_active = true;
+    if (m_status_label) m_status_label->set_text("Searching everywhere...");
+
+    fs::path root_dir;
+    if (const char* home = std::getenv("HOME"); home && *home) {
+        root_dir = fs::path(home);
+    } else {
+        root_dir = fs::path("/");
+    }
+    bool show_hidden = m_show_hidden;
+    auto alive = m_alive;
+    auto gen_ptr = m_global_search_gen;
+
+    auto dispatch_search = [this, alive, gen_ptr, gen, root_dir, query, show_hidden]() {
+        ThreadPool::get().enqueue([this, alive, gen_ptr, gen, root_dir, query, show_hidden]() {
+            auto should_cancel = [alive, gen_ptr, gen]() -> bool {
+                return !alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen;
+            };
+            auto results = FilesModel::search_recursive(root_dir, query, show_hidden, should_cancel, 500, 12);
+            if (should_cancel()) return;
+            if (auto* app = AppEngine::instance()) {
+                app->post([this, alive, gen_ptr, gen, results = std::move(results)]() mutable {
+                    if (!alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen) return;
+                    m_global_search_items = std::move(results);
+                    apply_sort_and_filter();
+                    if (m_focus_first_on_search_result) {
+                        m_focus_first_on_search_result = false;
+                        if (!m_displayed_items.empty() && m_selection_model && get_cursor_index() < 0) {
+                            m_selection_model->handle_nav(0, false, false);
+                            update_status_bar();
+                            rebuild_preview_pane();
+                            request_redraw();
+                        }
+                    }
+                });
+            }
+        });
+    };
+
+    auto* eng = AppEngine::instance();
+    if (!eng || immediate) {
+        dispatch_search();
+        return;
+    }
+
+    std::weak_ptr<View> weak_self = weak_from_this();
+    m_global_search_debounce_timer = eng->post_delayed(160, [this, weak_self, gen, dispatch_search]() {
+        if (weak_self.expired()) return;
+        m_global_search_debounce_timer = 0;
+        if (m_global_search_gen && m_global_search_gen->load() == gen) {
+            dispatch_search();
+        }
+    });
+}
+
+void ExplorerView::set_search_scope(SearchScope scope) {
+    if (m_search_scope == scope) return;
+    m_search_scope = scope;
+    if (m_search_scope == SearchScope::CurrentFolder) {
+        cancel_global_search();
+        apply_sort_and_filter();
+    } else {
+        start_global_search(m_search_query);
+    }
+}
+
 void ExplorerView::set_search_query(const std::string& query) {
     m_search_query = query;
-    apply_sort_and_filter();
+    if (m_search_scope == SearchScope::Everywhere) {
+        start_global_search(m_search_query, false);
+    } else {
+        cancel_global_search();
+        apply_sort_and_filter();
+    }
+}
+
+void ExplorerView::submit_search(const std::string& query) {
+    m_search_query = query;
+    if (m_search_scope == SearchScope::Everywhere) {
+        m_focus_first_on_search_result = !m_search_query.empty();
+        start_global_search(m_search_query, true);
+    } else {
+        cancel_global_search();
+        apply_sort_and_filter();
+    }
+}
+
+void ExplorerView::focus_results() {
+    set_active_pillar(ActivePillar::Middle, false);
+    if (!m_displayed_items.empty() && m_selection_model && get_cursor_index() < 0) {
+        m_selection_model->handle_nav(0, false, false);
+        update_status_bar();
+        rebuild_preview_pane();
+    }
+    request_redraw();
 }
 
 void ExplorerView::set_show_hidden(bool show) {
@@ -1138,8 +1265,11 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
 
     m_displayed_items.clear();
     std::string q = to_lower_copy(m_search_query);
-    for (const auto& item : m_all_items) {
-        if (!q.empty()) {
+    const auto& source_items = (m_search_scope == SearchScope::Everywhere && m_global_search_active)
+                                   ? m_global_search_items
+                                   : m_all_items;
+    for (const auto& item : source_items) {
+        if (!q.empty() && !m_global_search_active) {
             if (to_lower_copy(item->title).find(q) == std::string::npos) continue;
         }
         if (m_picker.enabled) {

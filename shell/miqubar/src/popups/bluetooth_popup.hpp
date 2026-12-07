@@ -1,6 +1,6 @@
 #pragma once
 
-#include "miqutoolkit/view/card_view.hpp"
+#include "miqutoolkit/view/frame_layout.hpp"
 #include "miqutoolkit/view/linear_layout.hpp"
 #include "miqutoolkit/view/button.hpp"
 #include "miqutoolkit/view/switch.hpp"
@@ -18,7 +18,7 @@ struct BluetoothDeviceEntry {
     bool is_connected = false;
 };
 
-class BluetoothPopupView : public miqu::CardView {
+class BluetoothPopupView : public miqu::FrameLayout {
 public:
     explicit BluetoothPopupView(std::function<void()> on_close);
     ~BluetoothPopupView() override = default;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "miqutoolkit/view/card_view.hpp"
+#include "miqutoolkit/view/frame_layout.hpp"
 #include "miqutoolkit/view/linear_layout.hpp"
 #include "miqutoolkit/view/button.hpp"
 #include "miqutoolkit/view/slider.hpp"
@@ -11,7 +11,7 @@
 
 namespace miqubar {
 
-class BrightnessControlPopupView : public miqu::CardView {
+class BrightnessControlPopupView : public miqu::FrameLayout {
 public:
     explicit BrightnessControlPopupView(std::function<void()> on_close);
     ~BrightnessControlPopupView() override = default;

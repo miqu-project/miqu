@@ -157,37 +157,12 @@ void MusicApp::setup_ui() {
         ->backgroundColor(Color::transparent())
         ->build();
 
-    // 1. Top Header
-    m_top_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(Gravity::CenterVertical)
-        ->backgroundColor(Color::transparent())
-        ->build();
-    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-    m_app_icon = ImageViewBuilder::create()
-        ->source("multimedia-audio-player")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    m_app_logo_box = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip("Miqu Music")
-        ->addView(m_app_icon)
-        ->build();
-    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
-    m_app_logo_box->set_focusable(false);
-    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    auto spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(spacer, LayoutParams(0, kToolbarItemH, 1.0f));
+    // 1. Top Header (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("multimedia-audio-player", "", "Quit Music");
+    m_header_bar->set_on_close([this]() {
+        if (m_engine) m_engine->quit();
+    });
+    m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     m_search_view = SearchViewBuilder::create()
         ->hint("Filter...")
@@ -199,22 +174,7 @@ void MusicApp::setup_ui() {
         })
         ->build();
     m_search_view->set_stroke(0, Color::transparent());
-    m_top_bar->add_view(m_search_view, LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Music")
-        ->onClick([this]() {
-            if (m_engine) m_engine->quit();
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_search_view, LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -1126,25 +1086,10 @@ void MusicApp::sync_theme() {
     const int inner_rad = get_inner_radius(config);
 
     if (m_root_layout) m_root_layout->set_background_color(Color::transparent());
-    if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
-
-    if (m_app_icon) {
-        m_app_icon->invalidate_surface_cache();
-        m_app_icon->request_redraw();
-    }
-    if (m_app_logo_box) {
-        m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_app_logo_box->set_corner_radius(btn_rad);
-    }
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_search_view) {
         m_search_view->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
         m_search_view->set_stroke(0, Color::transparent());
-    }
-    if (m_close_btn) {
-        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
-        m_close_btn->set_corner_radius(btn_rad);
-        m_close_btn->request_redraw();
     }
     if (m_top_divider) m_top_divider->set_color(config->colors.outline.with_alpha(0.25f));
     if (m_sidebar_header_title) m_sidebar_header_title->set_text_color(config->colors.on_surface_variant);

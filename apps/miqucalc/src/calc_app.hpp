@@ -45,11 +45,9 @@ private:
     CalcConfig m_app_config;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_header_bar;
-    std::shared_ptr<TextView> m_title_label;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<Button> m_sci_btn;
     std::shared_ptr<Button> m_hist_btn;
-    std::shared_ptr<ImageButton> m_close_btn;
 
     std::shared_ptr<CardView> m_display_card;
     std::shared_ptr<TextView> m_expr_label;

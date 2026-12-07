@@ -434,6 +434,85 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::scan_directory(const fs::path
     return items;
 }
 
+std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
+    const fs::path& root_dir,
+    const std::string& query,
+    bool show_hidden,
+    const std::function<bool()>& should_cancel,
+    size_t max_results,
+    int max_depth) {
+    std::vector<std::shared_ptr<FileItem>> items;
+    if (query.empty()) return items;
+
+    std::error_code ec;
+    if (!fs::exists(root_dir, ec) || !fs::is_directory(root_dir, ec)) {
+        return items;
+    }
+
+    auto to_lower = [](const std::string& s) {
+        std::string out = s;
+        std::transform(out.begin(), out.end(), out.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return out;
+    };
+
+    const std::string q = to_lower(query);
+
+    struct QueueEntry {
+        fs::path dir;
+        int depth;
+    };
+    std::vector<QueueEntry> queue;
+    queue.push_back({root_dir, 0});
+
+    for (size_t head = 0; head < queue.size(); ++head) {
+        if (should_cancel && should_cancel()) break;
+        if (items.size() >= max_results) break;
+
+        fs::path cur_dir = queue[head].dir;
+        int depth = queue[head].depth;
+
+        std::error_code it_ec;
+        for (fs::directory_iterator it(cur_dir, fs::directory_options::skip_permission_denied, it_ec), end;
+             !it_ec && it != end; it.increment(it_ec)) {
+            if (should_cancel && should_cancel()) break;
+            if (items.size() >= max_results) break;
+
+            const fs::path entry_path = it->path();
+            std::string fname = entry_path.filename().string();
+            if (fname.empty()) continue;
+            if (!show_hidden && fname[0] == '.') continue;
+
+            std::error_code st_ec;
+            auto status = fs::symlink_status(entry_path, st_ec);
+            if (st_ec) continue;
+
+            bool is_sym = fs::is_symlink(status);
+            bool is_dir = !is_sym && fs::is_directory(status);
+
+            if (is_dir && cur_dir == fs::path("/")) {
+                if (fname == "proc" || fname == "sys" || fname == "dev" || fname == "run") {
+                    continue;
+                }
+            }
+
+            if (to_lower(fname).find(q) != std::string::npos) {
+                if (is_dir) {
+                    items.push_back(create_directory_item(entry_path, "", "", show_hidden));
+                } else {
+                    items.push_back(create_file_item(entry_path));
+                }
+            }
+
+            if (is_dir && depth + 1 < max_depth) {
+                queue.push_back({entry_path, depth + 1});
+            }
+        }
+    }
+
+    return items;
+}
+
 std::vector<std::shared_ptr<FileItem>> FilesModel::build_default_tree(const std::string& start_path, bool show_hidden) {
     (void)start_path;
     return scan_directory("/", show_hidden);

@@ -162,11 +162,8 @@ private:
 
     // Top bar
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_top_bar;
-    std::shared_ptr<ImageView> m_app_icon;
-    std::shared_ptr<CardView> m_app_logo_box;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<SearchView> m_search_view;
-    std::shared_ptr<ImageButton> m_close_btn;
     std::shared_ptr<DividerView> m_top_divider;
 
     // Body + Pillars

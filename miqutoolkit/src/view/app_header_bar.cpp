@@ -66,6 +66,7 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
         ->textSize(cfg ? cfg->metrics.font_size : 14)
         ->textColor(cfg ? cfg->colors.on_surface : Color(1, 1, 1, 1))
         ->build();
+    if (title.empty()) m_title_label->set_visibility(Visibility::Gone);
     add_view(m_title_label, LayoutParams(kWrapContent, kWrapContent, Gravity::CenterVertical));
 
     m_subtitle_label = TextViewBuilder::create("")
@@ -81,6 +82,7 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
         ->gravity(Gravity::CenterVertical)
         ->backgroundColor(Color::transparent())
         ->build();
+    m_left_slot->set_visibility(Visibility::Gone);
     add_view(m_left_slot, LayoutParams(kWrapContent, kItemH, Gravity::CenterVertical));
 
     auto spacer = LinearLayoutBuilder::create()->build();
@@ -92,14 +94,16 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
         ->gravity(Gravity::CenterVertical)
         ->backgroundColor(Color::transparent())
         ->build();
+    m_right_slot->set_visibility(Visibility::Gone);
     add_view(m_right_slot, LayoutParams(kWrapContent, kItemH, Gravity::CenterVertical));
 
     m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
+        ->icon("system-shutdown-symbolic")
+        ->iconSize(20)
+        ->iconColor(cfg ? cfg->colors.on_surface : Color(1, 1, 1, 1))
         ->circle(false)
         ->cornerRadius(btn_rad)
-        ->backgroundColor(surface_btn)
+        ->backgroundColor(Color::transparent())
         ->hoverColor(surface_hover)
         ->tooltip(close_tooltip)
         ->onClick([this]() {
@@ -111,7 +115,9 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
 }
 
 void AppHeaderBar::set_title(const std::string& title) {
-    if (m_title_label) m_title_label->set_text(title);
+    if (!m_title_label) return;
+    m_title_label->set_text(title);
+    m_title_label->set_visibility(title.empty() ? Visibility::Gone : Visibility::Visible);
 }
 
 void AppHeaderBar::set_subtitle(const std::string& subtitle) {
@@ -135,11 +141,17 @@ void AppHeaderBar::set_on_close(std::function<void()> cb) {
 }
 
 void AppHeaderBar::add_left_view(std::shared_ptr<View> view, const LayoutParams& params) {
-    if (m_left_slot && view) m_left_slot->add_view(std::move(view), params);
+    if (m_left_slot && view) {
+        m_left_slot->add_view(std::move(view), params);
+        m_left_slot->set_visibility(Visibility::Visible);
+    }
 }
 
 void AppHeaderBar::add_right_view(std::shared_ptr<View> view, const LayoutParams& params) {
-    if (m_right_slot && view) m_right_slot->add_view(std::move(view), params);
+    if (m_right_slot && view) {
+        m_right_slot->add_view(std::move(view), params);
+        m_right_slot->set_visibility(Visibility::Visible);
+    }
 }
 
 void AppHeaderBar::sync_theme() {
@@ -159,12 +171,17 @@ void AppHeaderBar::sync_theme() {
         m_logo_box->set_card_background_color(bg);
         m_logo_box->set_corner_radius(rad);
     }
-    for (const auto& btn : {m_back_btn, m_close_btn}) {
-        if (btn) {
-            btn->set_background_color(bg);
-            btn->set_hover_color(hover);
-            btn->set_corner_radius(rad);
-        }
+    if (m_back_btn) {
+        m_back_btn->set_background_color(bg);
+        m_back_btn->set_hover_color(hover);
+        m_back_btn->set_corner_radius(rad);
+    }
+    if (m_close_btn) {
+        m_close_btn->set_background_color(Color::transparent());
+        m_close_btn->set_hover_color(hover);
+        m_close_btn->set_corner_radius(rad);
+        m_close_btn->set_icon_color(cfg->colors.on_surface);
+        m_close_btn->request_redraw();
     }
 }
 

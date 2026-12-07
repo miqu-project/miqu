@@ -231,7 +231,6 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
                 ->orientation(Orientation::Vertical)
                 ->padding(16, 14)
                 ->spacing(12)
-                ->backgroundColor(config->colors.surface)
                 ->build();
 
             auto p_title = TextViewBuilder::create()

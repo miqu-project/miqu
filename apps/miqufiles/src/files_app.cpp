@@ -74,8 +74,11 @@ bool FilesApp::init() {
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
             if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
+                SearchScope target_scope = ev.has_shift() ? SearchScope::Everywhere : SearchScope::CurrentFolder;
+                bool same_scope = m_explorer_view && m_explorer_view->get_search_scope() == target_scope;
+                set_search_scope(target_scope);
                 if (m_search_view) {
-                    if (m_search_view->is_focused()) {
+                    if (m_search_view->is_focused() && same_scope) {
                         m_search_view->set_focused(false);
                         if (m_window) m_window->clear_focus();
                     } else {
@@ -102,8 +105,7 @@ bool FilesApp::init() {
                     return true;
                 }
                 if (ev.keysym == XKB_KEY_Down || ev.keysym == XKB_KEY_KP_Down) {
-                    m_search_view->set_focused(false);
-                    if (m_window) m_window->clear_focus();
+                    focus_middle_canvas();
                     return true;
                 }
                 return false;
@@ -444,60 +446,83 @@ void FilesApp::setup_ui() {
         ->build();
 
     constexpr int kToolbarItemH = 28;
+    const int btn_rad = get_btn_radius(config);
 
-    // 1. Top Bar (Horizontal header: Logo + Spacer + Power)
-    m_top_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(Gravity::CenterVertical)
-        ->backgroundColor(Color::transparent())
+    // 1. Top Bar (shared AppHeaderBar with scoped search)
+    m_header_bar = std::make_shared<AppHeaderBar>("system-file-manager", "", "Quit Files");
+    m_header_bar->set_on_close([this]() {
+        if (auto* eng = AppEngine::instance()) {
+            eng->quit(0);
+        } else if (m_window) {
+            m_window->request_close();
+        }
+    });
+
+    m_search_global_lbl = TextViewBuilder::create()
+        ->text("Global")
+        ->caption(true)
+        ->textSize(12.0f)
+        ->textColor(config->colors.on_surface_variant)
+        ->maxLines(1)
         ->build();
-    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-    // Corner File App Logo Box (Adapts to system icon theme)
-    m_app_icon = ImageViewBuilder::create()
-        ->source("system-file-manager")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    m_app_logo_box = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(get_btn_radius(config))
-        ->tooltip("Files")
-        ->addView(m_app_icon)
-        ->build();
-    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
-    m_app_logo_box->set_focusable(false);
-    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    // Flexible Spacer between logo and close button
-    auto top_spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
-
-    // Power / Close Button (in top bar)
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(get_btn_radius(config))
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Files")
-        ->onClick([this]() {
-            if (auto* eng = AppEngine::instance()) {
-                eng->quit(0);
-            } else if (m_window) {
-                m_window->request_close();
-            }
+    m_search_global_switch = SwitchBuilder::create()
+        ->checked(false)
+        ->onCheckedChanged([this](bool checked) {
+            set_search_scope(checked ? SearchScope::Everywhere : SearchScope::CurrentFolder);
         })
         ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+    m_search_global_switch->set_focusable(false);
+
+    auto global_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(6)
+        ->gravity(Gravity::CenterVertical)
+        ->build();
+    global_row->add_view(m_search_global_lbl, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+    global_row->add_view(m_search_global_switch, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+
+    m_search_global_toggle = HoverCardViewBuilder::create()
+        ->cornerRadius(btn_rad)
+        ->padding(8, 0)
+        ->elevation(0)
+        ->defaultBackground(Color::transparent())
+        ->tooltip("Global search across all folders")
+        ->tooltipShortcut("Ctrl+Shift+F")
+        ->addView(global_row)
+        ->build();
+    global_row->set_layout_params(LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::Center));
+    m_search_global_toggle->set_focusable(false);
+    m_search_global_toggle->set_on_click_listener([this]() {
+        if (m_search_global_switch) {
+            m_search_global_switch->toggle();
+        }
+    });
+
+    m_search_view = SearchViewBuilder::create()
+        ->hint("Filter folder")
+        ->focused(false)
+        ->focusBorder(true)
+        ->cornerRadius(btn_rad)
+        ->padding(10, 2)
+        ->elevation(0)
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->stroke(0, Color::transparent())
+        ->onQueryTextListener(
+            [this](const std::string& query) {
+                if (m_explorer_view) m_explorer_view->set_search_query(query);
+            },
+            [this](const std::string& query) {
+                if (m_explorer_view) m_explorer_view->submit_search(query);
+                focus_middle_canvas();
+            }
+        )
+        ->build();
+    m_search_view->set_focused(false);
+    m_header_bar->add_right_view(m_search_view, LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_search_global_toggle, LayoutParams(WRAP_CONTENT, kToolbarItemH, Gravity::CenterVertical));
+
+    m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -505,8 +530,6 @@ void FilesApp::setup_ui() {
         ->color(config->colors.outline.with_alpha(0.25f))
         ->build();
     m_root_layout->add_view(m_top_divider, LayoutParams(MATCH_PARENT, 1));
-
-    const int btn_rad = get_btn_radius(config);
 
     auto make_icon_btn = [&](const std::shared_ptr<LinearLayout>& parent,
                              std::shared_ptr<HoverCardView>& card_out, std::shared_ptr<CommandIconView>& icon_out,
@@ -602,32 +625,8 @@ void FilesApp::setup_ui() {
             m_addr_edit->select_all();
         }
     });
-    m_addr_edit->set_margin(4, 0, 4, 0);
+    m_addr_edit->set_margin(4, 0, 0, 0);
     m_nav_ribbon->add_view(m_addr_edit, LayoutParams(0, kToolbarItemH, 1.0f));
-
-    // Search (right side of navigation ribbon)
-    m_search_view = SearchViewBuilder::create()
-        ->hint("Search")
-        ->focused(false)
-        ->focusBorder(false)
-        ->padding(10, 2)
-        ->elevation(0)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->stroke(0, Color::transparent())
-        ->onQueryTextListener(
-            [this](const std::string& query) {
-                if (m_explorer_view) m_explorer_view->set_search_query(query);
-            },
-            [this](const std::string&) {
-                if (m_search_view) m_search_view->set_focused(false);
-                if (m_window) m_window->clear_focus();
-                if (m_explorer_view) m_explorer_view->navigate_enter();
-            }
-        )
-        ->build();
-    m_search_view->set_focused(false);
-    m_search_view->set_layout_params(LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
-    m_nav_ribbon->add_view(m_search_view);
 
     m_nav_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -865,6 +864,43 @@ void FilesApp::setup_ui() {
     m_root_layout->add_view(m_explorer_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
 }
 
+void FilesApp::set_search_scope(SearchScope scope) {
+    if (m_explorer_view) {
+        m_explorer_view->set_search_scope(scope);
+    }
+    update_search_ui();
+}
+
+void FilesApp::focus_middle_canvas() {
+    if (m_search_view) m_search_view->set_focused(false);
+    if (m_window) m_window->clear_focus();
+    if (m_explorer_view) m_explorer_view->focus_results();
+}
+
+void FilesApp::update_search_ui() {
+    auto config = Config::get();
+    if (!config) return;
+
+    SearchScope scope = m_explorer_view ? m_explorer_view->get_search_scope() : SearchScope::CurrentFolder;
+    bool is_global = (scope == SearchScope::Everywhere);
+
+    if (m_search_global_switch && m_search_global_switch->is_checked() != is_global) {
+        m_search_global_switch->set_checked(is_global);
+    }
+    if (m_search_global_lbl) {
+        m_search_global_lbl->set_text_color(is_global ? config->colors.on_surface : config->colors.on_surface_variant);
+    }
+
+    if (m_search_view) {
+        if (is_global) {
+            m_search_view->set_hint("Search everywhere");
+        } else {
+            std::string dir_title = m_explorer_view ? m_explorer_view->get_current_dir_title() : "";
+            m_search_view->set_hint(dir_title.empty() ? "Filter folder" : ("Filter " + dir_title));
+        }
+    }
+}
+
 void FilesApp::update_header() {
     auto config = Config::get();
     if (!config || !m_explorer_view) return;
@@ -878,6 +914,11 @@ void FilesApp::update_header() {
         m_addr_edit->set_text(m_explorer_view->get_current_dir().string());
     }
 
+    if (m_search_view && m_explorer_view->get_search_query().empty() && !m_search_view->get_query().empty()) {
+        m_search_view->set_query("");
+    }
+
+    update_search_ui();
     update_nav_buttons_ui();
     update_command_bar_ui();
     update_view_mode_buttons_ui();
@@ -1184,7 +1225,7 @@ void FilesApp::sync_theme() {
     auto config = Config::get();
     if (!config) return;
 
-    if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_nav_ribbon) m_nav_ribbon->set_background_color(Color::transparent());
     if (m_action_ribbon) m_action_ribbon->set_background_color(Color::transparent());
 
@@ -1196,10 +1237,6 @@ void FilesApp::sync_theme() {
     if (m_cmd_sep2) m_cmd_sep2->set_color(div_col);
     if (m_item_sep) m_item_sep->set_color(div_col);
 
-    if (m_app_icon) {
-        m_app_icon->invalidate_surface_cache();
-        m_app_icon->request_redraw();
-    }
     for (const auto& icon : {m_back_icon, m_forward_icon, m_up_icon,
                              m_new_icon, m_new_chev, m_cut_icon, m_copy_icon, m_paste_icon,
                              m_rename_icon, m_trash_icon, m_sort_icon, m_sort_chev,
@@ -1213,14 +1250,15 @@ void FilesApp::sync_theme() {
     if (m_preview_icon) m_preview_icon->invalidate_cache();
 
     int rad = get_btn_radius(config);
-    if (m_app_logo_box) {
-        m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_app_logo_box->set_corner_radius(rad);
-    }
     if (m_addr_edit) {
         m_addr_edit->request_redraw();
     }
+    if (m_search_global_toggle) {
+        m_search_global_toggle->set_corner_radius(rad);
+    }
+    update_search_ui();
     if (m_search_view) {
+        m_search_view->set_radius(rad);
         m_search_view->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
         m_search_view->set_stroke(0, Color::transparent());
     }
@@ -1233,12 +1271,6 @@ void FilesApp::sync_theme() {
                             m_send_to_btn, m_delete_perm_btn,
                             m_more_btn, m_preview_btn}) {
         if (btn) btn->set_corner_radius(rad);
-    }
-    if (m_close_btn) {
-        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
-        m_close_btn->set_corner_radius(rad);
-        m_close_btn->request_redraw();
     }
     if (m_explorer_view) m_explorer_view->sync_theme();
     update_header();

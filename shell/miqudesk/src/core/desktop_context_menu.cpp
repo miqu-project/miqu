@@ -788,10 +788,8 @@ void DesktopCanvas::show_name_prompt_popup(const std::string& title, const std::
         ->orientation(miqu::Orientation::Vertical)
         ->padding(20, 18)
         ->spacing(14)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    container->set_layout_params(miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto header_row = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)
@@ -949,10 +947,8 @@ void DesktopCanvas::show_confirm_dialog(const std::string& title, const std::str
         ->orientation(miqu::Orientation::Vertical)
         ->padding(18, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    container->set_layout_params(miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto title_view = miqu::TextViewBuilder::create()
         ->text(title)
@@ -1040,10 +1036,8 @@ void DesktopCanvas::show_properties_popup(const fs::path& path, const std::strin
         ->orientation(miqu::Orientation::Vertical)
         ->padding(16, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    popup_col->set_layout_params(miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto header = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)

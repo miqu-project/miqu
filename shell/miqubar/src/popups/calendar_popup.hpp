@@ -1,6 +1,6 @@
 #pragma once
 
-#include "miqutoolkit/view/card_view.hpp"
+#include "miqutoolkit/view/frame_layout.hpp"
 #include "miqutoolkit/view/linear_layout.hpp"
 #include "miqutoolkit/view/text_view.hpp"
 #include "miqutoolkit/view/button.hpp"
@@ -10,7 +10,7 @@
 
 namespace miqubar {
 
-class CalendarPopupView : public miqu::CardView {
+class CalendarPopupView : public miqu::FrameLayout {
 public:
     explicit CalendarPopupView(std::function<void()> on_close);
     ~CalendarPopupView() override = default;

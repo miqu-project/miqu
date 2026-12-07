@@ -219,28 +219,32 @@ void BarRootView::toggle_network() {
     auto content = std::make_shared<NetworkPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Network, m_network, content, 340, 320);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Network, m_network, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_bluetooth() {
     auto content = std::make_shared<BluetoothPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Bluetooth, m_bluetooth, content, 340, 340);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Bluetooth, m_bluetooth, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_sound() {
     auto content = std::make_shared<SoundControlPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Sound, m_volume, content, 340, 150);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Sound, m_volume, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_brightness() {
     auto content = std::make_shared<BrightnessControlPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Brightness, m_brightness, content, 340, 150);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Brightness, m_brightness, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_quick_settings() {
@@ -251,14 +255,16 @@ void BarRootView::toggle_calendar() {
     auto content = std::make_shared<CalendarPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Calendar, m_clock, content, 310, 360);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Calendar, m_clock, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_power() {
     auto content = std::make_shared<PowerPopupView>([this]() {
         if (m_popup) m_popup->dismiss();
     });
-    show_flyout(PopupType::Power, m_power, content, 260, 275);
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Power, m_power, content, sz.width, sz.height);
 }
 
 void BarRootView::update_telemetry() {

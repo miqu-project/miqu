@@ -231,6 +231,7 @@ void WorkspaceButtonView::show_flyout() {
     auto config = miqu::Config::get();
     auto card = std::make_shared<miqu::CardView>();
     card->set_style(miqu::CardStyle::Outlined);
+    card->set_card_background_color(config->colors.background);
     card->set_radius(config->metrics.corner_radius);
     const auto& cfg = BarConfig::get();
     // Since popup elevation is handled by miquland.conf layer rule and CardView is tightly packed to edge, we don't need any elevation of CardView.

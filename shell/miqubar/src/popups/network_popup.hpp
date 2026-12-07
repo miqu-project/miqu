@@ -1,6 +1,6 @@
 #pragma once
 
-#include "miqutoolkit/view/card_view.hpp"
+#include "miqutoolkit/view/frame_layout.hpp"
 #include "miqutoolkit/view/linear_layout.hpp"
 #include "miqutoolkit/view/button.hpp"
 #include "miqutoolkit/view/switch.hpp"
@@ -19,7 +19,7 @@ struct WifiNetworkEntry {
     bool is_secured = false;
 };
 
-class NetworkPopupView : public miqu::CardView {
+class NetworkPopupView : public miqu::FrameLayout {
 public:
     explicit NetworkPopupView(std::function<void()> on_close);
     ~NetworkPopupView() override = default;

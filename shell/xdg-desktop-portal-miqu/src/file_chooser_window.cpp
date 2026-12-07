@@ -255,58 +255,13 @@ void FileChooserWindow::build_ui() {
 
     auto root = miqu::LinearLayoutBuilder::create()
         ->orientation(miqu::Orientation::Vertical)
-        ->backgroundColor(config->colors.surface)
         ->build();
     root->set_layout_params(miqu::LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-    // 1. Top Bar (miqufiles style: Logo + Title + Spacer + Close/Cancel)
-    m_top_bar = miqu::LinearLayoutBuilder::create()
-        ->orientation(miqu::Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(miqu::Gravity::CenterVertical)
-        ->backgroundColor(miqu::Color::transparent())
-        ->build();
-    root->add_view(m_top_bar, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-    auto app_icon = miqu::ImageViewBuilder::create()
-        ->source("system-file-manager")
-        ->targetSize(20)
-        ->fitMode(miqu::FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    m_app_logo_box = miqu::CardViewBuilder::create()
-        ->style(miqu::CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip(title)
-        ->addView(app_icon)
-        ->build();
-    app_icon->set_layout_params(miqu::LayoutParams(20, 20, miqu::Gravity::Center));
-    m_app_logo_box->set_focusable(false);
-    m_top_bar->add_view(m_app_logo_box, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
-
-    m_title_label = miqu::TextViewBuilder::create()
-        ->text(title)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    m_top_bar->add_view(m_title_label, miqu::LayoutParams(0, WRAP_CONTENT, 1.0f));
-
-    m_close_btn = miqu::ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Cancel")
-        ->onClick([this]() { on_cancel_clicked(); })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
+    // 1. Top Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<miqu::AppHeaderBar>("system-file-manager", title, "Cancel");
+    m_header_bar->set_on_close([this]() { on_cancel_clicked(); });
+    root->add_view(m_header_bar, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     auto top_divider = miqu::DividerViewBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)

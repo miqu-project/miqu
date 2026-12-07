@@ -243,33 +243,53 @@ bool SearchView::on_mouse_button(int lx, int ly, MouseButton button, bool presse
     int draw_h = bounds.height;
     Rect pill_rect(draw_x, draw_y, draw_w, draw_h);
 
-    if (button == MouseButton::Left && pressed) {
-        if (pill_rect.contains(lx, ly)) {
-            if (is_focusable()) {
-                if (auto* w = get_window()) {
-                    w->set_focused_view(this);
-                } else {
-                    set_focused(true);
-                }
-                if (m_edit_text) {
-                    for (const auto& entry : m_child_entries) {
-                        if (entry.view == m_edit_text) {
-                            if (entry.allocated_bounds.contains(lx, ly)) {
-                                m_edit_text->on_mouse_button(lx, ly, button, pressed, entry.allocated_bounds);
-                            } else if (lx < entry.allocated_bounds.x) {
-                                m_edit_text->on_mouse_button(entry.allocated_bounds.x, entry.allocated_bounds.y + 1, button, pressed, entry.allocated_bounds);
-                            } else {
-                                m_edit_text->on_mouse_button(entry.allocated_bounds.x + entry.allocated_bounds.width - 1, entry.allocated_bounds.y + 1, button, pressed, entry.allocated_bounds);
+    if (button == MouseButton::Left) {
+        if (pressed) {
+            if (pill_rect.contains(lx, ly)) {
+                if (is_focusable()) {
+                    if (auto* w = get_window()) {
+                        w->set_focused_view(this);
+                    } else {
+                        set_focused(true);
+                    }
+                    if (m_edit_text) {
+                        for (const auto& entry : m_child_entries) {
+                            if (entry.view == m_edit_text) {
+                                if (entry.allocated_bounds.contains(lx, ly)) {
+                                    m_edit_text->on_mouse_button(lx, ly, button, pressed, entry.allocated_bounds);
+                                } else if (lx < entry.allocated_bounds.x) {
+                                    m_edit_text->on_mouse_button(entry.allocated_bounds.x, entry.allocated_bounds.y + 1, button, pressed, entry.allocated_bounds);
+                                } else {
+                                    m_edit_text->on_mouse_button(entry.allocated_bounds.x + entry.allocated_bounds.width - 1, entry.allocated_bounds.y + 1, button, pressed, entry.allocated_bounds);
+                                }
+                                break;
                             }
-                            break;
                         }
                     }
                 }
+                return true;
+            } else {
+                if (has_focus()) {
+                    clear_focus();
+                }
             }
-            return true;
-        } else {
-            if (has_focus()) {
-                clear_focus();
+        } else if (m_edit_text) {
+            for (const auto& entry : m_child_entries) {
+                if (entry.view == m_edit_text) {
+                    if (m_edit_text->on_mouse_button(lx, ly, button, pressed, entry.allocated_bounds)) {
+                        return true;
+                    }
+                    break;
+                }
+            }
+        }
+    } else if (button == MouseButton::Right && pressed && pill_rect.contains(lx, ly) && m_edit_text) {
+        for (const auto& entry : m_child_entries) {
+            if (entry.view == m_edit_text && entry.allocated_bounds.contains(lx, ly)) {
+                if (m_edit_text->on_mouse_button(lx, ly, button, pressed, entry.allocated_bounds)) {
+                    return true;
+                }
+                break;
             }
         }
     }

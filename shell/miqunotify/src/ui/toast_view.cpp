@@ -28,7 +28,7 @@ ToastView::ToastView(
 
     // CardView style
     set_radius(tk->metrics.corner_radius > 0 ? tk->metrics.corner_radius : 12);
-    set_card_background_color(tk->colors.surface);
+    set_card_background_color(tk->colors.background);
     if (m_notif.urgency == Urgency::Critical) {
         set_stroke(1.5, miqu::Color(0.9f, 0.25f, 0.25f, 0.7f));
     } else {

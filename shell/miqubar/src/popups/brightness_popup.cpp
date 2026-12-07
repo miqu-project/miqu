@@ -44,10 +44,6 @@ void BrightnessControlPopupView::set_brightness(int pct) {
 void BrightnessControlPopupView::setup_ui() {
     auto config = Config::get();
 
-    set_style(CardStyle::Outlined);
-    set_radius(config->metrics.corner_radius > 0 ? config->metrics.corner_radius + 4 : 12);
-    set_elevation(0);
-
     // Root layout
     auto root_layout = std::make_shared<LinearLayout>(Orientation::Vertical);
     root_layout->set_layout_params(LayoutParams(

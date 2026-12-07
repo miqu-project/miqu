@@ -5,6 +5,8 @@
 #include "miqutoolkit/core/config.hpp"
 #include "miqutoolkit/system/window_manager.hpp"
 #include "miqutoolkit/system/app_manager.hpp"
+#include "miqutoolkit/view/image_view.hpp"
+#include <initializer_list>
 #include <fstream>
 #include <sstream>
 #include <ctime>
@@ -22,6 +24,40 @@ namespace fs = std::filesystem;
 static int get_toolkit_font_size() {
     auto config = miqu::Config::get();
     return config->metrics.font_size > 0 ? config->metrics.font_size : 11;
+}
+
+enum class TrayIconState {
+    Normal,
+    Accent,
+    Muted
+};
+
+static std::string resolve_preferred_icon(std::initializer_list<const char*> candidates) {
+    for (const char* name : candidates) {
+        if (!name || !*name) continue;
+        if (!miqu::ImageView::resolve_icon_path(name).empty()) {
+            return name;
+        }
+    }
+    return candidates.size() > 0 ? *candidates.begin() : std::string();
+}
+
+static void apply_tray_icon(miqu::Button* btn, std::initializer_list<const char*> candidates, TrayIconState state) {
+    btn->set_icon(resolve_preferred_icon(candidates));
+    auto config = miqu::Config::get();
+    if (!config) return;
+    switch (state) {
+        case TrayIconState::Accent:
+            btn->set_text_color(config->colors.primary);
+            break;
+        case TrayIconState::Muted:
+            btn->set_text_color(config->colors.on_surface.with_alpha(0.45f));
+            break;
+        case TrayIconState::Normal:
+        default:
+            btn->set_text_color(config->colors.on_surface);
+            break;
+    }
 }
 
 // ==========================================
@@ -148,25 +184,25 @@ void BatteryModuleView::update_metrics() {
     // Dynamic filling battery icon
     if (m_charging) {
         if (m_capacity < 15) {
-            set_icon("battery-empty-charging");
+            apply_tray_icon(this, {"battery-empty-charging-symbolic", "battery-empty-charging"}, TrayIconState::Normal);
         } else if (m_capacity < 35) {
-            set_icon("battery-low-charging");
+            apply_tray_icon(this, {"battery-low-charging-symbolic", "battery-low-charging"}, TrayIconState::Normal);
         } else if (m_capacity < 75) {
-            set_icon("battery-good-charging");
+            apply_tray_icon(this, {"battery-good-charging-symbolic", "battery-good-charging"}, TrayIconState::Normal);
         } else {
-            set_icon("battery-full-charging");
+            apply_tray_icon(this, {"battery-full-charging-symbolic", "battery-full-charging"}, TrayIconState::Normal);
         }
     } else {
         if (m_capacity < 10) {
-            set_icon("battery-empty");
+            apply_tray_icon(this, {"battery-empty-symbolic", "battery-empty"}, TrayIconState::Normal);
         } else if (m_capacity < 25) {
-            set_icon("battery-caution");
+            apply_tray_icon(this, {"battery-caution-symbolic", "battery-caution"}, TrayIconState::Normal);
         } else if (m_capacity < 45) {
-            set_icon("battery-low");
+            apply_tray_icon(this, {"battery-low-symbolic", "battery-low"}, TrayIconState::Normal);
         } else if (m_capacity < 80) {
-            set_icon("battery-good");
+            apply_tray_icon(this, {"battery-good-symbolic", "battery-good"}, TrayIconState::Normal);
         } else {
-            set_icon("battery-full");
+            apply_tray_icon(this, {"battery-full-symbolic", "battery-full"}, TrayIconState::Normal);
         }
     }
 
@@ -237,14 +273,14 @@ void NetworkModuleView::update_metrics() {
 
     if (m_connected) {
         if (m_is_wifi) {
-            set_icon("network-wireless");
+            apply_tray_icon(this, {"network-wireless-symbolic", "network-wireless"}, TrayIconState::Normal);
             set_tooltip(!m_ssid.empty() ? ("Wi-Fi: " + m_ssid) : "Wi-Fi: Connected");
         } else {
-            set_icon("network-wired");
+            apply_tray_icon(this, {"network-wired-symbolic", "network-wired"}, TrayIconState::Normal);
             set_tooltip(!m_ssid.empty() ? ("Ethernet: " + m_ssid) : "Ethernet: Connected");
         }
     } else {
-        set_icon("network-wireless-disconnected");
+        apply_tray_icon(this, {"network-wireless-offline-symbolic", "network-wireless-disconnected-symbolic", "network-wireless-disconnected"}, TrayIconState::Muted);
         set_tooltip("Network: Disconnected");
     }
 
@@ -303,7 +339,7 @@ void BluetoothModuleView::update_metrics() {
     }
 
     if (found_rfkill && is_rfkill_blocked) {
-        set_icon("bluetooth-disabled");
+        apply_tray_icon(this, {"bluetooth-disabled-symbolic", "bluetooth-disabled"}, TrayIconState::Muted);
         set_tooltip("Bluetooth: Off");
         request_redraw();
         return;
@@ -345,13 +381,13 @@ void BluetoothModuleView::update_metrics() {
     }
 
     if (!m_powered) {
-        set_icon("bluetooth-disabled");
+        apply_tray_icon(this, {"bluetooth-disabled-symbolic", "bluetooth-disabled"}, TrayIconState::Muted);
         set_tooltip("Bluetooth: Off");
     } else if (m_connected) {
-        set_icon("bluetooth-active");
+        apply_tray_icon(this, {"bluetooth-active-symbolic", "bluetooth-active"}, TrayIconState::Accent);
         set_tooltip(!m_connected_device.empty() ? ("Bluetooth: " + m_connected_device) : "Bluetooth: Connected");
     } else {
-        set_icon("bluetooth");
+        apply_tray_icon(this, {"bluetooth-symbolic", "bluetooth"}, TrayIconState::Normal);
         set_tooltip("Bluetooth: On");
     }
 
@@ -392,13 +428,13 @@ VolumeModuleView::~VolumeModuleView() {
 
 void VolumeModuleView::update_icon_and_tooltip() {
     if (m_muted || m_volume == 0) {
-        set_icon("audio-volume-muted");
+        apply_tray_icon(this, {"audio-volume-muted-symbolic", "audio-volume-muted"}, TrayIconState::Muted);
     } else if (m_volume < 33) {
-        set_icon("audio-volume-low");
+        apply_tray_icon(this, {"audio-volume-low-symbolic", "audio-volume-low"}, TrayIconState::Normal);
     } else if (m_volume < 67) {
-        set_icon("audio-volume-medium");
+        apply_tray_icon(this, {"audio-volume-medium-symbolic", "audio-volume-medium"}, TrayIconState::Normal);
     } else {
-        set_icon("audio-volume-high");
+        apply_tray_icon(this, {"audio-volume-high-symbolic", "audio-volume-high"}, TrayIconState::Normal);
     }
 
     set_tooltip(m_muted ? "Volume: Muted" : ("Volume: " + std::to_string(m_volume) + "%"));
@@ -439,20 +475,24 @@ BrightnessModuleView::BrightnessModuleView(std::function<void()> on_open_brightn
     update_metrics();
 }
 
+static void apply_brightness_icon(miqu::Button* btn, int brightness) {
+    if (brightness < 30) {
+        apply_tray_icon(btn, {"display-brightness-low-symbolic", "display-brightness-symbolic", "notification-display-brightness-low"}, TrayIconState::Normal);
+    } else if (brightness < 70) {
+        apply_tray_icon(btn, {"display-brightness-medium-symbolic", "display-brightness-symbolic", "notification-display-brightness-medium"}, TrayIconState::Normal);
+    } else if (brightness < 95) {
+        apply_tray_icon(btn, {"display-brightness-high-symbolic", "display-brightness-symbolic", "notification-display-brightness-high"}, TrayIconState::Normal);
+    } else {
+        apply_tray_icon(btn, {"display-brightness-symbolic", "brightness-high-symbolic", "notification-display-brightness-full"}, TrayIconState::Normal);
+    }
+}
+
 void BrightnessModuleView::update_metrics() {
     auto info = BacklightBackend::get_info();
     m_brightness = info.percent;
     m_backlight_path = info.device_path;
 
-    if (m_brightness < 30) {
-        set_icon("notification-display-brightness-low");
-    } else if (m_brightness < 70) {
-        set_icon("notification-display-brightness-medium");
-    } else if (m_brightness < 95) {
-        set_icon("notification-display-brightness-high");
-    } else {
-        set_icon("notification-display-brightness-full");
-    }
+    apply_brightness_icon(this, m_brightness);
 
     set_tooltip("Brightness: " + std::to_string(m_brightness) + "%");
     request_redraw();
@@ -462,15 +502,7 @@ void BrightnessModuleView::set_brightness(int pct) {
     m_brightness = std::clamp(pct, 5, 100);
     BacklightBackend::set_brightness(m_brightness);
 
-    if (m_brightness < 30) {
-        set_icon("notification-display-brightness-low");
-    } else if (m_brightness < 70) {
-        set_icon("notification-display-brightness-medium");
-    } else if (m_brightness < 95) {
-        set_icon("notification-display-brightness-high");
-    } else {
-        set_icon("notification-display-brightness-full");
-    }
+    apply_brightness_icon(this, m_brightness);
 
     set_tooltip("Brightness: " + std::to_string(m_brightness) + "%");
     request_redraw();
@@ -526,7 +558,7 @@ NotificationModuleView::NotificationModuleView() {
     set_text_size(get_toolkit_font_size());
     set_padding(6, 2);
     set_icon_size(20);
-    set_icon("bell");
+    apply_tray_icon(this, {"notifications-symbolic", "preferences-desktop-notification-bell-symbolic", "bell-symbolic", "bell"}, TrayIconState::Normal);
     set_layout_params(miqu::LayoutParams(item_h, item_h));
     set_focusable(false);
     update_metrics();
@@ -558,13 +590,14 @@ void NotificationModuleView::update_metrics() {
     m_dnd = (dnd_int != 0);
 
     if (m_dnd) {
-        set_icon("notifications-disabled");
+        apply_tray_icon(this, {"notifications-disabled-symbolic", "notifications-disabled"}, TrayIconState::Muted);
         set_tooltip("Notifications: Do Not Disturb");
     } else {
-        set_icon("bell");
         if (m_unread_count == 0) {
+            apply_tray_icon(this, {"notifications-symbolic", "preferences-desktop-notification-bell-symbolic", "bell-symbolic", "bell"}, TrayIconState::Normal);
             set_tooltip("Notifications: None");
         } else {
+            apply_tray_icon(this, {"notifications-unread-symbolic", "notifications-symbolic", "preferences-desktop-notification-bell-symbolic", "bell-symbolic", "bell"}, TrayIconState::Accent);
             set_tooltip("Notifications: " + std::to_string(m_unread_count) + " unread");
         }
     }
@@ -594,8 +627,8 @@ PowerButtonView::PowerButtonView(std::function<void()> on_click) {
 
     set_flat(true);
     set_padding(6, 2);
-    set_icon("system-shutdown-symbolic");
-    set_icon_size(cfg.icon_size > 0 ? cfg.icon_size - 4 : 20);
+    apply_tray_icon(this, {"system-shutdown-symbolic", "system-shutdown"}, TrayIconState::Normal);
+    set_icon_size(20);
     set_layout_params(miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::WrapContent), item_h));
     set_tooltip("Session & Power");
     if (on_click) {

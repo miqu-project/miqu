@@ -139,66 +139,13 @@ void NotepadApp::setup_ui() {
         ->backgroundColor(Color::transparent())
         ->build();
 
-    // 1. Top Bar (Horizontal header: App Logo + Document Title + Spacer + Power)
-    m_top_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(Gravity::CenterVertical)
-        ->backgroundColor(Color::transparent())
-        ->build();
-    m_root_layout->add_view(m_top_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-    m_app_icon = ImageViewBuilder::create()
-        ->source("accessories-text-editor")
-        ->targetSize(20)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    m_app_logo_box = CardViewBuilder::create()
-        ->style(CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip("Notepad")
-        ->addView(m_app_icon)
-        ->build();
-    m_app_icon->set_layout_params(LayoutParams(20, 20, Gravity::Center));
-    m_app_logo_box->set_focusable(false);
-    m_top_bar->add_view(m_app_logo_box, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
-
-    m_title_label = TextViewBuilder::create("Untitled")
-        ->bold(true)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    m_top_bar->add_view(m_title_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-
-    m_subtitle_label = TextViewBuilder::create("[Untitled document]")
-        ->caption(true)
-        ->muted(true)
-        ->textColor(config->colors.on_surface_variant)
-        ->build();
-    m_top_bar->add_view(m_subtitle_label, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-
-    auto top_spacer = LinearLayoutBuilder::create()->build();
-    m_top_bar->add_view(top_spacer, LayoutParams(0, kToolbarItemH, 1.0f));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Notepad")
-        ->onClick([this]() {
-            request_quit();
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_top_bar->add_view(m_close_btn, LayoutParams(kToolbarItemH, kToolbarItemH, Gravity::CenterVertical));
+    // 1. Top Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("accessories-text-editor", "Untitled", "Quit Notepad");
+    m_header_bar->set_subtitle("[Untitled document]");
+    m_header_bar->set_on_close([this]() {
+        request_quit();
+    });
+    m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
     m_top_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -454,26 +401,8 @@ void NotepadApp::sync_theme() {
     const Color div_col = config->colors.outline.with_alpha(0.25f);
 
     if (m_root_layout) m_root_layout->set_background_color(Color::transparent());
-    if (m_top_bar) m_top_bar->set_background_color(Color::transparent());
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_action_bar) m_action_bar->set_background_color(Color::transparent());
-
-    if (m_app_icon) {
-        m_app_icon->invalidate_surface_cache();
-        m_app_icon->request_redraw();
-    }
-    if (m_app_logo_box) {
-        m_app_logo_box->set_card_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_app_logo_box->set_corner_radius(btn_rad);
-    }
-    if (m_title_label) m_title_label->set_text_color(config->colors.on_surface);
-    if (m_subtitle_label) m_subtitle_label->set_text_color(config->colors.on_surface_variant);
-
-    if (m_close_btn) {
-        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
-        m_close_btn->set_corner_radius(btn_rad);
-        m_close_btn->request_redraw();
-    }
 
     for (const auto& btn : {m_new_btn, m_open_btn, m_save_btn, m_save_as_btn, m_open_with_btn,
                             m_undo_btn, m_redo_btn, m_cut_btn, m_copy_btn, m_paste_btn, m_select_all_btn}) {
@@ -554,8 +483,9 @@ void NotepadApp::confirm_discard_then(std::function<void()> next_action) {
         ->orientation(Orientation::Vertical)
         ->padding(18, 16, 18, 16)
         ->spacing(12)
-        ->backgroundColor(cfg->colors.surface)
         ->build();
+    card->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                         static_cast<int>(LayoutDimension::WrapContent)));
 
     auto title = TextViewBuilder::create("Unsaved Changes")
         ->bold(true)
@@ -815,11 +745,9 @@ void NotepadApp::update_title_and_stats() {
         m_window->set_title(win_title);
     }
 
-    if (m_title_label) {
-        m_title_label->set_text(fname + (m_is_modified ? " *" : ""));
-    }
-    if (m_subtitle_label) {
-        m_subtitle_label->set_text(!m_current_file_path.empty() ? m_current_file_path : "[Untitled document]");
+    if (m_header_bar) {
+        m_header_bar->set_title(fname + (m_is_modified ? " *" : ""));
+        m_header_bar->set_subtitle(!m_current_file_path.empty() ? m_current_file_path : "[Untitled document]");
     }
 
     if (m_stats_label && m_editor) {

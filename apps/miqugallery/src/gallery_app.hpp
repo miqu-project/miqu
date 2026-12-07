@@ -61,14 +61,9 @@ private:
     std::shared_ptr<Window> m_window;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_top_bar;
-    std::shared_ptr<ImageButton> m_back_btn;
-    std::shared_ptr<ImageView> m_app_icon;
-    std::shared_ptr<CardView> m_app_logo_box;
-    std::shared_ptr<TextView> m_title_label;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<ImageButton> m_view_mode_btn;
     std::shared_ptr<ImageButton> m_refresh_btn;
-    std::shared_ptr<ImageButton> m_close_btn;
     std::shared_ptr<DividerView> m_top_divider;
 
     std::shared_ptr<NavigationView> m_nav_view;

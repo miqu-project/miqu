@@ -183,7 +183,6 @@ add_library(miqutoolkit SHARED
     src/view/resizable_container.cpp
     src/view/scroll_view.cpp
     src/view/switch.cpp
-    src/view/toolbar.cpp
     src/view/app_header_bar.cpp
     src/view/bottom_navigation_view.cpp
     src/view/spinner.cpp

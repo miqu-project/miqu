@@ -26,6 +26,9 @@ public:
 private:
     void setup_ui();
     void update_header();
+    void update_search_ui();
+    void set_search_scope(SearchScope scope);
+    void focus_middle_canvas();
     void update_nav_buttons_ui();
     void update_command_bar_ui();
     void update_view_mode_buttons_ui();
@@ -41,7 +44,7 @@ private:
     std::shared_ptr<Window> m_window;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_top_bar;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<DividerView> m_top_divider;
     std::shared_ptr<LinearLayout> m_nav_ribbon;
     std::shared_ptr<DividerView> m_nav_divider;
@@ -51,9 +54,6 @@ private:
     std::shared_ptr<DividerView> m_cmd_sep2;
     std::shared_ptr<DividerView> m_item_sep;
 
-    std::shared_ptr<CardView> m_app_logo_box;
-    std::shared_ptr<ImageView> m_app_icon;
-
     std::shared_ptr<HoverCardView> m_back_btn;
     std::shared_ptr<CommandIconView> m_back_icon;
     std::shared_ptr<HoverCardView> m_forward_btn;
@@ -62,6 +62,9 @@ private:
     std::shared_ptr<CommandIconView> m_up_icon;
 
     std::shared_ptr<EditText> m_addr_edit;
+    std::shared_ptr<HoverCardView> m_search_global_toggle;
+    std::shared_ptr<Switch> m_search_global_switch;
+    std::shared_ptr<TextView> m_search_global_lbl;
     std::shared_ptr<SearchView> m_search_view;
 
     std::shared_ptr<HoverCardView> m_new_btn;
@@ -120,7 +123,6 @@ private:
     std::shared_ptr<HoverCardView> m_preview_btn;
     std::shared_ptr<PreviewToggleIconView> m_preview_icon;
     std::shared_ptr<TextView> m_preview_label;
-    std::shared_ptr<ImageButton> m_close_btn;
 
     std::shared_ptr<PopupMenu> m_ribbon_menu;
     std::shared_ptr<ExplorerView> m_explorer_view;

@@ -43,14 +43,12 @@ private:
     std::vector<std::string> m_initial_paths;
 
     std::shared_ptr<LinearLayout> m_root_layout;
-    std::shared_ptr<LinearLayout> m_header_bar;
-    std::shared_ptr<TextView> m_title_label;
+    std::shared_ptr<AppHeaderBar> m_header_bar;
     std::shared_ptr<Button> m_up_btn;
     std::shared_ptr<Button> m_open_btn;
     std::shared_ptr<Button> m_extract_here_btn;
     std::shared_ptr<Button> m_extract_to_btn;
     std::shared_ptr<Button> m_create_btn;
-    std::shared_ptr<ImageButton> m_close_btn;
 
     std::shared_ptr<TextView> m_path_label;
     std::shared_ptr<ListView> m_list_view;

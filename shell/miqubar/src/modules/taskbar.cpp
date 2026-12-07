@@ -612,7 +612,8 @@ void TaskbarView::show_group_popup(TaskbarItemButton* anchor) {
         }
     });
 
-    card->set_style(miqu::CardStyle::Elevated);
+    card->set_style(miqu::CardStyle::Outlined);
+    card->set_card_background_color(config->colors.background);
     int radius = config->metrics.corner_radius > 0 ? config->metrics.corner_radius + 2 : 12;
     card->set_radius(radius);
     card->set_elevation(0);
@@ -792,7 +793,8 @@ void TaskbarView::show_context_menu(const std::vector<miqu::WindowInfo>& win_gro
     const auto& cfg = BarConfig::get();
 
     auto card = std::make_shared<miqu::CardView>();
-    card->set_style(miqu::CardStyle::Elevated);
+    card->set_style(miqu::CardStyle::Outlined);
+    card->set_card_background_color(config->colors.background);
     card->set_radius(config->metrics.corner_radius > 0 ? config->metrics.corner_radius : 10);
     card->set_elevation(0);
     card->set_padding(4, 4);

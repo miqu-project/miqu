@@ -45,7 +45,6 @@
 #include "miqutoolkit/view/resizable_container.hpp"
 #include "miqutoolkit/view/scroll_view.hpp"
 #include "miqutoolkit/view/switch.hpp"
-#include "miqutoolkit/view/toolbar.hpp"
 #include "miqutoolkit/view/app_header_bar.hpp"
 #include "miqutoolkit/view/bottom_navigation_view.hpp"
 #include "miqutoolkit/view/spinner.hpp"

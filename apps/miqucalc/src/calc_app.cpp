@@ -101,25 +101,15 @@ void CalcApp::setup_ui() {
         ->orientation(Orientation::Vertical)
         ->padding(14, 12, 14, 14)
         ->spacing(10)
-        ->backgroundColor(config->colors.background)
-        ->build();
-
-    // Header Bar
-    m_header_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->spacing(6)
         ->backgroundColor(Color::transparent())
         ->build();
 
-    m_title_label = TextViewBuilder::create()
-        ->text("Calculator")
-        ->textSize(14)
-        ->bold(true)
-        ->textColor(config->colors.on_background)
-        ->verticalAlignment(TextVerticalAlignment::Center)
-        ->build();
-    m_header_bar->add_view(m_title_label, LayoutParams(0, 30, 1.0f));
+    // Header Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("accessories-calculator", "Calculator", "Quit Calculator");
+    m_header_bar->set_padding(0, 0, 0, 0);
+    m_header_bar->set_on_close([this]() {
+        if (m_engine) m_engine->quit(0);
+    });
 
     m_sci_btn = ButtonBuilder::create()
         ->text(m_app_config.scientific_mode ? "Basic" : "Sci")
@@ -129,7 +119,7 @@ void CalcApp::setup_ui() {
         ->build();
     m_sci_btn->set_focusable(false);
     m_sci_btn->set_text_size(11);
-    m_header_bar->add_view(m_sci_btn, LayoutParams(56, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_sci_btn, LayoutParams(56, 28, Gravity::CenterVertical));
 
     m_hist_btn = ButtonBuilder::create()
         ->text("Hist")
@@ -139,22 +129,7 @@ void CalcApp::setup_ui() {
         ->build();
     m_hist_btn->set_focusable(false);
     m_hist_btn->set_text_size(11);
-    m_header_bar->add_view(m_hist_btn, LayoutParams(52, 28, Gravity::CenterVertical));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(16)
-        ->circle(false)
-        ->cornerRadius(get_btn_radius(config))
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Calculator")
-        ->onClick([this]() {
-            if (m_engine) m_engine->quit(0);
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_header_bar->add_view(m_close_btn, LayoutParams(28, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_hist_btn, LayoutParams(52, 28, Gravity::CenterVertical));
 
     m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
@@ -523,17 +498,13 @@ void CalcApp::sync_theme() {
     auto config = Config::get();
     if (!config) return;
     if (m_root_layout) {
-        m_root_layout->set_background_color(config->colors.background);
+        m_root_layout->set_background_color(Color::transparent());
     }
-    if (m_title_label) m_title_label->set_text_color(config->colors.on_background);
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_expr_label) m_expr_label->set_text_color(config->colors.on_surface_variant);
     if (m_result_label) m_result_label->set_text_color(config->colors.on_surface);
     if (m_display_card) {
         m_display_card->set_background_color(config->colors.surface_variant.with_alpha(0.45f));
-    }
-    if (m_close_btn) {
-        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
     }
     if (m_root_layout) m_root_layout->request_redraw();
 }

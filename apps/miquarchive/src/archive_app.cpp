@@ -125,35 +125,15 @@ void ArchiveApp::setup_ui() {
         ->orientation(Orientation::Vertical)
         ->padding(14, 12, 14, 12)
         ->spacing(8)
-        ->backgroundColor(config->colors.background)
-        ->build();
-
-    // Header Bar
-    m_header_bar = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->spacing(6)
         ->backgroundColor(Color::transparent())
         ->build();
 
-    auto icon = ImageViewBuilder::create()
-        ->source("system-file-manager")
-        ->targetSize(22)
-        ->fitMode(FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-    m_header_bar->add_view(icon, LayoutParams(22, 22, Gravity::CenterVertical));
-
-    m_title_label = TextViewBuilder::create()
-        ->text("Archive Manager")
-        ->textSize(14)
-        ->bold(true)
-        ->textColor(config->colors.on_background)
-        ->ellipsize(true)
-        ->maxLines(1)
-        ->verticalAlignment(TextVerticalAlignment::Center)
-        ->build();
-    m_header_bar->add_view(m_title_label, LayoutParams(0, 30, 1.0f));
+    // Header Bar (shared AppHeaderBar)
+    m_header_bar = std::make_shared<AppHeaderBar>("system-file-manager", "Archive Manager", "Quit Archive Manager");
+    m_header_bar->set_padding(0, 0, 0, 0);
+    m_header_bar->set_on_close([this]() {
+        if (m_engine) m_engine->quit(0);
+    });
 
     auto make_action_btn = [rad](const std::string& text, ButtonStyle style, std::function<void()> cb) {
         auto b = ButtonBuilder::create()
@@ -168,34 +148,19 @@ void ArchiveApp::setup_ui() {
     };
 
     m_up_btn = make_action_btn("Up", ButtonStyle::Outlined, [this]() { navigate_up(); });
-    m_header_bar->add_view(m_up_btn, LayoutParams(48, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_up_btn, LayoutParams(48, 28, Gravity::CenterVertical));
 
     m_open_btn = make_action_btn("Open", ButtonStyle::Outlined, [this]() { prompt_open_archive(); });
-    m_header_bar->add_view(m_open_btn, LayoutParams(62, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_open_btn, LayoutParams(62, 28, Gravity::CenterVertical));
 
     m_extract_here_btn = make_action_btn("Extract Here", ButtonStyle::Primary, [this]() { extract_here(); });
-    m_header_bar->add_view(m_extract_here_btn, LayoutParams(102, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_extract_here_btn, LayoutParams(102, 28, Gravity::CenterVertical));
 
     m_extract_to_btn = make_action_btn("Extract To...", ButtonStyle::Outlined, [this]() { prompt_extract_to(); });
-    m_header_bar->add_view(m_extract_to_btn, LayoutParams(98, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_extract_to_btn, LayoutParams(98, 28, Gravity::CenterVertical));
 
     m_create_btn = make_action_btn("Create", ButtonStyle::Outlined, [this]() { prompt_create_archive(); });
-    m_header_bar->add_view(m_create_btn, LayoutParams(68, 28, Gravity::CenterVertical));
-
-    m_close_btn = ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(16)
-        ->circle(false)
-        ->cornerRadius(rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Quit Archive Manager")
-        ->onClick([this]() {
-            if (m_engine) m_engine->quit(0);
-        })
-        ->build();
-    m_close_btn->set_focusable(false);
-    m_header_bar->add_view(m_close_btn, LayoutParams(28, 28, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_create_btn, LayoutParams(68, 28, Gravity::CenterVertical));
 
     m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
@@ -281,8 +246,8 @@ void ArchiveApp::open_archive(const fs::path& path) {
                 if (m_window) {
                     m_window->set_title("Archive Manager — " + path.filename().string());
                 }
-                if (m_title_label) {
-                    m_title_label->set_text(path.filename().string());
+                if (m_header_bar) {
+                    m_header_bar->set_title(path.filename().string());
                 }
                 rebuild_list();
                 update_status(std::to_string(m_all_items.size()) + " entries in archive");
@@ -567,14 +532,10 @@ bool ArchiveApp::handle_key_press(const KeyPressEvent& ev) {
 void ArchiveApp::sync_theme() {
     auto config = Config::get();
     if (!config) return;
-    if (m_root_layout) m_root_layout->set_background_color(config->colors.background);
-    if (m_title_label) m_title_label->set_text_color(config->colors.on_background);
+    if (m_root_layout) m_root_layout->set_background_color(Color::transparent());
+    if (m_header_bar) m_header_bar->sync_theme();
     if (m_path_label) m_path_label->set_text_color(config->colors.on_surface_variant);
     if (m_status_label) m_status_label->set_text_color(config->colors.on_surface_variant);
-    if (m_close_btn) {
-        m_close_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_close_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
-    }
     rebuild_list();
     if (m_root_layout) m_root_layout->request_redraw();
 }

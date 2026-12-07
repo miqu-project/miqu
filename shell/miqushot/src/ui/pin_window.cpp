@@ -4,6 +4,7 @@
 
 #include <miqutoolkit/core/app_engine.hpp>
 #include <miqutoolkit/core/config.hpp>
+#include <miqutoolkit/view/app_header_bar.hpp>
 #include <miqutoolkit/view/card_view.hpp>
 #include <miqutoolkit/view/divider_view.hpp>
 #include <miqutoolkit/view/image_button.hpp>
@@ -94,43 +95,14 @@ void show_pin_window(CairoSurfacePtr surface, int logical_w, int logical_h) {
         ->backgroundColor(config->colors.background)
         ->build();
 
-    auto top_bar = miqu::LinearLayoutBuilder::create()
-        ->orientation(miqu::Orientation::Horizontal)
-        ->padding(12, 6, 12, 6)
-        ->spacing(8)
-        ->gravity(miqu::Gravity::CenterVertical)
-        ->backgroundColor(miqu::Color::transparent())
-        ->build();
-    root->add_view(top_bar, miqu::LayoutParams(kMatchParent, kWrapContent));
-
-    auto app_icon = miqu::ImageViewBuilder::create()
-        ->source("camera-photo")
-        ->targetSize(20)
-        ->fitMode(miqu::FitMode::Contain)
-        ->autoTint(true)
-        ->build();
-
-    auto app_logo_box = miqu::CardViewBuilder::create()
-        ->style(miqu::CardStyle::Filled)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->elevation(0)
-        ->cornerRadius(btn_rad)
-        ->tooltip("Pinned Screenshot")
-        ->addView(app_icon)
-        ->build();
-    app_icon->set_layout_params(miqu::LayoutParams(20, 20, miqu::Gravity::Center));
-    app_logo_box->set_focusable(false);
-    top_bar->add_view(app_logo_box, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
-
-    auto title_label = miqu::TextViewBuilder::create("Pinned")
-        ->bold(true)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    top_bar->add_view(title_label, miqu::LayoutParams(kWrapContent, kWrapContent, miqu::Gravity::CenterVertical));
-
-    auto spacer = miqu::LinearLayoutBuilder::create()->build();
-    top_bar->add_view(spacer, miqu::LayoutParams(0, kToolbarItemH, 1.0f));
+    std::weak_ptr<miqu::Window> weak_win = win;
+    auto header_bar = std::make_shared<miqu::AppHeaderBar>("camera-photo", "Pinned", "Close");
+    header_bar->set_on_close([weak_win]() {
+        if (auto w = weak_win.lock()) {
+            w->request_close();
+        }
+    });
+    root->add_view(header_bar, miqu::LayoutParams(kMatchParent, kWrapContent));
 
     auto copy_btn = miqu::ImageButtonBuilder::create()
         ->icon("edit-copy")
@@ -144,7 +116,7 @@ void show_pin_window(CairoSurfacePtr surface, int logical_w, int logical_h) {
         ->onClick([raw_surf]() { copy_pinned(raw_surf); })
         ->build();
     copy_btn->set_focusable(false);
-    top_bar->add_view(copy_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
+    header_bar->add_right_view(copy_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
 
     auto save_btn = miqu::ImageButtonBuilder::create()
         ->icon("document-save")
@@ -158,25 +130,7 @@ void show_pin_window(CairoSurfacePtr surface, int logical_w, int logical_h) {
         ->onClick([raw_surf]() { save_pinned(raw_surf); })
         ->build();
     save_btn->set_focusable(false);
-    top_bar->add_view(save_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
-
-    std::weak_ptr<miqu::Window> weak_win = win;
-    auto close_btn = miqu::ImageButtonBuilder::create()
-        ->icon("system-shutdown")
-        ->iconSize(18)
-        ->circle(false)
-        ->cornerRadius(btn_rad)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
-        ->tooltip("Close")
-        ->onClick([weak_win]() {
-            if (auto w = weak_win.lock()) {
-                w->request_close();
-            }
-        })
-        ->build();
-    close_btn->set_focusable(false);
-    top_bar->add_view(close_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
+    header_bar->add_right_view(save_btn, miqu::LayoutParams(kToolbarItemH, kToolbarItemH, miqu::Gravity::CenterVertical));
 
     auto divider = miqu::DividerViewBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)

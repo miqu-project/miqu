@@ -80,6 +80,13 @@ public:
                                                            bool show_hidden = false);
     static std::shared_ptr<FileItem> create_file_item(const std::filesystem::path& path);
     static std::vector<std::shared_ptr<FileItem>> scan_directory(const std::filesystem::path& dir, bool show_hidden = false);
+    static std::vector<std::shared_ptr<FileItem>> search_recursive(
+        const std::filesystem::path& root_dir,
+        const std::string& query,
+        bool show_hidden = false,
+        const std::function<bool()>& should_cancel = nullptr,
+        size_t max_results = 500,
+        int max_depth = 12);
 
     static std::string format_file_size(uintmax_t bytes);
     static std::string format_permissions(std::filesystem::perms p);

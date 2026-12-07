@@ -294,10 +294,9 @@ void ExplorerView::show_text_input_dialog(const std::string& title, const std::s
         ->orientation(Orientation::Vertical)
         ->padding(18, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    container->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                              static_cast<int>(LayoutDimension::WrapContent)));
 
     auto title_view = TextViewBuilder::create()
         ->text(title)
@@ -396,10 +395,9 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
         ->orientation(Orientation::Vertical)
         ->padding(18, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    container->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                              static_cast<int>(LayoutDimension::WrapContent)));
 
     auto title_view = TextViewBuilder::create()
         ->text(title)
@@ -488,10 +486,9 @@ void ExplorerView::show_progress_popup(const std::shared_ptr<FileOpProgressState
         ->orientation(Orientation::Vertical)
         ->padding(18, 16)
         ->spacing(10)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(card_rad)
         ->build();
+    container->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                              static_cast<int>(LayoutDimension::WrapContent)));
 
     auto header_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)

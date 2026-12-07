@@ -32,6 +32,11 @@ enum class SortField {
     Size
 };
 
+enum class SearchScope {
+    CurrentFolder,
+    Everywhere
+};
+
 struct PlaceEntry {
     std::string title;
     std::string icon;
@@ -136,6 +141,11 @@ public:
 
     // Search & Hidden
     void set_search_query(const std::string& query);
+    void submit_search(const std::string& query);
+    void focus_results();
+    const std::string& get_search_query() const { return m_search_query; }
+    void set_search_scope(SearchScope scope);
+    SearchScope get_search_scope() const { return m_search_scope; }
     bool is_searching() const { return !m_search_query.empty(); }
     void set_show_hidden(bool show);
     bool get_show_hidden() const { return m_show_hidden; }
@@ -272,8 +282,17 @@ private:
     std::vector<std::filesystem::path> m_back_stack;
     std::vector<std::filesystem::path> m_forward_stack;
 
+    void cancel_global_search();
+    void start_global_search(const std::string& query, bool immediate = false);
+
     bool m_show_hidden = false;
     std::string m_search_query;
+    SearchScope m_search_scope = SearchScope::CurrentFolder;
+    bool m_global_search_active = false;
+    bool m_focus_first_on_search_result = false;
+    std::vector<std::shared_ptr<FileItem>> m_global_search_items;
+    std::shared_ptr<std::atomic<uint64_t>> m_global_search_gen = std::make_shared<std::atomic<uint64_t>>(0);
+    uint64_t m_global_search_debounce_timer = 0;
     ExplorerViewMode m_view_mode = ExplorerViewMode::List;
     SortField m_sort_field = SortField::Name;
     bool m_sort_ascending = true;

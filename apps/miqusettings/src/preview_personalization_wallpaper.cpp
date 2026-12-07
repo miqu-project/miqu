@@ -833,7 +833,7 @@ static bool apply_scheme_preset(const std::string& scheme_id, bool dark_mode, bo
                 if (it != data.miqutoolkit.end()) {
                     std::string val = it->second;
                     if (trans_pct < 100 && val.size() >= 7 && val[0] == '#') {
-                        if (k == "background" || k == "surface" || k == "surface_variant" || k == "backdrop") {
+                        if (k == "background" || k == "backdrop") {
                             val = val.substr(0, 7) + alpha_hex;
                         }
                     }

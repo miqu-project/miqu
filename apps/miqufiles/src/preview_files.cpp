@@ -321,10 +321,9 @@ void ExplorerView::show_file_info_popup(const std::shared_ptr<FileItem>& item, i
         ->orientation(Orientation::Vertical)
         ->padding(16, 16)
         ->spacing(12)
-        ->backgroundColor(config->colors.surface)
-        ->stroke(1, config->colors.outline.with_alpha(0.35f))
-        ->cornerRadius(get_card_radius(config))
         ->build();
+    popup_col->set_layout_params(LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
+                                              static_cast<int>(LayoutDimension::WrapContent)));
 
     auto header = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)

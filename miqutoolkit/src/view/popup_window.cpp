@@ -49,8 +49,7 @@ public:
         }
 
         // 2. Background fill
-        bool child_is_card = (!m_children.empty() && dynamic_cast<CardView*>(m_children[0].get()) != nullptr);
-        if (!child_is_card) {
+        {
             cairo_save(cr);
             draw_rounded_rect(cr, bounds.x, bounds.y, bounds.width, bounds.height, radius);
             cairo_set_source_rgba(cr, bg.r, bg.g, bg.b, bg.a);
@@ -73,7 +72,7 @@ public:
         }
 
         // 4. Subtle outline border stroke on top of content
-        if (!child_is_card && stroke_w > 0.0 && stroke_col.a > 0.0f) {
+        if (stroke_w > 0.0 && stroke_col.a > 0.0f) {
             cairo_save(cr);
             double offset = stroke_w / 2.0;
             double r = std::max(0.0, static_cast<double>(radius) - offset);

@@ -180,7 +180,7 @@ void PaintApp::setup_ui() {
 
     m_root_layout = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->backgroundColor(cfg->colors.background)
+        ->backgroundColor(Color::transparent())
         ->build();
 
     // 1. Top Bar (shared AppHeaderBar)
@@ -492,7 +492,7 @@ void PaintApp::setup_ui() {
 
 void PaintApp::sync_theme() {
     auto cfg = Config::get();
-    if (m_root_layout) m_root_layout->set_background_color(cfg->colors.background);
+    if (m_root_layout) m_root_layout->set_background_color(Color::transparent());
     if (m_header_bar) m_header_bar->sync_theme();
     if (m_window) m_window->schedule_redraw();
 }
