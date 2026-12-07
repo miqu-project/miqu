@@ -264,6 +264,7 @@ void ViewGroup::remove_view(std::shared_ptr<View> child) {
     }
     if (m_touch_target == child) {
         m_touch_target = nullptr;
+        m_active_touch_ids.clear();
     }
     child->set_parent(nullptr);
     auto it = std::remove(m_children.begin(), m_children.end(), child);
@@ -274,6 +275,7 @@ void ViewGroup::remove_view(std::shared_ptr<View> child) {
 
 void ViewGroup::clear_views() {
     m_touch_target = nullptr;
+    m_active_touch_ids.clear();
     m_mouse_target = nullptr;
     for (auto& c : m_children) {
         if (c) c->set_parent(nullptr);
@@ -543,8 +545,25 @@ bool ViewGroup::on_touch(const TouchEvent& event, const Rect& bounds) {
     if (!is_visible()) return false;
     auto self = shared_from_this();
 
+    auto resolve_target_bounds = [&](const std::shared_ptr<View>& target) {
+        for (const auto& entry : m_child_entries) {
+            if (entry.view == target) {
+                return entry.allocated_bounds;
+            }
+        }
+        return m_touch_target_bounds;
+    };
+
     if (event.phase == TouchPhase::Down) {
+        if (m_touch_target && !m_active_touch_ids.empty()) {
+            if (std::find(m_active_touch_ids.begin(), m_active_touch_ids.end(), event.id) == m_active_touch_ids.end()) {
+                m_active_touch_ids.push_back(event.id);
+            }
+            return m_touch_target->on_touch(event, resolve_target_bounds(m_touch_target));
+        }
+
         m_touch_target = nullptr;
+        m_active_touch_ids.clear();
         auto entries_copy = m_child_entries;
         for (auto it = entries_copy.rbegin(); it != entries_copy.rend(); ++it) {
             auto child = it->view;
@@ -558,6 +577,7 @@ bool ViewGroup::on_touch(const TouchEvent& event, const Rect& bounds) {
                         if (cur.view == child) {
                             m_touch_target = child;
                             m_touch_target_bounds = cur.allocated_bounds;
+                            m_active_touch_ids.push_back(event.id);
                             break;
                         }
                     }
@@ -573,20 +593,20 @@ bool ViewGroup::on_touch(const TouchEvent& event, const Rect& bounds) {
 
     if (m_touch_target) {
         auto target = m_touch_target;
-        if (event.phase == TouchPhase::Up || event.phase == TouchPhase::Cancel) {
+        Rect target_bounds = resolve_target_bounds(target);
+        if (event.phase == TouchPhase::Up) {
+            m_active_touch_ids.erase(
+                std::remove(m_active_touch_ids.begin(), m_active_touch_ids.end(), event.id),
+                m_active_touch_ids.end());
+            if (m_active_touch_ids.empty()) {
+                m_touch_target = nullptr;
+            }
+        } else if (event.phase == TouchPhase::Cancel) {
+            m_active_touch_ids.clear();
             m_touch_target = nullptr;
         }
 
-        Rect target_bounds = m_touch_target_bounds;
-        for (const auto& entry : m_child_entries) {
-            if (entry.view == target) {
-                target_bounds = entry.allocated_bounds;
-                break;
-            }
-        }
-
-        bool handled = target->on_touch(event, target_bounds);
-        return handled;
+        return target->on_touch(event, target_bounds);
     }
 
     if (m_on_click) {

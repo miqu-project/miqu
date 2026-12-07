@@ -159,6 +159,7 @@ private:
     MarqueeState m_marquee;
     int m_last_click_index = -1;
     std::chrono::steady_clock::time_point m_last_click_time{};
+    void handle_item_left_click(int idx, bool is_shift, bool is_ctrl);
 
     std::function<void(size_t, std::shared_ptr<View>)> m_on_item_click;
     std::function<void(size_t, std::shared_ptr<View>)> m_on_item_double_click;

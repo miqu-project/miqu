@@ -10,6 +10,7 @@
 #include <string>
 #include <functional>
 #include <memory>
+#include <atomic>
 
 namespace miqu {
 
@@ -23,7 +24,9 @@ public:
         const std::string& icon_name,
         const std::string& user_name,
         std::function<void(const std::string&)> on_authenticate,
-        std::function<void()> on_cancel
+        std::function<void()> on_cancel,
+        const std::string& prompt = "",
+        bool echo_on = false
     );
 
     void show_error(const std::string& error_text);
@@ -31,17 +34,21 @@ public:
     void dismiss_dialog();
     void cancel_current();
 
-    bool is_showing() const { return m_window != nullptr; }
+    bool is_showing() const { return m_showing.load(std::memory_order_acquire); }
 
 private:
     AuthDialogManager() = default;
+    void submit_password();
 
     std::shared_ptr<Window> m_window;
     std::shared_ptr<EditText> m_password_input;
     std::shared_ptr<TextView> m_error_view;
+    std::shared_ptr<Button> m_auth_btn;
 
     std::function<void(const std::string&)> m_on_authenticate;
     std::function<void()> m_on_cancel;
+    std::atomic<bool> m_showing{false};
+    bool m_authenticating = false;
 };
 
 } // namespace miqu

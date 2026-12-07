@@ -491,6 +491,41 @@ bool GridView::on_mouse_move(int lx, int ly, const Rect& bounds) {
     return false;
 }
 
+void GridView::handle_item_left_click(int idx, bool is_shift, bool is_ctrl) {
+    int count = static_cast<int>(get_item_count());
+    if (idx < 0 || idx >= count) return;
+
+    auto now = std::chrono::steady_clock::now();
+    bool is_double = (!is_shift && !is_ctrl && idx == m_last_click_index &&
+                      std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count() <= 400);
+
+    auto item = get_item_at(static_cast<size_t>(idx));
+    if (is_double) {
+        m_last_click_index = -1;
+        if (m_selection_model) {
+            m_selection_model->handle_click(idx, false, false, count);
+        }
+        if (m_on_item_double_click) {
+            m_on_item_double_click(idx, item);
+        } else if (m_on_item_click) {
+            m_on_item_click(idx, item);
+        }
+        request_redraw();
+        return;
+    }
+
+    m_last_click_index = idx;
+    m_last_click_time = now;
+
+    if (m_selection_model) {
+        m_selection_model->handle_click(idx, is_shift, is_ctrl, count);
+    }
+    if (m_on_item_click) {
+        m_on_item_click(idx, item);
+    }
+    request_redraw();
+}
+
 bool GridView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
     int count = static_cast<int>(get_item_count());
     if (button == MouseButton::Left && pressed) {
@@ -500,35 +535,7 @@ bool GridView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed,
         bool is_ctrl = win && win->has_ctrl();
 
         if (idx >= 0 && idx < count) {
-            auto now = std::chrono::steady_clock::now();
-            bool is_double = (!is_shift && !is_ctrl && idx == m_last_click_index &&
-                              std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count() <= 400);
-
-            auto item = get_item_at(static_cast<size_t>(idx));
-            if (is_double) {
-                m_last_click_index = -1;
-                if (m_selection_model) {
-                    m_selection_model->handle_click(idx, false, false, count);
-                }
-                if (m_on_item_double_click) {
-                    m_on_item_double_click(idx, item);
-                } else if (m_on_item_click) {
-                    m_on_item_click(idx, item);
-                }
-                request_redraw();
-                return true;
-            }
-
-            m_last_click_index = idx;
-            m_last_click_time = now;
-
-            if (m_selection_model) {
-                m_selection_model->handle_click(idx, is_shift, is_ctrl, count);
-            }
-            if (m_on_item_click) {
-                m_on_item_click(idx, item);
-            }
-            request_redraw();
+            handle_item_left_click(idx, is_shift, is_ctrl);
             return true;
         } else {
             m_last_click_index = -1;
@@ -640,6 +647,7 @@ bool GridView::on_key(const KeyPressEvent& event) {
 
     // Return / KP_Enter
     if (event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter) {
+        if (event.is_repeat) return true;
         if (old_cursor >= 0 && old_cursor < total) {
             auto item = get_item_at(static_cast<size_t>(old_cursor));
             if (m_on_item_double_click) {
@@ -799,14 +807,11 @@ bool GridView::on_touch(const TouchEvent& event, const Rect& bounds) {
         m_touch_scrolling = false;
         int idx = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
         if (idx >= 0 && idx < static_cast<int>(get_item_count())) {
-            set_selected_index(idx);
             m_hovered_index = idx;
-            if (m_on_item_click) {
-                m_on_item_click(idx, get_item_at(static_cast<size_t>(idx)));
-            }
-            request_redraw();
+            handle_item_left_click(idx, false, false);
             return true;
         }
+        m_last_click_index = -1;
         return true;
     }
 

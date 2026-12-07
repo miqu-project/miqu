@@ -764,6 +764,7 @@ bool ListView::on_key(const KeyPressEvent& event) {
 
         case XKB_KEY_Return:
         case XKB_KEY_KP_Enter:
+            if (event.is_repeat) return true;
             if (old_cursor >= 0 && old_cursor < count) {
                 if (m_on_item_double_click) {
                     m_on_item_double_click(old_cursor, m_items[old_cursor]);
@@ -870,10 +871,9 @@ bool ListView::on_touch(const TouchEvent& event, const Rect& bounds) {
                     } else {
                         int idx = item_at(static_cast<int>(event.x), static_cast<int>(event.y), bounds);
                         if (idx >= 0 && idx < static_cast<int>(m_items.size())) {
-                            set_selected_index(idx);
-                            if (m_on_item_click) {
-                                m_on_item_click(idx, m_items[idx]);
-                            }
+                            handle_item_left_click(idx, false, false);
+                        } else {
+                            m_last_click_index = -1;
                         }
                     }
                 } else {

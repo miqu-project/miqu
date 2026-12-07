@@ -133,6 +133,14 @@ void ScrollView::draw(cairo_t* cr, const Rect& bounds) {
 
     cairo_restore(cr);
 
+    if (m_pending_scroll_view) {
+        View* target = m_pending_scroll_view;
+        m_pending_scroll_view = nullptr;
+        if (m_window && m_window->get_focused_view() == target) {
+            scroll_to_view(target);
+        }
+    }
+
     // Draw overlay scrollbar thumb if content overflows
     if (m_show_scrollbar && m_max_scroll > 0.0) {
         int bar_w = 4;

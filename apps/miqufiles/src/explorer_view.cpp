@@ -399,7 +399,7 @@ void ExplorerView::setup_ui() {
 
     // List / Details View
     m_list_view = ListViewBuilder::create()
-        ->itemHeight(44)
+        ->itemHeight(m_view_mode == ExplorerViewMode::Details ? 44 : 38)
         ->spacing(3)
         ->itemCornerRadius(inner_rad)
         ->scrollbar(true)

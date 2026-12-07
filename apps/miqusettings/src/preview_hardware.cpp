@@ -486,35 +486,12 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
         ->cornerRadius(get_card_radius(config))
         ->build();
 
-    auto header_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->build();
-
-    auto title = TextViewBuilder::create()
-        ->text("Brightness")
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    LayoutParams title_lp;
-    title_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-    title_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-    title_lp.weight = 1.0f;
-    title_lp.gravity = Gravity::CenterVertical;
-    header_row->add_view(title, title_lp);
-
     auto val_label = TextViewBuilder::create()
         ->text(std::to_string(current_pct) + "%")
         ->textSize(config->metrics.font_size)
         ->textColor(config->colors.primary)
         ->bold(true)
         ->build();
-    LayoutParams val_lp;
-    val_lp.width = static_cast<int>(LayoutDimension::WrapContent);
-    val_lp.gravity = Gravity::CenterVertical;
-    header_row->add_view(val_label, val_lp);
-
-    bright_card->add_view(header_row);
 
     auto slider_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -577,6 +554,11 @@ void MillerView::render_brightness_preview(const std::shared_ptr<SettingItem>& i
 
     slider_row->add_view(make_bound_btn("Max", 1.0f), btn_lp);
 
+    LayoutParams val_lp;
+    val_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    val_lp.gravity = Gravity::CenterVertical;
+    slider_row->add_view(val_label, val_lp);
+
     bright_card->add_view(slider_row);
     add_preview_card(bright_card);
 }
@@ -592,108 +574,83 @@ void MillerView::render_night_light_preview(const std::shared_ptr<SettingItem>& 
     }
 
     if (!is_nl_on) {
-        auto off_card = LinearLayoutBuilder::create()
-            ->orientation(Orientation::Vertical)
-            ->padding(16, 14)
-            ->spacing(8)
-            ->backgroundColor(config->colors.surface)
-            ->stroke(1, config->colors.outline.with_alpha(0.3f))
-            ->cornerRadius(get_card_radius(config))
-            ->build();
-
-        auto off_msg = TextViewBuilder::create()
-            ->text("Night Light is turned off. Turn on Night Light in the list to adjust color warmth and reduce blue light.")
-            ->textColor(config->colors.on_surface_variant)
-            ->multiline(true)
-            ->ellipsize(false)
-            ->build();
-        off_card->add_view(off_msg, LayoutParams(static_cast<int>(LayoutDimension::MatchParent),
-                                                 static_cast<int>(LayoutDimension::WrapContent)));
-        add_preview_card(off_card);
         return;
     }
 
-    // Adjust warmth card
-    if (is_nl_on) {
-        auto warmth_card = LinearLayoutBuilder::create()
-            ->orientation(Orientation::Vertical)
-            ->padding(16, 14)
-            ->spacing(10)
-            ->backgroundColor(config->colors.surface)
-            ->stroke(1, config->colors.outline.with_alpha(0.3f))
-            ->cornerRadius(get_card_radius(config))
-            ->build();
+    auto warmth_card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(10)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
 
-        auto w_header = LinearLayoutBuilder::create()
-            ->orientation(Orientation::Horizontal)
-            ->gravity(Gravity::CenterVertical)
-            ->build();
+    auto format_kelvin = [](float warmth) -> std::string {
+        int k = DisplayBackend::kelvin_from_warmth(warmth);
+        return std::to_string(k) + " K";
+    };
 
-        auto w_box = LinearLayoutBuilder::create()
-            ->orientation(Orientation::Vertical)
-            ->spacing(2)
-            ->build();
+    auto slider_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(10)
+        ->gravity(Gravity::CenterVertical)
+        ->build();
 
-        auto w_title = TextViewBuilder::create()
-            ->text("Color Warmth")
-            ->textSize(config->metrics.font_size)
-            ->textColor(config->colors.on_surface)
-            ->build();
-        w_box->add_view(w_title);
+    auto w_title = TextViewBuilder::create()
+        ->text("Warmth")
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->build();
+    LayoutParams wtitle_lp;
+    wtitle_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    wtitle_lp.gravity = Gravity::CenterVertical;
+    slider_row->add_view(w_title, wtitle_lp);
 
-        auto w_hint = TextViewBuilder::create()
-            ->text("Warmer colors appear amber and soft on the eyes")
-            ->caption(true)
-            ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
-            ->build();
-        w_box->add_view(w_hint);
+    auto w_label = TextViewBuilder::create()
+        ->text(format_kelvin(item->nightlight_cfg.warmth))
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.primary)
+        ->bold(true)
+        ->build();
 
-        LayoutParams wbox_lp;
-        wbox_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-        wbox_lp.height = static_cast<int>(LayoutDimension::WrapContent);
-        wbox_lp.weight = 1.0f;
-        wbox_lp.gravity = Gravity::CenterVertical;
-        w_header->add_view(w_box, wbox_lp);
+    auto w_slider = SliderBuilder::create()
+        ->value(item->nightlight_cfg.warmth)
+        ->onValueChanged([this, item, w_label, format_kelvin](float val, bool user) {
+            (void)user;
+            item->nightlight_cfg.warmth = val;
+            w_label->set_text(format_kelvin(val));
+            w_label->request_redraw();
+            if (item->nightlight_cfg.enabled) {
+                DisplayBackend::set_gamma_temperature(DisplayBackend::kelvin_from_warmth(val));
+            }
+            DisplayBackend::sync_nightlight_state(item);
+            notify_state_changed();
+        })
+        ->build();
 
-        auto format_kelvin = [](float warmth) -> std::string {
-            int k = DisplayBackend::kelvin_from_warmth(warmth);
-            return std::to_string(k) + " K";
-        };
+    LayoutParams wsl_lp;
+    wsl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    wsl_lp.height = 24;
+    wsl_lp.weight = 1.0f;
+    wsl_lp.gravity = Gravity::CenterVertical;
+    slider_row->add_view(w_slider, wsl_lp);
 
-        auto w_label = TextViewBuilder::create()
-            ->text(format_kelvin(item->nightlight_cfg.warmth))
-            ->textSize(config->metrics.font_size)
-            ->textColor(config->colors.primary)
-            ->build();
-        LayoutParams wlbl_lp;
-        wlbl_lp.width = static_cast<int>(LayoutDimension::WrapContent);
-        wlbl_lp.gravity = Gravity::CenterVertical;
-        w_header->add_view(w_label, wlbl_lp);
+    LayoutParams wlbl_lp;
+    wlbl_lp.width = static_cast<int>(LayoutDimension::WrapContent);
+    wlbl_lp.gravity = Gravity::CenterVertical;
+    slider_row->add_view(w_label, wlbl_lp);
 
-        warmth_card->add_view(w_header);
+    warmth_card->add_view(slider_row);
 
-        auto w_slider = SliderBuilder::create()
-            ->value(item->nightlight_cfg.warmth)
-            ->onValueChanged([this, item, w_label, format_kelvin](float val, bool user) {
-                (void)user;
-                item->nightlight_cfg.warmth = val;
-                w_label->set_text(format_kelvin(val));
-                w_label->request_redraw();
-                if (item->nightlight_cfg.enabled) {
-                    DisplayBackend::set_gamma_temperature(DisplayBackend::kelvin_from_warmth(val));
-                }
-                DisplayBackend::sync_nightlight_state(item);
-                notify_state_changed();
-            })
-            ->build();
+    auto w_hint = TextViewBuilder::create()
+        ->text("Warmer colors are easier on the eyes")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+        ->build();
+    warmth_card->add_view(w_hint);
 
-        LayoutParams wsl_lp;
-        wsl_lp.width = static_cast<int>(LayoutDimension::MatchParent);
-        wsl_lp.height = 24;
-        warmth_card->add_view(w_slider, wsl_lp);
-
-        add_preview_card(warmth_card);
-    }
+    add_preview_card(warmth_card);
 
     return;
 }

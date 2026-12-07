@@ -17,12 +17,30 @@ void AuthDialogManager::show_dialog(
     const std::string& icon_name,
     const std::string& user_name,
     std::function<void(const std::string&)> on_authenticate,
-    std::function<void()> on_cancel
+    std::function<void()> on_cancel,
+    const std::string& prompt,
+    bool echo_on
 ) {
-    dismiss_dialog();
-
     m_on_authenticate = std::move(on_authenticate);
     m_on_cancel = std::move(on_cancel);
+    m_authenticating = false;
+
+    std::string hint_text = prompt.empty() ? "Enter password..." : prompt;
+    if (!hint_text.empty() && hint_text.back() == ' ') {
+        while (!hint_text.empty() && hint_text.back() == ' ') hint_text.pop_back();
+    }
+
+    // Reuse the existing dialog if already open (e.g. PAM retry / secondary prompt)
+    if (m_window && m_password_input) {
+        m_password_input->set_password_mode(!echo_on);
+        m_password_input->set_hint(hint_text);
+        m_password_input->clear();
+        m_window->set_focused_view(m_password_input.get());
+        m_window->schedule_redraw();
+        return;
+    }
+
+    dismiss_dialog();
 
     auto config = Config::get();
     const auto& polkit_cfg = PolkitConfig::get();
@@ -98,17 +116,13 @@ void AuthDialogManager::show_dialog(
 
     // 6. Password Input Field
     m_password_input = EditTextBuilder::create()
-        ->hint("Enter password...")
-        ->passwordMode(true)
+        ->hint(hint_text)
+        ->passwordMode(!echo_on)
         ->focused(true)
         ->padding(18, 11)
         ->margin(8, 0)
-        ->onSubmit([this](const std::string& password) {
-            if (m_on_authenticate) {
-                if (m_error_view) m_error_view->set_text("Authenticating...");
-                if (m_window) m_window->schedule_redraw();
-                m_on_authenticate(password);
-            }
+        ->onSubmit([this](const std::string&) {
+            submit_password();
         })
         ->build();
 
@@ -123,28 +137,23 @@ void AuthDialogManager::show_dialog(
         ->build();
     cancelBtn->set_custom_colors(config->colors.surface_variant, config->colors.on_surface);
 
-    auto authBtn = ButtonBuilder::create()
+    m_auth_btn = ButtonBuilder::create()
         ->text("Authenticate")
         ->bold(true)
         ->cornerRadius(10)
         ->padding(24, 9)
         ->onClick([this]() {
-            if (m_on_authenticate && m_password_input) {
-                std::string password = m_password_input->get_text();
-                if (m_error_view) m_error_view->set_text("Authenticating...");
-                if (m_window) m_window->schedule_redraw();
-                m_on_authenticate(password);
-            }
+            submit_password();
         })
         ->build();
-    authBtn->set_custom_colors(config->colors.primary, config->colors.background);
+    m_auth_btn->set_custom_colors(config->colors.primary, config->colors.background);
 
     auto buttonLayout = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->gravity(Gravity::Center)
         ->spacing(12)
         ->addView(cancelBtn, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 38))
-        ->addView(authBtn, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 38))
+        ->addView(m_auth_btn, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 38))
         ->build();
 
     // 8. Assemble Content Layout
@@ -215,6 +224,7 @@ void AuthDialogManager::show_dialog(
         ->build();
 
     if (m_window) {
+        m_showing.store(true, std::memory_order_release);
         if (m_password_input) {
             m_window->set_focused_view(m_password_input.get());
         }
@@ -222,7 +232,18 @@ void AuthDialogManager::show_dialog(
     }
 }
 
+void AuthDialogManager::submit_password() {
+    if (m_authenticating || !m_on_authenticate || !m_password_input) return;
+    m_authenticating = true;
+    std::string password = m_password_input->get_text();
+    m_password_input->clear();
+    if (m_error_view) m_error_view->set_text("Authenticating...");
+    if (m_window) m_window->schedule_redraw();
+    m_on_authenticate(password);
+}
+
 void AuthDialogManager::show_error(const std::string& error_text) {
+    m_authenticating = false;
     if (m_error_view) {
         m_error_view->set_text(error_text);
     }
@@ -240,6 +261,7 @@ void AuthDialogManager::show_error(const std::string& error_text) {
 }
 
 void AuthDialogManager::show_info(const std::string& info_text) {
+    m_authenticating = false;
     if (m_error_view) {
         m_error_view->set_text(info_text);
     }
@@ -252,6 +274,7 @@ void AuthDialogManager::cancel_current() {
     auto cancel_cb = std::move(m_on_cancel);
     m_on_cancel = nullptr;
     m_on_authenticate = nullptr;
+    m_authenticating = false;
     dismiss_dialog();
     if (cancel_cb) {
         cancel_cb();
@@ -259,11 +282,15 @@ void AuthDialogManager::cancel_current() {
 }
 
 void AuthDialogManager::dismiss_dialog() {
+    m_showing.store(false, std::memory_order_release);
+    m_authenticating = false;
     if (m_window) {
         auto win = m_window;
         m_window.reset();
         m_password_input.reset();
         m_error_view.reset();
+        m_auth_btn.reset();
+        win->set_on_close(nullptr);
         win->close();
     }
 }

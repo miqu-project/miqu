@@ -527,16 +527,17 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
         if (self->m_xkb_state) xkb_state_unref(self->m_xkb_state);
         self->m_xkb_state = xkb_state_new(self->m_xkb_keymap);
     },
-    .enter = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface*, struct wl_array*) {
+    .enter = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface* surface, struct wl_array*) {
         auto* self = static_cast<Window*>(data);
+        if (!self || surface != self->m_surface) return;
         self->m_has_keyboard_focus = true;
         if (self->m_on_keyboard_enter) {
             self->m_on_keyboard_enter();
         }
     },
-    .leave = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface*) {
+    .leave = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface* surface) {
         auto* self = static_cast<Window*>(data);
-        if (!self) return;
+        if (!self || (surface && surface != self->m_surface)) return;
         self->stop_key_repeat();
         auto keep_alive = self->shared_from_this();
         if (self->m_has_keyboard_focus) {
@@ -552,7 +553,7 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
     },
     .key = [](void* data, struct wl_keyboard*, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
         auto* self = static_cast<Window*>(data);
-        if (!self) return;
+        if (!self || !self->m_has_keyboard_focus) return;
         self->m_last_input_serial = serial;
         Window::s_last_global_input_serial = serial;
         auto keep_alive = self->shared_from_this();
@@ -593,12 +594,18 @@ const struct wl_touch_listener Window::s_touch_listener = {
         double tx = wl_fixed_to_double(x);
         double ty = wl_fixed_to_double(y);
 
-        if (self->m_touch_active) {
+        const bool is_first_touch = self->m_active_touch_ids.empty();
+        if (std::find(self->m_active_touch_ids.begin(), self->m_active_touch_ids.end(), id) == self->m_active_touch_ids.end()) {
+            self->m_active_touch_ids.push_back(id);
+        }
+
+        if (is_first_touch) {
+            self->m_primary_touch_id = id;
+            self->m_touch_active = true;
+            self->m_long_press_triggered = false;
+        } else {
             self->cancel_long_press_timer();
         }
-        self->m_primary_touch_id = id;
-        self->m_touch_active = true;
-        self->m_long_press_triggered = false;
         self->m_last_x = tx;
         self->m_last_y = ty;
 
@@ -614,7 +621,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
                     break;
                 }
             }
-            if (hit < 0) {
+            if (hit < 0 && is_first_touch) {
                 bool allow_dismiss = true;
                 for (const auto& entry : stack) {
                     if (entry.popup && !entry.popup->is_dismiss_on_outside_click()) {
@@ -630,6 +637,12 @@ const struct wl_touch_listener Window::s_touch_listener = {
             int target = (hit >= 0) ? hit : static_cast<int>(stack.size()) - 1;
             auto view = stack[target].view;
             Rect bounds = stack[target].bounds;
+            if (!is_first_touch) {
+                if (self->m_touch_consumed_by_view && view && view->on_touch(event, bounds)) {
+                    self->schedule_redraw();
+                }
+                return;
+            }
             self->start_long_press_timer(id, tx, ty);
             if (view && view->on_touch(event, bounds)) {
                 self->m_touch_consumed_by_view = true;
@@ -647,12 +660,12 @@ const struct wl_touch_listener Window::s_touch_listener = {
             return;
         }
 
-        if (self->m_role != WindowRole::Popup && PopupWindow::dismiss_active_on_outside_click(self)) {
+        if (is_first_touch && self->m_role != WindowRole::Popup && PopupWindow::dismiss_active_on_outside_click(self)) {
             return;
         }
 
         // 2. Close on click outside
-        if (self->m_close_on_click_outside && !self->m_allocated_content_bounds.contains(tx, ty)) {
+        if (is_first_touch && self->m_close_on_click_outside && !self->m_allocated_content_bounds.contains(tx, ty)) {
             if (self->m_on_close) self->m_on_close();
             self->close();
             return;
@@ -660,6 +673,12 @@ const struct wl_touch_listener Window::s_touch_listener = {
 
         // 3. Root View
         if (self->m_root_view) {
+            if (!is_first_touch) {
+                if (self->m_touch_consumed_by_view && self->m_root_view->on_touch(event, self->m_allocated_content_bounds)) {
+                    self->schedule_redraw();
+                }
+                return;
+            }
             self->start_long_press_timer(id, tx, ty);
             View* prev_focused = self->m_focused_view;
             if (self->m_root_view->on_touch(event, self->m_allocated_content_bounds)) {
@@ -688,16 +707,24 @@ const struct wl_touch_listener Window::s_touch_listener = {
     },
     .up = [](void* data, struct wl_touch*, uint32_t serial, uint32_t time, int32_t id) {
         auto* self = static_cast<Window*>(data);
-        Window::s_touch_down = false;
         if (!self) return;
         auto keep_alive = self->shared_from_this();
+
+        self->m_active_touch_ids.erase(
+            std::remove(self->m_active_touch_ids.begin(), self->m_active_touch_ids.end(), id),
+            self->m_active_touch_ids.end());
+        const bool all_released = self->m_active_touch_ids.empty();
+        Window::s_touch_down = !all_released;
+
         if (id == self->m_primary_touch_id) {
             self->cancel_long_press_timer();
             if (self->m_long_press_triggered) {
                 self->m_primary_touch_id = -1;
-                self->m_touch_active = false;
-                self->m_touch_consumed_by_view = false;
-                self->m_long_press_triggered = false;
+                if (all_released) {
+                    self->m_touch_active = false;
+                    self->m_touch_consumed_by_view = false;
+                    self->m_long_press_triggered = false;
+                }
                 return;
             }
         }
@@ -710,7 +737,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
                     if (entry.view->on_touch(event, entry.bounds)) {
                         self->schedule_redraw();
                     }
-                } else {
+                } else if (id == self->m_primary_touch_id || all_released) {
                     if (entry.view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, entry.bounds)) {
                         self->schedule_redraw();
                     }
@@ -721,16 +748,21 @@ const struct wl_touch_listener Window::s_touch_listener = {
                 if (self->m_root_view->on_touch(event, self->m_allocated_content_bounds)) {
                     self->schedule_redraw();
                 }
-            } else {
+            } else if (id == self->m_primary_touch_id || all_released) {
                 if (self->m_root_view->on_mouse_button(self->m_last_x, self->m_last_y, MouseButton::Left, false, self->m_allocated_content_bounds)) {
                     self->schedule_redraw();
                 }
             }
         }
 
-        self->m_primary_touch_id = -1;
-        self->m_touch_active = false;
-        self->m_touch_consumed_by_view = false;
+        if (id == self->m_primary_touch_id) {
+            self->m_primary_touch_id = -1;
+        }
+        if (all_released) {
+            self->m_touch_active = false;
+            self->m_touch_consumed_by_view = false;
+            self->m_long_press_triggered = false;
+        }
     },
     .motion = [](void* data, struct wl_touch*, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
         auto* self = static_cast<Window*>(data);
@@ -762,7 +794,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
                     if (entry.view->on_touch(event, entry.bounds)) {
                         self->schedule_redraw();
                     }
-                } else {
+                } else if (id == self->m_primary_touch_id) {
                     if (entry.view->on_mouse_move(tx, ty, entry.bounds)) {
                         self->schedule_redraw();
                     }
@@ -773,7 +805,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
                 if (self->m_root_view->on_touch(event, self->m_allocated_content_bounds)) {
                     self->schedule_redraw();
                 }
-            } else {
+            } else if (id == self->m_primary_touch_id) {
                 if (self->m_root_view->on_mouse_move(tx, ty, self->m_allocated_content_bounds)) {
                     self->schedule_redraw();
                 }
@@ -785,6 +817,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
         auto* self = static_cast<Window*>(data);
         if (!self) return;
         auto keep_alive = self->shared_from_this();
+        Window::s_touch_down = false;
         self->cancel_long_press_timer();
         self->m_long_press_triggered = false;
         TouchEvent event{ self->m_primary_touch_id, self->m_last_x, self->m_last_y, TouchPhase::Cancel, 0 };
@@ -806,6 +839,7 @@ const struct wl_touch_listener Window::s_touch_listener = {
             }
         }
 
+        self->m_active_touch_ids.clear();
         self->m_primary_touch_id = -1;
         self->m_touch_active = false;
         self->m_touch_consumed_by_view = false;
@@ -1197,7 +1231,16 @@ void Window::render_frame() {
     // Safety net: if focusable view is focused but did not draw its own focus ring, draw it now
     if (m_focused_view && m_focused_view->is_visible() && m_focused_view->is_focusable() &&
         m_focused_view->should_draw_focus_ring() && !m_focus_ring_drawn) {
+        cairo_save(buf->cr);
+        for (ViewGroup* p = m_focused_view->get_parent(); p; p = p->get_parent()) {
+            if (auto sv = dynamic_cast<ScrollView*>(p)) {
+                Rect clip_rect = sv->get_content_rect(sv->get_bounds());
+                cairo_rectangle(buf->cr, clip_rect.x, clip_rect.y, clip_rect.width, clip_rect.height);
+                cairo_clip(buf->cr);
+            }
+        }
         m_focused_view->draw_focus_ring(buf->cr, m_focused_view->get_bounds());
+        cairo_restore(buf->cr);
     }
 
     // 3. Draw Active Popup Overlays on top of scene (root to top submenu)
@@ -1577,6 +1620,7 @@ void Window::set_focused_view(View* view) {
         while (parent) {
             if (auto sv = dynamic_cast<ScrollView*>(parent)) {
                 sv->scroll_to_view(m_focused_view);
+                sv->request_scroll_to_view(m_focused_view);
             }
             parent = parent->get_parent();
         }
@@ -1776,12 +1820,6 @@ void Window::dispatch_key_event(const KeyPressEvent& event) {
         }
     }
 
-    if (event.pressed && m_close_on_escape && event.keysym == XKB_KEY_Escape) {
-        if (m_on_close) m_on_close();
-        close();
-        return;
-    }
-
     bool is_text_input = (m_focused_view && m_focused_view->captures_text_input());
     if (is_text_input) {
         // 1. Text input views receive typing and cursor navigation FIRST.
@@ -1789,6 +1827,12 @@ void Window::dispatch_key_event(const KeyPressEvent& event) {
         // are consumed directly by the active editor.
         if (m_focused_view->on_key(event)) {
             schedule_redraw();
+            return;
+        }
+
+        if (event.pressed && m_close_on_escape && event.keysym == XKB_KEY_Escape) {
+            if (m_on_close) m_on_close();
+            close();
             return;
         }
 
@@ -1805,7 +1849,23 @@ void Window::dispatch_key_event(const KeyPressEvent& event) {
             m_on_key(event);
         }
 
-        // Spatial navigation is explicitly suppressed during text input
+        // Allow Tab / Shift+Tab focus traversal out of single-line text inputs (and Shift+Tab out of multiline)
+        if (event.pressed && !event.has_ctrl() && !event.has_alt() &&
+            (event.keysym == XKB_KEY_Tab || event.keysym == XKB_KEY_ISO_Left_Tab)) {
+            if (event.has_shift()) {
+                if (focus_prev()) {
+                    schedule_redraw();
+                    return;
+                }
+            } else {
+                if (focus_next()) {
+                    schedule_redraw();
+                    return;
+                }
+            }
+        }
+
+        // Spatial navigation (arrows / hjkl) is explicitly suppressed during text input
         return;
     }
 
@@ -1822,6 +1882,15 @@ void Window::dispatch_key_event(const KeyPressEvent& event) {
             schedule_redraw();
             return;
         }
+    }
+
+    if (event.pressed && m_close_on_escape && event.keysym == XKB_KEY_Escape) {
+        if (m_on_close) m_on_close();
+        close();
+        return;
+    }
+
+    if (m_focused_view) {
 
         // When a view has focus and did not consume directional arrows, perform spatial navigation
         if (event.pressed && !event.has_ctrl() && !event.has_alt()) {

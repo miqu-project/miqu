@@ -94,7 +94,10 @@ static void on_session_request(
     auto ctx = get_session_ctx(user_data);
     if (!ctx) return;
 
-    miqu::AppEngine::instance()->post([ctx, echo_on]() {
+    std::string req_prompt = request ? request : "";
+    bool echo = (echo_on != FALSE);
+
+    miqu::AppEngine::instance()->post([ctx, req_prompt, echo]() {
         miqu::AuthDialogManager::instance()->show_dialog(
             ctx->action_id,
             ctx->message,
@@ -111,7 +114,9 @@ static void on_session_request(
                 if (ctx->session && !ctx->completed) {
                     polkit_agent_session_cancel(ctx->session);
                 }
-            }
+            },
+            req_prompt,
+            echo
         );
     });
 }

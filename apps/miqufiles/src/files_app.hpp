@@ -19,7 +19,7 @@ public:
 
     bool init();
     void sync_theme();
-    void handle_key_press(const KeyPressEvent& event);
+    bool handle_key_press(const KeyPressEvent& event);
 
     std::shared_ptr<Window> get_window() const { return m_window; }
 

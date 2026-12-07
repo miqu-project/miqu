@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace miqu {
 
@@ -54,30 +55,7 @@ public:
         if (button == MouseButton::Left) {
             if (pressed) {
                 if (!bounds.contains(Point(lx, ly))) return false;
-                auto now = std::chrono::steady_clock::now();
-                auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count();
-                int dx = lx - m_last_click_x;
-                int dy = ly - m_last_click_y;
-                m_last_click_time = now;
-                m_last_click_x = lx;
-                m_last_click_y = ly;
-
-                if (dt > 0 && dt < 320 && (dx * dx + dy * dy) <= 64) {
-                    m_dragging = false;
-                    if (get_zoom() > 1.05) {
-                        zoom_to_fit();
-                    } else {
-                        zoom_at(2.5, lx, ly, bounds);
-                    }
-                    return true;
-                }
-
-                if (get_zoom() > 1.001) {
-                    m_dragging = true;
-                    m_drag_start_x = lx;
-                    m_drag_start_y = ly;
-                    m_drag_start_pan_x = get_pan_x();
-                    m_drag_start_pan_y = get_pan_y();
+                if (handle_tap_or_start_drag(lx, ly, bounds)) {
                     return true;
                 }
             } else if (m_dragging) {
@@ -138,19 +116,9 @@ public:
         m_pinch_accum_dx += dx;
         m_pinch_accum_dy += dy;
 
-        const Rect& bounds = get_bounds();
-        double target_zoom = std::clamp(m_pinch_start_zoom * scale, 1.0, max_zoom(bounds));
-        double ratio = (m_pinch_start_zoom > 1e-6) ? (target_zoom / m_pinch_start_zoom) : 1.0;
-
-        double cx = 0.0, cy = 0.0;
-        content_center(bounds, cx, cy);
-        double ox = m_pinch_anchor_x - cx;
-        double oy = m_pinch_anchor_y - cy;
-
-        double new_pan_x = ox - (ox - m_pinch_start_pan_x) * ratio + m_pinch_accum_dx;
-        double new_pan_y = oy - (oy - m_pinch_start_pan_y) * ratio + m_pinch_accum_dy;
-
-        set_zoom_and_pan(target_zoom, new_pan_x, new_pan_y, bounds);
+        apply_pinch_transform(m_pinch_start_zoom, m_pinch_start_pan_x, m_pinch_start_pan_y,
+                              m_pinch_anchor_x, m_pinch_anchor_y, scale,
+                              m_pinch_accum_dx, m_pinch_accum_dy, get_bounds());
         return true;
     }
 
@@ -161,6 +129,124 @@ public:
             set_zoom_and_pan(m_pinch_start_zoom, m_pinch_start_pan_x, m_pinch_start_pan_y, get_bounds());
         }
         return true;
+    }
+
+    bool on_touch(const TouchEvent& event, const Rect& bounds) override {
+        if (!is_visible() || !is_enabled()) return false;
+        const int lx = static_cast<int>(event.x);
+        const int ly = static_cast<int>(event.y);
+
+        auto find_point = [&](int32_t id) -> TouchPoint* {
+            for (auto& pt : m_touch_points) {
+                if (pt.id == id) return &pt;
+            }
+            return nullptr;
+        };
+
+        auto begin_touch_pinch = [&]() {
+            if (m_touch_points.size() < 2) return;
+            const auto& p0 = m_touch_points[0];
+            const auto& p1 = m_touch_points[1];
+            m_dragging = false;
+            m_touch_pinch_active = true;
+            m_touch_pinch_start_dist = std::hypot(p1.x - p0.x, p1.y - p0.y);
+            m_touch_pinch_start_mid_x = (p0.x + p1.x) * 0.5;
+            m_touch_pinch_start_mid_y = (p0.y + p1.y) * 0.5;
+            m_touch_pinch_start_zoom = get_zoom();
+            m_touch_pinch_start_pan_x = get_pan_x();
+            m_touch_pinch_start_pan_y = get_pan_y();
+        };
+
+        switch (event.phase) {
+            case TouchPhase::Down: {
+                if (m_touch_points.empty() && !bounds.contains(Point(lx, ly))) {
+                    return false;
+                }
+                if (auto* existing = find_point(event.id)) {
+                    existing->x = event.x;
+                    existing->y = event.y;
+                } else {
+                    m_touch_points.push_back({event.id, event.x, event.y});
+                }
+
+                if (m_touch_points.size() == 1) {
+                    m_touch_pinch_active = false;
+                    m_last_lx = lx;
+                    m_last_ly = ly;
+                    handle_tap_or_start_drag(lx, ly, bounds);
+                } else if (m_touch_points.size() >= 2) {
+                    begin_touch_pinch();
+                }
+                return true;
+            }
+            case TouchPhase::Motion: {
+                if (auto* pt = find_point(event.id)) {
+                    pt->x = event.x;
+                    pt->y = event.y;
+                } else {
+                    return false;
+                }
+
+                if (m_touch_points.size() >= 2) {
+                    if (!m_touch_pinch_active) {
+                        begin_touch_pinch();
+                        return true;
+                    }
+                    const auto& p0 = m_touch_points[0];
+                    const auto& p1 = m_touch_points[1];
+                    double dist = std::hypot(p1.x - p0.x, p1.y - p0.y);
+                    double mid_x = (p0.x + p1.x) * 0.5;
+                    double mid_y = (p0.y + p1.y) * 0.5;
+                    if (m_touch_pinch_start_dist < 8.0) {
+                        m_touch_pinch_start_dist = dist;
+                        m_touch_pinch_start_mid_x = mid_x;
+                        m_touch_pinch_start_mid_y = mid_y;
+                        m_touch_pinch_start_zoom = get_zoom();
+                        m_touch_pinch_start_pan_x = get_pan_x();
+                        m_touch_pinch_start_pan_y = get_pan_y();
+                        return true;
+                    }
+                    double scale = std::max(0.01, dist / m_touch_pinch_start_dist);
+                    apply_pinch_transform(m_touch_pinch_start_zoom, m_touch_pinch_start_pan_x, m_touch_pinch_start_pan_y,
+                                          m_touch_pinch_start_mid_x, m_touch_pinch_start_mid_y, scale,
+                                          mid_x - m_touch_pinch_start_mid_x, mid_y - m_touch_pinch_start_mid_y, bounds);
+                    return true;
+                }
+
+                m_last_lx = lx;
+                m_last_ly = ly;
+                if (m_dragging) {
+                    double nx = m_drag_start_pan_x + (lx - m_drag_start_x);
+                    double ny = m_drag_start_pan_y + (ly - m_drag_start_y);
+                    apply_clamped_pan(nx, ny, bounds);
+                }
+                return true;
+            }
+            case TouchPhase::Up: {
+                m_touch_points.erase(
+                    std::remove_if(m_touch_points.begin(), m_touch_points.end(),
+                                   [&](const TouchPoint& pt) { return pt.id == event.id; }),
+                    m_touch_points.end());
+                m_touch_pinch_active = false;
+                if (m_touch_points.size() == 1 && get_zoom() > 1.001) {
+                    m_dragging = true;
+                    m_drag_start_x = static_cast<int>(m_touch_points[0].x);
+                    m_drag_start_y = static_cast<int>(m_touch_points[0].y);
+                    m_drag_start_pan_x = get_pan_x();
+                    m_drag_start_pan_y = get_pan_y();
+                } else if (m_touch_points.empty()) {
+                    m_dragging = false;
+                }
+                return true;
+            }
+            case TouchPhase::Cancel: {
+                m_touch_points.clear();
+                m_touch_pinch_active = false;
+                m_dragging = false;
+                return true;
+            }
+        }
+        return false;
     }
 
     void zoom_by(double factor) {
@@ -190,6 +276,58 @@ public:
     }
 
 private:
+    struct TouchPoint {
+        int32_t id = 0;
+        double x = 0.0;
+        double y = 0.0;
+    };
+
+    bool handle_tap_or_start_drag(int lx, int ly, const Rect& bounds) {
+        auto now = std::chrono::steady_clock::now();
+        auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_last_click_time).count();
+        int dx = lx - m_last_click_x;
+        int dy = ly - m_last_click_y;
+        m_last_click_time = now;
+        m_last_click_x = lx;
+        m_last_click_y = ly;
+
+        if (dt > 0 && dt < 320 && (dx * dx + dy * dy) <= 64) {
+            m_dragging = false;
+            if (get_zoom() > 1.05) {
+                zoom_to_fit();
+            } else {
+                zoom_at(2.5, lx, ly, bounds);
+            }
+            return true;
+        }
+
+        if (get_zoom() > 1.001) {
+            m_dragging = true;
+            m_drag_start_x = lx;
+            m_drag_start_y = ly;
+            m_drag_start_pan_x = get_pan_x();
+            m_drag_start_pan_y = get_pan_y();
+            return true;
+        }
+        return false;
+    }
+
+    void apply_pinch_transform(double start_zoom, double start_pan_x, double start_pan_y,
+                               double anchor_x, double anchor_y, double scale,
+                               double pan_dx, double pan_dy, const Rect& bounds) {
+        double target_zoom = std::clamp(start_zoom * scale, 1.0, max_zoom(bounds));
+        double ratio = (start_zoom > 1e-6) ? (target_zoom / start_zoom) : 1.0;
+
+        double cx = 0.0, cy = 0.0;
+        content_center(bounds, cx, cy);
+        double ox = anchor_x - cx;
+        double oy = anchor_y - cy;
+
+        double new_pan_x = ox - (ox - start_pan_x) * ratio + pan_dx;
+        double new_pan_y = oy - (oy - start_pan_y) * ratio + pan_dy;
+        set_zoom_and_pan(target_zoom, new_pan_x, new_pan_y, bounds);
+    }
+
     void content_rect(const Rect& bounds, double& x, double& y, double& w, double& h) const {
         const Padding& p = get_padding();
         x = bounds.x + p.left;
@@ -300,6 +438,15 @@ private:
     double m_pinch_anchor_y = 0.0;
     double m_pinch_accum_dx = 0.0;
     double m_pinch_accum_dy = 0.0;
+
+    std::vector<TouchPoint> m_touch_points;
+    bool m_touch_pinch_active = false;
+    double m_touch_pinch_start_dist = 0.0;
+    double m_touch_pinch_start_mid_x = 0.0;
+    double m_touch_pinch_start_mid_y = 0.0;
+    double m_touch_pinch_start_zoom = 1.0;
+    double m_touch_pinch_start_pan_x = 0.0;
+    double m_touch_pinch_start_pan_y = 0.0;
 
     std::function<void(double)> m_on_zoom_changed;
     std::function<void(int, int)> m_on_context_menu;

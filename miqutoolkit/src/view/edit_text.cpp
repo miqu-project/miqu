@@ -959,6 +959,7 @@ bool EditText::on_key(const KeyPressEvent& event) {
             notify_text_changed();
             handled = true;
         } else if (m_on_submit) {
+            auto keep_alive = shared_from_this();
             m_on_submit(m_text);
             handled = true;
         }
@@ -976,7 +977,7 @@ bool EditText::on_key(const KeyPressEvent& event) {
             clear_selection();
             return true;
         }
-        if (!m_multiline) {
+        if (!m_multiline && !(get_window() && get_window()->is_close_on_escape())) {
             clear_focus();
             return true;
         }
@@ -1093,14 +1094,14 @@ bool EditText::on_key(const KeyPressEvent& event) {
             m_cursor_pos = static_cast<int>(next_start + 1);
         }
         finish_move(shift);
-    } else if (ctrl && (event.keysym == XKB_KEY_u || event.keysym == XKB_KEY_U)) {
+    } else if (ctrl && !event.has_alt() && (event.keysym == XKB_KEY_u || event.keysym == XKB_KEY_U)) {
         if (!m_text.empty()) {
             push_undo();
             clear();
             notify_text_changed();
         }
         handled = true;
-    } else if (ctrl && (event.keysym == XKB_KEY_w || event.keysym == XKB_KEY_W)) {
+    } else if (ctrl && !event.has_alt() && (event.keysym == XKB_KEY_w || event.keysym == XKB_KEY_W)) {
         if (has_selection()) {
             push_undo();
             delete_selection();

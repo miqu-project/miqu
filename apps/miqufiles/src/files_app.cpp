@@ -85,12 +85,25 @@ bool FilesApp::init() {
                 }
                 return true;
             }
+            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_l || ev.keysym == XKB_KEY_L)) {
+                if (m_addr_edit) {
+                    m_addr_edit->set_editable(true);
+                    m_addr_edit->set_focused(true);
+                    m_addr_edit->select_all();
+                }
+                return true;
+            }
             if (m_search_view && m_search_view->is_focused()) {
                 if (ev.keysym == XKB_KEY_Escape) {
                     m_search_view->set_query("");
                     m_search_view->set_focused(false);
                     if (m_window) m_window->clear_focus();
                     if (m_explorer_view) m_explorer_view->set_search_query("");
+                    return true;
+                }
+                if (ev.keysym == XKB_KEY_Down || ev.keysym == XKB_KEY_KP_Down) {
+                    m_search_view->set_focused(false);
+                    if (m_window) m_window->clear_focus();
                     return true;
                 }
                 return false;
@@ -106,8 +119,7 @@ bool FilesApp::init() {
             if (m_explorer_view && m_explorer_view->is_inline_renaming()) {
                 return false;
             }
-            handle_key_press(ev);
-            return true;
+            return handle_key_press(ev);
         })
         ->build();
 
@@ -587,6 +599,7 @@ void FilesApp::setup_ui() {
         if (m_addr_edit) {
             m_addr_edit->set_editable(true);
             m_addr_edit->set_focused(true);
+            m_addr_edit->select_all();
         }
     });
     m_addr_edit->set_margin(4, 0, 4, 0);
@@ -1231,30 +1244,31 @@ void FilesApp::sync_theme() {
     update_header();
 }
 
-void FilesApp::handle_key_press(const KeyPressEvent& event) {
-    if (!event.pressed || !m_explorer_view) return;
+bool FilesApp::handle_key_press(const KeyPressEvent& event) {
+    if (!event.pressed || !m_explorer_view) return false;
 
     if (m_explorer_view->handle_key(event)) {
         update_header();
-        return;
+        return true;
     }
 
     if (event.has_ctrl() && event.has_shift() && (event.keysym == XKB_KEY_c || event.keysym == XKB_KEY_C)) {
         if (m_explorer_view) {
             ExplorerView::copy_text_to_clipboard(m_explorer_view->get_current_dir().string());
         }
-        return;
+        return true;
     }
 
     if (event.has_ctrl() && (event.keysym == XKB_KEY_h || event.keysym == XKB_KEY_H)) {
         toggle_show_hidden();
-        return;
+        return true;
     }
 
     if ((event.has_alt() || event.has_ctrl()) && (event.keysym == XKB_KEY_p || event.keysym == XKB_KEY_P)) {
         toggle_preview_pane();
-        return;
+        return true;
     }
+    return false;
 }
 
 } // namespace miqu

@@ -54,7 +54,7 @@ static std::string get_icon_path_cache_file(const std::string& theme) {
     std::string dir = base + "/miqutoolkit";
     std::error_code ec;
     fs::create_directories(dir, ec);
-    return dir + "/icon_paths_v2_" + sanitize_theme_name(theme) + ".cache";
+    return dir + "/icon_paths_v3_" + sanitize_theme_name(theme) + ".cache";
 }
 
 static std::unordered_set<std::string> s_loaded_icon_cache_themes;
@@ -399,74 +399,82 @@ std::string ImageView::resolve_icon_path(const std::string& icon_name) {
         }
     }
 
-    std::vector<std::string> name_candidates;
-    name_candidates.push_back(clean_name);
+    std::vector<std::string> primary_candidates;
+    primary_candidates.push_back(clean_name);
     if (str_to_lower(clean_name) != clean_name) {
-        name_candidates.push_back(str_to_lower(clean_name));
+        primary_candidates.push_back(str_to_lower(clean_name));
     }
 
     // For reverse-DNS identifiers (e.g. org.gnome.Nautilus, org.xfce.thunar, io.github.alacritty)
     size_t last_dot = clean_name.rfind('.');
     if (last_dot != std::string::npos && last_dot + 1 < clean_name.size()) {
         std::string base_id = clean_name.substr(last_dot + 1);
-        name_candidates.push_back(base_id);
+        primary_candidates.push_back(base_id);
         if (str_to_lower(base_id) != base_id) {
-            name_candidates.push_back(str_to_lower(base_id));
+            primary_candidates.push_back(str_to_lower(base_id));
         }
     }
 
+    std::vector<std::string> fallback_candidates;
     if (clean_name.size() > 9 && clean_name.substr(clean_name.size() - 9) == "-symbolic") {
-        name_candidates.push_back(clean_name.substr(0, clean_name.size() - 9));
+        std::string stripped = clean_name.substr(0, clean_name.size() - 9);
+        fallback_candidates.push_back(stripped);
+        if (str_to_lower(stripped) != stripped) {
+            fallback_candidates.push_back(str_to_lower(stripped));
+        }
     } else {
-        name_candidates.push_back(clean_name + "-symbolic");
+        std::string sym = clean_name + "-symbolic";
+        fallback_candidates.push_back(sym);
+        if (str_to_lower(sym) != sym) {
+            fallback_candidates.push_back(str_to_lower(sym));
+        }
     }
 
     const std::vector<std::string> exts = { ".svg", ".png", ".xpm", ".jpg", "" };
 
-    for (const auto& search_dir : search_dirs_to_check) {
-        for (const auto& name_cand : name_candidates) {
-            for (const auto& ext : exts) {
-                std::string candidate = search_dir + "/" + name_cand + ext;
-                if (fs::exists(candidate) && !fs::is_directory(candidate)) {
-                    std::lock_guard<std::mutex> lock(s_cache_mutex);
-                    s_path_cache[cache_key] = candidate;
-                    persist_icon_cache_entry(user_theme, cache_key, candidate);
-                    return candidate;
+    auto search_in_dirs = [&](const std::vector<std::string>& dirs,
+                              const std::vector<std::string>& cands) -> std::string {
+        for (const auto& dir : dirs) {
+            if (!fs::exists(dir)) continue;
+            for (const auto& name_cand : cands) {
+                for (const auto& ext : exts) {
+                    std::string candidate = dir + "/" + name_cand + ext;
+                    if (fs::exists(candidate) && !fs::is_directory(candidate)) {
+                        return candidate;
+                    }
                 }
             }
         }
+        return "";
+    };
+
+    // Search all theme directories for exact/primary names before falling back to -symbolic variants
+    std::string found = search_in_dirs(search_dirs_to_check, primary_candidates);
+    if (found.empty()) {
+        found = search_in_dirs(search_dirs_to_check, fallback_candidates);
     }
 
     // Pixmap directory fallback
-    const char* home = getenv("HOME");
-    std::string home_str = home ? home : "";
-    std::vector<std::string> pixmap_dirs = {
-        "/usr/share/pixmaps",
-        "/usr/local/share/pixmaps",
-        home_str + "/.local/share/pixmaps"
-    };
-
-    for (const auto& pdir : pixmap_dirs) {
-        if (!fs::exists(pdir)) continue;
-        for (const auto& name_cand : name_candidates) {
-            for (const auto& ext : exts) {
-                std::string candidate = pdir + "/" + name_cand + ext;
-                if (fs::exists(candidate) && !fs::is_directory(candidate)) {
-                    std::lock_guard<std::mutex> lock(s_cache_mutex);
-                    s_path_cache[cache_key] = candidate;
-                    persist_icon_cache_entry(user_theme, cache_key, candidate);
-                    return candidate;
-                }
-            }
+    if (found.empty()) {
+        const char* home = getenv("HOME");
+        std::string home_str = home ? home : "";
+        std::vector<std::string> pixmap_dirs = {
+            "/usr/share/pixmaps",
+            "/usr/local/share/pixmaps",
+            home_str + "/.local/share/pixmaps"
+        };
+        found = search_in_dirs(pixmap_dirs, primary_candidates);
+        if (found.empty()) {
+            found = search_in_dirs(pixmap_dirs, fallback_candidates);
         }
     }
 
     {
         std::lock_guard<std::mutex> lock(s_cache_mutex);
-        s_path_cache[cache_key] = "";
-        persist_icon_cache_entry(user_theme, cache_key, "");
+        s_path_cache[cache_key] = found;
+        persist_icon_cache_entry(user_theme, cache_key, found);
     }
-    return "";
+    return found;
 }
 
 static std::string get_thumbnail_cache_dir(bool large) {
@@ -1082,7 +1090,8 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
         Color tint_col;
         if (m_auto_tint) {
             if (!m_checked_mono) {
-                if (m_source.find("symbolic") != std::string::npos) {
+                std::string resolved_src = ImageView::resolve_icon_path(m_source);
+                if (resolved_src.find("symbolic") != std::string::npos) {
                     m_is_mono = true;
                 } else if (cairo_image_surface_get_format(surf) == CAIRO_FORMAT_ARGB32) {
                     cairo_surface_flush(surf);

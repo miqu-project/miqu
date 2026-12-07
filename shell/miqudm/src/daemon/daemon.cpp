@@ -408,7 +408,7 @@ void Daemon::run() {
     std::vector<pollfd> fds;
     fds.push_back({m_server_fd, POLLIN, 0});
 
-    std::string buffer;
+    std::vector<std::string> buffers(1);
     char chunk[2048];
 
     while (m_running) {
@@ -450,6 +450,7 @@ void Daemon::run() {
                 int flags = fcntl(client_fd, F_GETFL, 0);
                 fcntl(client_fd, F_SETFL, flags | O_NONBLOCK);
                 fds.push_back({client_fd, POLLIN, 0});
+                buffers.emplace_back();
             }
         }
 
@@ -458,6 +459,7 @@ void Daemon::run() {
             if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
                 close(fds[i].fd);
                 fds.erase(fds.begin() + i);
+                buffers.erase(buffers.begin() + i);
                 continue;
             }
 
@@ -465,12 +467,12 @@ void Daemon::run() {
                 ssize_t n = read(fds[i].fd, chunk, sizeof(chunk) - 1);
                 if (n > 0) {
                     chunk[n] = '\0';
-                    buffer.append(chunk, n);
+                    buffers[i].append(chunk, n);
 
                     size_t pos = 0;
-                    while ((pos = buffer.find('\n')) != std::string::npos) {
-                        std::string line = buffer.substr(0, pos);
-                        buffer.erase(0, pos + 1);
+                    while ((pos = buffers[i].find('\n')) != std::string::npos) {
+                        std::string line = buffers[i].substr(0, pos);
+                        buffers[i].erase(0, pos + 1);
                         if (!line.empty()) {
                             handle_client_message(fds[i].fd, line);
                         }
@@ -478,6 +480,7 @@ void Daemon::run() {
                 } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
                     close(fds[i].fd);
                     fds.erase(fds.begin() + i);
+                    buffers.erase(buffers.begin() + i);
                     continue;
                 }
             }

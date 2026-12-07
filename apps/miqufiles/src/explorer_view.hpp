@@ -274,7 +274,7 @@ private:
 
     bool m_show_hidden = false;
     std::string m_search_query;
-    ExplorerViewMode m_view_mode = ExplorerViewMode::Details;
+    ExplorerViewMode m_view_mode = ExplorerViewMode::List;
     SortField m_sort_field = SortField::Name;
     bool m_sort_ascending = true;
     bool m_folders_first = true;

@@ -254,6 +254,7 @@ private:
     static const struct ::zwp_pointer_gesture_pinch_v1_listener s_pinch_listener;
     struct wl_keyboard* m_keyboard = nullptr;
     struct wl_touch* m_touch = nullptr;
+    std::vector<int32_t> m_active_touch_ids;
     int32_t m_primary_touch_id = -1;
     bool m_touch_active = false;
     bool m_touch_consumed_by_view = false;

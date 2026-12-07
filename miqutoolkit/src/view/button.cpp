@@ -21,7 +21,8 @@ bool detect_monochrome_button_icon(ImageView& image, int sz, const std::string& 
         checked_mono = true;
         return false;
     }
-    if (icon_name.find("symbolic") != std::string::npos) {
+    std::string resolved_icon = ImageView::resolve_icon_path(icon_name);
+    if (!resolved_icon.empty() && resolved_icon.find("symbolic") != std::string::npos) {
         checked_mono = true;
         return true;
     }

@@ -316,6 +316,19 @@ void ExplorerView::show_text_input_dialog(const std::string& title, const std::s
         ->build();
     container->add_view(input, LayoutParams(300, WRAP_CONTENT));
 
+    auto confirm_action = [this, input, on_confirm = std::move(on_confirm)]() {
+        std::string val = input->get_text();
+        auto cb = on_confirm;
+        if (m_dialog_popup) {
+            m_dialog_popup->dismiss();
+            m_dialog_popup = nullptr;
+        }
+        if (cb) cb(val);
+    };
+    input->set_on_submit_listener([confirm_action](const std::string&) {
+        confirm_action();
+    });
+
     auto btn_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
         ->spacing(8)
@@ -339,15 +352,7 @@ void ExplorerView::show_text_input_dialog(const std::string& title, const std::s
         ->text(confirm_label)
         ->padding(14, 6)
         ->cornerRadius(btn_rad)
-        ->onClick([this, input, on_confirm = std::move(on_confirm)]() {
-            std::string val = input->get_text();
-            auto cb = on_confirm;
-            if (m_dialog_popup) {
-                m_dialog_popup->dismiss();
-                m_dialog_popup = nullptr;
-            }
-            if (cb) cb(val);
-        })
+        ->onClick(confirm_action)
         ->build();
     ok_btn->set_background_color(config->colors.primary);
     ok_btn->set_text_color(config->colors.on_primary);
@@ -464,6 +469,7 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
     int px = std::max(16, (m_window->get_width() - 350) / 2);
     int py = std::max(16, (m_window->get_height() - 150) / 2);
     m_dialog_popup->show_at_location(m_window.get(), px, py);
+    ok_btn->request_focus();
 }
 
 void ExplorerView::show_progress_popup(const std::shared_ptr<FileOpProgressState>& state) {

@@ -1,10 +1,20 @@
 #include "miqutoolkit/view/linear_layout.hpp"
+#include "miqutoolkit/core/window.hpp"
 #include <numeric>
 #include <algorithm>
 
 namespace miqu {
 
 namespace {
+
+bool contains_focused_view(const View* root, const Window* win) {
+    if (!root || !win) return false;
+    const View* focused = win->get_focused_view();
+    for (const View* p = focused; p; p = p->get_parent()) {
+        if (p == root) return true;
+    }
+    return false;
+}
 
 int clamp_child_width(int w, const LayoutParams& params) {
     if (params.min_width > 0) w = std::max(w, params.min_width);
@@ -259,7 +269,7 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
                 child_bounds.y + child_bounds.height >= clip_y1 - cull_pad &&
                 child_bounds.y <= clip_y2 + cull_pad
             );
-            if (in_clip) {
+            if (in_clip || contains_focused_view(child.get(), m_window)) {
                 child->draw(cr, child_bounds);
             }
 
@@ -312,7 +322,7 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
                 child_bounds.y + child_bounds.height >= clip_y1 - cull_pad &&
                 child_bounds.y <= clip_y2 + cull_pad
             );
-            if (in_clip) {
+            if (in_clip || contains_focused_view(child.get(), m_window)) {
                 child->draw(cr, child_bounds);
             }
 

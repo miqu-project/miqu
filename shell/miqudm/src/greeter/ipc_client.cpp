@@ -208,6 +208,20 @@ void IpcClient::poll_responses() {
                 m_power_cb(ok);
             }
         }
+    } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+        close(m_socket_fd);
+        m_socket_fd = -1;
+        m_connected = false;
+        if (m_auth_cb) {
+            auto cb = std::move(m_auth_cb);
+            m_auth_cb = nullptr;
+            cb(false, "Disconnected from daemon");
+        }
+        if (m_session_cb) {
+            auto cb = std::move(m_session_cb);
+            m_session_cb = nullptr;
+            cb(false, "Disconnected from daemon");
+        }
     }
 }
 

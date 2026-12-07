@@ -25,6 +25,7 @@ public:
     bool is_scrollbar_visible() const { return m_show_scrollbar; }
 
     void scroll_to_view(View* view);
+    void request_scroll_to_view(View* view) { m_pending_scroll_view = view; }
     void scroll_to_rect(const Rect& rect);
 
     void draw(cairo_t* cr, const Rect& bounds) override;
@@ -59,6 +60,7 @@ private:
     double m_touch_last_y = 0.0;
     bool m_touch_scrolling = false;
     bool m_child_touch_target = false;
+    View* m_pending_scroll_view = nullptr;
 };
 
 class ScrollViewBuilder : public ViewGroupBuilder<ScrollViewBuilder, ScrollView> {

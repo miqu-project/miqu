@@ -1502,69 +1502,6 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     d_lp.gravity = Gravity::CenterHorizontal;
     main_card->add_view(img_view, d_lp);
 
-    // Current wallpaper filename label
-    std::string display_name = item->wallpaper_cfg->current_wallpaper.empty()
-        ? "No wallpaper selected"
-        : item->wallpaper_cfg->current_wallpaper;
-    auto wp_name = TextViewBuilder::create()
-        ->text(display_name)
-        ->textSize(config->metrics.font_size)
-        ->textColor(config->colors.on_surface)
-        ->center(true)
-        ->build();
-    LayoutParams name_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent));
-    name_lp.gravity = Gravity::CenterHorizontal;
-    main_card->add_view(wp_name, name_lp);
-
-    // 2. Bottom Row: Monitor Spinner, Browse Button, Reset Button, Fit Mode Spinner, Apply Button (Centered)
-    auto bottom_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::Center)
-        ->spacing(10)
-        ->build();
-
-    // Monitor Selector Spinner
-    int cur_mon_idx = 0;
-    for (size_t i = 0; i < item->wallpaper_cfg->available_monitors.size(); ++i) {
-        if (item->wallpaper_cfg->available_monitors[i] == item->wallpaper_cfg->target_monitor) {
-            cur_mon_idx = static_cast<int>(i);
-            break;
-        }
-    }
-
-    auto mon_spinner = SpinnerBuilder::create()
-        ->items(item->wallpaper_cfg->available_monitors)
-        ->selectedIndex(cur_mon_idx)
-        ->fontSize(config->metrics.font_size)
-        ->padding(12, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onItemSelected([this, item](int idx, const std::string& val) {
-            (void)idx;
-            item->wallpaper_cfg->target_monitor = val;
-            item->wallpaper_cfg->has_pending_selection = false;
-            std::string mon_path, mon_mode, mon_color;
-            if (load_miqubg_wallpaper_config(mon_path, mon_mode, mon_color, val)) {
-                if (!mon_path.empty()) {
-                    item->wallpaper_cfg->wallpaper_path = mon_path;
-                    item->wallpaper_cfg->current_wallpaper = fs::path(mon_path).filename().string();
-                }
-                if (!mon_mode.empty()) {
-                    std::string cap = mon_mode;
-                    if (!cap.empty()) cap[0] = std::toupper(cap[0]);
-                    if (cap == "Fill") cap = "Stretch";
-                    else if (cap == "Contain") cap = "Fit";
-                    item->wallpaper_cfg->fit_mode = cap;
-                }
-            }
-            item->last_action_message = "";
-            rebuild_preview_column();
-            notify_state_changed();
-        })
-        ->build();
-    LayoutParams m_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
-    m_lp.gravity = Gravity::CenterVertical;
-    bottom_row->add_view(mon_spinner, m_lp);
-
     std::weak_ptr<bool> weak_alive = m_alive;
     uint64_t gen = m_preview_load_gen;
     auto on_browse = [this, weak_alive, gen, item]() {
@@ -1614,35 +1551,208 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         }).detach();
     };
 
-    auto browse_btn = ButtonBuilder::create()
-        ->text("Browse")
-        ->style(ButtonStyle::Outlined)
-        ->padding(14, 6)
-        ->cornerRadius(get_btn_radius(config))
-        ->onClick(on_browse)
+    // Current wallpaper filename label (centered, non-interactive)
+    std::string display_name = item->wallpaper_cfg->current_wallpaper.empty()
+        ? "No wallpaper selected"
+        : item->wallpaper_cfg->current_wallpaper;
+    auto wp_name = TextViewBuilder::create()
+        ->text(display_name)
+        ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->center(true)
+        ->build();
+    LayoutParams name_lp(static_cast<int>(LayoutDimension::WrapContent), static_cast<int>(LayoutDimension::WrapContent));
+    name_lp.gravity = Gravity::CenterHorizontal;
+    main_card->add_view(wp_name, name_lp);
+
+    // Editable full-path address bar + inline file picker icon button
+    auto path_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->spacing(8)
         ->build();
 
-    LayoutParams b_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
-    b_lp.gravity = Gravity::CenterVertical;
-    bottom_row->add_view(browse_btn, b_lp);
+    auto trim_path = [](const std::string& raw) -> std::string {
+        size_t first = raw.find_first_not_of(" \t\r\n");
+        size_t last = raw.find_last_not_of(" \t\r\n");
+        if (first == std::string::npos) return "";
+        return raw.substr(first, last - first + 1);
+    };
 
-    if (item->wallpaper_cfg->has_pending_selection) {
-        auto reset_btn = ButtonBuilder::create()
-            ->text("Reset")
-            ->style(ButtonStyle::Outlined)
-            ->padding(14, 6)
-            ->cornerRadius(get_btn_radius(config))
-            ->onClick([this, item]() {
-                item->wallpaper_cfg->has_pending_selection = false;
-                item->last_action_message = "";
-                rebuild_preview_column();
-                notify_state_changed();
-            })
-            ->build();
-        LayoutParams r_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
-        r_lp.gravity = Gravity::CenterVertical;
-        bottom_row->add_view(reset_btn, r_lp);
+    auto fb_view = TextViewBuilder::create()
+        ->text(item->last_action_message)
+        ->caption(true)
+        ->textColor(config->colors.primary)
+        ->center(true)
+        ->build();
+    if (item->last_action_message.empty()) {
+        fb_view->set_visibility(Visibility::Gone);
     }
+
+    auto reload_saved_wallpaper = [item](const std::string& monitor) {
+        item->wallpaper_cfg->has_pending_selection = false;
+        std::string mon_path, mon_mode, mon_color;
+        if (load_miqubg_wallpaper_config(mon_path, mon_mode, mon_color, monitor)) {
+            if (!mon_path.empty()) {
+                item->wallpaper_cfg->wallpaper_path = mon_path;
+                item->wallpaper_cfg->current_wallpaper = fs::path(mon_path).filename().string();
+            }
+            if (!mon_mode.empty()) {
+                std::string cap = mon_mode;
+                if (!cap.empty()) cap[0] = std::toupper(cap[0]);
+                if (cap == "Fill") cap = "Stretch";
+                else if (cap == "Contain") cap = "Fit";
+                item->wallpaper_cfg->fit_mode = cap;
+            }
+        }
+        item->last_action_message = "";
+    };
+
+    bool has_pending = item->wallpaper_cfg->has_pending_selection;
+    auto reset_btn = ImageButtonBuilder::create()
+        ->icon("edit-undo")
+        ->iconSize(18)
+        ->iconColor(has_pending ? config->colors.on_surface : config->colors.on_surface.with_alpha(0.35f))
+        ->circle(false)
+        ->cornerRadius(get_btn_radius(config))
+        ->backgroundColor(config->colors.surface_variant.with_alpha(has_pending ? 0.35f : 0.15f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Reset to Applied Wallpaper")
+        ->enabled(has_pending)
+        ->onClick([this, item, reload_saved_wallpaper]() {
+            reload_saved_wallpaper(item->wallpaper_cfg->target_monitor);
+            rebuild_preview_column();
+            notify_state_changed();
+        })
+        ->build();
+
+    auto path_edit = EditTextBuilder::create()
+        ->text(expanded_path)
+        ->hint("Enter wallpaper file path...")
+        ->fontSize(config->metrics.font_size - 1)
+        ->padding(12, 6)
+        ->onTextChanged([item, img_view, wp_name, fb_view, reset_btn, config, trim_path](std::shared_ptr<EditText>, const std::string& raw) {
+            std::string trimmed = trim_path(raw);
+            if (trimmed.empty()) return;
+            std::string resolved = expand_wallpaper_path(trimmed);
+            std::error_code ec;
+            fs::path p(resolved);
+            if (fs::exists(p, ec) && fs::is_regular_file(p, ec) && resolved != item->wallpaper_cfg->wallpaper_path) {
+                item->wallpaper_cfg->wallpaper_path = resolved;
+                item->wallpaper_cfg->current_wallpaper = p.filename().string();
+                item->wallpaper_cfg->has_pending_selection = true;
+                item->last_action_message.clear();
+                if (img_view) img_view->set_image_resource(resolved);
+                if (wp_name) wp_name->set_text(item->wallpaper_cfg->current_wallpaper);
+                if (fb_view) {
+                    fb_view->set_text("");
+                    fb_view->set_visibility(Visibility::Gone);
+                }
+                if (reset_btn) {
+                    reset_btn->set_enabled(true);
+                    reset_btn->set_icon_color(config->colors.on_surface);
+                    reset_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+                }
+            }
+        })
+        ->onSubmit([this, item, img_view, wp_name, fb_view, reset_btn, config, trim_path](const std::string& raw) {
+            std::string trimmed = trim_path(raw);
+            if (trimmed.empty()) {
+                item->last_action_message = "Wallpaper path cannot be empty";
+                if (fb_view) {
+                    fb_view->set_text(item->last_action_message);
+                    fb_view->set_text_color(Color(0.92f, 0.35f, 0.35f, 1.0f));
+                    fb_view->set_visibility(Visibility::Visible);
+                }
+                if (m_window) m_window->schedule_redraw();
+                return;
+            }
+            std::string resolved = expand_wallpaper_path(trimmed);
+            std::error_code ec;
+            fs::path p(resolved);
+            if (fs::exists(p, ec) && fs::is_regular_file(p, ec)) {
+                item->wallpaper_cfg->wallpaper_path = resolved;
+                item->wallpaper_cfg->current_wallpaper = p.filename().string();
+                item->wallpaper_cfg->has_pending_selection = true;
+                item->last_action_message.clear();
+                if (img_view) img_view->set_image_resource(resolved);
+                if (wp_name) wp_name->set_text(item->wallpaper_cfg->current_wallpaper);
+                if (fb_view) {
+                    fb_view->set_text("");
+                    fb_view->set_visibility(Visibility::Gone);
+                }
+                if (reset_btn) {
+                    reset_btn->set_enabled(true);
+                    reset_btn->set_icon_color(config->colors.on_surface);
+                    reset_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+                }
+                if (m_window) m_window->schedule_redraw();
+            } else {
+                item->last_action_message = "Image not found: " + trimmed;
+                if (fb_view) {
+                    fb_view->set_text(item->last_action_message);
+                    fb_view->set_text_color(Color(0.92f, 0.35f, 0.35f, 1.0f));
+                    fb_view->set_visibility(Visibility::Visible);
+                }
+                if (m_window) m_window->schedule_redraw();
+            }
+        })
+        ->build();
+    LayoutParams path_edit_lp(0, 34, 1.0f);
+    path_edit_lp.gravity = Gravity::CenterVertical;
+    path_row->add_view(path_edit, path_edit_lp);
+
+    path_row->add_view(reset_btn, LayoutParams(34, 34, Gravity::CenterVertical));
+
+    auto browse_btn = ImageButtonBuilder::create()
+        ->icon("folder-open")
+        ->iconSize(18)
+        ->iconColor(config->colors.on_surface)
+        ->circle(false)
+        ->cornerRadius(get_btn_radius(config))
+        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
+        ->hoverColor(config->colors.surface_variant.with_alpha(0.70f))
+        ->tooltip("Browse Wallpaper")
+        ->onClick(on_browse)
+        ->build();
+    path_row->add_view(browse_btn, LayoutParams(34, 34, Gravity::CenterVertical));
+
+    LayoutParams path_row_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent));
+    main_card->add_view(path_row, path_row_lp);
+
+    // 2. Bottom Row: Monitor Spinner, Reset Button, Fit Mode Spinner, Apply Button (Centered)
+    auto bottom_row = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::Center)
+        ->spacing(10)
+        ->build();
+
+    // Monitor Selector Spinner
+    int cur_mon_idx = 0;
+    for (size_t i = 0; i < item->wallpaper_cfg->available_monitors.size(); ++i) {
+        if (item->wallpaper_cfg->available_monitors[i] == item->wallpaper_cfg->target_monitor) {
+            cur_mon_idx = static_cast<int>(i);
+            break;
+        }
+    }
+
+    auto mon_spinner = SpinnerBuilder::create()
+        ->items(item->wallpaper_cfg->available_monitors)
+        ->selectedIndex(cur_mon_idx)
+        ->fontSize(config->metrics.font_size)
+        ->padding(12, 6)
+        ->cornerRadius(get_btn_radius(config))
+        ->onItemSelected([this, item, reload_saved_wallpaper](int idx, const std::string& val) {
+            (void)idx;
+            item->wallpaper_cfg->target_monitor = val;
+            reload_saved_wallpaper(val);
+            rebuild_preview_column();
+            notify_state_changed();
+        })
+        ->build();
+    LayoutParams m_lp(static_cast<int>(LayoutDimension::WrapContent), 36);
+    m_lp.gravity = Gravity::CenterVertical;
+    bottom_row->add_view(mon_spinner, m_lp);
 
     int cur_fit_idx = 0;
     for (size_t i = 0; i < item->wallpaper_cfg->fit_modes.size(); ++i) {
@@ -1705,17 +1815,9 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     row_lp.gravity = Gravity::CenterHorizontal;
     main_card->add_view(bottom_row, row_lp);
 
-    if (!item->last_action_message.empty()) {
-        auto fb = TextViewBuilder::create()
-            ->text(item->last_action_message)
-            ->caption(true)
-            ->textColor(config->colors.primary)
-            ->center(true)
-            ->build();
-        LayoutParams fb_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent));
-        fb_lp.gravity = Gravity::CenterHorizontal;
-        main_card->add_view(fb, fb_lp);
-    }
+    LayoutParams fb_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent));
+    fb_lp.gravity = Gravity::CenterHorizontal;
+    main_card->add_view(fb_view, fb_lp);
 
     add_preview_card(main_card);
 
@@ -1723,18 +1825,13 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     // 2. Dark Section Card
     // ==============================================================================
     auto dark_card = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Vertical)
-        ->padding(16, 16)
+        ->orientation(Orientation::Horizontal)
+        ->gravity(Gravity::CenterVertical)
+        ->padding(16, 14)
         ->spacing(12)
         ->backgroundColor(config->colors.surface)
         ->stroke(1, config->colors.outline.with_alpha(0.3f))
         ->cornerRadius(get_card_radius(config))
-        ->build();
-
-    auto dark_header = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->spacing(8)
         ->build();
 
     auto dark_icon = ImageViewBuilder::create()
@@ -1743,34 +1840,18 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         ->fitMode(FitMode::Contain)
         ->autoTint(true)
         ->build();
-    dark_header->add_view(dark_icon, LayoutParams(20, 20, Gravity::CenterVertical));
-
-    auto dark_title = TextViewBuilder::create()
-        ->text("Dark")
-        ->textSize(static_cast<int>(config->metrics.font_size * 1.15f))
-        ->bold(true)
-        ->textColor(config->colors.on_surface)
-        ->build();
-    dark_header->add_view(dark_title);
-
-    dark_card->add_view(dark_header);
-
-    auto dark_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->gravity(Gravity::CenterVertical)
-        ->padding(0, 4)
-        ->spacing(12)
-        ->build();
+    dark_card->add_view(dark_icon, LayoutParams(20, 20, Gravity::CenterVertical));
 
     auto dark_label = TextViewBuilder::create()
         ->text("Dark Mode")
         ->textSize(config->metrics.font_size)
+        ->bold(true)
         ->textColor(config->colors.on_surface)
         ->build();
     LayoutParams lbl_lp(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::WrapContent));
     lbl_lp.weight = 1.0f;
     lbl_lp.gravity = Gravity::CenterVertical;
-    dark_row->add_view(dark_label, lbl_lp);
+    dark_card->add_view(dark_label, lbl_lp);
 
     bool is_dark = is_dark_mode_enabled();
     auto dark_switch = SwitchBuilder::create()
@@ -1792,9 +1873,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
 
     LayoutParams sw_lp(44, 24);
     sw_lp.gravity = Gravity::CenterVertical;
-    dark_row->add_view(dark_switch, sw_lp);
-
-    dark_card->add_view(dark_row);
+    dark_card->add_view(dark_switch, sw_lp);
 
     add_preview_card(dark_card);
 
@@ -1840,29 +1919,29 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         ->selectedIndex(0)
         ->style(TabBarStyle::Segmented)
         ->equalWidths(true)
+        ->fontSize(config->metrics.font_size + 1)
         ->build();
 
-    LayoutParams tab_lp(300, 32);
-    tab_lp.gravity = Gravity::CenterHorizontal;
+    LayoutParams tab_lp(static_cast<int>(LayoutDimension::MatchParent), 38);
     style_card->add_view(tab_bar, tab_lp);
 
     // Page 0: Preset Color
     auto preset_page = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->spacing(8)
+        ->spacing(10)
         ->gravity(Gravity::Center)
-        ->padding(2, 4)
+        ->padding(0, 4)
         ->build();
 
     auto row1 = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
-        ->spacing(8)
+        ->spacing(12)
         ->gravity(Gravity::Center)
         ->build();
 
     auto row2 = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
-        ->spacing(8)
+        ->spacing(12)
         ->gravity(Gravity::Center)
         ->build();
 
@@ -1886,7 +1965,6 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     }
 
     size_t split_idx = (preset_schemes.size() + 1) / 2;
-    int swatch_w = preset_schemes.size() <= 6 ? 85 : 70;
 
     auto scheme_views = std::make_shared<std::vector<std::shared_ptr<ColorSchemePreviewView>>>();
 
@@ -1913,27 +1991,29 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
             maybe_setup_miqutoolkit_source_and_notify();
         });
 
+        LayoutParams sv_lp(0, 68);
+        sv_lp.weight = 1.0f;
         if (i < split_idx) {
-            row1->add_view(sv, LayoutParams(swatch_w, 54));
+            row1->add_view(sv, sv_lp);
         } else {
-            row2->add_view(sv, LayoutParams(swatch_w, 54));
+            row2->add_view(sv, sv_lp);
         }
     }
 
-    preset_page->add_view(row1, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 54, Gravity::CenterHorizontal));
-    preset_page->add_view(row2, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 54, Gravity::CenterHorizontal));
+    preset_page->add_view(row1, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), 68));
+    preset_page->add_view(row2, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), 68));
 
     // Page 1: Wallpaper Color (Placeholder grid + coming soon message)
     auto wp_page = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
         ->spacing(12)
         ->gravity(Gravity::Center)
-        ->padding(4, 4)
+        ->padding(0, 4)
         ->build();
 
     auto wp_placeholder_row = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)
-        ->spacing(8)
+        ->spacing(12)
         ->gravity(Gravity::Center)
         ->build();
 
@@ -1944,9 +2024,11 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
             rebuild_preview_column();
             notify_state_changed();
         });
-        wp_placeholder_row->add_view(ph, LayoutParams(70, 54));
+        LayoutParams ph_lp(0, 68);
+        ph_lp.weight = 1.0f;
+        wp_placeholder_row->add_view(ph, ph_lp);
     }
-    wp_page->add_view(wp_placeholder_row, LayoutParams(static_cast<int>(LayoutDimension::WrapContent), 54, Gravity::CenterHorizontal));
+    wp_page->add_view(wp_placeholder_row, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), 68));
 
     auto coming_soon_box = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
@@ -1996,7 +2078,7 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
         wp_page->set_visibility(new_idx == 1 ? Visibility::Visible : Visibility::Gone);
     });
 
-    LayoutParams vp_lp(static_cast<int>(LayoutDimension::MatchParent), 135);
+    LayoutParams vp_lp(static_cast<int>(LayoutDimension::MatchParent), 158);
     style_card->add_view(view_pager, vp_lp);
 
     add_preview_card(style_card);

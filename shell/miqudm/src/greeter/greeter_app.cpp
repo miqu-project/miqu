@@ -312,6 +312,12 @@ void GreeterApp::setup_ui() {
 
     card_content->add_view(action_row);
     card->add_view(card_content);
+    card->set_on_click_listener([this]() {
+        if (m_password_input && m_window) {
+            m_window->set_focused_view(m_password_input.get());
+            m_window->schedule_redraw();
+        }
+    });
     root->add_view(card);
 
     // Build Wayland Window
@@ -327,8 +333,15 @@ void GreeterApp::setup_ui() {
         })
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
-            if (ev.keysym == XKB_KEY_Escape && m_test_mode) {
-                m_engine->quit();
+            if (ev.keysym == XKB_KEY_Escape) {
+                if (m_test_mode) {
+                    m_engine->quit();
+                    return true;
+                }
+                if (m_password_input) {
+                    m_password_input->clear();
+                    if (m_window) m_window->set_focused_view(m_password_input.get());
+                }
                 return true;
             }
             return false;
@@ -469,6 +482,13 @@ void GreeterApp::on_user_selected(int index) {
 void GreeterApp::on_session_selected(int index) {
     if (index < 0 || index >= static_cast<int>(m_sessions.size())) return;
     m_selected_session_idx = index;
+    if (m_password_input) {
+        if (m_window) {
+            m_window->set_focused_view(m_password_input.get());
+        } else {
+            m_password_input->request_focus();
+        }
+    }
     if (m_window) {
         m_window->schedule_redraw();
     }
@@ -490,6 +510,9 @@ void GreeterApp::do_login() {
     std::string password = m_password_input ? m_password_input->get_text() : "";
     if (password.empty() && !m_test_mode) {
         set_status("Please enter your password", true);
+        if (m_password_input && m_window) {
+            m_window->set_focused_view(m_password_input.get());
+        }
         return;
     }
 
@@ -503,7 +526,10 @@ void GreeterApp::do_login() {
         if (!success) {
             m_authenticating = false;
             set_status(msg.empty() ? "Authentication failed" : msg, true);
-            if (m_password_input) m_password_input->clear();
+            if (m_password_input) {
+                m_password_input->clear();
+                if (m_window) m_window->set_focused_view(m_password_input.get());
+            }
         } else {
             set_status("Launching desktop session...", false);
             m_ipc_client->start_session(user.username, session_id, [this](bool start_ok, const std::string& start_msg) {
@@ -513,6 +539,9 @@ void GreeterApp::do_login() {
                 } else {
                     m_authenticating = false;
                     set_status(start_msg.empty() ? "Failed to start session" : start_msg, true);
+                    if (m_password_input && m_window) {
+                        m_window->set_focused_view(m_password_input.get());
+                    }
                 }
             });
         }
