@@ -163,27 +163,26 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 
 ## 4. Active & Future Roadmap (TODO List)
 
-1. **Plugin System v2.0**:
-   -
+1. **Plugin System v2.0**: Upgrade the `miquland` plugin system.
 2. **Next Utilities & Applications**:
    - `miqusunset` (gamma/blue light control)
    - Package manager front-end
-4. **Privacy & Security Extensions in `miqusettings`**: OpenSnitch frontend, 1-click Tor enabler, browser privacy advisor, security auditor, LUKS advice, firewall (ufw/nftables) selection, system restore points (Timeshift/Snapper OS snapshots).
-7. **Touch Screen Gestures**: Multi-touch gesture recognition (swipes, pinch-to-zoom, edge gestures) for touchscreen devices.
-8. **Virtual Machine Front-End**: Front-end utility to try out Linux distributions.
-9. **Firefox Live Preview Fix in `miquoverview`**: Resolve subsurfaces / popup preview bounding in overview cards.
-10. **Floating Window Improvements**: Review move/resize mechanics and config window rules.
-11. **Window Border Shading & Gradient Colors (Ecosystem Phase 2 - Client Decorations)**: Extend gradient colors, multi-stop borders, and border shading to `miqutoolkit` views (`ViewGroup`, `CardView`) and client decorations.
-12. **`miqutoolkit` Internal Animation Framework Implementation**: Implement a first-class, frame-driven animation engine natively inside `miqutoolkit` (supporting configurable easing curves, spring dynamics, opacity fades, geometry interpolations, and hover/focus transitions) to provide smooth, high-framerate UI animations across all downstream applications.
-13. **`miqubg` Direct In-Place Surface Updating & Internal Animation**: `miqubg` has eliminated the redundant secondary layer surface creation and detached 380ms sleep thread in favor of clean, direct in-place updates on persistent background surfaces. Future work: evaluate optional internal cross-fading directly inside `miqutoolkit::ImageView` on the persistent surface.
-14. **Configuration Format Modernization (Lua / Advanced Scriptable Formats)**: Evaluate transitioning or expanding configuration formats across `miquland` and ecosystem components from custom key-value parsers to Lua (e.g. LuaJIT / Sol2) or other expressive configuration formats (enabling programmable rules, dynamic event callbacks, math expressions, and modular config architectures).
-15. **Add separate `miqupluginmanager`**: Dedicated manager and utility to discover, install, update, enable/disable, and configure `miquland` plugins and extensions.
-16. **Asset Layering & User Customization in `miqusettings`**: Theming and personalization are now fully unified inside `miqusettings` (loading schemes, wallpapers, and templates from system paths like `/usr/share/miqusettings/` or user paths in `~/.config/miqusettings/`). Ensure robust fallback layering and support user-defined custom schemes and wallpapers without polluting home config on startup.
-17. **Gamma Control in `miqubar`**: Implement gamma / blue light control module and flyout slider in `miqubar` (integrating directly with native `miquland` IPC via `miquctl gamma`).
-18. **Special / Scratchpad Workspace Support in `miquland`**: Implement special workspace (scratchpad) functionality in `miquland` (toggleable overlay workspace, dispatching windows to/from special workspace, keybindings, and IPC controls).
-19. **Fix Idle Inhibitor Not Being Responded**: Fix the idle inhibitor not being responded to when set to "keep awake" from apps like Antigravity (ensure idle inhibitor protocol requests and surface/portal inhibition properly prevent idle transitions and screen sleep in `miquland` and `miquidle`).
-20. **Fix Kitty Artifact on Launch with CSD**: Fix kitty artifact on launch which goes away on interaction when CSD is turned on (investigate initial configure geometry, frame sizing, or buffer commit synchronization when negotiating client-side decorations in `miquland`).
-21. **Single-Instance Deep-Link Forwarding in `miqusettings`**: `miqusettings` currently spawns a new window on each invocation (e.g. `miqulauncher` → App Info via `--app-info` / `--page` / `--item` / `--expand`). Add a lightweight `$XDG_RUNTIME_DIR/miqusettings.sock` IPC check in `main.cpp` so invoking `miqusettings` with deep-link flags forwards the navigation intent to the already-running instance and raises it instead of opening a duplicate window.
+3. **Privacy & Security Extensions in `miqusettings`**: OpenSnitch frontend, 1-click Tor enabler, browser privacy advisor, security auditor, LUKS advice, firewall (ufw/nftables) selection, system restore points (Timeshift/Snapper OS snapshots).
+4. **Touch Screen Gestures**: Multi-touch gesture recognition (swipes, pinch-to-zoom, edge gestures) for touchscreen devices.
+5. **Virtual Machine Front-End**: Front-end utility to try out Linux distributions.
+6. **Firefox Live Preview Fix in `miquoverview`**: Resolve subsurfaces / popup preview bounding in overview cards.
+7. **Floating Window Improvements**: Review move/resize mechanics and config window rules.
+8. **Window Border Shading & Gradient Colors (Ecosystem Phase 2 - Client Decorations)**: Extend gradient colors, multi-stop borders, and border shading to `miqutoolkit` views (`ViewGroup`, `CardView`) and client decorations.
+9. **`miqutoolkit` Internal Animation Framework Implementation**: Implement a first-class, frame-driven animation engine natively inside `miqutoolkit` (supporting configurable easing curves, spring dynamics, opacity fades, geometry interpolations, and hover/focus transitions) to provide smooth, high-framerate UI animations across all downstream applications.
+10. **`miqubg` Direct In-Place Surface Updating & Internal Animation**: `miqubg` has eliminated the redundant secondary layer surface creation and detached 380ms sleep thread in favor of clean, direct in-place updates on persistent background surfaces. Future work: evaluate optional internal cross-fading directly inside `miqutoolkit::ImageView` on the persistent surface.
+11. **Configuration Format Modernization (Lua / Advanced Scriptable Formats)**: Evaluate transitioning or expanding configuration formats across `miquland` and ecosystem components from custom key-value parsers to Lua (e.g. LuaJIT / Sol2) or other expressive configuration formats (enabling programmable rules, dynamic event callbacks, math expressions, and modular config architectures).
+12. **Add separate `miqupluginmanager`**: Dedicated manager and utility to discover, install, update, enable/disable, and configure `miquland` plugins and extensions.
+13. **Asset Layering & User Customization in `miqusettings`**: Theming and personalization are now fully unified inside `miqusettings` (loading schemes, wallpapers, and templates from system paths like `/usr/share/miqusettings/` or user paths in `~/.config/miqusettings/`). Ensure robust fallback layering and support user-defined custom schemes and wallpapers without polluting home config on startup.
+14. **Gamma Control in `miqubar`**: Implement gamma / blue light control module and flyout slider in `miqubar` (integrating directly with native `miquland` IPC via `miquctl gamma`).
+15. **Special / Scratchpad Workspace Support in `miquland`**: Implement special workspace (scratchpad) functionality in `miquland` (toggleable overlay workspace, dispatching windows to/from special workspace, keybindings, and IPC controls).
+16. **Fix Idle Inhibitor Not Being Responded**: Fix the idle inhibitor not being responded to when set to "keep awake" from apps like Antigravity (ensure idle inhibitor protocol requests and surface/portal inhibition properly prevent idle transitions and screen sleep in `miquland` and `miquidle`).
+17. **Fix Kitty Artifact on Launch with CSD**: Fix kitty artifact on launch which goes away on interaction when CSD is turned on (investigate initial configure geometry, frame sizing, or buffer commit synchronization when negotiating client-side decorations in `miquland`).
+18. **Single-Instance Deep-Link Forwarding in `miqusettings`**: `miqusettings` currently spawns a new window on each invocation (e.g. `miqulauncher` → App Info via `--app-info` / `--page` / `--item` / `--expand`). Add a lightweight `$XDG_RUNTIME_DIR/miqusettings.sock` IPC check in `main.cpp` so invoking `miqusettings` with deep-link flags forwards the navigation intent to the already-running instance and raises it instead of opening a duplicate window.
 
 ---
 
@@ -273,7 +272,7 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **Complete Engineering Contracts**: Deliver complete, professional solutions with verified resting states, eliminating the need for piecemeal user prompting or supervisory hand-holding.
 
 #### 14. Opportunistic Refactoring
-- If non-conforming or unmodular code is spotted during analysis of an unrelated task, offer to refactor that part.
+- If non-conforming or unmodular code is spotted during analysis of an unrelated task, **offer** to refactor that part — do not edit unrelated code unprompted.
 
 ### 5.4 UX & Interaction Parity
 
@@ -314,8 +313,8 @@ sudo ./install.sh
 **CMake build order (enforced by `add_subdirectory` ordering in root `CMakeLists.txt`):**
 1. `miqutoolkit` — shared UI library, headers, pkg-config file, in-tree CMake target (`PkgConfig::MIQUTOOLKIT`)
 2. `miquland` — Wayland compositor, scenefx, `miquctl` IPC tool
-3. `shell/` — all 11 desktop shell components and daemons
-4. `apps/` — all 6 standalone desktop applications
+3. `shell/` — desktop shell components and daemons
+4. `apps/` — standalone desktop applications
 
 **Selective subsystem builds** (via CMake options, forwarded through `install.sh "$@"`):
 ```bash
