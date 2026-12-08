@@ -343,6 +343,35 @@ void NotepadApp::setup_ui() {
     });
 
     m_reader_view = std::make_shared<MarkdownView>();
+    m_reader_view->set_on_status_listener([this](const std::string& msg) {
+        update_status(msg);
+    });
+    m_reader_view->set_on_link_click_listener([this](const std::string& href) {
+        if (href.empty()) return;
+        if (href.front() == '#') {
+            if (auto target = m_reader_view->find_anchor_view(href)) {
+                if (m_scroll_view) m_scroll_view->scroll_to_view(target.get());
+                if (m_window) m_window->schedule_redraw();
+            } else {
+                update_status("Section not found: " + href);
+            }
+            return;
+        }
+        bool has_scheme = (href.find("://") != std::string::npos) || (href.rfind("mailto:", 0) == 0);
+        if (!has_scheme && !m_current_file_path.empty()) {
+            fs::path candidate = fs::path(m_current_file_path).parent_path() / href;
+            std::error_code ec;
+            if (fs::exists(candidate, ec) && is_markdown_file(candidate.string())) {
+                std::string target = candidate.lexically_normal().string();
+                confirm_discard_then([this, target]() {
+                    open_file(target);
+                });
+                return;
+            }
+        }
+        FileOpener::launch_xdg_open(href);
+        update_status("Opened link: " + href);
+    });
 
     m_scroll_view = ScrollViewBuilder::create()
         ->contentView(m_editor)
@@ -561,6 +590,8 @@ void NotepadApp::new_document() {
     m_current_file_path.clear();
     m_editor->clear();
     m_is_modified = false;
+    m_edit_scroll_y = 0.0;
+    m_reader_scroll_y = 0.0;
     set_reading_mode(false);
     hide_prompt();
     update_title_and_stats();
@@ -701,6 +732,8 @@ bool NotepadApp::open_file(const std::string& path) {
     m_current_file_path = expanded;
     m_editor->set_text(std::move(content));
     m_is_modified = false;
+    m_edit_scroll_y = 0.0;
+    m_reader_scroll_y = 0.0;
     set_reading_mode(is_markdown_file(expanded));
     update_title_and_stats();
     std::string fname = fs::path(expanded).filename().string();
@@ -796,6 +829,14 @@ void NotepadApp::toggle_reading_mode() {
 }
 
 void NotepadApp::set_reading_mode(bool enabled) {
+    if (m_scroll_view) {
+        if (m_reading_mode) {
+            m_reader_scroll_y = m_scroll_view->get_scroll_y();
+        } else {
+            m_edit_scroll_y = m_scroll_view->get_scroll_y();
+        }
+    }
+
     m_reading_mode = enabled;
 
     const Visibility edit_vis = enabled ? Visibility::Gone : Visibility::Visible;
@@ -810,15 +851,17 @@ void NotepadApp::set_reading_mode(bool enabled) {
 
     if (m_scroll_view) {
         if (enabled && m_reader_view) {
+            m_reader_view->set_base_dir(
+                m_current_file_path.empty() ? "" : fs::path(m_current_file_path).parent_path().string());
             if (m_editor) {
                 m_reader_view->set_markdown(m_editor->get_text());
                 m_editor->set_focused(false);
             }
             m_scroll_view->set_content_view(m_reader_view);
-            m_scroll_view->set_scroll_y(0);
+            m_scroll_view->set_scroll_y(m_reader_scroll_y);
         } else if (m_editor) {
             m_scroll_view->set_content_view(m_editor);
-            m_scroll_view->set_scroll_y(0);
+            m_scroll_view->set_scroll_y(m_edit_scroll_y);
             m_editor->set_focused(true);
         }
     }

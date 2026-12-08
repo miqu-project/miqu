@@ -10,7 +10,7 @@ struct ClipConfig {
     int max_items = 100;
     size_t max_entry_bytes = 10 * 1024 * 1024;
     bool persist = true;
-    bool sync_primary = true;
+    bool sync_primary = false;
     int picker_width = 580;
     int picker_height = 520;
 

@@ -78,6 +78,88 @@ const struct wl_seat_listener AppEngine::s_seat_listener = {
     .name = [](void*, struct wl_seat*, const char*) {}
 };
 
+const struct wl_data_offer_listener AppEngine::s_data_offer_listener = {
+    .offer = [](void* data, struct wl_data_offer* offer, const char* mime_type) {
+        if (!mime_type) return;
+        auto* self = static_cast<AppEngine*>(data);
+        if (offer == self->m_selection_offer) {
+            self->m_selection_mimes.emplace_back(mime_type);
+            return;
+        }
+        for (auto& [pending, mimes] : self->m_pending_offers) {
+            if (pending == offer) {
+                mimes.emplace_back(mime_type);
+                return;
+            }
+        }
+    },
+    .source_actions = [](void*, struct wl_data_offer*, uint32_t) {},
+    .action = [](void*, struct wl_data_offer*, uint32_t) {}
+};
+
+const struct wl_data_device_listener AppEngine::s_data_device_listener = {
+    .data_offer = [](void* data, struct wl_data_device*, struct wl_data_offer* offer) {
+        auto* self = static_cast<AppEngine*>(data);
+        if (!offer) return;
+        self->m_pending_offers.emplace_back(offer, std::vector<std::string>{});
+        wl_data_offer_add_listener(offer, &s_data_offer_listener, self);
+    },
+    .enter = [](void*, struct wl_data_device*, uint32_t, struct wl_surface*, wl_fixed_t, wl_fixed_t, struct wl_data_offer*) {},
+    .leave = [](void*, struct wl_data_device*) {},
+    .motion = [](void*, struct wl_data_device*, uint32_t, wl_fixed_t, wl_fixed_t) {},
+    .drop = [](void*, struct wl_data_device*) {},
+    .selection = [](void* data, struct wl_data_device*, struct wl_data_offer* offer) {
+        auto* self = static_cast<AppEngine*>(data);
+        self->clear_selection_offer();
+        if (!offer) return;
+        self->m_selection_offer = offer;
+        for (auto it = self->m_pending_offers.begin(); it != self->m_pending_offers.end(); ++it) {
+            if (it->first == offer) {
+                self->m_selection_mimes = std::move(it->second);
+                self->m_pending_offers.erase(it);
+                break;
+            }
+        }
+        // Destroy any stale non-selection offers
+        for (auto& [pending, _] : self->m_pending_offers) {
+            if (pending) wl_data_offer_destroy(pending);
+        }
+        self->m_pending_offers.clear();
+    }
+};
+
+const struct wl_data_source_listener AppEngine::s_data_source_listener = {
+    .target = [](void*, struct wl_data_source*, const char*) {},
+    .send = [](void* data, struct wl_data_source* source, const char*, int32_t fd) {
+        auto* self = static_cast<AppEngine*>(data);
+        if (source == self->m_active_data_source) {
+            size_t written = 0;
+            const std::string& payload = self->m_owned_clip_data;
+            while (written < payload.size()) {
+                ssize_t n = write(fd, payload.data() + written, payload.size() - written);
+                if (n < 0) {
+                    if (errno == EINTR) continue;
+                    break;
+                }
+                written += static_cast<size_t>(n);
+            }
+        }
+        close(fd);
+    },
+    .cancelled = [](void* data, struct wl_data_source* source) {
+        auto* self = static_cast<AppEngine*>(data);
+        if (source == self->m_active_data_source) {
+            self->m_active_data_source = nullptr;
+            self->m_owned_clip_data.clear();
+            self->m_owned_clip_mime.clear();
+        }
+        wl_data_source_destroy(source);
+    },
+    .dnd_drop_performed = [](void*, struct wl_data_source*) {},
+    .dnd_finished = [](void*, struct wl_data_source*) {},
+    .action = [](void*, struct wl_data_source*, uint32_t) {}
+};
+
 std::shared_ptr<AppEngine> AppEngine::create() {
     if (s_instance) {
         return nullptr;
@@ -156,6 +238,17 @@ AppEngine::~AppEngine() {
     if (m_idle_notifier) ext_idle_notifier_v1_destroy(m_idle_notifier);
     if (m_ext_workspace_manager) ext_workspace_manager_v1_destroy(m_ext_workspace_manager);
     if (m_foreign_toplevel_manager) zwlr_foreign_toplevel_manager_v1_destroy(m_foreign_toplevel_manager);
+    if (m_active_data_source) {
+        wl_data_source_destroy(m_active_data_source);
+        m_active_data_source = nullptr;
+    }
+    clear_selection_offer();
+    for (auto& [pending, _] : m_pending_offers) {
+        if (pending) wl_data_offer_destroy(pending);
+    }
+    m_pending_offers.clear();
+    if (m_data_device) wl_data_device_destroy(m_data_device);
+    if (m_data_device_manager) wl_data_device_manager_destroy(m_data_device_manager);
     if (m_xdg_wm_base) xdg_wm_base_destroy(m_xdg_wm_base);
     if (m_seat) wl_seat_destroy(m_seat);
     if (m_layer_shell) zwlr_layer_shell_v1_destroy(m_layer_shell);
@@ -246,6 +339,11 @@ void AppEngine::registry_global(void* data, struct wl_registry* registry, uint32
         self->m_seat = static_cast<struct wl_seat*>(
             wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 7u)));
         wl_seat_add_listener(self->m_seat, &s_seat_listener, self);
+        self->ensure_data_device();
+    } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+        self->m_data_device_manager = static_cast<struct wl_data_device_manager*>(
+            wl_registry_bind(registry, name, &wl_data_device_manager_interface, std::min(version, 3u)));
+        self->ensure_data_device();
     } else if (std::strcmp(interface, ext_idle_notifier_v1_interface.name) == 0) {
         self->m_idle_notifier = static_cast<struct ext_idle_notifier_v1*>(
             wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, std::min(version, 2u)));
@@ -635,6 +733,93 @@ void AppEngine::handle_inotify_events() {
             if (listener) listener();
         }
     }
+}
+
+void AppEngine::ensure_data_device() {
+    if (m_data_device || !m_data_device_manager || !m_seat) return;
+    m_data_device = wl_data_device_manager_get_data_device(m_data_device_manager, m_seat);
+    if (m_data_device) {
+        wl_data_device_add_listener(m_data_device, &s_data_device_listener, this);
+    }
+}
+
+void AppEngine::clear_selection_offer() {
+    if (m_selection_offer) {
+        wl_data_offer_destroy(m_selection_offer);
+        m_selection_offer = nullptr;
+    }
+    m_selection_mimes.clear();
+}
+
+bool AppEngine::set_clipboard(const std::string& data, const std::string& mime_type) {
+    ensure_data_device();
+    if (!m_data_device_manager || !m_data_device || !m_display) return false;
+
+    if (m_active_data_source) {
+        wl_data_source_destroy(m_active_data_source);
+        m_active_data_source = nullptr;
+    }
+
+    m_owned_clip_data = data;
+    m_owned_clip_mime = mime_type.empty() ? "text/plain;charset=utf-8" : mime_type;
+
+    struct wl_data_source* source = wl_data_device_manager_create_data_source(m_data_device_manager);
+    if (!source) return false;
+
+    wl_data_source_add_listener(source, &s_data_source_listener, this);
+    wl_data_source_offer(source, m_owned_clip_mime.c_str());
+    if (m_owned_clip_mime == "text/plain;charset=utf-8") {
+        wl_data_source_offer(source, "text/plain");
+        wl_data_source_offer(source, "UTF8_STRING");
+    }
+
+    m_active_data_source = source;
+    wl_data_device_set_selection(m_data_device, source, Window::get_last_global_input_serial());
+    wl_display_flush(m_display);
+    return true;
+}
+
+std::string AppEngine::get_clipboard_text() {
+    if (m_active_data_source && m_owned_clip_mime.rfind("text/", 0) == 0) {
+        return m_owned_clip_data;
+    }
+    if (!m_selection_offer || !m_display) return "";
+
+    std::string chosen_mime;
+    for (const char* pref : {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain"}) {
+        if (std::find(m_selection_mimes.begin(), m_selection_mimes.end(), pref) != m_selection_mimes.end()) {
+            chosen_mime = pref;
+            break;
+        }
+    }
+    if (chosen_mime.empty()) return "";
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return "";
+
+    wl_data_offer_receive(m_selection_offer, chosen_mime.c_str(), pipefd[1]);
+    close(pipefd[1]);
+    wl_display_flush(m_display);
+
+    std::string result;
+    char buf[4096];
+    struct pollfd pfd{pipefd[0], POLLIN, 0};
+    while (true) {
+        int ret = poll(&pfd, 1, 500);
+        if (ret <= 0) break;
+        if (pfd.revents & (POLLIN | POLLHUP)) {
+            ssize_t n = read(pipefd[0], buf, sizeof(buf));
+            if (n > 0) {
+                result.append(buf, static_cast<size_t>(n));
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    close(pipefd[0]);
+    return result;
 }
 
 } // namespace miqu

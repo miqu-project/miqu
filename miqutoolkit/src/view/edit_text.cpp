@@ -1,6 +1,7 @@
 #include "miqutoolkit/view/edit_text.hpp"
 #include "miqutoolkit/view/card_view.hpp"
 #include "miqutoolkit/view/scroll_view.hpp"
+#include "miqutoolkit/core/app_engine.hpp"
 #include "miqutoolkit/core/config.hpp"
 #include "miqutoolkit/core/window.hpp"
 #include <pango/pangocairo.h>
@@ -9,88 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <sys/wait.h>
-#include <fcntl.h>
-#include <unistd.h>
 namespace miqu {
-
-namespace {
-
-std::string& internal_clipboard() {
-    static std::string s_clip;
-    return s_clip;
-}
-
-bool write_pipe_exec(const char* prog, const char* const argv[], const std::string& data) {
-    int pipefd[2];
-    if (pipe(pipefd) != 0) return false;
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return false;
-    }
-    if (pid == 0) {
-        close(pipefd[1]);
-        dup2(pipefd[0], STDIN_FILENO);
-        close(pipefd[0]);
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
-        }
-        execvp(prog, const_cast<char* const*>(argv));
-        _exit(127);
-    }
-    close(pipefd[0]);
-    size_t written = 0;
-    while (written < data.size()) {
-        ssize_t n = write(pipefd[1], data.data() + written, data.size() - written);
-        if (n <= 0) break;
-        written += static_cast<size_t>(n);
-    }
-    close(pipefd[1]);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
-bool read_pipe_exec(const char* prog, const char* const argv[], std::string& out) {
-    int pipefd[2];
-    if (pipe(pipefd) != 0) return false;
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return false;
-    }
-    if (pid == 0) {
-        close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        close(pipefd[1]);
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
-        }
-        execvp(prog, const_cast<char* const*>(argv));
-        _exit(127);
-    }
-    close(pipefd[1]);
-    out.clear();
-    char buf[4096];
-    ssize_t n;
-    while ((n = read(pipefd[0], buf, sizeof(buf))) > 0) {
-        out.append(buf, static_cast<size_t>(n));
-    }
-    close(pipefd[0]);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
-} // namespace
 
 void EditText::invalidate_tiles() const {
     for (auto& tile : m_tiles) {
@@ -291,10 +211,10 @@ void EditText::delete_selection() {
 bool EditText::copy() const {
     if (!has_selection() || m_password_mode) return false;
     std::string sel = get_selected_text();
-    internal_clipboard() = sel;
-    const char* mc_argv[] = {"miquclip", "copy", "--", nullptr};
-    write_pipe_exec("miquclip", mc_argv, sel);
-    return true;
+    if (auto* engine = AppEngine::instance()) {
+        return engine->set_clipboard(sel);
+    }
+    return false;
 }
 
 bool EditText::cut() {
@@ -311,9 +231,8 @@ bool EditText::cut() {
 bool EditText::paste() {
     if (!m_editable) return false;
     std::string clip;
-    const char* mc_argv[] = {"miquclip", "paste", "--no-newline", nullptr};
-    if (!read_pipe_exec("miquclip", mc_argv, clip) || clip.empty()) {
-        clip = internal_clipboard();
+    if (auto* engine = AppEngine::instance()) {
+        clip = engine->get_clipboard_text();
     }
     if (clip.empty()) return false;
     if (!m_multiline) {

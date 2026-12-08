@@ -15,6 +15,7 @@ if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
 endif()
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
+pkg_check_modules(MD4C REQUIRED IMPORTED_TARGET md4c)
 
 add_executable(miqunotepad
     src/main.cpp
@@ -29,6 +30,7 @@ target_include_directories(miqunotepad PRIVATE
 target_link_libraries(miqunotepad PRIVATE
     PkgConfig::MIQUTOOLKIT
     PkgConfig::SYSTEMD
+    PkgConfig::MD4C
     Threads::Threads
     stdc++fs
 )

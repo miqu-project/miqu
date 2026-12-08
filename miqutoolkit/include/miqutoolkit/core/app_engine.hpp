@@ -63,6 +63,9 @@ public:
     void unlock_session();
     bool is_session_locked() const { return m_session_lock != nullptr; }
 
+    bool set_clipboard(const std::string& data, const std::string& mime_type = "text/plain;charset=utf-8");
+    std::string get_clipboard_text();
+
     void register_window(std::shared_ptr<Window> win);
     void unregister_window(std::shared_ptr<Window> win);
     void unregister_window(Window* win);
@@ -86,6 +89,9 @@ private:
     static const struct wl_seat_listener s_seat_listener;
     static const struct ::xdg_wm_base_listener s_wm_base_listener;
     static const struct ::ext_session_lock_v1_listener s_session_lock_listener;
+    static const struct wl_data_device_listener s_data_device_listener;
+    static const struct wl_data_source_listener s_data_source_listener;
+    static const struct wl_data_offer_listener s_data_offer_listener;
 
     static AppEngine* s_instance;
 
@@ -111,6 +117,18 @@ private:
     struct wp_viewporter* m_viewporter = nullptr;
     struct wl_seat* m_seat = nullptr;
     uint32_t m_seat_capabilities = 0;
+
+    struct wl_data_device_manager* m_data_device_manager = nullptr;
+    struct wl_data_device* m_data_device = nullptr;
+    struct wl_data_source* m_active_data_source = nullptr;
+    std::string m_owned_clip_data;
+    std::string m_owned_clip_mime;
+    struct wl_data_offer* m_selection_offer = nullptr;
+    std::vector<std::string> m_selection_mimes;
+    std::vector<std::pair<struct wl_data_offer*, std::vector<std::string>>> m_pending_offers;
+
+    void ensure_data_device();
+    void clear_selection_offer();
 
     bool m_running = false;
     bool m_quit_on_last_window = true;

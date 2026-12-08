@@ -73,6 +73,7 @@ public:
     struct xdg_surface* get_xdg_surface() const { return m_xdg_surface; }
     struct zwlr_layer_surface_v1* get_layer_surface() const { return m_layer_surface; }
     uint32_t get_last_input_serial() const { return m_last_input_serial; }
+    static uint32_t get_last_global_input_serial() { return s_last_global_input_serial; }
 
     void set_keyboard_interactive(bool interactive) { m_kb_interactive = interactive; }
     void set_exclusive_zone(int32_t zone) { m_exclusive_zone = zone; }

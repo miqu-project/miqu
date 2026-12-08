@@ -50,41 +50,10 @@ bool ExplorerView::run_in_terminal(const fs::path& working_dir, const std::strin
 }
 
 void ExplorerView::copy_text_to_clipboard(const std::string& text, const std::string& mime_type) {
-    int pipefd[2];
-    if (pipe(pipefd) != 0) return;
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return;
+    if (text.empty()) return;
+    if (auto* engine = AppEngine::instance()) {
+        engine->set_clipboard(text, mime_type);
     }
-    if (pid == 0) {
-        close(pipefd[1]);
-        setsid();
-        pid_t grandchild = fork();
-        if (grandchild < 0) _exit(127);
-        if (grandchild > 0) _exit(0);
-        dup2(pipefd[0], STDIN_FILENO);
-        close(pipefd[0]);
-        execlp("miquclip", "miquclip", "copy", "--type", mime_type.c_str(), nullptr);
-        _exit(127);
-    }
-
-    close(pipefd[0]);
-    size_t written = 0;
-    while (written < text.size()) {
-        ssize_t n = write(pipefd[1], text.data() + written, text.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        if (n == 0) break;
-        written += static_cast<size_t>(n);
-    }
-    close(pipefd[1]);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
 void ExplorerView::setup_context_menus() {

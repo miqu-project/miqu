@@ -435,14 +435,9 @@ void CalcApp::toggle_history() {
 
 void CalcApp::copy_result_to_clipboard() {
     if (m_result_text.empty()) return;
-    std::string cmd = "wl-copy -- ";
-    cmd += "'";
-    for (char c : m_result_text) {
-        if (c == '\'') cmd += "'\\''";
-        else cmd.push_back(c);
+    if (auto* engine = AppEngine::instance()) {
+        engine->set_clipboard(m_result_text);
     }
-    cmd += "' 2>/dev/null || true";
-    std::system(cmd.c_str());
 }
 
 bool CalcApp::handle_key_press(const KeyPressEvent& ev) {

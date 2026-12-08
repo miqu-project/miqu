@@ -67,6 +67,8 @@ private:
     std::string m_current_file_path;
     bool m_is_modified = false;
     bool m_reading_mode = false;
+    double m_edit_scroll_y = 0.0;
+    double m_reader_scroll_y = 0.0;
     NotepadConfig m_app_config;
 
     PromptMode m_prompt_mode = PromptMode::None;

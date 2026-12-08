@@ -1,6 +1,7 @@
 #include "core/clip_store.hpp"
 #include "ui/picker_window.hpp"
 #include "wayland/data_control.hpp"
+#include <miqutoolkit/miqutoolkit.hpp>
 
 #include <csignal>
 #include <cstring>
@@ -19,6 +20,7 @@ void print_help() {
         << "Usage:\n"
         << "  miquclip [--picker]               Open clipboard history popup (toggles if open)\n"
         << "  miquclip --daemon                 Run background persistence & history daemon\n"
+        << "  miquclip --init-config            Create user config in ~/.config/miquclip/\n"
         << "  miquclip copy [options] [text]    Copy stdin (or text args) to clipboard\n"
         << "  miquclip paste [options]          Print clipboard contents to stdout\n"
         << "  miquclip clear                    Clear unpinned clipboard history\n"
@@ -162,6 +164,15 @@ int main(int argc, char* argv[]) {
     std::string sub = argv[1];
     if (sub == "-h" || sub == "--help") {
         print_help();
+        return 0;
+    }
+    if (sub == "--init-config") {
+        std::string out = miqu::Config::init_user_config("miquclip");
+        if (out.empty()) {
+            std::cerr << "Failed to initialize user config for miquclip.\n";
+            return 1;
+        }
+        std::cout << "Initialized config: " << out << "\n";
         return 0;
     }
     if (sub == "--daemon" || sub == "daemon") {

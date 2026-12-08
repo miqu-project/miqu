@@ -369,6 +369,7 @@ void daemon_selection(void* data, ext_data_control_device_v1*, ext_data_control_
 
     if (!id) {
         // Source application closed and cleared selection: re-serve cached clipboard if persist=true
+        st->suppress_next_clip_event = false;
         if (st->cfg.persist && st->has_cached_clip && !st->clip_source.source) {
             daemon_serve_clipboard(st, st->cached_mime, st->cached_data);
         }
@@ -396,9 +397,8 @@ void daemon_selection(void* data, ext_data_control_device_v1*, ext_data_control_
             st->cached_mime = best_mime;
             st->cached_data = std::move(bytes);
             st->has_cached_clip = true;
-            if (st->cfg.persist) {
-                daemon_serve_clipboard(st, st->cached_mime, st->cached_data);
-            }
+            // Keep source application's own wl_data_source alive (preserves rich MIME types
+            // like text/html & spreadsheet cell formats); only re-serve on !id when it exits.
         }
     }
     ext_data_control_offer_v1_destroy(id);

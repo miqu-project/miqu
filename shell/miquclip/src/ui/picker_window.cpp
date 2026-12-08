@@ -9,6 +9,7 @@
 #include <cctype>
 #include <csignal>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <unistd.h>
 
@@ -84,7 +85,7 @@ bool PickerWindow::init() {
 
     m_status_label = miqu::TextViewBuilder::create()
         ->text("")
-        ->textSize(12)
+        ->textSize(tk_cfg->metrics.font_size)
         ->textColor(tk_cfg->colors.on_surface_variant)
         ->build();
 
@@ -117,7 +118,7 @@ bool PickerWindow::init() {
         ->addView(m_list, miqu::LayoutParams(1.0f))
         ->build();
 
-    auto root = miqu::CardViewBuilder::create()
+    m_root = miqu::CardViewBuilder::create()
         ->backgroundColor(tk_cfg->colors.background)
         ->stroke(tk_cfg->metrics.border_width, tk_cfg->colors.outline)
         ->cornerRadius(tk_cfg->metrics.corner_radius)
@@ -139,7 +140,7 @@ bool PickerWindow::init() {
         ->transparent(true)
         ->closeOnClickOutside(true)
         ->closeOnEscape(true)
-        ->contentView(root)
+        ->contentView(m_root)
         ->onClose([this]() {
             m_engine->quit();
         })
@@ -275,6 +276,24 @@ void PickerWindow::clear_unpinned() {
     refresh_list(m_search ? m_search->get_query() : "");
 }
 
+void PickerWindow::sync_theme() {
+    auto tk_cfg = miqu::Config::get();
+    if (m_root) {
+        m_root->set_background_color(tk_cfg->colors.background);
+        m_root->set_stroke(tk_cfg->metrics.border_width, tk_cfg->colors.outline);
+        m_root->set_corner_radius(tk_cfg->metrics.corner_radius);
+    }
+    if (m_status_label) {
+        m_status_label->set_text_size(tk_cfg->metrics.font_size);
+        m_status_label->set_text_color(tk_cfg->colors.on_surface_variant);
+    }
+    if (m_list) {
+        m_list->set_item_corner_radius(tk_cfg->metrics.corner_radius);
+    }
+    refresh_list(m_search ? m_search->get_query() : "");
+    if (m_window) m_window->schedule_redraw();
+}
+
 int run_picker(const ClipConfig& cfg) {
     // Toggle closed if picker is already open
     std::string pid_path = ClipStore::picker_pid_path();
@@ -294,17 +313,31 @@ int run_picker(const ClipConfig& cfg) {
         out << getpid();
     }
 
+    std::string user_conf = miqu::FsUtils::get_user_config_file("miquclip");
+    std::string target_conf = std::filesystem::exists(user_conf)
+        ? user_conf
+        : miqu::FsUtils::get_system_config_file("miquclip");
+    if (!target_conf.empty()) {
+        miqu::Config::get()->load_from_file(target_conf);
+    }
+
     auto engine = miqu::AppEngine::create();
     if (!engine) {
         unlink(pid_path.c_str());
         return 1;
     }
 
+    engine->setup_config_watcher();
+
     auto picker = std::make_shared<PickerWindow>(engine.get(), cfg);
     if (!picker->init()) {
         unlink(pid_path.c_str());
         return 1;
     }
+
+    engine->add_theme_change_listener([picker]() {
+        picker->sync_theme();
+    });
 
     int rc = engine->enter_loop();
     unlink(pid_path.c_str());
