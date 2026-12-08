@@ -6,9 +6,6 @@ Most of the core desktop is already built, including the window manager, bar, la
 
 Here is what is left to finish:
 
-- **Drive mounting in Files**: Let the file manager mount, unmount, and safely eject USB drives and other disks instead of only showing drives that are already mounted.
-- **Native system popups for apps (Portals)**: Handle screen sharing, screenshots, links, and theme settings natively so apps do not have to fall back to GTK or third-party tools.
-- **Session manager (optional)**: Add a small background manager to restart core desktop services if one crashes and keep login/logout state tidy.
 - **Password keyring (optional)**: Build our own password storage service later only if we want to stop relying on GNOME Keyring.
 
 ---
