@@ -11,6 +11,24 @@ cd "$ROOT_DIR"
 BUILD_DIR="${BUILD_DIR:-${ROOT_DIR}/build}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 
+TARGET_USER=""
+TARGET_GROUP=""
+if [ "${EUID}" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    TARGET_USER="$SUDO_USER"
+    TARGET_GROUP="$(id -gn "$TARGET_USER")"
+    if [ -d "$BUILD_DIR" ]; then
+        chown -R "$TARGET_USER:$TARGET_GROUP" "$BUILD_DIR"
+    fi
+fi
+
+run_as_user() {
+    if [ -n "$TARGET_USER" ]; then
+        sudo -u "$TARGET_USER" -- "$@"
+    else
+        "$@"
+    fi
+}
+
 echo "================================================================"
 echo " Miqu Desktop Ecosystem — Unified Monorepo Build & Install"
 echo " Target directory: $ROOT_DIR"
@@ -22,19 +40,22 @@ if ! command -v ninja >/dev/null 2>&1; then
 fi
 
 echo "==> Configuring build system (${BUILD_TYPE}) using ${CMAKE_GENERATOR}..."
-cmake -B "$BUILD_DIR" -S "$ROOT_DIR" \
+run_as_user cmake -B "$BUILD_DIR" -S "$ROOT_DIR" \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
     -DCMAKE_INSTALL_PREFIX="/usr" \
     -DCMAKE_INSTALL_SYSCONFDIR="/etc" \
     -G "$CMAKE_GENERATOR" "$@"
 
 echo "==> Compiling all ecosystem components in parallel..."
-cmake --build "$BUILD_DIR" -j"$(nproc)"
+run_as_user cmake --build "$BUILD_DIR" -j"$(nproc)"
 
 if [ "${EUID}" -eq 0 ]; then
     echo ""
     echo "==> Installing system-wide to /usr and /etc..."
     cmake --install "$BUILD_DIR"
+    if [ -n "$TARGET_USER" ]; then
+        chown -f "$TARGET_USER:$TARGET_GROUP" "$BUILD_DIR"/install_manifest*.txt 2>/dev/null || true
+    fi
 
     echo "==> Running post-installation hooks..."
     ldconfig 2>/dev/null || true
