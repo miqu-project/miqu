@@ -305,7 +305,7 @@ sudo ./install.sh
 **What `install.sh` does:**
 1. Configures the entire monorepo with CMake (Ninja preferred, falls back to Unix Makefiles).
 2. Compiles all components in parallel (`-j$(nproc)`) in a single Ninja graph — maximising incremental rebuild speed.
-3. When run as root: installs everything to `/usr` and `/etc`, then runs post-install hooks (`ldconfig`, `update-desktop-database`, `gtk-update-icon-cache`, `systemctl daemon-reload`).
+3. When run via `sudo ./install.sh`: drops privileges to `$SUDO_USER` for configure/build and restores user ownership on `install_manifest*.txt` so `build/` never becomes root-owned, then installs to `/usr` and `/etc` and runs post-install hooks (`ldconfig`, `update-desktop-database`, `gtk-update-icon-cache`, `systemctl daemon-reload`).
 4. When run as a normal user: validates the build locally in `build/` without touching system directories.
 
 **Build directory:** `<repo_root>/build/` (unified, monorepo-wide).
