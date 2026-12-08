@@ -1,8 +1,11 @@
 #include "context_menu_helpers.hpp"
+#include "miqutoolkit/core/thread_pool.hpp"
 #include "miqutoolkit/view/progress_bar.hpp"
 #include <atomic>
 #include <mutex>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -1407,6 +1410,11 @@ bool ExplorerView::can_set_wallpaper_selection() const {
     return items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Image;
 }
 
+bool ExplorerView::can_extract_selection() const {
+    auto items = get_selected_or_cursor_items();
+    return items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Archive;
+}
+
 bool ExplorerView::can_send_to_selection() const {
     return !get_selected_or_cursor_items().empty();
 }
@@ -1455,6 +1463,61 @@ void ExplorerView::trigger_set_wallpaper() {
     auto items = get_selected_or_cursor_items();
     if (items.size() == 1 && !items.front()->is_dir && items.front()->category == FileCategory::Image) {
         action_set_as_wallpaper(items.front());
+    }
+}
+
+void ExplorerView::action_extract_here(const fs::path& archive_path) {
+    if (archive_path.empty()) return;
+    auto alive = m_alive;
+    fs::path parent_dir = archive_path.parent_path();
+    fs::path expected_dest = parent_dir / archive_path.stem();
+    if (expected_dest.extension() == ".tar") {
+        expected_dest = parent_dir / expected_dest.stem();
+    }
+
+    ThreadPool::get().enqueue([this, alive, archive_path, parent_dir, expected_dest]() {
+        pid_t pid = fork();
+        if (pid == 0) {
+            std::string arg_str = archive_path.string();
+            const char* argv[] = {"miquarchive", "--extract-here", arg_str.c_str(), nullptr};
+            execvp("miquarchive", const_cast<char* const*>(argv));
+            _exit(127);
+        }
+        bool ok = false;
+        if (pid > 0) {
+            int status = 0;
+            if (waitpid(pid, &status, 0) > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                ok = true;
+            }
+        }
+        if (auto* eng = AppEngine::instance()) {
+            eng->post([this, alive, ok, parent_dir, expected_dest]() {
+                if (!alive->load()) return;
+                if (ok && m_current_dir == parent_dir) {
+                    reload_current_directory(expected_dest.string());
+                }
+            });
+        }
+    });
+}
+
+void ExplorerView::action_extract_to(const fs::path& archive_path) {
+    if (archive_path.empty()) return;
+    FileOpener::spawn_detached({"miquarchive", "--extract-to", archive_path.string()});
+}
+
+void ExplorerView::trigger_extract(const std::shared_ptr<View>& anchor) {
+    auto items = get_selected_or_cursor_items();
+    if (items.size() != 1 || items.front()->is_dir ||
+        items.front()->category != FileCategory::Archive || items.front()->path.empty()) {
+        return;
+    }
+    m_extract_menu = build_extract_menu(items.front()->path);
+    if (!m_extract_menu) return;
+    if (anchor) {
+        m_extract_menu->show_as_dropdown(anchor, PopupGravity::BottomStart, 0, 4);
+    } else if (m_window) {
+        m_extract_menu->show_at_location(m_window.get(), 40, 80);
     }
 }
 

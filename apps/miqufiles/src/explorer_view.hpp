@@ -159,6 +159,7 @@ public:
     bool can_open_with_selection() const;
     bool can_run_python_selection() const;
     bool can_set_wallpaper_selection() const;
+    bool can_extract_selection() const;
     bool can_send_to_selection() const;
 
     void create_new_folder();
@@ -167,6 +168,7 @@ public:
     void trigger_open_with(const std::shared_ptr<View>& anchor = nullptr);
     void trigger_run_python();
     void trigger_set_wallpaper();
+    void trigger_extract(const std::shared_ptr<View>& anchor = nullptr);
     void trigger_send_to(const std::shared_ptr<View>& anchor = nullptr);
     void trigger_cut();
     void trigger_copy();
@@ -271,6 +273,9 @@ private:
     void action_copy_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items);
     void action_move_to_desktop(const std::vector<std::shared_ptr<FileItem>>& items);
     void action_set_as_wallpaper(const std::shared_ptr<FileItem>& item);
+    void action_extract_here(const std::filesystem::path& archive_path);
+    void action_extract_to(const std::filesystem::path& archive_path);
+    std::shared_ptr<PopupMenu> build_extract_menu(const std::filesystem::path& archive_path);
     std::shared_ptr<PopupMenu> build_send_to_menu(const std::vector<std::shared_ptr<FileItem>>& items);
 
     // State
@@ -350,6 +355,7 @@ private:
     // Popups & async guards
     std::shared_ptr<PopupMenu> m_context_menu;
     std::shared_ptr<PopupMenu> m_open_with_menu;
+    std::shared_ptr<PopupMenu> m_extract_menu;
     std::shared_ptr<PopupMenu> m_send_to_menu;
     std::shared_ptr<PopupWindow> m_info_popup;
     std::shared_ptr<PopupWindow> m_dialog_popup;

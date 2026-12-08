@@ -46,6 +46,14 @@ bool is_image_extension(const fs::path& p) {
            ext == ".tiff" || ext == ".tif";
 }
 
+bool is_archive_extension(const fs::path& p) {
+    std::string ext = to_lower_str(p.extension().string());
+    return ext == ".zip" || ext == ".tar" || ext == ".gz"  || ext == ".tgz"  ||
+           ext == ".bz2" || ext == ".tbz2"|| ext == ".xz"  || ext == ".txz"  ||
+           ext == ".zst" || ext == ".tzst"|| ext == ".7z"  || ext == ".rar"  ||
+           ext == ".iso" || ext == ".deb" || ext == ".rpm" || ext == ".cab";
+}
+
 std::string url_encode_path(const std::string& path) {
     std::ostringstream oss;
     oss << std::uppercase << std::hex;
@@ -502,6 +510,21 @@ void DesktopCanvas::show_item_context_menu(const DesktopShortcut& item, int lx, 
         if (!is_dir && has_path && is_image_extension(item.path)) {
             builder->item("Set as Wallpaper", "preferences-desktop-wallpaper", [item]() {
                 miqu::FileOpener::spawn_detached({"miqubg", "img", item.path.string()});
+            });
+        }
+
+        if (!is_dir && !is_app && has_path && is_archive_extension(item.path)) {
+            builder->submenu("Extract", "package-x-generic", [path = item.path]() -> std::shared_ptr<miqu::PopupMenu> {
+                return miqu::ActionMenuBuilder::create()
+                    ->minWidth(190)
+                    ->itemHeight(34)
+                    ->item("Extract Here", "package-x-generic", [path]() {
+                        miqu::FileOpener::spawn_detached({"miquarchive", "--extract-here", path.string()});
+                    })
+                    ->item("Extract To...", "folder-open", [path]() {
+                        miqu::FileOpener::spawn_detached({"miquarchive", "--extract-to", path.string()});
+                    })
+                    ->build();
             });
         }
     }

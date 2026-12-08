@@ -1204,6 +1204,9 @@ void Server::handle_xwayland_ready(struct wl_listener* listener, void* data) {
         log_info("Xwayland server is ready on DISPLAY=" + std::string(server->m_xwayland->display_name));
         spawn_async_command({"systemctl", "--user", "import-environment", "DISPLAY"});
         spawn_async_command({"dbus-update-activation-environment", "--systemd", "DISPLAY"});
+        if (server->m_input_manager) {
+            server->m_input_manager->update_xwayland_cursor();
+        }
     }
 }
 

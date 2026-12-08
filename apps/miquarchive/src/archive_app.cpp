@@ -39,8 +39,19 @@ bool is_archive_extension(const fs::path& p) {
 
 } // namespace
 
-ArchiveApp::ArchiveApp(std::shared_ptr<AppEngine> engine, std::vector<std::string> initial_paths)
-    : m_engine(std::move(engine)), m_initial_paths(std::move(initial_paths)) {}
+ArchiveApp::ArchiveApp(std::shared_ptr<AppEngine> engine, std::vector<std::string> initial_paths,
+                       InitialArchiveAction initial_action)
+    : m_engine(std::move(engine))
+    , m_initial_paths(std::move(initial_paths))
+    , m_initial_action(initial_action) {}
+
+fs::path ArchiveApp::default_extract_dest(const fs::path& archive_path) {
+    fs::path dest_dir = archive_path.parent_path() / archive_path.stem();
+    if (dest_dir.extension() == ".tar") {
+        dest_dir = archive_path.parent_path() / dest_dir.stem();
+    }
+    return dest_dir;
+}
 
 bool ArchiveApp::init() {
     if (!m_engine) return false;
@@ -251,6 +262,14 @@ void ArchiveApp::open_archive(const fs::path& path) {
                 }
                 rebuild_list();
                 update_status(std::to_string(m_all_items.size()) + " entries in archive");
+
+                if (m_initial_action == InitialArchiveAction::ExtractHere) {
+                    m_initial_action = InitialArchiveAction::Default;
+                    extract_here();
+                } else if (m_initial_action == InitialArchiveAction::ExtractTo) {
+                    m_initial_action = InitialArchiveAction::Default;
+                    prompt_extract_to();
+                }
             });
         }
     });
@@ -360,10 +379,7 @@ void ArchiveApp::extract_here() {
         return;
     }
 
-    fs::path dest_dir = m_current_archive.parent_path() / m_current_archive.stem();
-    if (dest_dir.extension() == ".tar") {
-        dest_dir = m_current_archive.parent_path() / dest_dir.stem();
-    }
+    fs::path dest_dir = default_extract_dest(m_current_archive);
 
     set_busy(true, "Extracting to " + dest_dir.filename().string() + "...");
     fs::path archive_copy = m_current_archive;

@@ -230,6 +230,9 @@ InputManager::~InputManager() {
         wl_event_source_remove(m_app_launch_timer);
         m_app_launch_timer = nullptr;
     }
+    if (m_server && m_server->get_xwayland()) {
+        wlr_xwayland_set_cursor(m_server->get_xwayland(), nullptr, 0, 0);
+    }
     if (m_cursor_mgr) wlr_xcursor_manager_destroy(m_cursor_mgr);
     if (m_cursor) wlr_cursor_destroy(m_cursor);
 }
@@ -457,6 +460,8 @@ void InputManager::reapply_cursor_config() {
         }
     }
 
+    update_xwayland_cursor();
+
     if (m_seat) {
         if (m_seat->pointer_state.focused_surface) {
             wlr_seat_pointer_clear_focus(m_seat);
@@ -472,6 +477,30 @@ void InputManager::load_cursor_scale(float scale) {
     if (m_cursor_mgr && scale > 0.0f) {
         wlr_xcursor_manager_load(m_cursor_mgr, scale);
     }
+}
+
+void InputManager::update_xwayland_cursor() {
+    if (!m_server || !m_server->get_xwayland() || !m_cursor_mgr) return;
+
+    struct wlr_xcursor* xcursor = wlr_xcursor_manager_get_xcursor(m_cursor_mgr, "default", 1.0f);
+    if (!xcursor) {
+        xcursor = wlr_xcursor_manager_get_xcursor(m_cursor_mgr, "left_ptr", 1.0f);
+    }
+    if (!xcursor || xcursor->image_count == 0 || !xcursor->images[0]) {
+        log_warn("No default xcursor image available for Xwayland root cursor");
+        return;
+    }
+
+    struct wlr_xcursor_image* image = xcursor->images[0];
+    struct wlr_buffer* buffer = wlr_xcursor_image_get_buffer(image);
+    if (!buffer) {
+        log_warn("Failed to create wlr_buffer for Xwayland root cursor");
+        return;
+    }
+
+    wlr_xwayland_set_cursor(m_server->get_xwayland(), buffer,
+        static_cast<int32_t>(image->hotspot_x),
+        static_cast<int32_t>(image->hotspot_y));
 }
 
 void InputManager::set_cursor_icon(const char* name) {

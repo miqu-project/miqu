@@ -112,6 +112,8 @@ private:
     std::shared_ptr<CommandIconView> m_run_python_icon;
     std::shared_ptr<HoverCardView> m_wallpaper_btn;
     std::shared_ptr<CommandIconView> m_wallpaper_icon;
+    std::shared_ptr<HoverCardView> m_extract_btn;
+    std::shared_ptr<CommandIconView> m_extract_icon;
     std::shared_ptr<HoverCardView> m_send_to_btn;
     std::shared_ptr<CommandIconView> m_send_to_icon;
     std::shared_ptr<HoverCardView> m_delete_perm_btn;

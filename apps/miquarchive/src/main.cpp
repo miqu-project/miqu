@@ -12,6 +12,8 @@ int main(int argc, char* argv[]) {
     bool auto_exit = false;
     std::string extract_archive_arg;
     std::string extract_dest_arg;
+    std::string extract_here_arg;
+    std::string extract_to_arg;
     std::vector<std::string> initial_paths;
 
     for (int i = 1; i < argc; ++i) {
@@ -21,6 +23,8 @@ int main(int argc, char* argv[]) {
                       << "Usage: miquarchive [OPTIONS] [ARCHIVE_OR_FILES...]\n\n"
                       << "Options:\n"
                       << "  --extract ARCHIVE DEST   Extract ARCHIVE into DEST headlessly\n"
+                      << "  --extract-here ARCHIVE   Extract ARCHIVE into a folder beside it headlessly\n"
+                      << "  --extract-to ARCHIVE     Open ARCHIVE and prompt for extraction destination\n"
                       << "  --init-config            Generate user config (~/.config/miquarchive/miquarchive.conf)\n"
                       << "  --auto-exit              Initialize UI and exit immediately\n"
                       << "  -h, --help               Show this help message\n";
@@ -34,9 +38,25 @@ int main(int argc, char* argv[]) {
         } else if (arg == "--extract" && i + 2 < argc) {
             extract_archive_arg = argv[++i];
             extract_dest_arg = argv[++i];
+        } else if (arg == "--extract-here" && i + 1 < argc) {
+            extract_here_arg = argv[++i];
+        } else if (arg == "--extract-to" && i + 1 < argc) {
+            extract_to_arg = argv[++i];
         } else if (!arg.empty() && arg[0] != '-') {
             initial_paths.push_back(arg);
         }
+    }
+
+    if (!extract_here_arg.empty()) {
+        fs::path archive_path(FsUtils::expand_user_path(extract_here_arg));
+        fs::path dest_dir = ArchiveApp::default_extract_dest(archive_path);
+        ArchiveOpResult res = ArchiveEngine::extract_archive(archive_path, dest_dir);
+        if (!res.ok) {
+            std::cerr << "[miquarchive] Extract failed: " << res.error << "\n";
+            return 1;
+        }
+        std::cout << "[miquarchive] Extracted " << res.entries_processed << " entries to " << dest_dir << ".\n";
+        return 0;
     }
 
     if (!extract_archive_arg.empty()) {
@@ -63,7 +83,13 @@ int main(int argc, char* argv[]) {
 
     engine->setup_config_watcher();
 
-    ArchiveApp app(engine, std::move(initial_paths));
+    InitialArchiveAction initial_action = InitialArchiveAction::Default;
+    if (!extract_to_arg.empty()) {
+        initial_paths = {extract_to_arg};
+        initial_action = InitialArchiveAction::ExtractTo;
+    }
+
+    ArchiveApp app(engine, std::move(initial_paths), initial_action);
     if (!app.init()) {
         std::cerr << "[miquarchive] Failed to initialize ArchiveApp.\n";
         return 1;

@@ -14,9 +14,17 @@ struct ArchiveConfig {
     int window_height = 540;
 };
 
+enum class InitialArchiveAction {
+    Default,
+    ExtractHere,
+    ExtractTo
+};
+
 class ArchiveApp {
 public:
-    ArchiveApp(std::shared_ptr<AppEngine> engine, std::vector<std::string> initial_paths);
+    ArchiveApp(std::shared_ptr<AppEngine> engine, std::vector<std::string> initial_paths,
+               InitialArchiveAction initial_action = InitialArchiveAction::Default);
+    static std::filesystem::path default_extract_dest(const std::filesystem::path& archive_path);
     bool init();
     void sync_theme();
 
@@ -41,6 +49,7 @@ private:
     std::shared_ptr<Window> m_window;
     ArchiveConfig m_app_config;
     std::vector<std::string> m_initial_paths;
+    InitialArchiveAction m_initial_action = InitialArchiveAction::Default;
 
     std::shared_ptr<LinearLayout> m_root_layout;
     std::shared_ptr<AppHeaderBar> m_header_bar;

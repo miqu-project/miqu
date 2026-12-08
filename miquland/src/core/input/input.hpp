@@ -37,6 +37,7 @@ public:
     void remove_touch_device(struct wlr_input_device* device);
     void reapply_device_config();
     void reapply_cursor_config();
+    void update_xwayland_cursor();
     void load_cursor_scale(float scale);
     void configure_pointer_device(struct wlr_input_device* device);
     void map_touch_device_to_output(struct wlr_input_device* device);

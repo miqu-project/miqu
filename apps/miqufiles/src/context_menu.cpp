@@ -169,6 +169,19 @@ void ExplorerView::reload_current_directory(const std::string& select_path) {
     start_directory_load(m_current_dir, target_path);
 }
 
+std::shared_ptr<PopupMenu> ExplorerView::build_extract_menu(const fs::path& archive_path) {
+    auto sb = ActionMenuBuilder::create()
+        ->minWidth(190)
+        ->itemHeight(34)
+        ->item("Extract Here", "package-x-generic", [this, archive_path]() {
+            action_extract_here(archive_path);
+        })
+        ->item("Extract To...", "folder-open", [this, archive_path]() {
+            action_extract_to(archive_path);
+        });
+    return sb->build();
+}
+
 std::shared_ptr<PopupMenu> ExplorerView::build_send_to_menu(const std::vector<std::shared_ptr<FileItem>>& target_items) {
     auto confirm_desktop_transfer = [this, target_items](
             const std::string& verb,
@@ -329,6 +342,12 @@ void ExplorerView::show_item_context_menu(const std::shared_ptr<FileItem>& item,
     if (!m_picker.enabled && !item->is_dir && item->category == FileCategory::Image) {
         builder->item("Set as Wallpaper", "preferences-desktop-wallpaper", [this, item]() {
             action_set_as_wallpaper(item);
+        });
+    }
+
+    if (!m_picker.enabled && !item->is_dir && item->category == FileCategory::Archive && !item->path.empty()) {
+        builder->submenu("Extract", "package-x-generic", [this, path = item->path]() -> std::shared_ptr<PopupMenu> {
+            return build_extract_menu(path);
         });
     }
 

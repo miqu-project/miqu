@@ -192,6 +192,7 @@ enum class CommandIconKind {
     OpenWith,
     RunPython,
     SetWallpaper,
+    Extract,
     SendTo,
     DeletePermanently,
     More,
@@ -220,6 +221,7 @@ static const char* command_icon_name(CommandIconKind kind) {
         case CommandIconKind::OpenWith:          return "system-run";
         case CommandIconKind::RunPython:         return "media-playback-start";
         case CommandIconKind::SetWallpaper:      return "preferences-desktop-wallpaper";
+        case CommandIconKind::Extract:           return "package-x-generic";
         case CommandIconKind::SendTo:            return "document-send";
         case CommandIconKind::DeletePermanently: return "edit-delete";
         case CommandIconKind::More:              return "view-more-symbolic";
@@ -748,6 +750,9 @@ void FilesApp::setup_ui() {
     make_cmd_icon_btn(m_wallpaper_btn, m_wallpaper_icon, CommandIconKind::SetWallpaper, "Set as Wallpaper", "", [this]() {
         if (m_explorer_view) m_explorer_view->trigger_set_wallpaper();
     });
+    make_cmd_icon_btn(m_extract_btn, m_extract_icon, CommandIconKind::Extract, "Extract...", "", [this]() {
+        if (m_explorer_view) m_explorer_view->trigger_extract(m_extract_btn);
+    });
     make_cmd_icon_btn(m_send_to_btn, m_send_to_icon, CommandIconKind::SendTo, "Send To...", "", [this]() {
         if (m_explorer_view) m_explorer_view->trigger_send_to(m_send_to_btn);
     });
@@ -838,6 +843,7 @@ void FilesApp::setup_ui() {
         {m_open_with_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_open_with_selection(); }},
         {m_run_python_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_run_python_selection(); }},
         {m_wallpaper_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_set_wallpaper_selection(); }},
+        {m_extract_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_extract_selection(); }},
         {m_send_to_btn, false, [this]() { return m_explorer_view && m_explorer_view->can_send_to_selection(); }},
         {m_item_sep, true, {}},
         {m_refresh_btn, false, {}},
@@ -1152,9 +1158,10 @@ void FilesApp::show_more_menu() {
     bool ov_open_with = is_overflowed(m_open_with_btn) && m_explorer_view->can_open_with_selection();
     bool ov_python = is_overflowed(m_run_python_btn) && m_explorer_view->can_run_python_selection();
     bool ov_wallpaper = is_overflowed(m_wallpaper_btn) && m_explorer_view->can_set_wallpaper_selection();
+    bool ov_extract = is_overflowed(m_extract_btn) && m_explorer_view->can_extract_selection();
     bool ov_send_to = is_overflowed(m_send_to_btn) && m_explorer_view->can_send_to_selection();
 
-    if (ov_open || ov_open_with || ov_python || ov_wallpaper || ov_send_to) {
+    if (ov_open || ov_open_with || ov_python || ov_wallpaper || ov_extract || ov_send_to) {
         add_sep_if_needed();
         if (ov_open) {
             add_action("Open", "document-open", "Enter", true, [this]() {
@@ -1174,6 +1181,11 @@ void FilesApp::show_more_menu() {
         if (ov_wallpaper) {
             add_action("Set as Wallpaper", "preferences-desktop-wallpaper", "", true, [this]() {
                 if (m_explorer_view) m_explorer_view->trigger_set_wallpaper();
+            });
+        }
+        if (ov_extract) {
+            add_action("Extract...", "package-x-generic", "", true, [this]() {
+                if (m_explorer_view) m_explorer_view->trigger_extract(m_more_btn);
             });
         }
         if (ov_send_to) {
@@ -1268,7 +1280,7 @@ void FilesApp::sync_theme() {
                             m_sort_btn, m_view_mode_btn,
                             m_refresh_btn, m_select_all_btn, m_terminal_btn, m_copy_path_btn, m_properties_btn,
                             m_open_btn, m_open_with_btn, m_run_python_btn, m_wallpaper_btn,
-                            m_send_to_btn, m_delete_perm_btn,
+                            m_extract_btn, m_send_to_btn, m_delete_perm_btn,
                             m_more_btn, m_preview_btn}) {
         if (btn) btn->set_corner_radius(rad);
     }
