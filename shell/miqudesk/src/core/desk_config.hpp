@@ -17,15 +17,19 @@ struct DeskConfig {
     miqu::Color accent_color;        // Synced from toolkit: colors.primary
 
     // Widget Appearance (synced from toolkit, overridable via user config)
-    miqu::Color widget_background;   // Synced from toolkit: colors.surface
+    std::string widget_surface = "surface_variant"; // "surface_variant" or "surface"
+    float widget_opacity = 0.65f;    // Alpha applied when widget_background is theme-synced
+    bool widget_background_overridden = false;
+    bool widget_opacity_overridden = false;
+    miqu::Color widget_background;   // Synced from toolkit: colors.surface_variant with widget_opacity
     miqu::Color widget_border_color; // Synced from toolkit: colors.outline
     int widget_border_width = 1;     // Synced from toolkit: metrics.border_width
     int widget_corner_radius = 20;   // Synced from toolkit: metrics.corner_radius
 
     // Desktop / App Shortcuts
-    int desktop_max_chars = 14;      // Max characters in .desktop names before truncating (0 to disable)
-    int shortcut_width = 84;         // Overall width
-    int shortcut_height = 92;        // Overall height
+    int desktop_max_chars = 0;       // Max characters in .desktop names before truncating (0 = 2-line wrap + pixel ellipsize)
+    int shortcut_width = 92;         // Overall width
+    int shortcut_height = 102;       // Overall height (fits icon + up to 2 wrapped label lines)
     int icon_size = 48;              // Target icon size
     miqu::Color shortcut_background = miqu::Color::rgba(0.0f, 0.0f, 0.0f, 0.0f);
     miqu::Color shortcut_border_color = miqu::Color::rgba(0.0f, 0.0f, 0.0f, 0.0f);
@@ -36,8 +40,8 @@ struct DeskConfig {
     // Desktop Shortcuts Grid Layout
     int shortcuts_start_x = 24;
     int shortcuts_start_y = 24;
-    int col_spacing = 96;
-    int row_spacing = 104;
+    int col_spacing = 104;
+    int row_spacing = 114;
     int items_per_col = 5;
 
     // General & Canvas

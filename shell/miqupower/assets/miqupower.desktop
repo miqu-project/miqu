@@ -2,7 +2,7 @@
 Name=MiquPower
 Comment=Miqu Power Manager
 Exec=miqupower
-Icon=miqupower
+Icon=system-shutdown
 Terminal=false
 Type=Application
 Categories=System;Utility;

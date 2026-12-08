@@ -177,21 +177,17 @@ std::string extract_md_attribute(const MD_ATTRIBUTE& attr) {
 }
 
 std::string make_heading_slug(const std::string& plain) {
+    // Match GitHub-Flavored Markdown anchor rules: lowercase alphanumerics, keep '-' and '_',
+    // convert spaces to '-', and preserve consecutive dashes (e.g. " & " -> "--").
     std::string slug;
-    bool prev_dash = false;
     for (unsigned char uc : plain) {
         if (std::isalnum(uc)) {
             slug.push_back(static_cast<char>(std::tolower(uc)));
-            prev_dash = false;
-        } else if (uc == ' ' || uc == '-' || uc == '_') {
-            if (!slug.empty() && !prev_dash) {
-                slug.push_back('-');
-                prev_dash = true;
-            }
+        } else if (uc == ' ' || uc == '-') {
+            slug.push_back('-');
+        } else if (uc == '_') {
+            slug.push_back('_');
         }
-    }
-    while (!slug.empty() && slug.back() == '-') {
-        slug.pop_back();
     }
     return slug;
 }

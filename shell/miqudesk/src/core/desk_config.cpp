@@ -28,7 +28,11 @@ void DeskConfig::sync_defaults_from_toolkit() {
     font_color = tk->colors.on_surface;
     font_color_muted = tk->colors.on_surface_variant;
     accent_color = tk->colors.primary;
-    widget_background = tk->colors.surface;
+    widget_surface = "surface_variant";
+    widget_opacity = 0.65f;
+    widget_background_overridden = false;
+    widget_opacity_overridden = false;
+    widget_background = tk->colors.surface_variant.with_alpha(widget_opacity);
     widget_border_color = tk->colors.outline;
 }
 
@@ -207,8 +211,28 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
             font_color_muted = parse_color_value(val, font_color_muted);
         } else if (lower_key == "accent_color" || lower_key == "primary" || lower_key == "accent" || lower_key == "color_primary") {
             accent_color = parse_color_value(val, accent_color);
+        } else if (lower_key == "widget_surface" || lower_key == "widget_surface_token") {
+            std::string lower_val = val;
+            std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);
+            if (lower_val == "surface" || lower_val == "surface_variant") {
+                widget_surface = lower_val;
+                widget_background_overridden = false;
+            }
+        } else if (lower_key == "widget_opacity" || lower_key == "widget_bg_alpha" || lower_key == "widget_alpha") {
+            try {
+                widget_opacity = std::clamp(std::stof(val), 0.0f, 1.0f);
+                widget_opacity_overridden = true;
+            } catch (...) {}
         } else if (lower_key == "widget_background" || lower_key == "widget_bg_color" || lower_key == "background" || lower_key == "surface" || lower_key == "bg") {
-            widget_background = parse_color_value(val, widget_background);
+            std::string lower_val = val;
+            std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);
+            if (lower_val == "surface" || lower_val == "surface_variant") {
+                widget_surface = lower_val;
+                widget_background_overridden = false;
+            } else {
+                widget_background = parse_color_value(val, widget_background);
+                widget_background_overridden = true;
+            }
         } else if (lower_key == "widget_border_color" || lower_key == "border_color" || lower_key == "outline" || lower_key == "border") {
             widget_border_color = parse_color_value(val, widget_border_color);
         } else if (lower_key == "widget_border_width" || lower_key == "border_width") {
@@ -322,6 +346,17 @@ void DeskConfig::load(const std::string& custom_path) {
 
         // Parse app-specific options (grid, shortcuts, clock, system widgets, etc.)
         load_file_internal(target_path, 0);
+
+        if (!widget_background_overridden) {
+            if (auto tk = miqu::Config::get()) {
+                const auto& base = (widget_surface == "surface")
+                    ? tk->colors.surface
+                    : tk->colors.surface_variant;
+                widget_background = base.with_alpha(widget_opacity);
+            }
+        } else if (widget_opacity_overridden) {
+            widget_background = widget_background.with_alpha(widget_opacity);
+        }
     } else {
         std::cout << "[miqudesk] No config file found. Using toolkit defaults." << std::endl;
     }

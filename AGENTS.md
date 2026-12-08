@@ -8,7 +8,7 @@
 3. [Component Responsibilities](#3-component-responsibilities)
 4. [Active & Future Roadmap (TODO List)](#4-active--future-roadmap-todo-list)
 5. [Core Coding Craftsmanship Standards](#5-core-coding-craftsmanship-standards)
-6. [Build System & Installation Standards (`CMakeLists.txt` & `install.sh`)](#6-build-system--installation-standards-cmakelists-txt--installsh)
+6. [Build System & Installation Standards (`CMakeLists.txt` & `install.sh`)](#6-build-system--installation-standards-cmakeliststxt--installsh)
 7. [Tool Execution & Safety Restrictions](#7-tool-execution--safety-restrictions)
 8. [Workflow & Collaboration Protocols](#8-workflow--collaboration-protocols)
 
@@ -145,6 +145,7 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **`miqubg`**: Independent wallpaper daemon responsible for rendering, scaling, and transitioning desktop background images.
 - **`miqulock`**: Session locking utility implementing the Wayland `ext-session-lock-v1` protocol.
 - **`miquidle`**: Idle management daemon monitoring user activity and power events via the Wayland `ext-idle-notify-v1` protocol.
+- **`miqusunset`**: Automatic solar/schedule night-light daemon driving `miquland` color temperature transitions via `miquctl gamma`.
 - **`miqupolkit`**: Native graphical Polkit authentication agent handling privilege escalation prompts.
 - **`miqushot`**: Native Wayland screenshot and annotation utility (`wlr-screencopy-v1`) with region/window/output/fullscreen capture, vector/blur/step annotations, clipboard/save, and desktop pin windows.
 - **`miqucolorpicker`**: Pixel-exact Wayland screen color picker with live zoomed magnifier loupe, keyboard nudging, and HEX/RGB/RGBA/HSL/HSV formatting.
@@ -165,7 +166,6 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 
 1. **Plugin System v2.0**: Upgrade the `miquland` plugin system.
 2. **Next Utilities & Applications**:
-   - `miqusunset` (gamma/blue light control)
    - Package manager front-end
 3. **Privacy & Security Extensions in `miqusettings`**: OpenSnitch frontend, 1-click Tor enabler, browser privacy advisor, security auditor, LUKS advice, firewall (ufw/nftables) selection, system restore points (Timeshift/Snapper OS snapshots).
 4. **Touch Screen Gestures**: Multi-touch gesture recognition (swipes, pinch-to-zoom, edge gestures) for touchscreen devices.

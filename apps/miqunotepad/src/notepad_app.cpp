@@ -350,7 +350,20 @@ void NotepadApp::setup_ui() {
         if (href.empty()) return;
         if (href.front() == '#') {
             if (auto target = m_reader_view->find_anchor_view(href)) {
-                if (m_scroll_view) m_scroll_view->scroll_to_view(target.get());
+                // Clear focus from the clicked link so ScrollView's pending auto-scroll
+                // to the newly focused view does not snap the viewport back on the next draw.
+                if (m_window) m_window->clear_focus();
+                if (m_scroll_view) {
+                    Rect content_rect = m_scroll_view->get_content_rect(m_scroll_view->get_bounds());
+                    Rect target_bounds = target->get_bounds();
+                    if (content_rect.height > 0 && target_bounds.height > 0) {
+                        constexpr int kAnchorTopPad = 16;
+                        double delta = static_cast<double>(target_bounds.y - (content_rect.y + kAnchorTopPad));
+                        m_scroll_view->set_scroll_y(m_scroll_view->get_scroll_y() + delta);
+                    } else {
+                        m_scroll_view->scroll_to_view(target.get());
+                    }
+                }
                 if (m_window) m_window->schedule_redraw();
             } else {
                 update_status("Section not found: " + href);
