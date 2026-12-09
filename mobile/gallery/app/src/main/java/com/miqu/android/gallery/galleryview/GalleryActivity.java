@@ -77,7 +77,7 @@ public class GalleryActivity extends AppCompatActivity {
     private int clickedMediaIndex = -1;
 
     private List<GalleryMediaItem> cachedMedia = new ArrayList<>();
-    private final Map<Integer, List<GalleryListItem>> layoutCache = new HashMap<>();
+    private final Map<Integer, List<GalleryListItem>> layoutCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
     private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
@@ -206,6 +206,8 @@ public class GalleryActivity extends AppCompatActivity {
         );
 
         recyclerView.setAdapter(adapter);
+        GridPreloadHelper.attach(recyclerView, adapter);
+        GridFastScroller.attach(recyclerView, adapter);
         setupPinchToZoom();
 
         LinearProgressIndicator progressBar = findViewById(R.id.progressBar);
@@ -341,6 +343,14 @@ public class GalleryActivity extends AppCompatActivity {
                 // Tell Android to redraw the menu now that we have our data!
                 invalidateOptionsMenu();
             });
+
+            // Pre-warm remaining column layouts in background so first pinch-zoom is instant
+            for (int cols = MIN_COLUMNS; cols <= MAX_COLUMNS; cols++) {
+                if (Thread.currentThread().isInterrupted()) break;
+                if (!layoutCache.containsKey(cols)) {
+                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh, showHeaders));
+                }
+            }
         });
     }
 

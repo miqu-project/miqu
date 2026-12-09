@@ -34,30 +34,15 @@
 
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/app_bar"
-
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
-            <com.google.android.material.appbar.MaterialToolbar
+
+            <com.google.android.material.search.SearchBar
+                android:id="@+id/search_bar"
                 android:layout_width="match_parent"
-                android:layout_gravity="center"
-                app:titleMarginStart="30dp"
-                app:menu="@menu/menu_main_activity_toolbar"
-
-                app:title="beauty keeps mind sane"
-
-                app:layout_behavior="com.google.android.material.appbar.AppBarLayout$Behavior"
-
-
-                android:id="@+id/toolbar"
-                app:titleTextAppearance="@style/TextAppearance.Material3.BodyMedium"
-                app:layout_scrollFlags="scroll|enterAlways"
-                android:layout_height="wrap_content">
-
-            </com.google.android.material.appbar.MaterialToolbar>
-
-
-
-
+                android:layout_height="wrap_content"
+                android:hint="Search anything"
+                app:layout_scrollFlags="scroll|enterAlways" />
 
         </com.google.android.material.appbar.AppBarLayout>
 

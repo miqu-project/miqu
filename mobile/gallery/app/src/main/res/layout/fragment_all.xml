@@ -31,13 +31,4 @@
         android:scaleType="fitCenter"
         android:visibility="gone"
         android:importantForAccessibility="no" />
-
-    <ImageView
-        android:id="@+id/zoomOverlayTarget"
-        android:layout_width="match_parent"
-        android:layout_marginHorizontal="-1dp"
-        android:layout_height="match_parent"
-        android:scaleType="fitCenter"
-        android:visibility="gone"
-        android:importantForAccessibility="no" />
 </FrameLayout>

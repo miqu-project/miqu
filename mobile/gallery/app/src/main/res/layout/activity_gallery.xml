@@ -67,16 +67,6 @@
             android:visibility="gone"
             android:background="?android:attr/colorBackground" />
 
-        <!-- Second overlay snapshot (target state) -->
-        <ImageView
-            android:id="@+id/zoomOverlayTarget"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitCenter"
-            android:layout_marginHorizontal="-1dp"
-            android:visibility="gone"
-            android:background="?android:attr/colorBackground" />
-
     </FrameLayout>
 
 

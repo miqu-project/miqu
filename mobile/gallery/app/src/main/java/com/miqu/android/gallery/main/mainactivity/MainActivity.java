@@ -34,14 +34,13 @@ import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.about.AboutActivity;
 import com.miqu.android.gallery.main.all.AllFragment;
 import com.miqu.android.gallery.main.foldersfragment.FoldersFragment;
-import com.miqu.android.gallery.main.create.CreateFragment;
-import com.miqu.android.gallery.main.search.SearchFragment;
 import com.miqu.android.gallery.searchactivity.SearchActivity;
 import com.miqu.android.gallery.settings.SettingsActivity;
 
 import com.miqu.android.gallery.utils.SharedMediaPool;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.search.SearchBar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,8 +49,6 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
     private Fragment allFragment = new AllFragment();
     private Fragment foldersFragment = new FoldersFragment();
-    private Fragment createFragment = new CreateFragment();
-    private Fragment searchFragment = new SearchFragment();
     private DrawerLayout drawerLayout;
 
     private boolean isFragmentsAdded = false;
@@ -87,9 +84,11 @@ public class MainActivity extends AppCompatActivity {
 
         fragmentContainer = findViewById(R.id.fragment_container);
 
-
-
-        setSupportActionBar(findViewById(R.id.toolbar));
+        SearchBar searchBar = findViewById(R.id.search_bar);
+        setSupportActionBar(searchBar);
+        searchBar.setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, SearchActivity.class))
+        );
 
 
 
@@ -113,8 +112,6 @@ public class MainActivity extends AppCompatActivity {
 
             transaction.add(R.id.fragment_container, allFragment, "ALL");
             transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
-            transaction.add(R.id.fragment_container, createFragment, "CREATE");
-            transaction.add(R.id.fragment_container, searchFragment, "SEARCH");
 
             // ✅ Check preference to determine which fragment to show first
             boolean openFoldersOnStart =
@@ -125,15 +122,11 @@ public class MainActivity extends AppCompatActivity {
                 // Show folders fragment, hide others
                 transaction.show(foldersFragment);
                 transaction.hide(allFragment);
-                transaction.hide(createFragment);
-                transaction.hide(searchFragment);
                 currentFragment = foldersFragment;
             } else {
                 // Show all fragment, hide others
                 transaction.show(allFragment);
                 transaction.hide(foldersFragment);
-                transaction.hide(createFragment);
-                transaction.hide(searchFragment);
                 currentFragment = allFragment;
             }
 
@@ -152,13 +145,9 @@ public class MainActivity extends AppCompatActivity {
             // ✅ SAFE restore from saved state
             Fragment f1 = getSupportFragmentManager().findFragmentByTag("ALL");
             Fragment f2 = getSupportFragmentManager().findFragmentByTag("FOLDERS");
-            Fragment f3 = getSupportFragmentManager().findFragmentByTag("CREATE");
-            Fragment f4 = getSupportFragmentManager().findFragmentByTag("SEARCH");
 
             if (f1 != null) allFragment = f1;
             if (f2 != null) foldersFragment = f2;
-            if (f3 != null) createFragment = f3;
-            if (f4 != null) searchFragment = f4;
 
             // Find currently visible fragment
             currentFragment = getVisibleFragment();
@@ -168,10 +157,6 @@ public class MainActivity extends AppCompatActivity {
                 bottomNav.setSelectedItemId(R.id.nav_all);
             } else if (currentFragment instanceof FoldersFragment) {
                 bottomNav.setSelectedItemId(R.id.nav_folders);
-            } else if (currentFragment instanceof CreateFragment) {
-                bottomNav.setSelectedItemId(R.id.nav_create);
-            }else if (currentFragment instanceof SearchFragment) {
-                bottomNav.setSelectedItemId(R.id.nav_search);
             }
 
             isFragmentsAdded = true;
@@ -186,26 +171,9 @@ public class MainActivity extends AppCompatActivity {
             } else if (id == R.id.nav_folders) {
                 switchFragment(foldersFragment);
                 return true;
-            } else if (id == R.id.nav_create) {
-                switchFragment(createFragment);
-                return true;
-            }else if (id == R.id.nav_search) {
-                switchFragment(searchFragment);
-                return true;
             }
 
             return false;
-        });
-        // Add this right after bottomNav.setOnItemSelectedListener(...) { ... }
-
-        bottomNav.setOnItemReselectedListener(item -> {
-            int id = item.getItemId();
-
-            // If the user taps the search icon while already on the search fragment
-            if (id == R.id.nav_search) {
-                Intent intent = new Intent(MainActivity.this, SearchActivity.class);
-                startActivity(intent);
-            }
         });
     }
     // 🔥 return transition handler
@@ -264,12 +232,8 @@ public class MainActivity extends AppCompatActivity {
         if (!isFragmentsAdded) {
             transaction.add(R.id.fragment_container, allFragment, "ALL");
             transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
-            transaction.add(R.id.fragment_container, createFragment, "CREATE");
-            transaction.add(R.id.fragment_container, searchFragment, "SEARCH");
             transaction.hide(allFragment);
             transaction.hide(foldersFragment);
-            transaction.hide(createFragment);
-            transaction.hide(searchFragment);
             isFragmentsAdded = true;
         }
 
@@ -381,9 +345,6 @@ public class MainActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_main_options_menu) {
             drawerLayout.openDrawer(GravityCompat.END);
-            return true;
-        } else if (id == R.id.action_add_new) {
-            bottomNav.setSelectedItemId(R.id.nav_create);
             return true;
         }
         return super.onOptionsItemSelected(item);

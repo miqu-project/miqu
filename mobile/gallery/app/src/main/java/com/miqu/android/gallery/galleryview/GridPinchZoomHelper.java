@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -298,6 +299,7 @@ public class GridPinchZoomHelper {
 
         if (targetCols != host.getCurrentColumns()) {
             lockedTargetColumns = targetCols;
+            recyclerView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             switchColumnsAnchored(targetCols);
         }
 

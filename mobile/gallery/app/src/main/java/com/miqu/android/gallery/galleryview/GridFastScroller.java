@@ -1,0 +1,249 @@
+package com.miqu.android.gallery.galleryview;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.FrameLayout;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.color.MaterialColors;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Lightweight Google Photos-style fast-scroller with an interactive right-edge thumb
+ * and floating date pill, attached directly to a {@link RecyclerView} inside a {@link FrameLayout}.
+ */
+public class GridFastScroller extends View {
+
+    private static final long HIDE_DELAY_MS = 1200L;
+    private static final SimpleDateFormat MONTH_YEAR_FMT = new SimpleDateFormat("MMM yyyy", Locale.getDefault());
+
+    private final RecyclerView recyclerView;
+    private final GalleryViewAdapter adapter;
+
+    private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF thumbRect = new RectF();
+    private final RectF bubbleRect = new RectF();
+
+    private final float density;
+    private final float thumbWidth;
+    private final float thumbHeight;
+    private final float thumbMarginEnd;
+    private final float touchTargetWidth;
+    private final float bubblePaddingH;
+    private final float bubblePaddingV;
+    private final float bubbleMarginEnd;
+
+    private float thumbTop = 0f;
+    private float currentAlpha = 0f;
+    private boolean isDragging = false;
+    private String currentLabel = "";
+
+    private final Runnable hideRunnable = () -> animateAlpha(0f);
+
+    public static void attach(@NonNull RecyclerView recyclerView, @NonNull GalleryViewAdapter adapter) {
+        ViewParent parent = recyclerView.getParent();
+        if (!(parent instanceof ViewGroup)) return;
+
+        recyclerView.setVerticalScrollBarEnabled(false);
+        GridFastScroller scroller = new GridFastScroller(recyclerView.getContext(), recyclerView, adapter);
+        ((ViewGroup) parent).addView(scroller, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private GridFastScroller(Context context, RecyclerView recyclerView, GalleryViewAdapter adapter) {
+        super(context);
+        this.recyclerView = recyclerView;
+        this.adapter = adapter;
+        this.density = context.getResources().getDisplayMetrics().density;
+
+        this.thumbWidth = 6f * density;
+        this.thumbHeight = 44f * density;
+        this.thumbMarginEnd = 4f * density;
+        this.touchTargetWidth = 36f * density;
+        this.bubblePaddingH = 14f * density;
+        this.bubblePaddingV = 8f * density;
+        this.bubbleMarginEnd = 16f * density;
+
+        int surfaceColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFF333333);
+        int primaryColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, 0xFF6750A4);
+        int onSurfaceColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0xFFFFFFFF);
+
+        thumbPaint.setColor(primaryColor);
+        bubblePaint.setColor(surfaceColor);
+        bubblePaint.setShadowLayer(6f * density, 0f, 2f * density, 0x40000000);
+        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        setAlpha(0f);
+
+        textPaint.setColor(onSurfaceColor);
+        textPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f,
+                context.getResources().getDisplayMetrics()));
+        textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+
+        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (isDragging || dy == 0) return;
+                updateThumbFromScroll();
+                showTemporarily();
+            }
+        });
+    }
+
+    private void showTemporarily() {
+        removeCallbacks(hideRunnable);
+        if (currentAlpha < 1f) {
+            animateAlpha(1f);
+        }
+        postDelayed(hideRunnable, HIDE_DELAY_MS);
+    }
+
+    private void animateAlpha(float target) {
+        currentAlpha = target;
+        animate().alpha(target).setDuration(180).start();
+    }
+
+    private void updateThumbFromScroll() {
+        int range = recyclerView.computeVerticalScrollRange();
+        int extent = recyclerView.computeVerticalScrollExtent();
+        int offset = recyclerView.computeVerticalScrollOffset();
+        int scrollable = range - extent;
+        if (scrollable <= 0 || getHeight() <= thumbHeight) return;
+
+        float fraction = Math.max(0f, Math.min(1f, (float) offset / scrollable));
+        float track = getHeight() - thumbHeight - getPaddingTop() - getPaddingBottom();
+        thumbTop = getPaddingTop() + fraction * track;
+        invalidate();
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (currentAlpha <= 0.05f && !isDragging) return false;
+        int itemCount = adapter.getItemCount();
+        if (itemCount == 0 || getHeight() <= thumbHeight) return false;
+
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (event.getX() >= getWidth() - touchTargetWidth
+                        && event.getY() >= thumbTop - 16f * density
+                        && event.getY() <= thumbTop + thumbHeight + 16f * density) {
+                    isDragging = true;
+                    removeCallbacks(hideRunnable);
+                    animateAlpha(1f);
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    scrollToTouchY(event.getY());
+                    return true;
+                }
+                return false;
+
+            case MotionEvent.ACTION_MOVE:
+                if (!isDragging) return false;
+                scrollToTouchY(event.getY());
+                return true;
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (!isDragging) return false;
+                isDragging = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                invalidate();
+                postDelayed(hideRunnable, HIDE_DELAY_MS);
+                return true;
+        }
+        return false;
+    }
+
+    private void scrollToTouchY(float y) {
+        float track = Math.max(1f, getHeight() - thumbHeight - getPaddingTop() - getPaddingBottom());
+        float clampedTop = Math.max(getPaddingTop(), Math.min(getPaddingTop() + track, y - thumbHeight * 0.5f));
+        thumbTop = clampedTop;
+        float fraction = (clampedTop - getPaddingTop()) / track;
+
+        List<GalleryListItem> items = adapter.getItemList();
+        if (!items.isEmpty()) {
+            int targetPos = Math.max(0, Math.min(items.size() - 1, Math.round(fraction * (items.size() - 1))));
+            RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+            if (lm instanceof GridLayoutManager) {
+                ((GridLayoutManager) lm).scrollToPositionWithOffset(targetPos, 0);
+            } else {
+                recyclerView.scrollToPosition(targetPos);
+            }
+            String newLabel = resolveDateLabel(items, targetPos);
+            if (!newLabel.isEmpty() && !newLabel.equals(currentLabel)) {
+                currentLabel = newLabel;
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            } else {
+                currentLabel = newLabel;
+            }
+        }
+        invalidate();
+    }
+
+    private String resolveDateLabel(List<GalleryListItem> items, int pos) {
+        GalleryListItem item = items.get(pos);
+        if (item.isMedia() && item.media != null) {
+            return MONTH_YEAR_FMT.format(new Date(item.media.getBestDateMillis()));
+        }
+        if (item.title != null && !item.title.isEmpty()) {
+            return item.title;
+        }
+        for (int i = pos + 1; i < items.size(); i++) {
+            GalleryListItem next = items.get(i);
+            if (next.isMedia() && next.media != null) {
+                return MONTH_YEAR_FMT.format(new Date(next.media.getBestDateMillis()));
+            }
+        }
+        return "";
+    }
+
+    @Override
+    protected void onDraw(@NonNull Canvas canvas) {
+        super.onDraw(canvas);
+        if (getWidth() == 0 || getHeight() == 0) return;
+
+        float right = getWidth() - thumbMarginEnd;
+        float left = right - (isDragging ? thumbWidth * 1.4f : thumbWidth);
+        thumbRect.set(left, thumbTop, right, thumbTop + thumbHeight);
+        float radius = thumbRect.width() * 0.5f;
+        canvas.drawRoundRect(thumbRect, radius, radius, thumbPaint);
+
+        if (isDragging && !currentLabel.isEmpty()) {
+            float textWidth = textPaint.measureText(currentLabel);
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            float textHeight = fm.descent - fm.ascent;
+            float bWidth = textWidth + bubblePaddingH * 2f;
+            float bHeight = textHeight + bubblePaddingV * 2f;
+
+            float bRight = left - bubbleMarginEnd;
+            float bCenterY = thumbRect.centerY();
+            float bTop = Math.max(getPaddingTop() + 8f * density,
+                    Math.min(getHeight() - bHeight - 8f * density, bCenterY - bHeight * 0.5f));
+            bubbleRect.set(bRight - bWidth, bTop, bRight, bTop + bHeight);
+
+            float bRadius = bHeight * 0.5f;
+            canvas.drawRoundRect(bubbleRect, bRadius, bRadius, bubblePaint);
+
+            float textY = bubbleRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(currentLabel, bubbleRect.left + bubblePaddingH, textY, textPaint);
+        }
+    }
+}

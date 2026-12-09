@@ -346,13 +346,14 @@ public class PhotoViewerFragment extends Fragment {
                     }
 
                     if (isVerticalDragActive) {
+                        photoView.setTranslationX(dx * 0.5f);
                         photoView.setTranslationY(dy);
-                        float cappedDy = Math.min(Math.abs(dy), SWIPE_COMMIT_THRESHOLD);
-                        float dragScale = 1f - ((cappedDy / SWIPE_COMMIT_THRESHOLD) * 0.10f);
+                        float cappedDy = Math.min(Math.abs(dy), SWIPE_COMMIT_THRESHOLD * 2f);
+                        float dragScale = 1f - ((cappedDy / (SWIPE_COMMIT_THRESHOLD * 2f)) * 0.20f);
                         photoView.setScaleX(dragScale);
                         photoView.setScaleY(dragScale);
 
-                        float alpha = 1f - (cappedDy / SWIPE_COMMIT_THRESHOLD);
+                        float alpha = 1f - Math.min(1f, Math.abs(dy) / SWIPE_COMMIT_THRESHOLD);
                         if (interactionListener != null) {
                             interactionListener.onTransparencyRequested(alpha);
                         }
@@ -508,7 +509,7 @@ public class PhotoViewerFragment extends Fragment {
     }
 
     private void cancelVerticalDrag() {
-        photoView.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(200)
+        photoView.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200)
                 .withEndAction(() -> {
                     if (interactionListener != null) interactionListener.onRequireViewPagerSwipeDisable(false);
                 }).start();

@@ -43,7 +43,9 @@ import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.galleryview.GalleryListItem;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.galleryview.GalleryPreferences;
+import com.miqu.android.gallery.galleryview.GridFastScroller;
 import com.miqu.android.gallery.galleryview.GridPinchZoomHelper;
+import com.miqu.android.gallery.galleryview.GridPreloadHelper;
 import com.miqu.android.gallery.galleryview.GridTransitionHelper;
 import com.miqu.android.gallery.galleryview.GalleryViewAdapter;
 import com.miqu.android.gallery.galleryview.SelectionModeListener;
@@ -85,7 +87,7 @@ public class AllFragment extends Fragment {
 
     // Data Caches
     private List<GalleryMediaItem> cachedMedia = new ArrayList<>();
-    private final Map<Integer, List<GalleryListItem>> layoutCache = new HashMap<>();
+    private final Map<Integer, List<GalleryListItem>> layoutCache = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.Future<?> currentLoadTask;
     private ActionMode actionMode;
     private List<Uri> pendingActionUris = new ArrayList<>();
@@ -162,6 +164,8 @@ public class AllFragment extends Fragment {
                 });
 
         recyclerView.setAdapter(adapter);
+        GridPreloadHelper.attach(recyclerView, adapter);
+        GridFastScroller.attach(recyclerView, adapter);
 
         setupOptionsMenu();
         setupSharedElementCallback();
@@ -210,6 +214,14 @@ public class AllFragment extends Fragment {
                 if (pb != null) pb.setVisibility(View.GONE);
                 adapter.updateList(activeLayout);
             });
+
+            // Pre-warm remaining column layouts in background so first pinch-zoom is instant
+            for (int cols = MIN_COLUMNS; cols <= MAX_COLUMNS; cols++) {
+                if (Thread.currentThread().isInterrupted()) break;
+                if (!layoutCache.containsKey(cols)) {
+                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh));
+                }
+            }
         });
     }
 
