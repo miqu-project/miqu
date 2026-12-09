@@ -1,0 +1,36 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:padding="4dp">
+
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:cardCornerRadius="8dp"
+        android:id="@+id/image_card"
+       app:contentPadding="15dp"
+
+        android:layout_gravity="center_horizontal"
+        app:cardElevation="0dp">
+
+        <ImageView
+            android:id="@+id/icon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:tint="?android:attr/colorForeground"
+            android:scaleType="centerCrop"
+            android:adjustViewBounds="true"/>
+    </com.google.android.material.card.MaterialCardView>
+
+
+    <TextView
+        android:id="@+id/txt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:text="Filter"
+        android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
+        android:layout_marginTop="4dp"/>
+</LinearLayout>

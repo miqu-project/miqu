@@ -1,0 +1,920 @@
+package com.miqu.android.gallery.viewers;
+
+import android.app.PendingIntent;
+import android.content.ContentUris;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Log;
+import android.util.Pair;
+import android.util.TypedValue;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+
+import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.content.res.AppCompatResources;
+import androidx.core.app.ActivityOptionsCompat;
+import androidx.core.app.SharedElementCallback;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.fragment.app.Fragment;
+import androidx.viewpager2.widget.ViewPager2;
+
+import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.db.FavoritesDatabase;
+import com.miqu.android.gallery.editors.image.EditImageActivity;
+import com.miqu.android.gallery.galleryview.GalleryMediaItem;
+import com.miqu.android.gallery.medialoader.MediaLoader;
+import com.miqu.android.gallery.utils.ImageSetAs;
+import com.miqu.android.gallery.utils.MediaPrintUtils;
+import com.miqu.android.gallery.utils.MediaShareUtils;
+import com.miqu.android.gallery.utils.MediaTransferManager;
+import com.miqu.android.gallery.utils.SharedMediaPool;
+import com.miqu.android.gallery.utils.SlideshowManager;
+import com.miqu.android.gallery.utils.ViewerDateUtils;
+import com.miqu.android.gallery.vault.VaultDatabase;
+import com.miqu.android.gallery.vault.VaultItem;
+import com.miqu.android.gallery.vault.VaultManager;
+import com.miqu.android.gallery.utils.WallpaperIntentResolver;
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.textview.MaterialTextView;
+
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class ViewerActivity extends AppCompatActivity implements ViewerInteractionListener {
+
+    private ViewPager2 viewPager;
+    private View bottomBar;
+    private LinearLayout trashOptions;
+    private MaterialTextView trashExpiry;
+    private MaterialToolbar toolbar;
+
+    private final ArrayList<GalleryMediaItem> mediaList = new ArrayList<>();
+    private MediaPagerAdapter pagerAdapter;
+    private ExecutorService executorService;
+    private WindowInsetsControllerCompat insetsController;
+    private final String TAG = "ViewerActivity";
+    private boolean isFullscreen = false;
+    private String albumId;
+
+    private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
+    private ActivityResultLauncher<IntentSenderRequest> favoriteLauncher;
+    private ActivityResultLauncher<IntentSenderRequest> writePermissionLauncher;
+    private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
+    private enum PendingAction { NONE, TRASH, PERMANENT_DELETE }
+    private PendingAction pendingAction = PendingAction.NONE;
+    private Uri pendingLegacyUri = null;
+    private String pendingLegacyDisplayName = null;
+    private int returnPosition;
+    private WeakReference<View> sharedViewRef;
+    private View main;
+    private SlideshowManager slideshowManager;
+
+    private boolean currentItemIsFavorite = false;
+
+    private Uri getUriForSkeleton(GalleryMediaItem item) {
+        return item.getUri();
+    }
+
+    private String getDisplayNameJIT(Uri uri) {
+        String name = "media_" + System.currentTimeMillis();
+        try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String fetched = c.getString(0);
+                if (fetched != null) name = fetched;
+            }
+        } catch (Exception ignored) {}
+        return name;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        albumId = intent.getStringExtra("album_id");
+        long clickedId = intent.getLongExtra("clicked_id", -1);
+        Log.d(TAG, "onNewIntent: albumId=" + albumId + ", clickedId=" + clickedId);
+        if (clickedId != -1) {
+            loadAlbumMedia();
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        setContentView(R.layout.activity_viewer);
+        Log.d(TAG, "onCreate: Postponing Transition");
+
+        supportPostponeEnterTransition();
+        executorService = Executors.newSingleThreadExecutor();
+
+        main = findViewById(R.id.main);
+        albumId = getIntent().getStringExtra("album_id");
+        Log.d(TAG, "onCreate: Album Id: " + albumId);
+        viewPager = findViewById(R.id.view_pager);
+        pagerAdapter = new MediaPagerAdapter(this, mediaList, albumId);
+        viewPager.setAdapter(pagerAdapter);
+        Log.d(TAG, "onCreate: ViewPager Adapter set");
+        loadAlbumMedia();
+
+        slideshowManager = new SlideshowManager(viewPager, isPlaying -> {
+            if (isPlaying) {
+                setFullscreen(true,true);
+                setDarkMode(true);
+                Toast.makeText(this, "Slideshow started. Tap to stop.", Toast.LENGTH_SHORT).show();
+            } else {
+                setFullscreen(false,true);
+                setDarkMode(false);
+            }
+        });
+
+        writePermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK && pendingLegacyUri != null) {
+                        if (pendingAction == PendingAction.PERMANENT_DELETE) {
+                            permanentlyDeleteOriginal(pendingLegacyUri);
+                        } else if (pendingAction == PendingAction.TRASH) {
+                            moveToCustomTrash(pendingLegacyUri, pendingLegacyDisplayName);
+                        }
+                    }
+                    pendingAction = PendingAction.NONE;
+                    pendingLegacyUri = null;
+                    pendingLegacyDisplayName = null;
+                }
+        );
+
+        trashLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK) removeCurrentItemFromViewer();
+                }
+        );
+
+        deleteLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK) removeCurrentItemFromViewer();
+                }
+        );
+
+        favoriteLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK) {
+                        currentItemIsFavorite = !currentItemIsFavorite;
+                        invalidateOptionsMenu();
+                    }
+                }
+        );
+
+        toolbar = findViewById(R.id.toolbar);
+        toolbar.setOverflowIcon(AppCompatResources.getDrawable(this,R.drawable.ic_three_dot_menu));
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.app_bar), (v, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(0, systemBars.top, 0,0);
+            return insets;
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.bottom_bar), (v, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(0, 0, 0,systemBars.bottom);
+            return insets;
+        });
+
+        insetsController = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        insetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+
+        bottomBar = findViewById(R.id.bottom_bar);
+        trashOptions = findViewById(R.id.trash_options);
+        trashExpiry = findViewById(R.id.trash_expiry_tv);
+
+        viewPager.setOffscreenPageLimit(1);
+        viewPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                super.onPageScrollStateChanged(state);
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING && slideshowManager != null && slideshowManager.isPlaying()) {
+                    Log.d(TAG, "onPageScrollStateChanged: User dragged while slideshow active. Stopping slideshow.");
+                    slideshowManager.stop();
+                }
+            }
+
+            @Override
+            public void onPageSelected(int position) {
+                super.onPageSelected(position);
+                Log.d(TAG, "onPageSelected: Position selected -> " + position);
+                if (position < 0 || position >= mediaList.size()) return;
+
+                returnPosition = position;
+                GalleryMediaItem item = mediaList.get(position);
+
+                Pair<String, String> dateInfo = ViewerDateUtils.getTitleAndSubtitle(item.getBestDateMillis() / 1000L);
+                toolbar.post(() -> {
+                    if (getSupportActionBar() != null) {
+                        getSupportActionBar().setTitle(dateInfo.first);
+                        getSupportActionBar().setSubtitle(dateInfo.second);
+                    }
+                });
+
+                boolean isTrashed = "trash".equals(albumId) || "vault".equals(albumId);
+                boolean isVault = "vault".equals(albumId);
+                if (isTrashed || isVault) {
+                    bottomBar.setVisibility(View.GONE);
+                    trashOptions.setVisibility(View.VISIBLE);
+                    if ("trash".equals(albumId)) {
+                        fetchAndDisplayTrashExpiryJIT(item);
+                    }
+                } else {
+                    bottomBar.setVisibility(View.VISIBLE);
+                    trashOptions.setVisibility(View.GONE);
+                }
+
+                checkFavoriteStatusJIT(item);
+                setFullscreen(isFullscreen,true);
+            }
+        });
+
+        setupBottomBar();
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                Log.d(TAG, "handleOnBackPressed: Triggered");
+                if (slideshowManager != null && slideshowManager.isPlaying()) {
+                    slideshowManager.stop();
+                    return;
+                }
+
+                exitFullScreen(true);
+                if (viewPager.getScrollState() == ViewPager2.SCROLL_STATE_IDLE) {
+                    performTransitionExit();
+                } else {
+                    Log.d(TAG, "handleOnBackPressed: ViewPager is scrolling. Waiting for idle state to exit.");
+                    viewPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+                        @Override
+                        public void onPageScrollStateChanged(int state) {
+                            if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                                viewPager.unregisterOnPageChangeCallback(this);
+                                returnPosition = viewPager.getCurrentItem();
+                                performTransitionExit();
+                            }
+                        }
+                    });
+                }
+            }
+        });
+
+        setEnterSharedElementCallback(new SharedElementCallback() {
+            @Override
+            public void onMapSharedElements(List<String> names, Map<String, View> sharedElements) {
+                Log.d(TAG, "onMapSharedElements: Mapping shared elements for returnPosition " + returnPosition);
+                View sharedView = sharedViewRef != null ? sharedViewRef.get() : null;
+
+                if(sharedView == null){
+                    Log.d(TAG, "onMapSharedElements: Shared view is null! Fragment view might not be ready or reference cleared.");
+                    return;
+                }
+                names.clear();
+                sharedElements.clear();
+                names.add("media_" + returnPosition);
+                sharedElements.put("media_" + returnPosition, sharedView);
+                Log.d(TAG, "onMapSharedElements: Successfully mapped shared element for media_" + returnPosition);
+
+                if (sharedViewRef != null) {
+                    sharedViewRef.clear();
+                    sharedViewRef = null;
+                }
+            }
+        });
+    }
+
+    private void performTransitionExit() {
+        Log.d(TAG, "performTransitionExit: Exiting back to grid with RETURN_POSITION=" + returnPosition);
+        Intent data = new Intent();
+        data.putExtra("RETURN_POSITION", returnPosition);
+        setResult(RESULT_OK, data);
+        supportFinishAfterTransition();
+    }
+
+    private void checkFavoriteStatusJIT(GalleryMediaItem item) {
+        executorService.execute(() -> {
+            boolean isFav = false;
+            Uri uri = getUriForSkeleton(item);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.IS_FAVORITE}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) isFav = c.getInt(0) == 1;
+                } catch (Exception ignored) {}
+            } else {
+                isFav = FavoritesDatabase.getInstance(getApplicationContext()).isFavorite(item.id);
+            }
+
+            final boolean finalFav = isFav;
+            runOnUiThread(() -> {
+                currentItemIsFavorite = finalFav;
+                invalidateOptionsMenu();
+            });
+        });
+    }
+
+    private void fetchAndDisplayTrashExpiryJIT(GalleryMediaItem item) {
+        executorService.execute(() -> {
+            long expiryTime = 0;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Uri uri = getUriForSkeleton(item);
+                try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.DATE_EXPIRES}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) expiryTime = c.getLong(0);
+                } catch(Exception ignored){}
+            } else {
+                expiryTime = (item.dateMillis / 1000L) + (30L * 24 * 60 * 60);
+            }
+
+            final long finalExpiry = expiryTime;
+            runOnUiThread(() -> {
+                if (finalExpiry > 0) {
+                    trashExpiry.setText(ViewerDateUtils.expiryText(finalExpiry));
+                } else {
+                    trashExpiry.setText("In Trash");
+                }
+            });
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        Log.d(TAG, "onDestroy: Cleaning up ViewerActivity");
+        super.onDestroy();
+        if (slideshowManager != null) slideshowManager.stop();
+        if (executorService != null) {
+            executorService.shutdownNow();
+            executorService = null;
+        }
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        if (mediaList.isEmpty()) return super.onPrepareOptionsMenu(menu);
+
+        boolean isTrashed = "trash".equals(albumId) || "vault".equals(albumId);
+        MenuItem favoriteItem = menu.findItem(R.id.action_favourite);
+
+        if (favoriteItem != null) {
+            if (currentItemIsFavorite) {
+                favoriteItem.setIcon(R.drawable.ic_favorite_fill);
+                favoriteItem.setTitle("Remove from favorites");
+            } else {
+                favoriteItem.setIcon(R.drawable.ic_favorite_outline);
+                favoriteItem.setTitle("Add to favorites");
+            }
+        }
+
+        for (int i = 0; i < menu.size(); i++) {
+            menu.getItem(i).setVisible(!isTrashed);
+        }
+
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.menu_viewer_activity, menu);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            menu.setGroupDividerEnabled(true);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            getOnBackPressedDispatcher().onBackPressed();
+            return true;
+        }
+        if (mediaList.isEmpty()) return true;
+        GalleryMediaItem current = mediaList.get(viewPager.getCurrentItem());
+        Uri currentUri = getUriForSkeleton(current);
+
+        int id = item.getItemId();
+        if (id == R.id.action_favourite) {
+            addOrRemoveFromFavorite();
+        } else if (id == R.id.action_delete_from_device) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                PendingIntent req = MediaStore.createDeleteRequest(getContentResolver(), List.of(currentUri));
+                deleteLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+            } else {
+                permanentlyDeleteOriginal(currentUri);
+            }
+        } else if (id == R.id.print) {
+            if (current.isVideo) {
+                Toast.makeText(this, "Cannot print a video", Toast.LENGTH_SHORT).show();
+            } else {
+                executorService.execute(() -> {
+                    String displayName = getDisplayNameJIT(currentUri);
+                    runOnUiThread(() -> MediaPrintUtils.printImage(this, currentUri, displayName));
+                });
+            }
+        } else if (id == R.id.move_to_folder) {
+            startMediaTransfer(current, true);
+        } else if (id == R.id.copy_to_folder) {
+            startMediaTransfer(current, false);
+        } else if (id == R.id.slide_show) {
+            if (slideshowManager != null) slideshowManager.start();
+        } else if (id == R.id.set_wallpaper) {
+            if (current.isVideo) Toast.makeText(this, "Cannot set wallpaper a video", Toast.LENGTH_SHORT).show();
+            else WallpaperIntentResolver.resolve(ViewerActivity.this, currentUri);
+        } else if (id == R.id.set_avatar) {
+            if (current.isVideo) Toast.makeText(this, "Cannot set avatar a video", Toast.LENGTH_SHORT).show();
+            else ImageSetAs.setAs(ViewerActivity.this, currentUri);
+        } else {
+            return super.onOptionsItemSelected(item);
+        }
+        return true;
+    }
+
+    private void startMediaTransfer(GalleryMediaItem item, boolean isMove) {
+        MediaTransferManager transferManager = new MediaTransferManager(this, executorService);
+        List<GalleryMediaItem> itemsToTransfer = new ArrayList<>();
+        itemsToTransfer.add(item);
+        transferManager.startTransfer(itemsToTransfer, isMove, new MediaTransferManager.TransferCallback() {
+            @Override
+            public void onTransferComplete() {}
+
+            @Override
+            public void onTransferFailed(String error) {}
+
+            @Override
+            public void onRequiresDeletion(List<Uri> urisToDelete) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), urisToDelete);
+                    deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                } else {
+                    for (Uri uri : urisToDelete) permanentlyDeleteOriginal(uri);
+                }
+            }
+        });
+    }
+
+    private void setupBottomBar() {
+        MaterialButton shareBtn = findViewById(R.id.share_button);
+        MaterialButton editBtn = findViewById(R.id.edit_button);
+        MaterialButton addToVaultBtn = findViewById(R.id.add_to_vault);
+        MaterialButton trashBtn = findViewById(R.id.trash_button);
+
+        shareBtn.setOnClickListener(v -> {
+            if (mediaList.isEmpty()) return;
+            GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
+            List<Uri> uris = new ArrayList<>();
+            uris.add(getUriForSkeleton(item));
+            MediaShareUtils.shareMedia(ViewerActivity.this, uris);
+        });
+
+        editBtn.setOnClickListener(v -> onEditClicked());
+
+        addToVaultBtn.setOnClickListener(v -> addCurrentItemToVault());
+
+        trashBtn.setOnClickListener(v -> {
+            if (mediaList.isEmpty()) return;
+            GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
+            Uri itemUri = getUriForSkeleton(item);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                List<Uri> uris = new ArrayList<>();
+                uris.add(itemUri);
+                PendingIntent trashRequest = MediaStore.createTrashRequest(getContentResolver(), uris, true);
+                trashLauncher.launch(new IntentSenderRequest.Builder(trashRequest.getIntentSender()).build());
+            } else {
+                executorService.execute(() -> {
+                    String displayName = getDisplayNameJIT(itemUri);
+                    moveToCustomTrash(itemUri, displayName);
+                });
+            }
+        });
+        View restoreBtn = findViewById(R.id.restore_trash_btn);
+        View deletePermBtn = findViewById(R.id.delete_forever_btn);
+
+        if (restoreBtn != null) {
+            restoreBtn.setOnClickListener(v -> {
+                if (mediaList.isEmpty()) return;
+                GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
+                if ("vault".equals(albumId)) {
+                    executorService.execute(() -> {
+                        VaultDatabase db = VaultDatabase.getInstance(ViewerActivity.this);
+                        VaultItem vItem = db.getById(item.id);
+                        if (vItem != null) {
+                            try {
+                                VaultManager.restoreToMediaStore(ViewerActivity.this, vItem);
+                                VaultManager.deleteVaultFile(vItem.vaultPath);
+                                db.delete(vItem.id);
+                                runOnUiThread(() -> {
+                                    Toast.makeText(this, "Restored from Vault", Toast.LENGTH_SHORT).show();
+                                    removeCurrentItemFromViewer();
+                                });
+                            } catch (Exception e) {
+                                runOnUiThread(() -> Toast.makeText(this, "Restore failed", Toast.LENGTH_SHORT).show());
+                            }
+                        }
+                    });
+                    return;
+                }
+                Uri itemUri = getUriForSkeleton(item);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    List<Uri> uris = new ArrayList<>();
+                    uris.add(itemUri);
+                    PendingIntent untrashRequest = MediaStore.createTrashRequest(getContentResolver(), uris, false);
+                    trashLauncher.launch(new IntentSenderRequest.Builder(untrashRequest.getIntentSender()).build());
+                } else {
+                    // Trigger legacy restore if you have it
+                }
+            });
+        }
+
+        if (deletePermBtn != null) {
+            deletePermBtn.setOnClickListener(v -> {
+                if (mediaList.isEmpty()) return;
+                GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
+                if ("vault".equals(albumId)) {
+                    executorService.execute(() -> {
+                        VaultDatabase db = VaultDatabase.getInstance(ViewerActivity.this);
+                        VaultItem vItem = db.getById(item.id);
+                        if (vItem != null) {
+                            VaultManager.deleteVaultFile(vItem.vaultPath);
+                            db.delete(vItem.id);
+                        }
+                        runOnUiThread(() -> {
+                            Toast.makeText(this, "Deleted from Vault", Toast.LENGTH_SHORT).show();
+                            removeCurrentItemFromViewer();
+                        });
+                    });
+                    return;
+                }
+                Uri itemUri = getUriForSkeleton(item);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    List<Uri> uris = new ArrayList<>();
+                    uris.add(itemUri);
+                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
+                    deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                } else {
+                    permanentlyDeleteOriginal(itemUri);
+                }
+            });
+        }
+    }
+
+    private void onEditClicked() {
+        if (mediaList.isEmpty()) return;
+        GalleryMediaItem currentItem = mediaList.get(viewPager.getCurrentItem());
+        if (currentItem.isVideo) {
+            Toast.makeText(this, "Video editing is not supported yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Uri imageUri = getUriForSkeleton(currentItem);
+        Intent editIntent = new Intent(this, EditImageActivity.class);
+        editIntent.setData(imageUri);
+        editIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        View sharedView = sharedViewRef != null ? sharedViewRef.get() : null;
+        if (sharedView == null) {
+            int position = viewPager.getCurrentItem();
+            String fragmentTag = "f" + pagerAdapter.getItemId(position);
+            Log.d(TAG, "onEditClicked: Attempting to find Fragment with tag: " + fragmentTag);
+            Fragment fragment = getSupportFragmentManager().findFragmentByTag(fragmentTag);
+
+            if (fragment instanceof PhotoViewerFragment) {
+                Log.d(TAG, "onEditClicked: Fragment found, retrieving shared view.");
+                sharedView = ((PhotoViewerFragment) fragment).getSharedView();
+            } else {
+                Log.e(TAG, "onEditClicked: Fragment NOT found or is not PhotoViewerFragment.");
+            }
+        } else {
+            Log.d(TAG, "onEditClicked: using cached sharedViewRef.");
+        }
+
+        if (sharedView != null) {
+            ActivityOptionsCompat options = ActivityOptionsCompat.makeSceneTransitionAnimation(this, sharedView, "viewer_edit_transition");
+            startActivity(editIntent, options.toBundle());
+        } else {
+            Log.d(TAG, "onEditClicked: Shared view is null, starting activity without scene transition.");
+            startActivity(editIntent);
+        }
+    }
+
+    private void addCurrentItemToVault() {
+        if (mediaList.isEmpty()) return;
+        int position = viewPager.getCurrentItem();
+        GalleryMediaItem item = mediaList.get(position);
+        Uri itemUri = getUriForSkeleton(item);
+
+        executorService.execute(() -> {
+            try {
+                String displayName = getDisplayNameJIT(itemUri);
+                File file = VaultManager.copyToVault(getApplicationContext(), itemUri, displayName);
+                GalleryMediaItem current = mediaList.get(viewPager.getCurrentItem());
+
+                VaultItem vaultItem = new VaultItem(
+                        0,
+                        itemUri.toString(),
+                        file.getAbsolutePath(),
+                        displayName,
+                        System.currentTimeMillis(),
+                        current.isVideo,
+                        current.duration,
+                        current.width,
+                        current.height
+                );
+
+                VaultDatabase.getInstance(this).insert(vaultItem);
+
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Moved to Vault", Toast.LENGTH_SHORT).show();
+                    deleteOriginalAfterVault(itemUri, displayName);
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Vault error", e);
+                runOnUiThread(() -> Toast.makeText(this, "Vault operation failed", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void deleteOriginalAfterVault(Uri uri, String displayName) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            List<Uri> uris = new ArrayList<>();
+            uris.add(uri);
+            PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
+            deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+        } else {
+            permanentlyDeleteOriginal(uri);
+        }
+    }
+
+    private void permanentlyDeleteOriginal(Uri uri) {
+        executorService.execute(() -> {
+            try {
+                int deleted = getContentResolver().delete(uri, null, null);
+                if (deleted > 0) runOnUiThread(this::removeCurrentItemFromViewer);
+            } catch (SecurityException e) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e instanceof android.app.RecoverableSecurityException) {
+                    try {
+                        android.app.RecoverableSecurityException rse = (android.app.RecoverableSecurityException) e;
+                        PendingIntent pendingIntent = rse.getUserAction().getActionIntent();
+                        pendingAction = PendingAction.PERMANENT_DELETE;
+                        pendingLegacyUri = uri;
+                        writePermissionLauncher.launch(new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build());
+                    } catch (Exception ex) {}
+                }
+            } catch (Exception e) {}
+        });
+    }
+
+    private void moveToCustomTrash(Uri uri, String displayName) {
+        executorService.execute(() -> {
+            File trashedFile = com.miqu.android.gallery.trash.LegacyTrashManager.moveToTrash(getApplicationContext(), uri, displayName);
+            if (trashedFile != null) {
+                try {
+                    int deleted = getContentResolver().delete(uri, null, null);
+                    if (deleted > 0) runOnUiThread(this::removeCurrentItemFromViewer);
+                } catch (SecurityException e) {
+                    trashedFile.delete();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e instanceof android.app.RecoverableSecurityException) {
+                        try {
+                            android.app.RecoverableSecurityException rse = (android.app.RecoverableSecurityException) e;
+                            PendingIntent pendingIntent = rse.getUserAction().getActionIntent();
+                            pendingAction = PendingAction.TRASH;
+                            pendingLegacyUri = uri;
+                            pendingLegacyDisplayName = displayName;
+                            writePermissionLauncher.launch(new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build());
+                        } catch (Exception ex) {}
+                    }
+                } catch (Exception e) {}
+            } else {
+                runOnUiThread(() -> Toast.makeText(this, "Failed to move item to trash", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void removeCurrentItemFromViewer() {
+        int position = viewPager.getCurrentItem();
+        Log.d(TAG, "removeCurrentItemFromViewer: Attempting to remove item at position " + position);
+        if (position < 0 || position >= mediaList.size()) return;
+
+        SharedMediaPool.getPool(albumId).remove(position);
+        mediaList.remove(position);
+
+        pagerAdapter.notifyItemRemoved(position);
+        pagerAdapter.notifyItemRangeChanged(position, mediaList.size() - position);
+        Log.d(TAG, "removeCurrentItemFromViewer: Item removed. New mediaList size: " + mediaList.size());
+
+        if (mediaList.isEmpty()) {
+            Log.d(TAG, "removeCurrentItemFromViewer: List is empty, finishing activity.");
+            finish();
+            return;
+        }
+
+        int newPosition = Math.min(position, mediaList.size() - 1);
+        viewPager.post(() -> {
+            Log.d(TAG, "removeCurrentItemFromViewer: Setting ViewPager to position " + newPosition);
+            viewPager.setCurrentItem(newPosition, false);
+        });
+    }
+
+//    private void loadAlbumMedia() {
+//        mediaList.clear();
+//        mediaList.addAll(SharedMediaPool.getPool(albumId));
+//        pagerAdapter.notifyDataSetChanged();
+//        returnPosition = getIntent().getIntExtra("clicked_position", 0);
+//        Log.d(TAG, "loadAlbumMedia: Loaded " + mediaList.size() + " items. Initial position: " + returnPosition);
+//
+//        viewPager.setCurrentItem(returnPosition, false);
+//    }
+
+
+
+    private void loadAlbumMedia() {
+        mediaList.clear();
+        List<GalleryMediaItem> poolItems = SharedMediaPool.getPool(albumId);
+        if (poolItems != null && !poolItems.isEmpty()) {
+            mediaList.addAll(poolItems);
+
+        } else {
+
+
+            List<GalleryMediaItem> recoveredMedia = new MediaLoader().getMediaForAlbum(ViewerActivity.this, albumId);
+            SharedMediaPool.getPool(albumId).clear();
+            SharedMediaPool.getPool(albumId).addAll(recoveredMedia);
+            mediaList.clear();
+            mediaList.addAll(recoveredMedia);
+        }
+        pagerAdapter.notifyDataSetChanged();
+        returnPosition = getIntent().getIntExtra("clicked_position", 0);
+        Log.d(TAG, "loadAlbumMedia: Loaded " + mediaList.size() + " items. Initial position: " + returnPosition);
+        viewPager.setCurrentItem(returnPosition, false);
+    }
+
+
+    private void addOrRemoveFromFavorite() {
+        if (mediaList.isEmpty()) return;
+
+        int currentPos = viewPager.getCurrentItem();
+        GalleryMediaItem currentItem = mediaList.get(currentPos);
+        Uri uri = getUriForSkeleton(currentItem);
+        boolean makeFavorite = !currentItemIsFavorite;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            List<Uri> uris = new ArrayList<>();
+            uris.add(uri);
+            try {
+                PendingIntent favoriteRequest = MediaStore.createFavoriteRequest(getContentResolver(), uris, makeFavorite);
+                favoriteLauncher.launch(new IntentSenderRequest.Builder(favoriteRequest.getIntentSender()).build());
+            } catch (Exception e) {}
+        } else {
+            executorService.execute(() -> {
+                if (makeFavorite) {
+                    FavoritesDatabase.getInstance(getApplicationContext()).addFavorite(currentItem.id);
+                } else {
+                    FavoritesDatabase.getInstance(getApplicationContext()).removeFavorite(currentItem.id);
+                }
+                runOnUiThread(() -> {
+                    currentItemIsFavorite = makeFavorite;
+                    invalidateOptionsMenu();
+                    String toastMsg = makeFavorite ? "Added to favorites" : "Removed from favorites";
+                    Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show();
+                });
+            });
+        }
+    }
+
+    private void setDarkMode(boolean dark){
+        if(AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_NO){
+            if(dark) enterDarkMode();
+            else exitDarkMode();
+        }
+    }
+
+    private void setFullscreen(boolean fullscreen, boolean includeStatusBar) {
+        if (isFullscreen == fullscreen) return;
+        if (!fullscreen && slideshowManager != null && slideshowManager.isPlaying()) {
+            slideshowManager.stop();
+            return;
+        }
+
+        isFullscreen = fullscreen;
+        if (fullscreen) enterFullScreen(includeStatusBar);
+        else exitFullScreen(includeStatusBar);
+    }
+
+    private void enterDarkMode(){
+        main.setBackgroundColor(getColor(android.R.color.black));
+        getWindow().setStatusBarColor(getColor(android.R.color.black));
+        getWindow().setNavigationBarColor(getColor(android.R.color.black));
+    }
+
+    private void exitDarkMode(){
+        if(AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_NO){
+            TypedValue typedValue = new TypedValue();
+            getTheme().resolveAttribute(android.R.attr.colorBackground, typedValue, true);
+            int color = typedValue.data;
+            main.setBackgroundColor(color);
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        }
+    }
+
+    private void exitFullScreen(boolean includeStatusBar) {
+        toolbar.setVisibility(View.VISIBLE);
+        if ("trash".equals(albumId)) {
+            bottomBar.setVisibility(View.GONE);
+            trashOptions.setVisibility(View.VISIBLE);
+        } else {
+            bottomBar.setVisibility(View.VISIBLE);
+            trashOptions.setVisibility(View.GONE);
+        }
+        if(includeStatusBar) insetsController.show(WindowInsetsCompat.Type.systemBars());
+    }
+
+    private void enterFullScreen(boolean includeStatusBar) {
+        toolbar.setVisibility(View.GONE);
+        bottomBar.setVisibility(View.GONE);
+        trashOptions.setVisibility(View.GONE);
+        if(includeStatusBar) insetsController.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    @Override
+    public void onRequireViewPagerSwipeDisable(boolean required) {
+        if(required && viewPager.isUserInputEnabled()) viewPager.setUserInputEnabled(false);
+        else if(!required && !viewPager.isUserInputEnabled()) viewPager.setUserInputEnabled(true);
+    }
+
+    @Override
+    public void onRequestFullScreen(boolean fullscreen, boolean includeStatusBar) {
+        setFullscreen(fullscreen,includeStatusBar);
+    }
+
+    @Override
+    public void onRequestShowStatusBar(boolean showStatusBar) {
+        if(showStatusBar) insetsController.show(WindowInsetsCompat.Type.systemBars());
+        else insetsController.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    @Override
+    public void onRequestDarkMode(boolean dark) {
+        setDarkMode(dark);
+    }
+
+    @Override
+    public void onShareSharedView(View sharedViewFromFragment) {
+        Log.d(TAG, "onShareSharedView: Received view to share from fragment.");
+        sharedViewRef = new WeakReference<>(sharedViewFromFragment);
+    }
+
+    @Override
+    public void onTransparencyRequested(float alpha) {
+        float safeAlpha = Math.max(0f, Math.min(1f, alpha));
+        float aggressiveAlpha = (float) Math.pow(safeAlpha, 3);
+
+        toolbar.setAlpha(aggressiveAlpha);
+        if (bottomBar.getVisibility() == View.VISIBLE) bottomBar.setAlpha(aggressiveAlpha);
+        if (trashOptions.getVisibility() == View.VISIBLE) trashOptions.setAlpha(aggressiveAlpha);
+
+        int alphaInt = (int) (aggressiveAlpha * 255);
+        TypedValue typedValue = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.colorBackground, typedValue, true);
+        int themeColor = typedValue.data;
+
+        int r = Color.red(themeColor);
+        int g = Color.green(themeColor);
+        int b = Color.blue(themeColor);
+
+        main.setBackgroundColor(Color.argb(alphaInt, r, g, b));
+    }
+}

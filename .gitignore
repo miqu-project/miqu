@@ -1,34 +1,62 @@
-# Credentials and private tokens
+# Credentials, secrets, and signing keys
 git_token_password
 *.token
 *.key
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
 
-# Temporary files and backups
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+**/.idea/
+**/*.iml
+
+# Temporary files, backups, and scratch
 *.bak
 *.tmp
 *~
-
-# Build artifacts
-build/
-build*/
+scratch/
 .old*
 .retired/
 
+# Generic & C/C++ build artifacts
+**/build/
+build*/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+compile_commands.json
+*.o
+*.obj
+*.so
+*.a
+*.dylib
+*.exe
+
 # Android & Gradle
-.gradle/
-*/.gradle/
-*/*/*/build/
-.kotlin/
-*/.kotlin/
-.idea/
-*/.idea/
-*.iml
-*/*.iml
-local.properties
-*/local.properties
-captures/
-.externalNativeBuild/
-.cxx/
+**/.gradle/
+**/.kotlin/
+**/local.properties
+**/captures/
+**/.externalNativeBuild/
+**/.cxx/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Web
+node_modules/
+dist/
+.next/
 
 # Recitation pipeline data and heavy outputs
 mobile/recitation/tools/quran-wbw-pipeline/data/
@@ -36,6 +64,3 @@ mobile/recitation/tools/quran-wbw-pipeline/data/
 **/tools/quran-wbw-pipeline/**/*.pdf
 mobile/recitation/tools/quran-wbw-pipeline/studio/pages/
 mobile/recitation/tools/quran-wbw-pipeline/studio/modified/
-
-# Scratch & development test artifacts
-scratch/

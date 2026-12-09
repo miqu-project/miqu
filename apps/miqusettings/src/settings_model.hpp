@@ -349,6 +349,7 @@ struct LoginScreenConfig {
 };
 
 struct ConfigFileConfig {
+    std::string app_name = "miquland";
     std::string filename;
     std::string file_path;
     std::string raw_content;

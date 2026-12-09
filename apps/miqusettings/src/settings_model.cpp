@@ -303,7 +303,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
     {
         auto autostart_leaf = SettingItem::create_leaf(
             "startup_autostart", "Autostart",
-            "Session services & startup daemons", "system-run"
+            "Session entry point & user startup commands", "system-run"
         );
         autostart_leaf->is_autostart_config = true;
         autostart_leaf->autostart_cfg = std::make_shared<AutostartConfig>();
@@ -311,9 +311,18 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         autostart_leaf->autostart_cfg->hint = "# Enter autostart services and commands...";
         autostart_leaf->config_file_cfg = autostart_leaf->autostart_cfg;
 
+        auto session_leaf = SettingItem::create_leaf(
+            "startup_miqusession", "Miqusession",
+            "Core desktop daemons & service supervision", "system-run"
+        );
+        session_leaf->config_file_cfg = std::make_shared<ConfigFileConfig>();
+        session_leaf->config_file_cfg->app_name = "miqusession";
+        session_leaf->config_file_cfg->filename = "miqusession.conf";
+        session_leaf->config_file_cfg->hint = "# Configure supervised desktop services...";
+
         root.push_back(SettingItem::create_category(
             "cat_startup", "Startup", "system-run",
-            {autostart_leaf}
+            {autostart_leaf, session_leaf}
         ));
     }
 

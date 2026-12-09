@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_add_new"
+        android:title="Add"
+
+        android:icon="@drawable/ic_add"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_main_options_menu"
+        android:icon="@drawable/logo2"
+
+        android:title="Options"
+        app:showAsAction="always"/>
+
+</menu>

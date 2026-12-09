@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="horizontal"
+    android:layout_gravity="bottom"
+    android:id="@+id/bottom_bar"
+
+    android:layout_height="wrap_content">
+    <com.google.android.material.button.MaterialButton
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:id="@+id/share_button"
+        android:text="Share"
+        app:icon="@drawable/ic_share"
+        app:iconGravity="top"
+        app:backgroundTint="@android:color/transparent"
+        app:iconTint="?android:attr/colorForeground"
+        android:textColor="?android:attr/colorForeground"
+        android:layout_height="wrap_content"/>
+    <com.google.android.material.button.MaterialButton
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:id="@+id/edit_button"
+        android:text="Edit"
+        app:icon="@drawable/ic_edit"
+        app:iconGravity="top"
+        app:backgroundTint="@android:color/transparent"
+        app:iconTint="?android:attr/colorForeground"
+        android:textColor="?android:attr/colorForeground"
+        android:layout_height="wrap_content"/>
+    <com.google.android.material.button.MaterialButton
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:id="@+id/add_to_vault"
+        android:text="Vault"
+        app:icon="@drawable/ic_vault"
+        app:iconGravity="top"
+        app:backgroundTint="@android:color/transparent"
+        app:iconTint="?android:attr/colorForeground"
+        android:textColor="?android:attr/colorForeground"
+        android:layout_height="wrap_content"/>
+
+    <com.google.android.material.button.MaterialButton
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:id="@+id/trash_button"
+        android:text="Trash"
+        app:icon="@drawable/ic_delete"
+        app:iconGravity="top"
+        app:backgroundTint="@android:color/transparent"
+        app:iconTint="?android:attr/colorForeground"
+        android:textColor="?android:attr/colorForeground"
+        android:layout_height="wrap_content"/>
+
+</LinearLayout>

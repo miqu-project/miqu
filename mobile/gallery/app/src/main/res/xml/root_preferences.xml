@@ -1,0 +1,80 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+        <PreferenceCategory
+            app:title="Appearance">
+
+                <SwitchPreferenceCompat
+                    app:title="Dark Theme"
+                    app:key="pref_dark_theme"
+                    app:defaultValue="false"
+                    app:summaryOff="Automatic"
+                    app:summaryOn="On"
+                    />
+
+        </PreferenceCategory>
+        <PreferenceCategory
+            app:title="Home">
+
+                <SwitchPreferenceCompat
+                    app:title="Initial Screen"
+                    app:key="pref_folders_on_start"
+                    app:defaultValue="false"
+                    app:summary="Show folders as initial screen"
+                    />
+
+        </PreferenceCategory>
+
+
+
+
+
+        <PreferenceCategory
+            app:title="Privacy">
+
+                <Preference
+                    app:title="Vault Setup"
+                    app:key="pref_vault_setup"
+                    app:summary="Set up vault PIN and Biometrics"
+                    />
+
+        </PreferenceCategory>
+        <PreferenceCategory
+            app:title="Search">
+                <SwitchPreferenceCompat
+                    app:title="Show Folders in Search"
+                    app:key="pref_show_folders_in_search"
+                    app:defaultValue="false"
+                    app:summaryOff="Folders will not be shown in search."
+                    app:summaryOn="Folders will be shown in search."
+
+                    />
+
+
+        </PreferenceCategory>
+
+
+        <PreferenceCategory
+            android:title="Gallery View">
+                <ListPreference
+                    android:key="gallery_column_count"
+                    android:title="Column count"
+                    android:defaultValue="4"
+                    android:entries="@array/column_count_entries"
+                    android:entryValues="@array/column_count_values"
+                    android:summary="Current: %s" />
+
+
+        </PreferenceCategory>
+        <PreferenceCategory android:title="Profile">
+
+                <EditTextPreference
+                    android:key="user_name"
+                    android:title="Name"
+                    android:summary="%s"
+                    app:defaultValue="Tony Stark"
+                    app:useSimpleSummaryProvider="true"/>
+
+        </PreferenceCategory>
+
+</PreferenceScreen>

@@ -14,6 +14,7 @@ void print_usage(const char* prog) {
               << "  restart <service>  Restart a managed service\n"
               << "  stop               Stop all managed services and exit\n\n"
               << "Options:\n"
+              << "  --init-config      Create user config at ~/.config/miqusession/miqusession.conf\n"
               << "  -c, --config PATH  Use a custom miqusession.conf file\n"
               << "  --no-wayland       Run without connecting to WAYLAND_DISPLAY\n"
               << "  -h, --help         Show this help message\n";
@@ -32,6 +33,15 @@ int main(int argc, char* argv[]) {
         if (arg == "-h" || arg == "--help") {
             print_usage(argv[0]);
             return 0;
+        }
+        if (arg == "--init-config") {
+            std::string res = miqu::session::init_user_config();
+            if (!res.empty()) {
+                std::cout << "[miqusession] Configuration initialized at: " << res << "\n";
+                return 0;
+            }
+            std::cerr << "[miqusession] Failed to initialize configuration.\n";
+            return 1;
         }
         if ((arg == "-c" || arg == "--config") && i + 1 < argc) {
             config_path = argv[++i];

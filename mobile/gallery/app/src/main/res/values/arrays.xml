@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<resources>
+    <string-array name="trash_system_labels">
+        <item>Global Trash (Google Photos)</item>
+        <item>Own App Trash</item>
+    </string-array>
+
+    <string-array name="trash_system_values">
+        <item>global</item>
+        <item>own</item>
+    </string-array>
+
+    <string-array name="column_count_entries">
+        <item>3 columns</item>
+        <item>4 columns</item>
+        <item>5 columns</item>
+    </string-array>
+
+    <string-array name="column_count_values">
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+    </string-array>
+
+</resources>

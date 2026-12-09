@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_favourite"
+        android:title="Add to favorite"
+        android:icon="@drawable/ic_favorite_outline"
+        app:showAsAction="always" />
+
+
+
+    <group android:id="@+id/group_file_management">
+        <item
+            android:id="@+id/action_delete_from_device"
+            android:title="Delete from device"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/move_to_folder"
+            android:title="Move to folder"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/copy_to_folder"
+            android:title="Copy to folder"
+            app:showAsAction="never" />
+    </group>
+
+    <group android:id="@+id/group_media_actions">
+        <item
+            android:id="@+id/slide_show"
+            android:title="Slideshow"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/print"
+            android:title="Print"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/cast"
+            android:title="Cast"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/use_as"
+            android:title="Use as"
+            app:showAsAction="never">
+            <menu>
+                <item
+                    android:id="@+id/set_wallpaper"
+                    android:title="Wallpaper"
+                    android:icon="@drawable/ic_photo"
+                    app:showAsAction="never" />
+                <item
+                    android:id="@+id/set_avatar"
+                    android:title="Avatar"
+                    android:icon="@drawable/ic_avatar"
+                    app:showAsAction="never" />
+            </menu>
+
+        </item>
+
+    </group>
+
+</menu>

@@ -1,0 +1,48 @@
+<resources>
+    <string name="app_name">Gallery</string>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+
+
+    <string-array name="start_screen_entries">
+        <item>Folders</item>
+        <item>All items</item>
+    </string-array>
+
+    <string-array name="start_screen_values">
+        <item>folders</item>
+        <item>all</item>
+    </string-array>
+    <string name="vault_info_message">
+Vault Security Information
+
+The Vault allows you to protect private photos and videos inside the gallery using a secure PIN and optional device authentication. Items moved to the vault are hidden from the main gallery and can only be accessed after authentication.
+
+PIN Protection
+The vault uses a personal PIN to secure your private content. This PIN is stored locally on your device and is required whenever the vault is opened.
+
+Set New PIN
+Create a new PIN to enable vault protection. The PIN must be at least 4 digits long. Once created, it will be required to access the vault.
+
+Change PIN
+If you want to update your current PIN, you can change it here. You will need to enter your existing PIN before setting a new one.
+
+Forgot PIN
+If you forget your vault PIN, you can reset it using your device’s security authentication such as fingerprint, face unlock, or device lock screen credentials. This ensures only the device owner can reset the vault.
+
+Use System Authentication
+When enabled, the vault can be unlocked using your device’s biometric authentication (fingerprint or face unlock) or lock screen credentials. This provides a faster and more convenient way to access the vault securely.
+
+Clear Vault
+This option completely resets the vault. It removes your PIN and clears all vault-related data. Use this only if you want to start fresh or if you are unable to access the vault.
+
+Security Tips
+• Keep your vault PIN private and do not share it with anyone.
+• Use biometric authentication for quicker and secure access.
+• Remember your PIN to avoid needing to reset the vault.
+
+All vault settings and security data are stored locally on your device for privacy.
+</string>
+    <string name="title_activity_test">TestActivity</string>
+
+</resources>

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:id="@+id/bottom_sheet"
+    android:clickable="true"
+    android:focusable="true"
+    app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:padding="15dp"
+        android:background="@drawable/bg_bottom_sheet"
+        android:layout_height="match_parent">
+        <View
+            android:layout_width="50dp"
+            android:clickable="true"
+            android:layout_centerHorizontal="true"
+            android:layout_alignParentTop="true"
+            android:focusable="true"
+            android:layout_height="10dp"
+            android:id="@+id/drag_handle"
+            android:layout_gravity="center_horizontal"
+            android:background="@drawable/bg_play"
+            android:layout_marginBottom="16dp" />
+
+
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/drag_handle"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <RelativeLayout
+                    android:layout_width="wrap_content"
+                    android:id="@+id/set_as"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_height="wrap_content">
+                    <com.google.android.material.button.MaterialSplitButton
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:layout_width="wrap_content"
+                            android:text="Set as Wallpaper"
+                            android:id="@+id/set_as_wallpaper_btn"
+                            android:layout_height="wrap_content"/>
+                        <com.google.android.material.button.MaterialButton
+                            android:layout_width="wrap_content"
+                            android:text="Use in Others"
+                            android:id="@+id/set_as_others_btn"
+                            style="@style/Widget.Material3.Button.ElevatedButton"
+                            android:layout_height="wrap_content"/>
+
+                    </com.google.android.material.button.MaterialSplitButton>
+
+
+                </RelativeLayout>
+                <RelativeLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+                    <TextView
+                        android:id="@+id/title_view"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:maxLines="3"
+                        android:ellipsize="end"
+                        android:text="Image Title should be here"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleSmall" />
+
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:text="Date taken"
+                        android:id="@+id/date_taken"
+                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                        android:layout_alignParentStart="true"
+                        android:layout_below="@+id/title_view"
+                        android:layout_height="wrap_content"/>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:text="Time taken"
+                        android:id="@+id/time_taken"
+                        android:layout_marginStart="50dp"
+                        android:layout_toEndOf="@id/date_taken"
+                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                        android:layout_below="@+id/title_view"
+                        android:layout_height="wrap_content"/>
+
+                </RelativeLayout>
+
+
+
+
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </RelativeLayout>
+
+</FrameLayout>

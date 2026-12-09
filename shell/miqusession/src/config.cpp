@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <unistd.h>
@@ -91,6 +92,7 @@ SessionConfig default_session_config() {
         {"miqupolkit", "miqupolkit", RestartPolicy::Always, 0},
         {"miqudesk", "miqudesk", RestartPolicy::Always, 0},
         {"miquidle", "miquidle", RestartPolicy::Always, 0},
+        {"miqusunset", "miqusunset", RestartPolicy::Always, 0},
         {"miqubg", "miqubg", RestartPolicy::Always, 0},
         {"miqubar", "miqubar", RestartPolicy::Always, 0},
         {"miqunotify", "miqunotify", RestartPolicy::Always, 0},
@@ -124,6 +126,76 @@ std::string find_config_path(const std::string& explicit_path) {
         }
     }
     return "";
+}
+
+std::string init_user_config() {
+    namespace fs = std::filesystem;
+
+    std::string user_path;
+    if (const char* xdg_cfg = std::getenv("XDG_CONFIG_HOME"); xdg_cfg && xdg_cfg[0] != '\0') {
+        user_path = std::string(xdg_cfg) + "/miqusession/miqusession.conf";
+    } else if (const char* home = std::getenv("HOME"); home && home[0] != '\0') {
+        user_path = std::string(home) + "/.config/miqusession/miqusession.conf";
+    }
+    if (user_path.empty()) {
+        return "";
+    }
+
+    std::error_code ec;
+    fs::path dest(user_path);
+    if (fs::exists(dest, ec)) {
+        return dest.string();
+    }
+
+    if (!dest.parent_path().empty()) {
+        fs::create_directories(dest.parent_path(), ec);
+        if (ec) {
+            return "";
+        }
+    }
+
+    std::vector<std::string> sys_candidates = {
+        "/etc/xdg/miqusession/miqusession.conf",
+#ifdef MIQUSESSION_SYS_CONF
+        MIQUSESSION_SYS_CONF,
+#endif
+        "/usr/share/miqusession/miqusession.conf",
+    };
+
+    for (const auto& src : sys_candidates) {
+        if (fs::exists(src, ec) && fs::copy_file(src, dest, fs::copy_options::none, ec)) {
+            return dest.string();
+        }
+    }
+
+    // Fallback: write built-in defaults if no installed system template was found
+    SessionConfig def = default_session_config();
+    std::ofstream out(dest);
+    if (!out.is_open()) {
+        return "";
+    }
+
+    out << "# ==============================================================================\n"
+        << "# miqusession.conf — Miqu Desktop Session Manager Configuration\n"
+        << "# ==============================================================================\n\n"
+        << "max_restarts = " << def.max_restarts << "\n"
+        << "restart_window_sec = " << def.restart_window_sec << "\n"
+        << "restart_delay_ms = " << def.restart_delay_ms << "\n"
+        << "stop_timeout_ms = " << def.stop_timeout_ms << "\n";
+
+    for (const auto& svc : def.services) {
+        out << "\nservice {\n"
+            << "    name = " << svc.name << "\n"
+            << "    exec = " << svc.exec << "\n"
+            << "    restart = " << restart_policy_name(svc.restart) << "\n";
+        if (svc.delay_ms > 0) {
+            out << "    delay_ms = " << svc.delay_ms << "\n";
+        }
+        out << "}\n";
+    }
+
+    out.flush();
+    return out.good() ? dest.string() : "";
 }
 
 SessionConfig load_session_config(const std::string& explicit_path) {

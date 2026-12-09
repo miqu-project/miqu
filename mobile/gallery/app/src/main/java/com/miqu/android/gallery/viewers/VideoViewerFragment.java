@@ -1,0 +1,1001 @@
+package com.miqu.android.gallery.viewers;
+
+import android.annotation.SuppressLint;
+import android.content.ContentUris;
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.Matrix;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.format.Formatter;
+import android.view.GestureDetector;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.widget.AppCompatImageButton;
+import androidx.appcompat.widget.AppCompatImageView;
+import androidx.core.view.ViewCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.fragment.app.Fragment;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
+import androidx.media3.exoplayer.ExoPlayer;
+
+import com.alexvasilkov.gestures.GestureController;
+import com.alexvasilkov.gestures.State;
+import com.alexvasilkov.gestures.views.GestureFrameLayout;
+import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.galleryview.GalleryMediaItem;
+import com.miqu.android.gallery.utils.SharedMediaPool;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.slider.Slider;
+
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class VideoViewerFragment extends Fragment {
+
+    // ======================== CONSTANTS ========================
+    // FIXED: Removed ARG_MEDIA_ITEM to support the Skeleton Architecture
+    private static final String ARG_POSITION = "currentPosition";
+    private static final String ARG_ALBUM_ID = "albumId";
+    private static final float SWIPE_COMMIT_THRESHOLD = 100f;
+    private static final int MAX_SCROLL_THRESHOLD = 75;
+    private static final int CONTROLLER_HIDE_TIMEOUT_MS = 3500;
+    private static final float ZOOM_TOLERANCE = 0.05f;
+
+    // ======================== LISTENER ========================
+    private ViewerInteractionListener interactionListener;
+
+    // ======================== DATA ========================
+    private GalleryMediaItem currentMediaItem;
+    private Uri currentUri;
+    private int currentPosition;
+    private int currentWidth;
+    private int currentHeight;
+    private boolean isTrashed;
+
+    // ======================== UI COMPONENTS ========================
+    private FrameLayout playerContainer;
+    private AspectRatioTextureView textureView;
+    private ProgressBar loadingIndicator;
+    private AppCompatImageButton playPauseButton;
+    private AppCompatImageView imageView;
+    private LinearLayout controlsLayout;
+    private GestureFrameLayout gestureFrameLayout;
+    private NestedScrollView scrollContainer;
+    private View bottomDetailsPanel;
+    private AppCompatImageButton extraBackBtn;
+
+    // ======================== PLAYER ========================
+    private ExoPlayer player;
+    private Slider slider;
+    private TextView currentTimeText;
+    private TextView totalTimeText;
+    private TextView resolutionText;
+
+    // ======================== STATE FLAGS ========================
+    private boolean userInteracting = false;
+    private boolean isControlsVisible = true;
+    private boolean isZoomed = false;
+    private boolean isExiting = false;
+    private boolean wasPlayingBeforeScroll = false;
+
+    // ======================== GESTURE STATES ========================
+    private boolean isVerticalDragActive = false;
+    private boolean isExitDanceActive = false;
+    private boolean isZoomInActive = false;
+
+    // ======================== SCROLL ========================
+    private int dynamicScrollThreshold = 30;
+
+    // ======================== HANDLERS ========================
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private Runnable hideControlsRunnable;
+    private ExecutorService metadataExecutor; // Added for JIT loading
+
+    // ======================== PROGRESS UPDATER ========================
+    private final Runnable progressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (player == null || !isAdded() || slider == null) return;
+            long pos = player.getCurrentPosition();
+            if (!slider.isPressed()) {
+                slider.setValue((float) pos);
+                currentTimeText.setText(formatTime(pos));
+            }
+            uiHandler.postDelayed(this, 500);
+        }
+    };
+
+    // ======================== FACTORY ========================
+    // FIXED: Only accepts the position integer now!
+    // FIXED: Accepts both position and albumId now
+    public static VideoViewerFragment newInstance(int position, String albumId) {
+        VideoViewerFragment fragment = new VideoViewerFragment();
+        Bundle args = new Bundle();
+        args.putInt(ARG_POSITION, position);
+        args.putString(ARG_ALBUM_ID, albumId);
+        fragment.setArguments(args);
+        return fragment;
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifecycle
+    // -------------------------------------------------------------------------
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        metadataExecutor = Executors.newSingleThreadExecutor();
+    }
+
+    @Override
+    public void onAttach(@NonNull Context context) {
+        super.onAttach(context);
+        if (context instanceof ViewerInteractionListener) {
+            interactionListener = (ViewerInteractionListener) context;
+        }
+    }
+
+    @Override
+    public void onDetach() {
+        super.onDetach();
+        interactionListener = null;
+    }
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
+        View view = inflater.inflate(R.layout.fragment_video_viewer, container, false);
+        extractArguments();
+        bindViews(view);
+        setupUI(view);
+        setupGlide();
+        setupBottomPanelDetails();
+        setupScrollBehavior();
+        setupBackPressHandler();
+        return view;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        isExiting = false;
+        shareSharedViewForTransition();
+        initializePlayer();
+        if (player != null) {
+            player.setPlayWhenReady(true);
+            resetControlsHideTimeout();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        cleanupPlayer();
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (metadataExecutor != null) {
+            metadataExecutor.shutdownNow();
+            metadataExecutor = null;
+        }
+        uiHandler.removeCallbacksAndMessages(null);
+        super.onDestroyView();
+    }
+
+    // -------------------------------------------------------------------------
+    // Modular Setup Methods
+    // -------------------------------------------------------------------------
+
+    private void extractArguments() {
+        if (getArguments() != null) {
+            currentPosition = requireArguments().getInt(ARG_POSITION);
+            String albumId = requireArguments().getString(ARG_ALBUM_ID); // Extract the key
+
+            // FIXED: Grab the ultra-light skeleton directly from the isolated Shared Pool
+            java.util.List<GalleryMediaItem> currentPool = SharedMediaPool.getPool(albumId);
+
+            if (currentPosition >= 0 && currentPosition < currentPool.size()) {
+                currentMediaItem = currentPool.get(currentPosition);
+            } else {
+                return; // Guard against crashes
+            }
+
+            currentWidth = currentMediaItem.width;
+            currentHeight = currentMediaItem.height;
+
+            // Instantly rebuild the URI
+            Uri baseUri = currentMediaItem.isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            currentUri = ContentUris.withAppendedId(baseUri, currentMediaItem.id);
+
+            // FIXED: Trashed state comes directly from the album ID argument
+            isTrashed = "trash".equals(albumId);
+        }
+    }
+
+    private void bindViews(View view) {
+        imageView = view.findViewById(R.id.image_view);
+        imageView.setZ(1f); // Thumbnail visible on top initially
+
+        playerContainer = view.findViewById(R.id.player_container);
+        textureView = view.findViewById(R.id.textureView);
+        textureView.setZ(0f);
+        textureView.setVideoSize(currentWidth, currentHeight);
+
+        loadingIndicator = view.findViewById(R.id.loadingIndicator);
+        playPauseButton = view.findViewById(R.id.playPauseButton);
+        slider = view.findViewById(R.id.slider);
+        currentTimeText = view.findViewById(R.id.currentTimeText);
+        totalTimeText = view.findViewById(R.id.totalTimeText);
+        controlsLayout = view.findViewById(R.id.controlsLayout);
+        gestureFrameLayout = view.findViewById(R.id.video_surface_frame);
+        scrollContainer = view.findViewById(R.id.scroll_container);
+        bottomDetailsPanel = view.findViewById(R.id.bottom_details_panel);
+        extraBackBtn = view.findViewById(R.id.extra_back_button);
+
+        ViewCompat.setTransitionName(imageView, "media_" + currentPosition);
+        extraBackBtn.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
+
+        setupControls();
+    }
+
+    private void setupUI(View view) {
+        view.post(() -> {
+            if (!isAdded() || playerContainer == null || bottomDetailsPanel == null) return;
+            int screenHeight = view.getHeight();
+
+            ViewGroup.LayoutParams containerParams = playerContainer.getLayoutParams();
+            containerParams.height = screenHeight;
+            playerContainer.setLayoutParams(containerParams);
+
+            ViewGroup.LayoutParams panelParams = bottomDetailsPanel.getLayoutParams();
+            panelParams.height = (int) (screenHeight * 0.70f);
+            bottomDetailsPanel.setLayoutParams(panelParams);
+        });
+    }
+
+    private void setupBackPressHandler() {
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(), new OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        // 1. Handle Scrolling first
+                        if (scrollContainer.getScrollY() > 0) {
+                            scrollContainer.smoothScrollTo(0, 0);
+                            return;
+                        }
+
+                        // 2. Ensure we are not in Subsampling mode for the transition
+                        if (textureView != null && textureView.getVisibility() == View.VISIBLE) {
+                            textureView.setVisibility(View.INVISIBLE);
+                            imageView.setVisibility(View.VISIBLE);
+                            imageView.setAlpha(1f);
+                            imageView.setZ(1f);
+                            textureView.setZ(0f);
+                            textureView.setVisibility(View.INVISIBLE);
+                            /// need to have another look
+                        }
+
+                        setEnabled(false);
+
+                        // 5. Trigger Activity exit
+                        requireActivity().getOnBackPressedDispatcher().onBackPressed();
+                    }
+                });
+    }
+
+    private void setupGlide() {
+        if (currentUri == null) return;
+        Glide.with(this)
+                .load(currentUri)
+                .fitCenter()
+                .listener(new RequestListener<Drawable>() {
+                    @Override
+                    public boolean onLoadFailed(@Nullable GlideException e, Object model,
+                                                Target<Drawable> target, boolean isFirstResource) {
+                        requireActivity().supportStartPostponedEnterTransition();
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onResourceReady(Drawable resource, Object model,
+                                                   Target<Drawable> target, DataSource dataSource,
+                                                   boolean isFirstResource) {
+                        imageView.post(() -> {
+                            requireActivity().supportStartPostponedEnterTransition();
+                            if (resource != null) alignPanelToTrueBottom(resource);
+                        });
+                        return false;
+                    }
+                })
+                .into(imageView);
+    }
+
+    // -------------------------------------------------------------------------
+    // Gesture & Zoom Logic
+    // -------------------------------------------------------------------------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupGestureListeners() {
+        gestureFrameLayout.getController().getSettings()
+                .setMaxZoom(10f).setMinZoom(0.1f)
+                .setDoubleTapZoom(2f).setPanEnabled(true)
+                .setZoomEnabled(true).setOverscrollDistance(0f, 0f);
+
+        gestureFrameLayout.getController().addOnStateChangeListener(new GestureController.OnStateChangeListener() {
+            @Override
+            public void onStateChanged(State state) {
+                if (gestureFrameLayout == null || getView() == null || isExiting) return;
+                handlePinchStateChanges(state.getZoom());
+            }
+            @Override
+            public void onStateReset(State oldState, State newState) {}
+        });
+
+        final float[] initialX = {0f};
+        final float[] initialY = {0f};
+        final boolean[] directionDetermined = {false};
+
+        gestureFrameLayout.setOnTouchListener((view, event) -> {
+            if (scrollContainer.getScrollY() > 0) return false;
+
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    userInteracting = true;
+                    initialX[0] = event.getRawX();
+                    initialY[0] = event.getRawY();
+                    directionDetermined[0] = false;
+                    isExitDanceActive = false;
+                    isZoomInActive = false;
+                    isVerticalDragActive = false;
+
+                    playerContainer.setTranslationY(0f);
+                    playerContainer.setScaleX(1f);
+                    playerContainer.setScaleY(1f);
+                    gestureFrameLayout.getController().getSettings().setZoomEnabled(true);
+                    gestureFrameLayout.getController().getSettings().setMinZoom(0.1f);
+                    view.getParent().requestDisallowInterceptTouchEvent(true);
+                    break;
+
+                case MotionEvent.ACTION_MOVE:
+                    if (isZoomed || event.getPointerCount() > 1 || isExitDanceActive) {
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                        break;
+                    }
+
+                    float dx = event.getRawX() - initialX[0];
+                    float dy = event.getRawY() - initialY[0];
+
+                    if (!directionDetermined[0] && (Math.abs(dx) > 20 || Math.abs(dy) > 20)) {
+                        directionDetermined[0] = true;
+                        if (Math.abs(dx) > Math.abs(dy)) {
+                            view.getParent().requestDisallowInterceptTouchEvent(false);
+                        } else if (dy < 0) {
+                            view.getParent().requestDisallowInterceptTouchEvent(false);
+                        } else {
+                            view.getParent().requestDisallowInterceptTouchEvent(true);
+                            isVerticalDragActive = true;
+                            prepareForExit();
+                            if (interactionListener != null) {
+                                interactionListener.onRequireViewPagerSwipeDisable(true);
+                            }
+                        }
+                    }
+
+                    if (isVerticalDragActive) {
+                        playerContainer.setTranslationY(dy);
+
+                        float cappedDy = Math.min(Math.abs(dy), SWIPE_COMMIT_THRESHOLD);
+                        float dragScale = 1f - ((cappedDy / SWIPE_COMMIT_THRESHOLD) * 0.10f);
+                        playerContainer.setScaleX(dragScale);
+                        playerContainer.setScaleY(dragScale);
+
+                        float alpha = 1f - (cappedDy / SWIPE_COMMIT_THRESHOLD);
+                        if (interactionListener != null) {
+                            interactionListener.onTransparencyRequested(alpha);
+                        }
+                        return true;
+                    }
+                    break;
+
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    return handleGestureUp(event);
+            }
+            return false;
+        });
+
+        gestureFrameLayout.getController().setOnGesturesListener(new GestureController.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapConfirmed(@NonNull MotionEvent event) {
+                if (scrollContainer.getScrollY() > 0) {
+                    requireActivity().getOnBackPressedDispatcher().onBackPressed();
+                } else {
+                    toggleControlsVisibility();
+                }
+                return true;
+            }
+        });
+    }
+
+    private void handlePinchStateChanges(float currentZoom) {
+        if (!userInteracting || isVerticalDragActive) return;
+
+        if (!isExitDanceActive && !isZoomInActive) {
+            if (currentZoom < 0.95f) {
+                isExitDanceActive = true;
+                prepareForExit();
+                gestureFrameLayout.getController().getSettings().setRotationEnabled(true);
+                gestureFrameLayout.getController().getSettings().disableBounds();
+                if (interactionListener != null) {
+                    interactionListener.onRequireViewPagerSwipeDisable(true);
+                    interactionListener.onRequestFullScreen(false, true);
+                }
+            } else if (currentZoom > 1.05f) {
+                isZoomInActive = true;
+                isZoomed = true;
+                gestureFrameLayout.getController().getSettings().setMinZoom(1.0f);
+                gestureFrameLayout.getController().getSettings().setOverzoomFactor(1f);
+                if (interactionListener != null) {
+                    interactionListener.onRequireViewPagerSwipeDisable(true);
+                    interactionListener.onTransparencyRequested(1f);
+                    interactionListener.onRequestDarkMode(true);
+                    interactionListener.onRequestFullScreen(true, true);
+                }
+            }
+        }
+
+        if (isExitDanceActive) {
+            if (currentZoom < 1.0f) {
+                float alpha = Math.max(0.2f, currentZoom);
+                if (interactionListener != null) interactionListener.onTransparencyRequested(alpha);
+                isZoomed = false;
+            } else {
+                if (interactionListener != null) interactionListener.onTransparencyRequested(1f);
+                isZoomed = true;
+            }
+        }
+    }
+
+    private boolean handleGestureUp(MotionEvent event) {
+        userInteracting = false;
+        gestureFrameLayout.getController().getSettings().setZoomEnabled(true);
+
+        if (isVerticalDragActive) {
+            isVerticalDragActive = false;
+            if (Math.abs(playerContainer.getTranslationY()) >= SWIPE_COMMIT_THRESHOLD) {
+                triggerExit();
+            } else {
+                cancelVerticalDrag();
+            }
+            return true;
+        }
+
+        float currentZoom = gestureFrameLayout.getController().getState().getZoom();
+
+        if (isExitDanceActive) {
+            if (currentZoom < 0.90f) {
+                triggerExit();
+            } else {
+                resetToDefaultState();
+            }
+            isExitDanceActive = false;
+            return true;
+        }
+
+        if (isZoomInActive) {
+            if (currentZoom <= 1.05f) {
+                isZoomed = false;
+                isZoomInActive = false;
+                gestureFrameLayout.getController().resetState();
+                if (interactionListener != null) {
+                    interactionListener.onRequireViewPagerSwipeDisable(false);
+                }
+            } else {
+                isZoomInActive = false;
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    private void cancelVerticalDrag() {
+        playerContainer.animate()
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(200)
+                .withEndAction(() -> {
+                    if (player != null) play();
+                    textureView.setVisibility(View.VISIBLE);
+                    textureView.setZ(1f);
+                    imageView.setZ(0f);
+                    if (interactionListener != null) {
+                        interactionListener.onRequireViewPagerSwipeDisable(false);
+                    }
+                })
+                .start();
+
+        if (interactionListener != null) {
+            interactionListener.onTransparencyRequested(1f);
+        }
+    }
+
+    private void resetToDefaultState() {
+        isExitDanceActive = false;
+        isZoomInActive = false;
+        isZoomed = false;
+
+        if (player != null) play();
+        textureView.setVisibility(View.VISIBLE);
+        textureView.setZ(1f);
+        imageView.setZ(0f);
+
+        gestureFrameLayout.getController().getSettings().setMinZoom(1.0f);
+        gestureFrameLayout.getController().getSettings().setRotationEnabled(false);
+        gestureFrameLayout.getController().getSettings().enableBounds();
+        gestureFrameLayout.getController().getSettings().setOverzoomFactor(2f);
+        gestureFrameLayout.getController().resetState();
+
+        if (interactionListener != null) {
+            interactionListener.onTransparencyRequested(1f);
+            interactionListener.onRequireViewPagerSwipeDisable(false);
+            interactionListener.onRequestDarkMode(false);
+            interactionListener.onRequestFullScreen(false, true);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Exit Handling
+    // -------------------------------------------------------------------------
+
+    private void prepareForExit() {
+        if (isExiting) return;
+        if (player != null) pause();
+        if (controlsLayout != null) controlsLayout.setVisibility(View.GONE);
+        if (playPauseButton != null) playPauseButton.setVisibility(View.GONE);
+        isControlsVisible = false;
+
+        imageView.setZ(1f);
+        textureView.setZ(0f);
+        textureView.setVisibility(View.INVISIBLE);
+    }
+
+    private void triggerExit() {
+        if (isExiting) return;
+        isExiting = true;
+        if (player != null) pause();
+
+        if (gestureFrameLayout != null && imageView != null && isAdded()) {
+            State state = gestureFrameLayout.getController().getState();
+
+            imageView.post(() -> {
+                if (!isAdded()) return;
+
+                if (playerContainer.getTranslationY() != 0) {
+                    imageView.setTranslationY(playerContainer.getTranslationY());
+                    imageView.setScaleX(playerContainer.getScaleX());
+                    imageView.setScaleY(playerContainer.getScaleY());
+                    playerContainer.setTranslationY(0f);
+                    playerContainer.setScaleX(1f);
+                    playerContainer.setScaleY(1f);
+                } else {
+                    applyTransformToImageView(state);
+                }
+
+                if (interactionListener != null) {
+                    interactionListener.onShareSharedView(imageView);
+                }
+
+                requireActivity().getOnBackPressedDispatcher().onBackPressed();
+            });
+        } else {
+            requireActivity().getOnBackPressedDispatcher().onBackPressed();
+        }
+    }
+
+    private void applyTransformToImageView(State state) {
+        imageView.setScaleX(1f);
+        imageView.setScaleY(1f);
+        imageView.setTranslationX(0f);
+        imageView.setTranslationY(0f);
+        imageView.setRotation(0f);
+
+        Matrix matrix = new Matrix();
+        state.get(matrix);
+        float[] values = new float[9];
+        matrix.getValues(values);
+
+        imageView.setPivotX(0f);
+        imageView.setPivotY(0f);
+
+        imageView.setScaleX(values[Matrix.MSCALE_X]);
+        imageView.setScaleY(values[Matrix.MSCALE_Y]);
+        imageView.setTranslationX(values[Matrix.MTRANS_X]);
+        imageView.setTranslationY(values[Matrix.MTRANS_Y]);
+        imageView.setRotation(state.getRotation());
+    }
+
+    // -------------------------------------------------------------------------
+    // Bottom Panel & Scroll Logic
+    // -------------------------------------------------------------------------
+
+    private void setupBottomPanelDetails() {
+        if (currentMediaItem == null || currentUri == null) return;
+
+        TextView titleView        = bottomDetailsPanel.findViewById(R.id.title_view);
+        TextView dateTakenShort   = bottomDetailsPanel.findViewById(R.id.date_taken);
+        TextView timeTakenShort   = bottomDetailsPanel.findViewById(R.id.time_taken);
+        TextView dimensionsText   = bottomDetailsPanel.findViewById(R.id.dimensions_text);
+        resolutionText            = bottomDetailsPanel.findViewById(R.id.resolution_text);
+        TextView pathText         = bottomDetailsPanel.findViewById(R.id.path_text);
+
+        LinearLayout ocrHeader = bottomDetailsPanel.findViewById(R.id.ocr_header);
+        View ocrContainer      = bottomDetailsPanel.findViewById(R.id.ocr_expandable_container);
+        ocrHeader.setVisibility(View.GONE);
+        ocrContainer.setVisibility(View.GONE);
+
+        java.text.SimpleDateFormat sdfDate = new java.text.SimpleDateFormat("MMMM dd, yyyy", java.util.Locale.getDefault());
+        java.text.SimpleDateFormat sdfTime = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault());
+        long bestMillis  = currentMediaItem.getBestDateMillis();
+
+        dateTakenShort.setText(sdfDate.format(new java.util.Date(bestMillis)));
+        timeTakenShort.setText(sdfTime.format(new java.util.Date(bestMillis)));
+        dimensionsText.setText(String.format(java.util.Locale.US, "%dx%d", currentMediaItem.width, currentMediaItem.height));
+        resolutionText.setText("–");
+
+        // FIXED: JIT File lookup for File Path, Title, and Size
+        if (metadataExecutor != null && !metadataExecutor.isShutdown()) {
+            metadataExecutor.execute(() -> {
+                String dName = "Unknown Video";
+                String dPath = "Unknown Path";
+
+                try (Cursor cursor = requireContext().getContentResolver().query(
+                        currentUri,
+                        new String[]{MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATA},
+                        null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        String name = cursor.getString(0);
+                        if (name != null) dName = name;
+                        String path = cursor.getString(1);
+                        if (path != null) dPath = path;
+                    }
+                } catch (Exception ignored) {}
+
+                final String finalName = dName;
+                final String finalPath = dPath;
+
+                uiHandler.post(() -> {
+                    if (isAdded()) {
+                        titleView.setText(finalName);
+                        pathText.setText(finalPath);
+                    }
+                });
+            });
+        }
+    }
+
+    private void alignPanelToTrueBottom(Drawable resource) {
+        if (getView() == null || playerContainer == null || bottomDetailsPanel == null) return;
+        int screenHeight = getView().getHeight();
+        int screenWidth  = getView().getWidth();
+        float imgWidth   = resource.getIntrinsicWidth();
+        float imgHeight  = resource.getIntrinsicHeight();
+
+        if (imgWidth > 0 && imgHeight > 0 && screenWidth > 0 && screenHeight > 0) {
+            float scale          = Math.min((float) screenWidth / imgWidth, (float) screenHeight / imgHeight);
+            float renderedHeight = imgHeight * scale;
+            int overlapPx        = (int) (20 * getResources().getDisplayMetrics().density);
+
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) bottomDetailsPanel.getLayoutParams();
+            if (renderedHeight < screenHeight) {
+                int emptyBottomSpace   = (int) ((screenHeight - renderedHeight) / 2f);
+                params.topMargin       = -(emptyBottomSpace + overlapPx);
+                dynamicScrollThreshold = Math.min(50 + emptyBottomSpace, MAX_SCROLL_THRESHOLD);
+            } else {
+                params.topMargin       = -overlapPx;
+                dynamicScrollThreshold = 50;
+            }
+            bottomDetailsPanel.setLayoutParams(params);
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupScrollBehavior() {
+        GestureDetector gestureDetector = new GestureDetector(requireContext(),
+                new GestureDetector.SimpleOnGestureListener() {
+                    private static final int SWIPE_VELOCITY_THRESHOLD = 1000;
+
+                    @Override
+                    public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+                        if (isZoomed) return false;
+                        int maxScroll = scrollContainer.getChildAt(0).getHeight() - scrollContainer.getHeight();
+                        if (velocityY < -SWIPE_VELOCITY_THRESHOLD) {
+                            scrollContainer.post(() -> scrollContainer.smoothScrollTo(0, maxScroll));
+                            return true;
+                        } else if (velocityY > SWIPE_VELOCITY_THRESHOLD) {
+                            scrollContainer.post(() -> scrollContainer.smoothScrollTo(0, 0));
+                            return true;
+                        }
+                        return false;
+                    }
+                });
+
+        scrollContainer.setOnTouchListener((v, event) -> {
+            if (isZoomed) return true;
+            boolean isFling = gestureDetector.onTouchEvent(event);
+            if (!isFling && (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL)) {
+                int scrollY   = scrollContainer.getScrollY();
+                int maxScroll = scrollContainer.getChildAt(0).getHeight() - scrollContainer.getHeight();
+                if (scrollY > 0 && scrollY < maxScroll) {
+                    scrollContainer.post(() -> scrollContainer.smoothScrollTo(
+                            0, scrollY > dynamicScrollThreshold ? maxScroll : 0));
+                }
+            }
+            return false;
+        });
+
+        scrollContainer.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener)
+                (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                    if (isZoomed && scrollY > 0) {
+                        scrollContainer.scrollTo(0, 0);
+                        return;
+                    }
+
+                    boolean isAtTop = scrollY == 0;
+                    gestureFrameLayout.getController().getSettings().setZoomEnabled(isAtTop);
+                    gestureFrameLayout.getController().getSettings().setPanEnabled(isAtTop);
+
+                    if (interactionListener != null) {
+                        if (scrollY > dynamicScrollThreshold) {
+                            interactionListener.onRequireViewPagerSwipeDisable(true);
+                        } else if (scrollY == 0 && !isZoomed) {
+                            interactionListener.onRequireViewPagerSwipeDisable(false);
+                        }
+                    }
+
+                    handleBottomPanelVisibility(scrollY);
+                });
+    }
+
+    private void handleBottomPanelVisibility(int scrollY) {
+        if (scrollY > dynamicScrollThreshold) {
+            if (bottomDetailsPanel.getVisibility() != View.VISIBLE) {
+                bottomDetailsPanel.setVisibility(View.VISIBLE);
+                bottomDetailsPanel.setAlpha(1f);
+                wasPlayingBeforeScroll = player != null && player.isPlaying();
+                pause();
+                if (interactionListener != null) {
+                    interactionListener.onRequestFullScreen(true, false);
+                    interactionListener.onRequestShowStatusBar(true);
+                }
+            }
+            if (extraBackBtn.getVisibility() != View.VISIBLE) {
+                extraBackBtn.setVisibility(View.VISIBLE);
+                extraBackBtn.setAlpha(1f);
+            }
+        } else {
+            if (bottomDetailsPanel.getVisibility() == View.VISIBLE) {
+                bottomDetailsPanel.setVisibility(View.INVISIBLE);
+                bottomDetailsPanel.setAlpha(0f);
+                if (wasPlayingBeforeScroll) play();
+                if (interactionListener != null) {
+                    interactionListener.onRequestFullScreen(false, true);
+                }
+            }
+            if (extraBackBtn.getVisibility() == View.VISIBLE) {
+                extraBackBtn.setVisibility(View.INVISIBLE);
+                extraBackBtn.setAlpha(0f);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Player Management
+    // -------------------------------------------------------------------------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void initializePlayer() {
+        if (player == null && isAdded()) {
+            player = new ExoPlayer.Builder(requireContext()).build();
+            player.setPlayWhenReady(false);
+            player.setRepeatMode(Player.REPEAT_MODE_ONE);
+            player.setVideoTextureView(textureView);
+            player.setMediaItem(MediaItem.fromUri(currentUri));
+            player.prepare();
+            player.addListener(createPlayerListener());
+            setupGestureListeners();
+        }
+    }
+
+    private Player.Listener createPlayerListener() {
+        return new Player.Listener() {
+            @Override
+            public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+                textureView.setZ(1f);
+                imageView.setZ(0f);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (loadingIndicator != null) {
+                    loadingIndicator.setVisibility(
+                            state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+                }
+                if (state == Player.STATE_READY) {
+                    updateDuration();
+                    resetControlsHideTimeout();
+                    if (resolutionText != null) {
+                        resolutionText.setText(formatTime(player.getDuration()));
+                    }
+                }
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (playPauseButton != null) {
+                    playPauseButton.setImageResource(
+                            isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                }
+                if (isPlaying) startProgressUpdates();
+                else stopProgressUpdates();
+            }
+        };
+    }
+
+    private void cleanupPlayer() {
+        stopProgressUpdates();
+        cancelHideControls();
+        uiHandler.removeCallbacksAndMessages(null);
+        if (player != null) {
+            pause();
+            player.clearVideoSurface();
+            player.stop();
+            player.release();
+            player = null;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Controls
+    // -------------------------------------------------------------------------
+
+    private void setupControls() {
+        playPauseButton.setOnClickListener(v -> {
+            if (player == null) return;
+            if (player.isPlaying()) pause();
+            else play();
+            resetControlsHideTimeout();
+        });
+
+        slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(@NonNull Slider slider) {
+                cancelHideControls();
+            }
+
+            @Override
+            public void onStopTrackingTouch(@NonNull Slider slider) {
+                if (player != null) player.seekTo((long) slider.getValue());
+                resetControlsHideTimeout();
+            }
+        });
+
+        slider.addOnChangeListener((s, value, fromUser) -> {
+            if (fromUser) currentTimeText.setText(formatTime((long) value));
+        });
+    }
+
+    private void toggleControlsVisibility() {
+        if (isControlsVisible) hideControlsInternal();
+        else {
+            showControlsInternal();
+            resetControlsHideTimeout();
+        }
+    }
+
+    private void showControlsInternal() {
+        if (controlsLayout == null || player == null) return;
+        controlsLayout.setVisibility(View.VISIBLE);
+        playPauseButton.setVisibility(View.VISIBLE);
+        isControlsVisible = true;
+        if (interactionListener != null) {
+            interactionListener.onRequestFullScreen(false, true);
+            interactionListener.onRequestDarkMode(false);
+        }
+    }
+
+    private void hideControlsInternal() {
+        if (controlsLayout == null || player == null) return;
+        controlsLayout.setVisibility(View.GONE);
+        playPauseButton.setVisibility(View.GONE);
+        isControlsVisible = false;
+        if (interactionListener != null) {
+            interactionListener.onRequestFullScreen(true, true);
+            interactionListener.onRequestDarkMode(true);
+        }
+    }
+
+    private void resetControlsHideTimeout() {
+        cancelHideControls();
+        hideControlsRunnable = this::hideControlsInternal;
+        if (player != null) uiHandler.postDelayed(hideControlsRunnable, CONTROLLER_HIDE_TIMEOUT_MS);
+    }
+
+    private void cancelHideControls() {
+        if (hideControlsRunnable != null) {
+            uiHandler.removeCallbacks(hideControlsRunnable);
+            hideControlsRunnable = null;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Player Helpers
+    // -------------------------------------------------------------------------
+
+    private void play() {
+        if (player != null) player.play();
+    }
+
+    private void pause() {
+        if (player != null) player.pause();
+    }
+
+    private void updateDuration() {
+        long duration = player.getDuration();
+        slider.setValueFrom(0f);
+        slider.setValueTo(Math.max(1f, (float) duration));
+        slider.setValue(0f);
+        totalTimeText.setText(formatTime(duration));
+    }
+
+    private void startProgressUpdates() {
+        uiHandler.removeCallbacks(progressRunnable);
+        uiHandler.post(progressRunnable);
+    }
+
+    private void stopProgressUpdates() {
+        uiHandler.removeCallbacks(progressRunnable);
+    }
+
+    private String formatTime(long millis) {
+        long totalSeconds = millis / 1000;
+        return String.format(Locale.ROOT, "%02d:%02d", totalSeconds / 60, totalSeconds % 60);
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Element Transition
+    // -------------------------------------------------------------------------
+
+    private void shareSharedViewForTransition() {
+        if (imageView != null && interactionListener != null) {
+            interactionListener.onShareSharedView(imageView);
+        }
+    }
+}

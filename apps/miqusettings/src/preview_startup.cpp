@@ -88,44 +88,107 @@ static const char* get_default_config_content(const std::string& filename) {
             "}\n";
     }
 
+    if (filename == "miqusession.conf") {
+        return
+            "# ==============================================================================\n"
+            "# miqusession.conf — Miqu Desktop Session Manager Configuration\n"
+            "# ==============================================================================\n"
+            "max_restarts = 5\n"
+            "restart_window_sec = 30\n"
+            "restart_delay_ms = 1000\n"
+            "stop_timeout_ms = 2000\n\n"
+            "service {\n"
+            "    name = miqupolkit\n"
+            "    exec = miqupolkit\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miqudesk\n"
+            "    exec = miqudesk\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miquidle\n"
+            "    exec = miquidle\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miqusunset\n"
+            "    exec = miqusunset\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miqubg\n"
+            "    exec = miqubg\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miqubar\n"
+            "    exec = miqubar\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miqunotify\n"
+            "    exec = miqunotify\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = miquclip\n"
+            "    exec = miquclip --daemon\n"
+            "    restart = always\n"
+            "}\n\n"
+            "service {\n"
+            "    name = portal-wlr\n"
+            "    exec = systemctl --user restart xdg-desktop-portal-wlr\n"
+            "    restart = never\n"
+            "}\n";
+    }
+
     // Default autostart.conf
     return
         "# ==============================================================================\n"
         "# autostart.conf — Session Startup & Daemons (Modular Sourced File)\n"
         "# ==============================================================================\n"
         "autostart {\n"
-        "    # Miqu Desktop Ecosystem native components\n"
-        "    miqupolkit\n"
-        "    miqudesk\n"
-        "    miquidle\n"
-        "    miqubg\n\n"
-        "    # System status bars & notification daemons\n"
-        "    miqubar\n"
-        "    miqunotify\n\n"
-        "    # Network & system tray applets (starts after status bar is ready)\n"
-        "    nm-applet\n\n"
-        "    # Native clipboard persistence, primary-sync & history daemon\n"
-        "    miquclip --daemon\n\n"
-        "    # XDG Desktop Portal backend refresh\n"
-        "    systemctl --user restart xdg-desktop-portal-wlr\n"
+        "    # Miqu Session Manager: starts, supervises, and cleans up core desktop services\n"
+        "    # (miqupolkit, miqudesk, miquidle, miqusunset, miqubg, miqubar, miqunotify, miquclip, portal-wlr).\n"
+        "    # Configure services in ~/.config/miqusession/miqusession.conf or /usr/share/miqusession/miqusession.conf.\n"
+        "    miqusession\n\n"
+        "    # Native Night Light:\n"
+        "    # Night light / blue light filter is built natively into miquland (Planckian blackbody engine).\n"
+        "    # Configure via 'gamma_enabled' and 'gamma_temperature' in miquland.conf,\n"
+        "    # or toggle on the fly using 'miquctl gamma toggle' / 'miquctl gamma <temp>'.\n"
         "}\n\n"
         "# ==============================================================================\n"
         "# ON-RELOAD COMMANDS (OPTIONAL)\n"
         "# ==============================================================================\n"
-        "# Commands executed every time configuration is reloaded.\n"
+        "# Commands executed every time configuration is reloaded (via miquctl reload or file watch).\n"
         "# on_reload {\n"
         "#     notify-send \"miquland\" \"Configuration reloaded\"\n"
         "# }\n";
 }
 
+static fs::path get_user_config_dir(const std::string& app_name) {
+    const std::string app = app_name.empty() ? "miquland" : app_name;
+    if (app == "miqusession") {
+        if (const char* xdg_cfg = std::getenv("XDG_CONFIG_HOME"); xdg_cfg && xdg_cfg[0] != '\0') {
+            return fs::path(xdg_cfg) / app;
+        }
+    }
+    const char* home = std::getenv("HOME");
+    if (!home || home[0] == '\0') return {};
+    return fs::path(home) / ".config" / app;
+}
+
 void load_config_file(ConfigFileConfig& cfg) {
     if (cfg.loaded) return;
     if (cfg.filename.empty()) cfg.filename = "autostart.conf";
+    const std::string app = cfg.app_name.empty() ? "miquland" : cfg.app_name;
 
     std::string path;
-    const char* home = std::getenv("HOME");
-    if (home) {
-        fs::path user_conf = fs::path(home) / ".config" / "miquland" / cfg.filename;
+    fs::path user_dir = get_user_config_dir(app);
+    if (!user_dir.empty()) {
+        fs::path user_conf = user_dir / cfg.filename;
         std::error_code ec;
         if (fs::exists(user_conf, ec)) {
             path = user_conf.string();
@@ -133,12 +196,17 @@ void load_config_file(ConfigFileConfig& cfg) {
     }
 
     if (path.empty()) {
-        std::vector<std::string> search_paths = {
-            std::string("/usr/share/miquland/") + cfg.filename,
-            std::string("/usr/local/share/miquland/") + cfg.filename,
-            std::string("assets/") + cfg.filename,
-            std::string("miquland/assets/") + cfg.filename
-        };
+        std::vector<std::string> search_paths;
+        if (app == "miqusession") {
+            search_paths.push_back(std::string("/etc/xdg/miqusession/") + cfg.filename);
+        }
+        search_paths.push_back(std::string("/usr/share/") + app + "/" + cfg.filename);
+        search_paths.push_back(std::string("/usr/local/share/") + app + "/" + cfg.filename);
+        search_paths.push_back(std::string("assets/") + cfg.filename);
+        search_paths.push_back(app + "/assets/" + cfg.filename);
+        if (app == "miqusession") {
+            search_paths.push_back(std::string("shell/miqusession/assets/") + cfg.filename);
+        }
         for (const auto& p : search_paths) {
             std::error_code ec;
             if (fs::exists(p, ec)) {
@@ -158,8 +226,8 @@ void load_config_file(ConfigFileConfig& cfg) {
     }
 
     // Always point cfg.file_path at the writable user config path so saves never target /usr/share
-    if (home) {
-        cfg.file_path = (fs::path(home) / ".config" / "miquland" / cfg.filename).string();
+    if (!user_dir.empty()) {
+        cfg.file_path = (user_dir / cfg.filename).string();
     } else if (cfg.file_path.empty()) {
         cfg.file_path = path;
     }
@@ -173,19 +241,19 @@ void load_config_file(ConfigFileConfig& cfg) {
 
 bool save_config_file(const ConfigFileConfig& cfg) {
     if (cfg.filename.empty()) return false;
-    const char* home = std::getenv("HOME");
-    if (!home) return false;
+    const std::string app = cfg.app_name.empty() ? "miquland" : cfg.app_name;
+    fs::path app_dir = get_user_config_dir(app);
+    if (app_dir.empty()) return false;
 
-    fs::path miqu_dir = fs::path(home) / ".config" / "miquland";
-    fs::path target_file = miqu_dir / cfg.filename;
-    if (!cfg.file_path.empty() && cfg.file_path.rfind("/usr/", 0) != 0) {
+    fs::path target_file = app_dir / cfg.filename;
+    if (!cfg.file_path.empty() && cfg.file_path.rfind("/usr/", 0) != 0 && cfg.file_path.rfind("/etc/", 0) != 0) {
         target_file = fs::path(cfg.file_path);
     }
     std::error_code ec;
 
-    if (!fs::exists(miqu_dir, ec) || !fs::exists(target_file, ec)) {
-        // Fresh install / missing config: initialize complete standard configuration via miquland
-        exec_capture({"miquland", "--init-config"});
+    if (!fs::exists(app_dir, ec) || !fs::exists(target_file, ec)) {
+        // Fresh install / missing config: initialize complete standard configuration
+        exec_capture({app, "--init-config"});
     }
 
     std::string write_err;
@@ -193,8 +261,10 @@ bool save_config_file(const ConfigFileConfig& cfg) {
         return false;
     }
 
-    // Notify miquland to reload configuration if running
-    exec_detached({"miquctl", "reload"});
+    if (app == "miquland") {
+        // Notify miquland to reload configuration if running
+        exec_detached({"miquctl", "reload"});
+    }
     return true;
 }
 

@@ -29,6 +29,10 @@ struct SessionConfig {
 /// Resolve which config file to load (explicit path, user config, /etc/xdg, or system datadir).
 std::string find_config_path(const std::string& explicit_path = "");
 
+/// Initialize user config at ~/.config/miqusession/miqusession.conf (without overwriting).
+/// Returns the target path on success, or empty string on failure.
+std::string init_user_config();
+
 /// Load session configuration from file, or fall back to built-in defaults if empty/missing.
 SessionConfig load_session_config(const std::string& explicit_path = "");
 

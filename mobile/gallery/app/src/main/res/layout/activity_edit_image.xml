@@ -1,0 +1,206 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:id="@+id/app_bar"
+        android:layout_height="?attr/actionBarSize">
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_gravity="center"
+            android:layout_height="wrap_content">
+            <com.google.android.material.button.MaterialButton
+                android:layout_alignParentStart="true"
+                android:layout_height="wrap_content"
+                android:layout_width="wrap_content"
+                android:id="@+id/close_editor"
+                app:icon="@drawable/ic_close"
+                style="@style/Widget.Material3.Button.IconButton.Filled" />
+            <com.google.android.material.button.MaterialButton
+
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:textAppearance="@style/TextAppearance.Material3.BodyLarge.Emphasized"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="wrap_content"
+                android:id="@+id/finish_editing"
+                android:text="Save" />
+
+        </RelativeLayout>
+
+    </com.google.android.material.appbar.AppBarLayout>
+
+
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+            <com.alexvasilkov.gestures.views.GestureImageView
+                android:id="@+id/imageView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+
+
+        <com.canhub.cropper.CropImageView
+            android:id="@+id/cropImageView"
+            android:visibility="gone"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"/>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:id="@+id/previewText"
+            android:layout_gravity="center"
+            android:layout_height="wrap_content"/>
+
+
+    </FrameLayout>
+
+
+
+
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:padding="5dp"
+        android:id="@+id/actionPanel"
+        android:layout_height="wrap_content">
+        <com.google.android.material.button.MaterialButton
+            android:layout_width="70dp"
+            app:icon="@drawable/ic_filter"
+            app:iconGravity="top"
+            android:text="Filter"
+            android:id="@+id/btnFilter"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
+            app:iconSize="24dp"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            app:cornerRadius="10dp"
+            android:layout_height="70dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:layout_width="70dp"
+            app:icon="@drawable/ic_crop"
+            app:iconGravity="top"
+            android:text="Crop"
+            android:id="@+id/btnCrop"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
+            app:iconSize="24dp"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            app:cornerRadius="10dp"
+            android:layout_height="70dp"/>
+
+        <com.google.android.material.button.MaterialButton
+            android:layout_width="70dp"
+            app:icon="@drawable/ic_adjust"
+            app:iconGravity="top"
+            android:text="Adjust"
+            android:id="@+id/btnAdjust"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
+            app:iconSize="24dp"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            app:cornerRadius="10dp"
+            android:layout_height="70dp"/>
+        <com.google.android.material.button.MaterialButton
+            android:layout_width="70dp"
+            app:icon="@drawable/ic_text"
+            app:iconGravity="top"
+            android:text="Text"
+            android:id="@+id/btnText"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
+            app:iconSize="24dp"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            app:cornerRadius="10dp"
+            android:layout_height="70dp"/>
+
+    </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/subActionPanel"
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone">
+            <com.google.android.material.slider.Slider
+                android:id="@+id/slider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="16dp"
+                android:visibility="gone"
+                android:valueFrom="-50"
+                android:valueTo="50"
+
+                android:value="0"
+                />
+
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                android:id="@+id/editTextContainer"
+                android:layout_height="wrap_content">
+
+                <androidx.appcompat.widget.AppCompatEditText
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:id="@+id/editText"
+                    android:padding="10dp"
+                    android:layout_margin="5dp"
+                    android:textSize="10sp"
+                    android:hint="type here"
+
+                    android:inputType="textMultiLine"
+
+                    android:maxHeight="60dp"
+                    android:background="@drawable/bg_special_album"
+                    android:layout_height="wrap_content"/>
+                <com.google.android.material.button.MaterialButton
+                    android:layout_width="wrap_content"
+                    android:text="Add"
+                    android:id="@+id/addTextDone"
+                    android:layout_height="wrap_content"/>
+
+            </LinearLayout>
+
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_width="wrap_content"/>
+
+
+            <com.google.android.material.button.MaterialSplitButton
+                android:layout_width="wrap_content"
+                android:layout_gravity="center"
+                android:id="@+id/split_button"
+                android:layout_height="wrap_content">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDiscard"
+                    android:layout_height="wrap_content"
+                    android:layout_width="wrap_content"
+                    app:icon="@drawable/ic_close"
+                    style="@style/Widget.Material3.Button.IconButton.Filled" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDone"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Material3.BodyLarge.Emphasized"
+                    style="@style/Widget.Material3.Button"
+                    android:layout_width="wrap_content"
+                    android:text="Done" />
+
+            </com.google.android.material.button.MaterialSplitButton>
+
+
+        </LinearLayout>
+
+
+</LinearLayout>

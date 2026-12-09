@@ -13,6 +13,7 @@ Website & Documentation: [**miqu-project.github.io**](https://miqu-project.githu
 | Application | Directory | Description |
 | :--- | :--- | :--- |
 | **`doctor`** | [`doctor/`](doctor/) | Offline clinical utility, obstetrics and rabies PEP calculators, and medical reference notes. |
+| **`gallery`** | [`gallery/`](gallery/) | Android photo & video gallery application with editing, vault, trash, and media playback. |
 | **`recitation`** | [`recitation/`](recitation/) | Feature-rich Quran study companion, word-by-word morphology, audio recitations, and semantic vector search. |
 
 ---

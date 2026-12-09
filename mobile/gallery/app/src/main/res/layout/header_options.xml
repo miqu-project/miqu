@@ -1,0 +1,147 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        style="@style/Widget.Material3.CardView.Elevated"
+        app:cardCornerRadius="28dp"
+        app:cardUseCompatPadding="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:foreground="?attr/selectableItemBackground"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:id="@+id/settings"
+                android:layout_height="wrap_content">
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="wrap_content"
+                    android:padding="20dp"
+                    android:tint="?android:attr/colorForeground"
+                    android:layout_gravity="start|center_vertical"
+                    app:srcCompat="@drawable/ic_settings"
+                    android:layout_height="wrap_content"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="20dp"
+                    android:paddingEnd="20dp"
+                    android:text="Application Settings"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+
+                  />
+
+
+            </LinearLayout>
+
+
+
+            <View
+                android:layout_width="match_parent"
+                android:background="?attr/colorSecondaryContainer"
+
+                android:layout_height="2dp"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:foreground="?attr/selectableItemBackground"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:id="@+id/clean_up"
+                android:layout_height="wrap_content">
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="wrap_content"
+                    android:padding="20dp"
+                    android:tint="?android:attr/colorForeground"
+                    android:layout_gravity="start|center_vertical"
+                    app:srcCompat="@drawable/ic_about"
+                    android:layout_height="wrap_content"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="20dp"
+                    android:paddingEnd="20dp"
+                    android:text="Storage Manager"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+
+                    />
+
+
+            </LinearLayout>
+
+
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        style="@style/Widget.Material3.CardView.Elevated"
+        app:cardCornerRadius="28dp"
+        app:cardUseCompatPadding="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+
+
+
+
+            <View
+                android:layout_width="match_parent"
+                android:background="?attr/colorSecondaryContainer"
+
+                android:layout_height="2dp"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:foreground="?attr/selectableItemBackground"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:id="@+id/about"
+                android:layout_height="wrap_content">
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:layout_width="wrap_content"
+                    android:padding="20dp"
+                    android:tint="?android:attr/colorForeground"
+                    android:layout_gravity="start|center_vertical"
+                    app:srcCompat="@drawable/ic_about"
+                    android:layout_height="wrap_content"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="20dp"
+                    android:paddingEnd="20dp"
+                    android:text="About Gallery"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+
+                    />
+
+
+            </LinearLayout>
+
+
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+</LinearLayout>

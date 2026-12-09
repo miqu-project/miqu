@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:height="24dp" android:viewportHeight="512" android:viewportWidth="512" android:width="24dp">
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-40,296l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-40,368l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-440,296l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-440,368l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-40,440l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-105.45,440l-0,32l-33.45,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-172.36,440l-0,32l-33.45,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-373.09,440l-0,32l-33.45,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-239.27,440l-0,32l-33.45,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-306.18,440l-0,32l-33.45,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-440,440l-0,32l-32,0l-0,-32z"/>
+      
+    <path android:fillColor="?android:attr/textColorPrimary" android:pathData="M-456,40a16,16 0,0 0,-16 16L-472,224l-24,0l-0,32L-16,256L-16,224L-40,224L-40,56A16,16 0,0 0,-56 40ZM-72,72L-72,224L-440,224L-440,72Z"/>
+    
+</vector>
