@@ -75,6 +75,12 @@ public class GalleryActivity extends AppCompatActivity {
     private String albumId, albumName;
     private int currentColumns = DEFAULT_COLUMNS;
     private int clickedMediaIndex = -1;
+    private long lastLoadedVersion = -1;
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable debouncedReloadRunnable = this::reloadMedia;
+    private android.database.ContentObserver mediaStoreObserver;
+    private LinearProgressIndicator progressBar;
+    private TextView emptyText;
 
     private List<GalleryMediaItem> cachedMedia = new ArrayList<>();
     private final Map<Integer, List<GalleryListItem>> layoutCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -162,6 +168,8 @@ public class GalleryActivity extends AppCompatActivity {
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_DATE, 20);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_MONTH, 10);
         recyclerView.setRecycledViewPool(pool);
 
         galleryPreferences = new GalleryPreferences(this);
@@ -208,8 +216,8 @@ public class GalleryActivity extends AppCompatActivity {
         GridFastScroller.attach(recyclerView, adapter);
         setupPinchToZoom();
 
-        LinearProgressIndicator progressBar = findViewById(R.id.progressBar);
-        TextView emptyText = findViewById(R.id.emptyText);
+        progressBar = findViewById(R.id.progressBar);
+        emptyText = findViewById(R.id.emptyText);
 
         setExitSharedElementCallback(new SharedElementCallback() {
             @Override
@@ -221,6 +229,7 @@ public class GalleryActivity extends AppCompatActivity {
             }
         });
 
+        registerMediaStoreObserver();
         loadMedia(progressBar, emptyText);
     }
 
@@ -315,9 +324,36 @@ public class GalleryActivity extends AppCompatActivity {
 
         return super.onOptionsItemSelected(item);
     }
+    private void registerMediaStoreObserver() {
+        if (mediaStoreObserver != null) return;
+        mediaStoreObserver = new android.database.ContentObserver(mainHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                SharedMediaPool.notifyMediaChanged();
+                if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    mainHandler.removeCallbacks(debouncedReloadRunnable);
+                    mainHandler.postDelayed(debouncedReloadRunnable, 350);
+                }
+            }
+        };
+        getContentResolver().registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+        getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+    }
+
+    private void reloadMedia() {
+        if (actionMode != null || pendingBatchAction != PendingBatchAction.NONE) return;
+        if (progressBar != null && emptyText != null) {
+            loadMedia(progressBar, emptyText);
+        }
+    }
+
     private void loadMedia(LinearProgressIndicator pb, TextView emptyText) {
+        lastLoadedVersion = SharedMediaPool.getMediaVersion();
         pb.setVisibility(View.VISIBLE);
         if (currentLoadTask != null) currentLoadTask.cancel(true);
+        final List<GalleryListItem> oldSnapshot = adapter != null
+                ? new ArrayList<>(adapter.getItemList())
+                : java.util.Collections.emptyList();
         currentLoadTask = executorService.submit(() -> {
             cachedMedia = new MediaLoader().getMediaForAlbum(this, albumId);
 
@@ -334,9 +370,18 @@ public class GalleryActivity extends AppCompatActivity {
             layoutCache.clear();
             layoutCache.put(currentColumns, activeLayout);
 
+            final androidx.recyclerview.widget.DiffUtil.DiffResult diffResult = oldSnapshot.isEmpty()
+                    ? null
+                    : androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                            new GalleryDiffCallback(oldSnapshot, activeLayout));
+
             runOnUiThread(() -> {
                 pb.setVisibility(View.GONE);
-                adapter.updateList(activeLayout);
+                if (diffResult != null) {
+                    adapter.applyDiffResult(activeLayout, diffResult);
+                } else {
+                    adapter.updateList(activeLayout);
+                }
                 emptyText.setVisibility(cachedMedia.isEmpty() ? View.VISIBLE : View.GONE);
                 // Tell Android to redraw the menu now that we have our data!
                 invalidateOptionsMenu();
@@ -400,6 +445,9 @@ public class GalleryActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (SharedMediaPool.getMediaVersion() != lastLoadedVersion) {
+            reloadMedia();
+        }
         if (galleryPreferences != null) {
             int preferredColumns = galleryPreferences.getColumnCount();
             if (preferredColumns != currentColumns) {
@@ -429,6 +477,11 @@ public class GalleryActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        mainHandler.removeCallbacks(debouncedReloadRunnable);
+        if (mediaStoreObserver != null) {
+            getContentResolver().unregisterContentObserver(mediaStoreObserver);
+            mediaStoreObserver = null;
+        }
         if (executorService != null) executorService.shutdownNow();
         if (pinchZoomHelper != null) pinchZoomHelper.release();
 

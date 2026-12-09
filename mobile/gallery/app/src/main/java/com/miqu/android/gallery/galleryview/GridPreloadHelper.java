@@ -29,7 +29,7 @@ public final class GridPreloadHelper {
 
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy == 0) return;
+                if (dy == 0 || GridFastScroller.isFastScrolling(rv)) return;
                 RecyclerView.LayoutManager lm = rv.getLayoutManager();
                 if (!(lm instanceof GridLayoutManager)) return;
 

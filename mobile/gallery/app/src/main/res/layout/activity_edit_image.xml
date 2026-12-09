@@ -57,6 +57,10 @@
             android:layout_width="wrap_content"
             android:id="@+id/previewText"
             android:layout_gravity="center"
+            android:visibility="gone"
+            android:padding="8dp"
+            android:textColor="@android:color/white"
+            android:textStyle="bold"
             android:layout_height="wrap_content"/>
 
 

@@ -1,11 +1,17 @@
 package com.miqu.android.gallery.editors.image;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.*;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -34,8 +40,14 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.slider.LabelFormatter;
+import com.miqu.android.gallery.utils.SharedMediaPool;
+import com.miqu.android.gallery.vault.VaultDatabase;
+import com.miqu.android.gallery.vault.VaultItem;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -95,6 +107,9 @@ public class EditImageActivity extends AppCompatActivity {
     private static final int PREVIEW_SIZE = 300;
     private static final int MAX_BITMAP_DIMENSION = 2048;
 
+    private Uri sourceUri;
+    private boolean isSaving = false;
+
     // ==================== THREADING ====================
     private ExecutorService executorService;
     private final Object bitmapLock = new Object();
@@ -135,15 +150,19 @@ public class EditImageActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                discardChanges();
-                setEnabled(false);
-                getOnBackPressedDispatcher().onBackPressed();
+                if (currentUIState == UIState.SUBACTIONS) {
+                    discardChanges();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
             }
         });
 
         imageView.getController().addOnStateChangeListener(new GestureController.OnStateChangeListener() {
             @Override
             public void onStateChanged(State state) {
+                if (currentUIState != UIState.ACTIONS) return;
                 float currentZoom = state.getZoom();
 
                 // Use a tiny buffer (1.01f) to account for float precision.
@@ -163,6 +182,7 @@ public class EditImageActivity extends AppCompatActivity {
 
             @Override
             public void onStateReset(State oldState, State newState) {
+                if (currentUIState != UIState.ACTIONS) return;
                 // This handles when the user double-taps to instantly zoom back out.
                 if (actionPanel.getVisibility() == View.GONE) {
                     actionPanel.setVisibility(View.VISIBLE);
@@ -226,38 +246,165 @@ public class EditImageActivity extends AppCompatActivity {
     }
 
     private void finishEditing() {
+        if (isSaving) return;
+        if (currentUIState == UIState.SUBACTIONS) {
+            applyAndConfirm();
+        }
 
-        //TODO
+        final Bitmap bitmapToSave;
+        synchronized (bitmapLock) {
+            if (workingBitmap == null || workingBitmap.isRecycled()) {
+                Toast.makeText(this, "Nothing to save", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            bitmapToSave = workingBitmap.copy(Bitmap.Config.ARGB_8888, false);
+        }
+
+        isSaving = true;
+        Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show();
+
+        executorService.execute(() -> {
+            try {
+                if (isVaultUri(sourceUri)) {
+                    saveEditedToVault(bitmapToSave);
+                } else {
+                    saveEditedToMediaStore(bitmapToSave);
+                }
+                SharedMediaPool.notifyMediaChanged();
+                runOnUiThread(() -> {
+                    isSaving = false;
+                    Toast.makeText(this, "Image saved", Toast.LENGTH_SHORT).show();
+                    setResult(RESULT_OK);
+                    finish();
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+                runOnUiThread(() -> {
+                    isSaving = false;
+                    Toast.makeText(this, "Failed to save image", Toast.LENGTH_SHORT).show();
+                });
+            } finally {
+                if (!bitmapToSave.isRecycled()) {
+                    bitmapToSave.recycle();
+                }
+            }
+        });
+    }
+
+    private boolean isVaultUri(Uri uri) {
+        if (uri == null) return false;
+        String path = uri.getPath();
+        return "file".equals(uri.getScheme()) && path != null && path.contains(".miqu_vault");
+    }
+
+    private void saveEditedToVault(Bitmap bitmap) throws Exception {
+        File vaultDir = new File(getFilesDir(), ".miqu_vault");
+        if (!vaultDir.exists()) vaultDir.mkdirs();
+
+        String fileName = "edited_" + System.currentTimeMillis() + ".jpg";
+        File destFile = new File(vaultDir, fileName);
+        try (FileOutputStream out = new FileOutputStream(destFile)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                throw new IllegalStateException("Bitmap compression failed");
+            }
+            out.flush();
+        }
+
+        long now = System.currentTimeMillis();
+        VaultItem vaultItem = new VaultItem(
+                0,
+                Uri.fromFile(destFile).toString(),
+                destFile.getAbsolutePath(),
+                fileName,
+                now,
+                false,
+                0,
+                bitmap.getWidth(),
+                bitmap.getHeight()
+        );
+        VaultDatabase.getInstance(this).insert(vaultItem);
+    }
+
+    private void saveEditedToMediaStore(Bitmap bitmap) throws Exception {
+        String fileName = "edited_" + System.currentTimeMillis() + ".jpg";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MiquEditor");
+            values.put(MediaStore.Images.Media.WIDTH, bitmap.getWidth());
+            values.put(MediaStore.Images.Media.HEIGHT, bitmap.getHeight());
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+            Uri outUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (outUri == null) throw new IllegalStateException("Failed to create MediaStore entry");
+            try {
+                try (OutputStream out = getContentResolver().openOutputStream(outUri)) {
+                    if (out == null || !bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                        throw new IllegalStateException("Failed to write edited bitmap");
+                    }
+                    out.flush();
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                getContentResolver().update(outUri, done, null, null);
+            } catch (Exception e) {
+                getContentResolver().delete(outUri, null, null);
+                throw e;
+            }
+        } else {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MiquEditor");
+            if (!dir.exists()) dir.mkdirs();
+            File destFile = new File(dir, fileName);
+            try (FileOutputStream out = new FileOutputStream(destFile)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) {
+                    throw new IllegalStateException("Failed to write edited bitmap");
+                }
+                out.flush();
+            }
+            MediaScannerConnection.scanFile(this, new String[]{destFile.getAbsolutePath()}, new String[]{"image/jpeg"}, null);
+        }
     }
 
     private void setupEditText(){
         editText.addTextChangedListener(new TextWatcher() {
             @Override
-            public void afterTextChanged(Editable editable) {
-
-            }
+            public void afterTextChanged(Editable editable) {}
 
             @Override
-            public void beforeTextChanged(CharSequence charSequence, int i, int i1, int i2) {
-
-            }
+            public void beforeTextChanged(CharSequence charSequence, int i, int i1, int i2) {}
 
             @Override
             public void onTextChanged(CharSequence charSequence, int i, int i1, int i2) {
                 previewText.setText(charSequence);
-
-
+                updateTextPreview();
             }
         });
-        editTextSubmitBtn.setOnClickListener(new View.OnClickListener() {
+        editTextSubmitBtn.setOnClickListener(view -> {
+            editText.clearFocus();
+            hideEditContainerAndCo();
+            updateTextPreview();
+        });
+
+        previewText.setOnTouchListener(new View.OnTouchListener() {
+            private float dX, dY;
             @Override
-            public void onClick(View view) {
-                editText.clearFocus();
-                hideEditContainerAndCo();
+            public boolean onTouch(View v, MotionEvent event) {
+                if (currentMode != Mode.TEXT) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        dX = v.getX() - event.getRawX();
+                        dY = v.getY() - event.getRawY();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        v.setX(event.getRawX() + dX);
+                        v.setY(event.getRawY() + dY);
+                        return true;
+                    default:
+                        return false;
+                }
             }
         });
-
-
     }
 
     private void setupSlider() {
@@ -278,7 +425,7 @@ public class EditImageActivity extends AppCompatActivity {
                     ActionItem selectedAction = textActionItems.get(selectedTextItemIndex);
                     if ("Size".equals(selectedAction.name)) {
                         currentTextSize = value;
-                        // TODO: Update text preview
+                        updateTextPreview();
                     }
                 }
             }
@@ -327,13 +474,13 @@ public class EditImageActivity extends AppCompatActivity {
     // ==================== IMAGE LOADING ====================
     private void loadImageFromIntent() {
         try {
-            Uri imageUri = getIntent().getData();
-            if (imageUri == null) {
+            sourceUri = getIntent().getData();
+            if (sourceUri == null) {
                 finish();
                 return;
             }
 
-            InputStream inputStream = getContentResolver().openInputStream(imageUri);
+            InputStream inputStream = getContentResolver().openInputStream(sourceUri);
 
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
@@ -344,7 +491,7 @@ public class EditImageActivity extends AppCompatActivity {
             options.inJustDecodeBounds = false;
             options.inPreferredConfig = Bitmap.Config.ARGB_8888;
 
-            inputStream = getContentResolver().openInputStream(imageUri);
+            inputStream = getContentResolver().openInputStream(sourceUri);
             originalBitmap = BitmapFactory.decodeStream(inputStream, null, options);
             inputStream.close();
 
@@ -431,8 +578,8 @@ public class EditImageActivity extends AppCompatActivity {
         currentStraightenAngle = 0f;
 
         slider.setVisibility(View.GONE);
-      hideEditContainerAndCo();
-        slider.setValue(0f);
+        hideEditContainerAndCo();
+        resetSliderToDefault();
 
         if (straightenPreviewBitmap != null && !straightenPreviewBitmap.isRecycled()) {
             straightenPreviewBitmap.recycle();
@@ -625,14 +772,22 @@ public class EditImageActivity extends AppCompatActivity {
         synchronized (bitmapLock) {
             Bitmap adjusted = applyAdjustmentsToBitmap(workingBitmap);
 
+            if (originalBitmap != null && !originalBitmap.isRecycled()) {
+                originalBitmap.recycle();
+            }
             if (workingBitmap != null && workingBitmap != originalBitmap && !workingBitmap.isRecycled()) {
                 workingBitmap.recycle();
             }
 
             workingBitmap = adjusted;
+            originalBitmap = adjusted.copy(Bitmap.Config.ARGB_8888, true);
             imageView.setImageBitmap(workingBitmap);
             updatePreviewBitmap();
         }
+
+        currentBrightness = 0f;
+        currentContrast = 1f;
+        currentSaturation = 1f;
 
         if (adjustmentPreviewBitmap != null && !adjustmentPreviewBitmap.isRecycled()) {
             adjustmentPreviewBitmap.recycle();
@@ -653,17 +808,21 @@ public class EditImageActivity extends AppCompatActivity {
 
 
         subActionsRecyclerView.setAdapter(new CropStyleAdapter(this, textActionItems, (item, position) -> {
+            selectedTextItemIndex = position;
             if ("New".equals(item.name)) {
-                // Start inline text editing on the image
                 slider.setVisibility(View.GONE);
                 editTextContainer.setVisibility(View.VISIBLE);
                 editText.requestFocus();
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT);
             } else if ("Size".equals(item.name)) {
                 hideEditContainerAndCo();
-                // Show slider for size
+                slider.setValueFrom(12f);
+                slider.setValueTo(120f);
+                slider.setStepSize(1f);
+                slider.setValue(Math.max(12f, Math.min(120f, currentTextSize)));
                 slider.setVisibility(View.VISIBLE);
-                // Configure slider...
-            } else if("Color".equals(item.name)){
+            } else if ("Color".equals(item.name)) {
                 slider.setVisibility(View.GONE);
                 hideEditContainerAndCo();
                 showColorPicker();
@@ -698,13 +857,16 @@ public class EditImageActivity extends AppCompatActivity {
         builder.show();
     }
     private void updateTextPreview() {
-//        if (previewText != null && !currentText.isEmpty()) {
-//            previewText.setTextSize(currentTextSize / 3); // Scale down for preview
-//            previewText.setTextColor(currentTextColor);
-//            previewText.setVisibility(View.VISIBLE);
-//        } else if (previewText != null) {
-//            previewText.setVisibility(View.GONE);
-//        }
+        if (previewText == null) return;
+        CharSequence text = editText != null ? editText.getText() : null;
+        if (text != null && text.length() > 0) {
+            previewText.setText(text);
+            previewText.setTextSize(TypedValue.COMPLEX_UNIT_PX, currentTextSize);
+            previewText.setTextColor(currentTextColor);
+            previewText.setVisibility(View.VISIBLE);
+        } else {
+            previewText.setVisibility(View.GONE);
+        }
     }
 
 
@@ -882,7 +1044,7 @@ public class EditImageActivity extends AppCompatActivity {
         } else if (currentMode == Mode.FILTER) {
             applyFilterChanges();
         } else if (currentMode == Mode.TEXT) {
-            // TODO: Apply text changes
+            applyTextChanges();
         }
 
         updatePreviewBitmap();
@@ -931,6 +1093,84 @@ public class EditImageActivity extends AppCompatActivity {
         }
     }
 
+    private void applyTextChanges() {
+        hideEditContainerAndCo();
+        if (previewText == null || previewText.getVisibility() != View.VISIBLE
+                || previewText.getText() == null || previewText.getText().length() == 0) {
+            clearTextOverlay();
+            return;
+        }
+
+        synchronized (bitmapLock) {
+            if (workingBitmap == null || workingBitmap.isRecycled()) {
+                clearTextOverlay();
+                return;
+            }
+            Bitmap result = workingBitmap.copy(Bitmap.Config.ARGB_8888, true);
+            Canvas canvas = new Canvas(result);
+
+            int viewW = imageView.getWidth();
+            int viewH = imageView.getHeight();
+            int bmpW = result.getWidth();
+            int bmpH = result.getHeight();
+
+            if (viewW > 0 && viewH > 0) {
+                float scale = Math.min((float) viewW / bmpW, (float) viewH / bmpH);
+                float drawnW = bmpW * scale;
+                float drawnH = bmpH * scale;
+                float offsetX = (viewW - drawnW) / 2f;
+                float offsetY = (viewH - drawnH) / 2f;
+
+                float textCenterX = previewText.getX() + previewText.getWidth() / 2f;
+                float textCenterY = previewText.getY() + previewText.getHeight() / 2f;
+
+                float bmpX = (textCenterX - offsetX) / scale;
+                float bmpY = (textCenterY - offsetY) / scale;
+
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(currentTextColor);
+                paint.setTextSize(currentTextSize / scale);
+                paint.setTypeface(Typeface.DEFAULT_BOLD);
+                paint.setTextAlign(Paint.Align.CENTER);
+
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                float baselineY = bmpY - (fm.ascent + fm.descent) / 2f;
+                canvas.drawText(previewText.getText().toString(), bmpX, baselineY, paint);
+            }
+
+            if (originalBitmap != null && !originalBitmap.isRecycled() && originalBitmap != workingBitmap) {
+                originalBitmap.recycle();
+            }
+            if (workingBitmap != null && !workingBitmap.isRecycled()) {
+                workingBitmap.recycle();
+            }
+            workingBitmap = result;
+            originalBitmap = result.copy(Bitmap.Config.ARGB_8888, true);
+            imageView.setImageBitmap(workingBitmap);
+        }
+        clearTextOverlay();
+    }
+
+    private void clearTextOverlay() {
+        if (editText != null) editText.setText("");
+        if (previewText != null) {
+            previewText.setText("");
+            previewText.setVisibility(View.GONE);
+            previewText.setTranslationX(0f);
+            previewText.setTranslationY(0f);
+        }
+        currentTextSize = 48f;
+        currentTextColor = Color.WHITE;
+    }
+
+    private void resetSliderToDefault() {
+        if (slider == null) return;
+        slider.setStepSize(0f);
+        slider.setValueFrom(-50f);
+        slider.setValueTo(50f);
+        slider.setValue(0f);
+    }
+
     private void discardChanges() {
         if (isCropModeActive) {
             exitCropMode();
@@ -961,9 +1201,11 @@ public class EditImageActivity extends AppCompatActivity {
         }
 
         if (slider != null) {
-            slider.setValue(0f);
+            resetSliderToDefault();
             slider.setVisibility(View.GONE);
         }
+        hideEditContainerAndCo();
+        clearTextOverlay();
 
         if (currentMode == Mode.FILTER) {
             regenerateFilterPreviews();
@@ -979,7 +1221,7 @@ public class EditImageActivity extends AppCompatActivity {
         isCropModeActive = false;
         currentStraightenAngle = 0f;
         slider.setVisibility(View.GONE);
-        slider.setValue(0f);
+        resetSliderToDefault();
 
         if (straightenPreviewBitmap != null && !straightenPreviewBitmap.isRecycled()) {
             straightenPreviewBitmap.recycle();

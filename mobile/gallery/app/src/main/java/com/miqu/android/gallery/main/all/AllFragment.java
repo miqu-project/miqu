@@ -84,12 +84,18 @@ public class AllFragment extends Fragment {
     // State Variables
     private int currentColumns = DEFAULT_COLUMNS;
     private int clickedMediaIndex = -1;
+    private long lastLoadedVersion = -1;
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private android.database.ContentObserver mediaStoreObserver;
 
     // Data Caches
     private List<GalleryMediaItem> cachedMedia = new ArrayList<>();
     private final Map<Integer, List<GalleryListItem>> layoutCache = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.Future<?> currentLoadTask;
     private ActionMode actionMode;
+    private final Runnable debouncedReloadRunnable = () -> {
+        if (actionMode == null) reloadMedia();
+    };
     private List<Uri> pendingActionUris = new ArrayList<>();
 
     private final ActivityResultLauncher<IntentSenderRequest> mediaActionLauncher =
@@ -117,6 +123,8 @@ public class AllFragment extends Fragment {
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_DATE, 20);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_MONTH, 10);
         recyclerView.setRecycledViewPool(pool);
 
         layoutManager = new GridLayoutManager(requireContext(), TOTAL_SPANS);
@@ -170,6 +178,7 @@ public class AllFragment extends Fragment {
         setupPinchToZoom();
 
         executorService = Executors.newSingleThreadExecutor();
+        registerMediaStoreObserver();
         loadMedia(view.findViewById(R.id.progressBar));
 
         return view;
@@ -189,8 +198,12 @@ public class AllFragment extends Fragment {
     }
 
     private void loadMedia(ProgressBar pb) {
+        lastLoadedVersion = SharedMediaPool.getMediaVersion();
         if (pb != null) pb.setVisibility(View.VISIBLE);
         if (currentLoadTask != null) currentLoadTask.cancel(true);
+        final List<GalleryListItem> oldSnapshot = adapter != null
+                ? new ArrayList<>(adapter.getItemList())
+                : java.util.Collections.emptyList();
         currentLoadTask = executorService.submit(() -> {
             cachedMedia = new MediaLoader().getMediaForAlbum(requireContext(), ALBUM_ID);
 
@@ -208,9 +221,19 @@ public class AllFragment extends Fragment {
             layoutCache.clear();
             layoutCache.put(currentColumns, activeLayout);
 
+            final androidx.recyclerview.widget.DiffUtil.DiffResult diffResult = oldSnapshot.isEmpty()
+                    ? null
+                    : androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                            new com.miqu.android.gallery.galleryview.GalleryDiffCallback(oldSnapshot, activeLayout));
+
             if (isAdded()) requireActivity().runOnUiThread(() -> {
                 if (pb != null) pb.setVisibility(View.GONE);
-                adapter.updateList(activeLayout);
+                if (diffResult != null) {
+                    adapter.applyDiffResult(activeLayout, diffResult);
+                } else {
+                    adapter.updateList(activeLayout);
+                }
+                if (isAdded()) requireActivity().invalidateMenu();
             });
 
             // Pre-warm remaining column layouts in background so first pinch-zoom is instant
@@ -283,6 +306,9 @@ public class AllFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (actionMode == null && SharedMediaPool.getMediaVersion() != lastLoadedVersion) {
+            reloadMedia();
+        }
         if (galleryPreferences != null) {
             int preferredColumns = galleryPreferences.getColumnCount();
             if (preferredColumns != currentColumns) {
@@ -310,6 +336,11 @@ public class AllFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        mainHandler.removeCallbacks(debouncedReloadRunnable);
+        if (mediaStoreObserver != null && getContext() != null) {
+            getContext().getContentResolver().unregisterContentObserver(mediaStoreObserver);
+            mediaStoreObserver = null;
+        }
         if (getActivity() != null) {
             getActivity().setExitSharedElementCallback((SharedElementCallback) null);
         }
@@ -324,6 +355,23 @@ public class AllFragment extends Fragment {
     // ==========================================
     // FIX: Memory management for the keyed pool
     // ==========================================
+    private void registerMediaStoreObserver() {
+        if (mediaStoreObserver != null || getContext() == null) return;
+        mediaStoreObserver = new android.database.ContentObserver(mainHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                SharedMediaPool.notifyMediaChanged();
+                if (isResumed()) {
+                    mainHandler.removeCallbacks(debouncedReloadRunnable);
+                    mainHandler.postDelayed(debouncedReloadRunnable, 350);
+                }
+            }
+        };
+        android.content.ContentResolver cr = requireContext().getContentResolver();
+        cr.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+        cr.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+    }
+
     public void reloadMedia() {
         View root = getView();
         if (root != null) {
@@ -342,7 +390,7 @@ public class AllFragment extends Fragment {
             public void onPrepareMenu(@NonNull Menu menu) {
                 MenuItem selectItem = menu.findItem(R.id.action_select);
                 if (selectItem != null) {
-                    selectItem.setVisible(isVisible() && cachedMedia != null && !cachedMedia.isEmpty());
+                    selectItem.setVisible(!isHidden() && isVisible() && cachedMedia != null && !cachedMedia.isEmpty());
                 }
             }
 
@@ -361,6 +409,14 @@ public class AllFragment extends Fragment {
         }, getViewLifecycleOwner(), Lifecycle.State.RESUMED);
     }
 
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (isAdded()) {
+            requireActivity().invalidateMenu();
+        }
+    }
+
     private void removeItemsFromUI(List<Uri> urisToRemove) {
         if (urisToRemove == null || urisToRemove.isEmpty() || adapter == null) return;
         cachedMedia.removeIf(item -> urisToRemove.contains(item.getUri()));
@@ -375,6 +431,7 @@ public class AllFragment extends Fragment {
                 adapter.updateList(activeLayout);
                 SharedMediaPool.getPool(ALBUM_ID).clear();
                 SharedMediaPool.getPool(ALBUM_ID).addAll(cachedMedia);
+                if (isAdded()) requireActivity().invalidateMenu();
             });
         });
     }

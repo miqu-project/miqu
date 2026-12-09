@@ -1,6 +1,10 @@
 package com.miqu.android.gallery.main.foldersfragment;
 
+import android.database.ContentObserver;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,6 +16,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.utils.SharedMediaPool;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 import java.util.ArrayList;
@@ -26,6 +31,11 @@ public class FoldersFragment extends Fragment {
 
     private TextView emptyText;
     private LinearProgressIndicator progressBar;
+
+    private long lastLoadedVersion = -1;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable debouncedReloadRunnable = this::loadAlbums;
+    private ContentObserver mediaStoreObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container,
@@ -48,18 +58,52 @@ public class FoldersFragment extends Fragment {
         recyclerAlbums.setAdapter(foldersAdapter);
 
         // Load albums
+        registerMediaStoreObserver();
         loadAlbums();
 
         return view;
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (SharedMediaPool.getMediaVersion() != lastLoadedVersion) {
+            loadAlbums();
+        }
+    }
+
+    private void registerMediaStoreObserver() {
+        if (mediaStoreObserver != null || getContext() == null) return;
+        mediaStoreObserver = new ContentObserver(mainHandler) {
+            @Override
+            public void onChange(boolean selfChange) {
+                SharedMediaPool.notifyMediaChanged();
+                if (isResumed()) {
+                    mainHandler.removeCallbacks(debouncedReloadRunnable);
+                    mainHandler.postDelayed(debouncedReloadRunnable, 350);
+                }
+            }
+        };
+        requireContext().getContentResolver().registerContentObserver(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+        requireContext().getContentResolver().registerContentObserver(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaStoreObserver);
+    }
+
+    public void reloadAlbums() {
+        loadAlbums();
+    }
+
     private void loadAlbums() {
+        lastLoadedVersion = SharedMediaPool.getMediaVersion();
+        if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
         executorService.execute(() -> {
             try {
                 List<Album> albums = new AlbumLoader().getAllAlbums(requireContext());
 
 
-                requireActivity().runOnUiThread(() -> {
+                if (isAdded()) requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressBar.setVisibility(View.GONE);
 
                     if (albums.isEmpty()) {
@@ -70,7 +114,8 @@ public class FoldersFragment extends Fragment {
                     }
                 });
             } catch (Exception e) {
-                requireActivity().runOnUiThread(() -> {
+                if (isAdded()) requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressBar.setVisibility(View.GONE);
                     emptyText.setVisibility(View.VISIBLE);
                     emptyText.setText("Error loading albums");
@@ -79,6 +124,16 @@ public class FoldersFragment extends Fragment {
         });
     }
 
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        mainHandler.removeCallbacks(debouncedReloadRunnable);
+        if (mediaStoreObserver != null && getContext() != null) {
+            getContext().getContentResolver().unregisterContentObserver(mediaStoreObserver);
+            mediaStoreObserver = null;
+        }
+    }
 
     @Override
     public void onDestroy() {

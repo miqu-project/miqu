@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.util.LongSparseArray;
 import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -24,6 +25,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.WeakHashMap;
 
 /**
  * Lightweight Google Photos-style fast-scroller with an interactive right-edge thumb
@@ -32,7 +34,13 @@ import java.util.Locale;
 public class GridFastScroller extends View {
 
     private static final long HIDE_DELAY_MS = 1200L;
+    private static final long MS_PER_DAY = 86_400_000L;
+    private static final WeakHashMap<RecyclerView, GridFastScroller> ATTACHED_SCROLLERS = new WeakHashMap<>();
+
     private final SimpleDateFormat monthYearFmt = new SimpleDateFormat("MMM yyyy", Locale.getDefault());
+    private final LongSparseArray<String> dayLabelCache = new LongSparseArray<>();
+    private int lastResolvedPos = -1;
+    private String lastResolvedLabel = "";
 
     private final RecyclerView recyclerView;
     private final GalleryViewAdapter adapter;
@@ -67,8 +75,14 @@ public class GridFastScroller extends View {
 
         recyclerView.setVerticalScrollBarEnabled(false);
         GridFastScroller scroller = new GridFastScroller(recyclerView.getContext(), recyclerView, adapter);
+        ATTACHED_SCROLLERS.put(recyclerView, scroller);
         ((ViewGroup) parent).addView(scroller, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    public static boolean isFastScrolling(@NonNull RecyclerView recyclerView) {
+        GridFastScroller scroller = ATTACHED_SCROLLERS.get(recyclerView);
+        return scroller != null && scroller.isDragging;
     }
 
     private GridFastScroller(Context context, RecyclerView recyclerView, GalleryViewAdapter adapter) {
@@ -200,20 +214,39 @@ public class GridFastScroller extends View {
     }
 
     private String resolveDateLabel(List<GalleryListItem> items, int pos) {
+        if (pos == lastResolvedPos) {
+            return lastResolvedLabel;
+        }
+        String label = "";
         GalleryListItem item = items.get(pos);
         if (item.isMedia() && item.media != null) {
-            return monthYearFmt.format(new Date(item.media.getBestDateMillis()));
-        }
-        if (item.title != null && !item.title.isEmpty()) {
-            return item.title;
-        }
-        for (int i = pos + 1; i < items.size(); i++) {
-            GalleryListItem next = items.get(i);
-            if (next.isMedia() && next.media != null) {
-                return monthYearFmt.format(new Date(next.media.getBestDateMillis()));
+            label = formatMonthYearCached(item.media.getBestDateMillis());
+        } else if (item.title != null && !item.title.isEmpty()) {
+            label = item.title;
+        } else {
+            for (int i = pos + 1; i < items.size(); i++) {
+                GalleryListItem next = items.get(i);
+                if (next.isMedia() && next.media != null) {
+                    label = formatMonthYearCached(next.media.getBestDateMillis());
+                    break;
+                }
             }
         }
-        return "";
+        lastResolvedPos = pos;
+        lastResolvedLabel = label;
+        return label;
+    }
+
+    private String formatMonthYearCached(long millis) {
+        long dayKey = millis / MS_PER_DAY;
+        String cached = dayLabelCache.get(dayKey);
+        if (cached != null) return cached;
+        String formatted = monthYearFmt.format(new Date(millis));
+        if (dayLabelCache.size() > 512) {
+            dayLabelCache.clear();
+        }
+        dayLabelCache.put(dayKey, formatted);
+        return formatted;
     }
 
     @Override

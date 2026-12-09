@@ -58,22 +58,12 @@
             android:title="Gallery View">
                 <ListPreference
                     android:key="gallery_column_count"
-                    android:title="Column count"
+                    android:title="Grid density"
                     android:defaultValue="4"
                     android:entries="@array/column_count_entries"
                     android:entryValues="@array/column_count_values"
                     android:summary="Current: %s" />
 
-
-        </PreferenceCategory>
-        <PreferenceCategory android:title="Profile">
-
-                <EditTextPreference
-                    android:key="user_name"
-                    android:title="Name"
-                    android:summary="%s"
-                    app:defaultValue="Tony Stark"
-                    app:useSimpleSummaryProvider="true"/>
 
         </PreferenceCategory>
 

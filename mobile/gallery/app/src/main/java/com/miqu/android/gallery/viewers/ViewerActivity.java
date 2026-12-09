@@ -3,6 +3,7 @@ package com.miqu.android.gallery.viewers;
 import android.app.PendingIntent;
 import android.content.ContentUris;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -894,6 +895,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
 
         SharedMediaPool.getPool(albumId).remove(position);
         mediaList.remove(position);
+        SharedMediaPool.notifyMediaChanged();
 
         pagerAdapter.notifyItemRemoved(position);
         pagerAdapter.notifyItemRangeChanged(position, mediaList.size() - position);
@@ -1021,6 +1023,10 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         main.setBackgroundColor(getColor(android.R.color.black));
         getWindow().setStatusBarColor(getColor(android.R.color.black));
         getWindow().setNavigationBarColor(getColor(android.R.color.black));
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(false);
+            insetsController.setAppearanceLightNavigationBars(false);
+        }
     }
 
     private void exitDarkMode(){
@@ -1031,6 +1037,12 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             main.setBackgroundColor(color);
             getWindow().setStatusBarColor(color);
             getWindow().setNavigationBarColor(color);
+            if (insetsController != null) {
+                boolean isNight = (getResources().getConfiguration().uiMode
+                        & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                insetsController.setAppearanceLightStatusBars(!isNight);
+                insetsController.setAppearanceLightNavigationBars(!isNight);
+            }
         }
     }
 

@@ -32,6 +32,7 @@ import androidx.preference.PreferenceManager;
 
 import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.about.AboutActivity;
+import com.miqu.android.gallery.storage.StorageManagerActivity;
 import com.miqu.android.gallery.main.all.AllFragment;
 import com.miqu.android.gallery.main.foldersfragment.FoldersFragment;
 import com.miqu.android.gallery.searchactivity.SearchActivity;
@@ -95,50 +96,30 @@ public class MainActivity extends AppCompatActivity {
         setupDrawer();
         setupBackHandling();
         checkPermission();
-        setUserName();
-    }
-
-    private void setUserName() {
-        TextView userName = findViewById(R.id.user_name);
-        userName.setText(PreferenceManager.getDefaultSharedPreferences(this).getString("user_name", "Tony Stark"));
     }
 
     private void setupBottomNav(Bundle savedInstanceState) {
 
         if (savedInstanceState == null) {
-            // ✅ First, add all fragments to the container (but don't show any yet)
-            androidx.fragment.app.FragmentTransaction transaction =
-                    getSupportFragmentManager().beginTransaction();
-
-            transaction.add(R.id.fragment_container, allFragment, "ALL");
-            transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
-
-            // ✅ Check preference to determine which fragment to show first
             boolean openFoldersOnStart =
                     PreferenceManager.getDefaultSharedPreferences(this)
                             .getBoolean("pref_folders_on_start", false);
 
+            androidx.fragment.app.FragmentTransaction transaction =
+                    getSupportFragmentManager().beginTransaction();
+
+            // Lazy-load only the start tab on cold launch; the other tab is added on first switch.
             if (openFoldersOnStart) {
-                // Show folders fragment, hide others
-                transaction.show(foldersFragment);
-                transaction.hide(allFragment);
+                transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
                 currentFragment = foldersFragment;
             } else {
-                // Show all fragment, hide others
-                transaction.show(allFragment);
-                transaction.hide(foldersFragment);
+                transaction.add(R.id.fragment_container, allFragment, "ALL");
                 currentFragment = allFragment;
             }
 
             transaction.commit();
 
-            // ✅ Now set the bottom navigation selection
-            if (openFoldersOnStart) {
-                bottomNav.setSelectedItemId(R.id.nav_folders);
-            } else {
-                bottomNav.setSelectedItemId(R.id.nav_all);
-            }
-
+            bottomNav.setSelectedItemId(openFoldersOnStart ? R.id.nav_folders : R.id.nav_all);
             isFragmentsAdded = true;
 
         } else {
@@ -200,7 +181,7 @@ public class MainActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(0, systemBars.top, 0,0);
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, 0);
             return insets;
         });
 //         If need tranparent status abr and item goes through it then just comment the above comment out the follwoing.
@@ -228,25 +209,20 @@ public class MainActivity extends AppCompatActivity {
         androidx.fragment.app.FragmentTransaction transaction =
                 getSupportFragmentManager().beginTransaction();
 
-        // ✅ If fragments haven't been added yet, add them first
-        if (!isFragmentsAdded) {
-            transaction.add(R.id.fragment_container, allFragment, "ALL");
-            transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
-            transaction.hide(allFragment);
-            transaction.hide(foldersFragment);
-            isFragmentsAdded = true;
-        }
-
-        // ✅ Hide current fragment if exists
         if (currentFragment != null) {
             transaction.hide(currentFragment);
         }
 
-        // ✅ Show target fragment
-        transaction.show(targetFragment);
+        if (!targetFragment.isAdded()) {
+            String tag = targetFragment == foldersFragment ? "FOLDERS" : "ALL";
+            transaction.add(R.id.fragment_container, targetFragment, tag);
+        } else {
+            transaction.show(targetFragment);
+        }
         transaction.commit();
 
         currentFragment = targetFragment;
+        isFragmentsAdded = true;
     }
     private Fragment getVisibleFragment() {
         for (Fragment fragment : getSupportFragmentManager().getFragments()) {
@@ -277,6 +253,10 @@ public class MainActivity extends AppCompatActivity {
                 startActivity(new Intent(MainActivity.this, AboutActivity.class));
             }
         });
+
+        findViewById(R.id.clean_up).setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, StorageManagerActivity.class))
+        );
 
 
     }
@@ -397,8 +377,13 @@ public class MainActivity extends AppCompatActivity {
 
             if (!allGranted) {
                 Toast.makeText(this, "Media permission is needed to display your photos and videos", Toast.LENGTH_SHORT).show();
-            } else if (allFragment instanceof AllFragment) {
-                ((AllFragment) allFragment).reloadMedia();
+            } else {
+                if (allFragment instanceof AllFragment && allFragment.isAdded()) {
+                    ((AllFragment) allFragment).reloadMedia();
+                }
+                if (foldersFragment instanceof FoldersFragment && foldersFragment.isAdded()) {
+                    ((FoldersFragment) foldersFragment).reloadAlbums();
+                }
             }
             // Fragments will refresh when they become visible
         }

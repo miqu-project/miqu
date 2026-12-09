@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_select_all"
+        android:title="Select all"
+        android:visible="false"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_clear_selection"
+        android:title="Clear"
+        android:visible="false"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_sort"
+        android:icon="@drawable/ic_filter"
+        android:title="Sort"
+        app:showAsAction="ifRoom">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/sort_largest"
+                    android:checked="true"
+                    android:title="Largest first" />
+                <item
+                    android:id="@+id/sort_smallest"
+                    android:title="Smallest first" />
+                <item
+                    android:id="@+id/sort_newest"
+                    android:title="Newest first" />
+                <item
+                    android:id="@+id/sort_oldest"
+                    android:title="Oldest first" />
+            </group>
+        </menu>
+    </item>
+</menu>

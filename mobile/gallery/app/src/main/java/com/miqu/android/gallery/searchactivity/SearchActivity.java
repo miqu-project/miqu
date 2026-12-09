@@ -49,17 +49,23 @@ public class SearchActivity extends AppCompatActivity {
         setContentView(R.layout.activity_search);
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left,0, systemBars.right, systemBars.bottom);
+            v.setPadding(systemBars.left, 0, systemBars.right, 0);
             return insets;
         });
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.app_bar), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(0,systemBars.top, 0,0);
+            v.setPadding(0, systemBars.top, 0, 0);
             return insets;
         });
-        searchView =  findViewById(R.id.search_view);
+        searchView = findViewById(R.id.search_view);
 
-        suggestionsRecyclerView =findViewById(R.id.search_results);
+        suggestionsRecyclerView = findViewById(R.id.search_results);
+        final int basePad = Math.round(10 * getResources().getDisplayMetrics().density);
+        ViewCompat.setOnApplyWindowInsetsListener(suggestionsRecyclerView, (v, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(basePad, basePad, basePad, basePad + systemBars.bottom);
+            return insets;
+        });
         executorService = Executors.newSingleThreadExecutor();
         setupSearch();
 
@@ -164,7 +170,7 @@ public class SearchActivity extends AppCompatActivity {
             String lower = query.toLowerCase();
 
             for (SuggestionAlbumItem item : allAlbumSuggestions) {
-                if (item.albumName.toLowerCase().contains(lower)) {
+                if (item.albumName != null && item.albumName.toLowerCase().contains(lower)) {
                     results.add(item);
                 }
             }

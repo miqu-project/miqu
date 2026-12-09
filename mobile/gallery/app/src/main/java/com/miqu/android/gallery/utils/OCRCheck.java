@@ -7,8 +7,8 @@ import android.net.Uri;
 
 public class OCRCheck {
 
-    private static final String SERVICE_PACKAGE = "com.anis.android.anisservices";
-    private static final String ACTION_CHECK_OCR = "com.anis.android.anisservices.ACTION_CHECK_OCR";
+    private static final String SERVICE_PACKAGE = "com.miqu.android.services";
+    private static final String ACTION_CHECK_OCR = "com.miqu.android.services.ACTION_CHECK_OCR";
 
     /**
      * Checks if the OCR service is available and if the provided image contains text.
@@ -20,7 +20,7 @@ public class OCRCheck {
             return false;
         }
 
-        // Create the intent to communicate with anisservices
+        // Create the intent to communicate with Miqu Services
         Intent intent = new Intent(ACTION_CHECK_OCR);
         intent.setPackage(SERVICE_PACKAGE);
         intent.setData(imageUri);

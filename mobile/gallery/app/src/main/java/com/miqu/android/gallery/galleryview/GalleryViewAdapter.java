@@ -43,12 +43,17 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private final HashSet<Uri> selectedItems = new HashSet<>();
     public boolean isSelectionMode = false;
     public static final String PAYLOAD_SELECTION = "PAYLOAD_SELECTION";
+    private final int themeColorBg;
+    private final int themeColorFg;
+
     public GalleryViewAdapter(Context context, List<GalleryListItem> itemList, OnMediaClickListener listener, SelectionModeListener selectionListener) {
         this.context = context;
         this.itemList = itemList;
         this.listener = listener;
         this.selectionListener = selectionListener;
         this.screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        this.themeColorBg = getThemeColor(context, android.R.attr.colorBackground);
+        this.themeColorFg = getThemeColor(context, android.R.attr.colorForeground);
         setHasStableIds(true);
     }
 
@@ -384,14 +389,14 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         GalleryListItem item = itemList.get(position);
         if (h.headerCheckBtn == null || item.hideCheckButton) return;
 
-        boolean allSelected = isHeaderFullySelected(position);
+        boolean allSelected = isSelectionMode && isHeaderFullySelected(position);
 
         if (allSelected) {
             h.headerCheckBtn.setBackgroundResource(R.drawable.bg_selection_selected);
-            h.headerCheckBtn.setColorFilter(getThemeColor(context, android.R.attr.colorBackground));
+            h.headerCheckBtn.setColorFilter(themeColorBg);
         } else {
             h.headerCheckBtn.setBackgroundResource(R.drawable.bg_selection_not_selected);
-            h.headerCheckBtn.setColorFilter(getThemeColor(context, android.R.attr.colorForeground));
+            h.headerCheckBtn.setColorFilter(themeColorFg);
         }
     }
 
@@ -403,6 +408,16 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 updateHeaderSelectionState(h, position);
             }
         }
+    }
+
+    public DiffUtil.DiffResult calculateDiff(List<GalleryListItem> newList) {
+        return DiffUtil.calculateDiff(new GalleryDiffCallback(new ArrayList<>(itemList), newList));
+    }
+
+    public void applyDiffResult(List<GalleryListItem> newList, DiffUtil.DiffResult diff) {
+        itemList.clear();
+        itemList.addAll(newList);
+        diff.dispatchUpdatesTo(this);
     }
 
     public void updateList(List<GalleryListItem> newList) {

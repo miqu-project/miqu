@@ -62,6 +62,7 @@ public class AboutActivity extends AppCompatActivity {
 
         binding.btnTanzil.setOnClickListener(v -> openUrl("http://tanzil.info"));
         binding.btnCorpus.setOnClickListener(v -> openUrl("http://corpus.quran.com"));
+        binding.btnGithub.setOnClickListener(v -> openUrl("https://github.com/miqu-project"));
 
         binding.cardHero.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
