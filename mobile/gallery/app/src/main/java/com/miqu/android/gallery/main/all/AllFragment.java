@@ -43,6 +43,7 @@ import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.galleryview.GalleryListItem;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.galleryview.GalleryPreferences;
+import com.miqu.android.gallery.galleryview.GridTransitionHelper;
 import com.miqu.android.gallery.galleryview.GalleryViewAdapter;
 import com.miqu.android.gallery.galleryview.SelectionModeListener;
 import com.miqu.android.gallery.galleryview.SmartLayoutEngine;
@@ -209,27 +210,9 @@ public class AllFragment extends Fragment {
         requireActivity().setExitSharedElementCallback(new SharedElementCallback() {
             @Override
             public void onMapSharedElements(List<String> names, Map<String, View> sharedElements) {
-                if (clickedMediaIndex != -1) {
-                    String transitionName = "media_" + clickedMediaIndex;
-                    if (focalPunchView != null) {
-                        names.clear();
-                        names.add(transitionName);
-                        sharedElements.clear();
-                        sharedElements.put(transitionName, focalPunchView);
-                    } else if (adapter != null) {
-                        int adapterPos = adapter.getAdapterPositionForMediaIndex(clickedMediaIndex);
-                        if (adapterPos != -1) {
-                            RecyclerView.ViewHolder holder = recyclerView.findViewHolderForAdapterPosition(adapterPos);
-                            if (holder instanceof GalleryViewAdapter.MediaViewHolder) {
-                                View sharedView = ((GalleryViewAdapter.MediaViewHolder) holder).imageView;
-                                names.clear();
-                                names.add(transitionName);
-                                sharedElements.clear();
-                                sharedElements.put(transitionName, sharedView);
-                            }
-                        }
-                    }
-                }
+                if (!isAdded() || getView() == null) return;
+                GridTransitionHelper.mapExitSharedElements(
+                        clickedMediaIndex, focalPunchView, adapter, recyclerView, names, sharedElements);
             }
         });
     }
@@ -694,46 +677,34 @@ public class AllFragment extends Fragment {
     }
 
     public void handleReenter(int mediaIdx) {
+        if (!isAdded() || !(getActivity() instanceof AppCompatActivity)) return;
         this.clickedMediaIndex = mediaIdx;
-        int pos = adapter.getAdapterPositionForMediaIndex(mediaIdx);
-        if (pos != -1) {
-            requireActivity().supportPostponeEnterTransition();
+        GridTransitionHelper.handleReenter(
+                (AppCompatActivity) requireActivity(),
+                mediaIdx,
+                ALBUM_ID,
+                cachedMedia,
+                currentColumns,
+                true,
+                layoutCache,
+                adapter,
+                recyclerView,
+                () -> focalPunchView = (ImageView) GridTransitionHelper.detachOverlayView(focalPunchView)
+        );
+    }
 
-            // ==========================================
-            // FIX: Checking the Keyed SharedMediaPool
-            // ==========================================
-            List<GalleryMediaItem> albumPool = SharedMediaPool.getPool(ALBUM_ID);
-            if (!cachedMedia.isEmpty() && albumPool.size() < cachedMedia.size()) {
-                cachedMedia.clear();
-                cachedMedia.addAll(albumPool);
-
-                int sw = getResources().getDisplayMetrics().widthPixels;
-                int sh = getResources().getDisplayMetrics().heightPixels;
-                List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh);
-                layoutCache.clear();
-                layoutCache.put(currentColumns, activeLayout);
-                if (adapter != null) {
-                    adapter.updateListFast(activeLayout);
-                }
-            }
-
-            recyclerView.scrollToPosition(pos);
-            recyclerView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-                @Override
-                public boolean onPreDraw() {
-                    recyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
-                    recyclerView.post(() -> requireActivity().supportStartPostponedEnterTransition());
-                    return true;
-                }
-            });
-        } else {
-            requireActivity().supportStartPostponedEnterTransition();
-        }
+    @Override
+    public void onStop() {
+        super.onStop();
+        focalPunchView = (ImageView) GridTransitionHelper.detachOverlayView(focalPunchView);
     }
 
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        if (getActivity() != null) {
+            getActivity().setExitSharedElementCallback((SharedElementCallback) null);
+        }
         if (executorService != null) {
             executorService.shutdownNow();
         }

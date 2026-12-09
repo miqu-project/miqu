@@ -1,0 +1,56 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_search"
+        android:icon="@drawable/ic_search"
+        android:title="Search"
+        app:actionViewClass="androidx.appcompat.widget.SearchView"
+        app:showAsAction="always|collapseActionView" />
+
+    <item
+        android:id="@+id/action_previous"
+        android:icon="@drawable/ic_previous"
+        app:title="Previous Match"
+        android:visible="false"
+        app:iconTint="?attr/textColorAlertDialogListItem"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_next"
+        android:icon="@drawable/ic_next"
+        android:title="Next Match"
+        android:visible="false"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_contents"
+        android:icon="@drawable/ic_list"
+        android:title="Contents"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_share"
+        android:icon="@drawable/ic_share"
+        android:title="Share"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/switch_single_page"
+        android:icon="@drawable/ic_single_page_view"
+    android:title="Page by page"
+    app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/switch_night_mode"
+        android:icon="@drawable/ic_moon"
+        android:title="Night Mode"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_speak"
+        android:icon="@drawable/ic_speak"
+        android:title="Speak Aloud"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_file_info"
+        android:icon="@drawable/ic_info"
+        android:title="File Info"
+        app:showAsAction="ifRoom" />
+
+</menu>

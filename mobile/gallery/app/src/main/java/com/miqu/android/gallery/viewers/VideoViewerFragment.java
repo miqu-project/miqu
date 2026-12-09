@@ -263,6 +263,10 @@ public class VideoViewerFragment extends Fragment {
         setupControls();
     }
 
+    public View getSharedElementView() {
+        return imageView;
+    }
+
     private void setupUI(View view) {
         view.post(() -> {
             if (!isAdded() || playerContainer == null || bottomDetailsPanel == null) return;

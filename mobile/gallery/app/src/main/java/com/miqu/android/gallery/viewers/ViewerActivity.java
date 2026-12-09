@@ -298,9 +298,21 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             @Override
             public void onMapSharedElements(List<String> names, Map<String, View> sharedElements) {
                 Log.d(TAG, "onMapSharedElements: Mapping shared elements for returnPosition " + returnPosition);
-                View sharedView = sharedViewRef != null ? sharedViewRef.get() : null;
+                View sharedView = null;
+                if (pagerAdapter != null && returnPosition >= 0 && returnPosition < mediaList.size()) {
+                    long itemId = pagerAdapter.getItemId(returnPosition);
+                    androidx.fragment.app.Fragment f = getSupportFragmentManager().findFragmentByTag("f" + itemId);
+                    if (f instanceof PhotoViewerFragment) {
+                        sharedView = ((PhotoViewerFragment) f).getSharedElementView();
+                    } else if (f instanceof VideoViewerFragment) {
+                        sharedView = ((VideoViewerFragment) f).getSharedElementView();
+                    }
+                }
+                if (sharedView == null && sharedViewRef != null) {
+                    sharedView = sharedViewRef.get();
+                }
 
-                if(sharedView == null){
+                if (sharedView == null) {
                     Log.d(TAG, "onMapSharedElements: Shared view is null! Fragment view might not be ready or reference cleared.");
                     return;
                 }

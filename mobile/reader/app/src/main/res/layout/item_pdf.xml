@@ -1,0 +1,66 @@
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/imagePdfIcon"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentStart="true"
+
+        android:layout_marginStart="15dp"
+        android:layout_centerVertical="true"
+        android:contentDescription="PDF Icon"
+        app:srcCompat="@drawable/ic_pdf"
+        app:tint="?android:attr/textColorPrimary"/>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingVertical="20dp"
+        android:paddingHorizontal="15dp"
+        android:layout_centerVertical="true"
+        android:layout_toEndOf="@+id/imagePdfIcon"
+        android:layout_toStartOf="@+id/options_button"
+        android:orientation="vertical">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/textPdfName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Example.pdf"
+            style="@style/TextAppearance.Material3.BodyMedium.Emphasized"
+            android:maxLines="1"
+            android:textColor="?android:attr/textColorPrimary"
+            android:ellipsize="end" />
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/textPdfInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="123 KB • Jul 22, 2025"
+            android:ellipsize="end"
+            android:maxLines="1"
+            style="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="?android:attr/textColorSecondary" />
+    </LinearLayout>
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/options_button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentEnd="true"
+        android:padding="10dp"
+        android:layout_centerVertical="true"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="PDF Icon"
+        app:srcCompat="@drawable/ic_menu"
+        app:tint="?android:attr/textColorPrimary"/>
+
+
+    <com.google.android.material.divider.MaterialDivider
+        android:layout_width="match_parent"
+        style="@style/Widget.Material3.MaterialDivider"
+        app:dividerThickness="0.1dp"
+        android:layout_alignParentBottom="true"
+        android:layout_height="wrap_content"/>
+</RelativeLayout>

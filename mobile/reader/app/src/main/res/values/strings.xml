@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Reader</string>
+
+    <string name="message_no_all_file_permission">
+        <b>\"Allow Access to Manage All Files\"</b>\n\n
+        \nTo scan and display a list of all PDF files from your storage.
+        \n\n You can still open individual PDF files from other apps using this app without granting the permission."
+    </string>
+
+    <string name="message_no_index_db">
+        <b>"Create Index"</b>\n\n
+
+        Prepare list of references to all PDF files on the storage. This will take time depending on the size of storage. Estimation is that 40 GB occupied space will take around 1 minute. \n\n<b>Note:</b> Swipe to refresh does the same thing.
+    </string>
+
+    <string name="recent_empty_message">
+        <b>No recently opened files</b>
+    </string>
+    <string name="recent_files_note">
+    Android does not allow saving an URI and using that uri later from history to open the same file. Mostly they are temporary. So, whenever you open a file from other apps with this app, the file is cached and that file is shown in history. You can check the files in "android/data/com.miqu.android.reader/files/caches". If you clear from history, that will also clear from the caches folder. The files opened from the "All Files" tab of this application, are not cached because we just indexed all files and stored the URIs. In history we just show the reference.
+
+    </string>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+</resources>

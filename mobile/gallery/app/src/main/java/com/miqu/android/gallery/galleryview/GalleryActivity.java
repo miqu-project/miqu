@@ -244,27 +244,8 @@ public class GalleryActivity extends AppCompatActivity {
         setExitSharedElementCallback(new SharedElementCallback() {
             @Override
             public void onMapSharedElements(List<String> names, Map<String, View> sharedElements) {
-                if (clickedMediaIndex != -1) {
-                    String transitionName = "media_" + clickedMediaIndex;
-                    if (focalPunchView != null) {
-                        names.clear();
-                        names.add(transitionName);
-                        sharedElements.clear();
-                        sharedElements.put(transitionName, focalPunchView);
-                    } else {
-                        int adapterPos = adapter.getAdapterPositionForMediaIndex(clickedMediaIndex);
-                        if (adapterPos != -1) {
-                            RecyclerView.ViewHolder holder = recyclerView.findViewHolderForAdapterPosition(adapterPos);
-                            if (holder instanceof GalleryViewAdapter.MediaViewHolder) {
-                                View sharedView = ((GalleryViewAdapter.MediaViewHolder) holder).imageView;
-                                names.clear();
-                                names.add(transitionName);
-                                sharedElements.clear();
-                                sharedElements.put(transitionName, sharedView);
-                            }
-                        }
-                    }
-                }
+                GridTransitionHelper.mapExitSharedElements(
+                        clickedMediaIndex, focalPunchView, adapter, recyclerView, names, sharedElements);
             }
         });
 
@@ -743,40 +724,26 @@ public class GalleryActivity extends AppCompatActivity {
     public void onActivityReenter(int resultCode, Intent data) {
         super.onActivityReenter(resultCode, data);
         if (data == null) return;
-        supportPostponeEnterTransition();
-
-        // CHANGED: Use the keyed pool
-        ArrayList<GalleryMediaItem> myPool = SharedMediaPool.getPool(albumId);
-
-        if (!cachedMedia.isEmpty() && myPool.size() < cachedMedia.size()) {
-            cachedMedia.clear();
-            cachedMedia.addAll(myPool); // Pull from the specific pool
-
-            int sw = getResources().getDisplayMetrics().widthPixels;
-            int sh = getResources().getDisplayMetrics().heightPixels;
-            boolean showHeaders = !"trash".equals(albumId);
-            List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, showHeaders);
-            layoutCache.clear();
-            layoutCache.put(currentColumns, activeLayout);
-
-            if (adapter != null) {
-                adapter.updateListFast(activeLayout);
-            }
-        }
-
         clickedMediaIndex = data.getIntExtra("RETURN_POSITION", -1);
-        int adapterPos = adapter.getAdapterPositionForMediaIndex(clickedMediaIndex);
-        if (adapterPos != -1) {
-            recyclerView.scrollToPosition(adapterPos);
-            recyclerView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-                @Override
-                public boolean onPreDraw() {
-                    recyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
-                    supportStartPostponedEnterTransition();
-                    return true;
-                }
-            });
-        }
+        boolean showHeaders = !"trash".equals(albumId);
+        GridTransitionHelper.handleReenter(
+                this,
+                clickedMediaIndex,
+                albumId,
+                cachedMedia,
+                currentColumns,
+                showHeaders,
+                layoutCache,
+                adapter,
+                recyclerView,
+                () -> focalPunchView = (ImageView) GridTransitionHelper.detachOverlayView(focalPunchView)
+        );
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        focalPunchView = (ImageView) GridTransitionHelper.detachOverlayView(focalPunchView);
     }
 
 

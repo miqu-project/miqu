@@ -141,6 +141,10 @@ public class PhotoViewerFragment extends Fragment {
         return view;
     }
 
+    public View getSharedElementView() {
+        return photoView;
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -560,6 +564,7 @@ public class PhotoViewerFragment extends Fragment {
         subsamplingView.post(() -> {
             subsamplingView.setScaleAndCenter(ssvScale, new PointF(percentX * ssvW, percentY * ssvH));
             photoView.setVisibility(View.INVISIBLE);
+            subsamplingView.setAlpha(1f);
             subsamplingView.setVisibility(View.VISIBLE);
         });
     }
@@ -675,6 +680,7 @@ public class PhotoViewerFragment extends Fragment {
         subsamplingView.setOrientation(precalculatedOrientation);
         subsamplingView.setImage(ImageSource.uri(uri));
         subsamplingView.setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE);
+        subsamplingView.setAlpha(0f);
         subsamplingView.setVisibility(View.VISIBLE);
     }
 

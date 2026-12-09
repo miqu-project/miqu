@@ -1,0 +1,220 @@
+package com.miqu.android.recitation.ui.more;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.PorterDuff;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.color.MaterialColors;
+import com.miqu.android.recitation.databinding.ItemTestPageBinding;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.PageViewHolder> {
+
+    private final Context context;
+    private final int totalPages;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+
+    public int targetFrameWidth = 0;
+    public int targetFrameHeight = 0;
+
+    private final LruCache<String, Bitmap> bitmapCache;
+
+    public QuranPageAdapter(Context context, int totalPages) {
+        this.context = context;
+        this.totalPages = totalPages;
+        int maxKb = (int) ((Runtime.getRuntime().maxMemory() / 1024) / 8);
+        int cacheSize = Math.max(16 * 1024, maxKb);
+        this.bitmapCache = new LruCache<String, Bitmap>(cacheSize) {
+            @Override
+            protected int sizeOf(String key, Bitmap bitmap) {
+                return Math.max(1, bitmap.getByteCount() / 1024);
+            }
+        };
+    }
+
+    @Override
+    public int getItemCount() {
+        return totalPages;
+    }
+
+    @NonNull
+    @Override
+    public PageViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        ItemTestPageBinding binding = ItemTestPageBinding.inflate(
+                LayoutInflater.from(parent.getContext()), parent, false);
+        return new PageViewHolder(binding);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull PageViewHolder holder, int position) {
+        holder.bind(position + 1);
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull PageViewHolder holder) {
+        super.onViewRecycled(holder);
+        holder.cancelLoading();
+    }
+
+    public class PageViewHolder extends RecyclerView.ViewHolder {
+        public final ItemTestPageBinding binding;
+        private int currentBoundPage = -1;
+        private final List<ImageView> lineImageViews;
+        private final List<View> dividerViews;
+
+        public PageViewHolder(ItemTestPageBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
+            this.lineImageViews = Arrays.asList(
+                    binding.imageLine01, binding.imageLine02, binding.imageLine03,
+                    binding.imageLine04, binding.imageLine05, binding.imageLine06,
+                    binding.imageLine07, binding.imageLine08, binding.imageLine09,
+                    binding.imageLine10, binding.imageLine11, binding.imageLine12,
+                    binding.imageLine13, binding.imageLine14, binding.imageLine15
+            );
+            this.dividerViews = Arrays.asList(
+                    binding.divider01, binding.divider02, binding.divider03,
+                    binding.divider04, binding.divider05, binding.divider06,
+                    binding.divider07, binding.divider08, binding.divider09,
+                    binding.divider10, binding.divider11, binding.divider12,
+                    binding.divider13, binding.divider14
+            );
+        }
+
+        public void cancelLoading() {
+            currentBoundPage = -1;
+            for (ImageView iv : lineImageViews) {
+                iv.setImageBitmap(null);
+            }
+        }
+
+        public void bind(int pageNum) {
+            currentBoundPage = pageNum;
+
+            if (targetFrameWidth > 0 && targetFrameHeight > 0) {
+                FrameLayout.LayoutParams params =
+                        (FrameLayout.LayoutParams) binding.cardPageFrame.getLayoutParams();
+                if (params.width != targetFrameWidth || params.height != targetFrameHeight) {
+                    params.width = targetFrameWidth;
+                    params.height = targetFrameHeight;
+                    params.gravity = Gravity.CENTER;
+                    binding.cardPageFrame.setLayoutParams(params);
+                }
+            }
+
+            for (ImageView iv : lineImageViews) {
+                iv.setImageBitmap(null);
+            }
+
+            int tintColor = MaterialColors.getColor(
+                    binding.getRoot(), com.google.android.material.R.attr.colorOnSurface);
+
+            final int startRowIndex;
+            final int expectedLines;
+            if (pageNum == 1 || pageNum == 2) {
+                startRowIndex = 8;
+                expectedLines = 7;
+            } else if (pageNum == 610) {
+                startRowIndex = 0;
+                expectedLines = 10;
+            } else {
+                startRowIndex = 0;
+                expectedLines = 15;
+            }
+
+            for (int index = 0; index < dividerViews.size(); index++) {
+                boolean isBetweenActiveLines =
+                        index >= startRowIndex && index < (startRowIndex + expectedLines - 1);
+                dividerViews.get(index).setVisibility(
+                        isBetweenActiveLines ? View.VISIBLE : View.INVISIBLE);
+            }
+
+            final int expectedPage = pageNum;
+            executor.execute(() -> {
+                Map<Integer, Bitmap> bitmaps = new HashMap<>();
+                for (int lineIdx = 1; lineIdx <= expectedLines; lineIdx++) {
+                    Bitmap bm = loadLineBitmap(context, expectedPage, lineIdx);
+                    if (bm != null) {
+                        bitmaps.put(lineIdx, bm);
+                    }
+                }
+
+                mainHandler.post(() -> {
+                    if (currentBoundPage != expectedPage) return;
+
+                    for (int lineIdx = 1; lineIdx <= expectedLines; lineIdx++) {
+                        int rowIndex = startRowIndex + (lineIdx - 1);
+                        if (rowIndex >= 0 && rowIndex < lineImageViews.size()) {
+                            ImageView iv = lineImageViews.get(rowIndex);
+                            Bitmap bm = bitmaps.get(lineIdx);
+                            iv.setImageBitmap(bm);
+                            if (bm != null) {
+                                iv.setColorFilter(tintColor, PorterDuff.Mode.SRC_IN);
+                            }
+                        }
+                    }
+                });
+            });
+        }
+    }
+
+    private Bitmap loadLineBitmap(Context context, int pageNum, int lineNum) {
+        String pageStr = String.format(Locale.US, "page_%03d", pageNum);
+        String baseName = String.format(Locale.US, "line_%02d", lineNum);
+        String cacheKey = pageStr + "/" + baseName;
+
+        Bitmap cached = bitmapCache.get(cacheKey);
+        if (cached != null) return cached;
+
+        String[] extensions = {"webp", "png"};
+        for (String ext : extensions) {
+            String fileName = baseName + "." + ext;
+            String assetPath = "quran_lines/" + pageStr + "/" + fileName;
+
+            File explicitFile = new File("/home/anisur/projects/miqu-android-apps/recitation/app/src/main/assets/" + assetPath);
+            if (explicitFile.exists() && explicitFile.canRead()) {
+                try {
+                    Bitmap bm = BitmapFactory.decodeFile(explicitFile.getAbsolutePath());
+                    if (bm != null) {
+                        bitmapCache.put(cacheKey, bm);
+                        return bm;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            try (InputStream stream = context.getAssets().open(assetPath)) {
+                Bitmap bm = BitmapFactory.decodeStream(stream);
+                if (bm != null) {
+                    bitmapCache.put(cacheKey, bm);
+                    return bm;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+}

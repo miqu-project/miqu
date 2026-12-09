@@ -96,35 +96,6 @@ public class MainActivity extends AppCompatActivity {
         setupDrawer();
         setupBackHandling();
         checkPermission();
-
-        // 🔥 SHARED ELEMENT HANDLING
-//        setExitSharedElementCallback(new SharedElementCallback() {
-//            @Override
-//            public void onMapSharedElements(List<String> names, Map<String, View> sharedElements) {
-//
-//                if (!(currentFragment instanceof AllFragment)) {
-//                    sharedElements.clear();
-//                    return;
-//                }
-//
-//                AllFragment fragment = (AllFragment) currentFragment;
-//
-//                int position = fragment.getCurrentPosition();
-//                View sharedView = fragment.getSharedView();
-//
-//                if (position == -1 || sharedView == null) {
-//                    sharedElements.clear();
-//                    return;
-//                }
-//
-//                names.clear();
-//                sharedElements.clear();
-//
-//                String transitionName = "media_" + position;
-//                names.add(transitionName);
-//                sharedElements.put(transitionName, sharedView);
-//            }
-//        });
         setUserName();
     }
 

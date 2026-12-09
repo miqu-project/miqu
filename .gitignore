@@ -40,10 +40,18 @@ compile_commands.json
 *.exe
 
 # Android & Gradle
+*.apk
+*.aar
+*.aab
+*.dex
+*.class
+*.log
 **/.gradle/
 **/.kotlin/
 **/local.properties
 **/captures/
+**/.navigation/
+**/proguard/
 **/.externalNativeBuild/
 **/.cxx/
 

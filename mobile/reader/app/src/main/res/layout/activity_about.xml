@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:id="@+id/root"
+    android:orientation="vertical"
+    android:padding="0dp">
+
+    <!-- App Bar -->
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        app:title="About" />
+
+    <!-- Main Content -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="24dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <!-- App Icon -->
+            <ImageView
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:src="@drawable/ic_leaf"
+                android:contentDescription="App Logo"
+                android:layout_marginBottom="16dp" />
+
+            <!-- App Name -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Reader"
+                android:textAppearance="?attr/textAppearanceHeadlineMedium"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp" />
+
+            <!-- Tagline / Mission -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="A fast, private, open-source PDF reader.\nNo ads. No tracking. No nonsense."
+                android:textAlignment="center"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:layout_marginBottom="24dp" />
+
+            <!-- Developer Info -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Developed by Dr. Anisur Rahman"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:layout_marginBottom="8dp" />
+
+            <!-- GitHub Link -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:autoLink="web"
+                android:text="GitHub: https://github.com/anisursamsung/reader"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:layout_marginBottom="24dp" />
+
+            <!-- Philosophy -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Reader is part of the Anis Open Source Project — a mission to build clean, private, and ethical alternatives to mainstream apps.\n\nThis app requires no internet access, contains no trackers, and runs 100% locally on your device.\n\nOpen your PDFs. That’s it."
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:lineSpacingExtra="6dp"
+                android:textAlignment="center"
+                android:layout_marginBottom="32dp" />
+
+            <!-- Version Info (Optional but useful) -->
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Version 1.0.0"
+                android:textAppearance="?attr/textAppearanceLabelSmall" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
