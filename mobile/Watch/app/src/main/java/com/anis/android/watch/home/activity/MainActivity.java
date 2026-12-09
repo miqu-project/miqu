@@ -3,6 +3,7 @@ package com.anis.android.watch.home.activity;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
@@ -79,12 +80,16 @@ public class MainActivity extends AppCompatActivity {
     private int statusBarTopPx = 0;
     private int navBarBottomPx = 0;
     private BottomSheetBehavior<FrameLayout> bottomSheetBehavior;
+    private boolean collapsingFromLandscape = false;
 
     private RecyclerView videoRecyclerView;
     private RelativeLayout controls;
     private boolean isPlaying = false;
     private  boolean isMute = false;
     private static final int AUTO_HIDE_DELAY_MILLIS = 3000; // 3 seconds
+    private static final int MINI_PLAYER_WIDTH_DP = 224;
+    private static final int MINI_PLAYER_HEIGHT_DP = 126;
+    private static final int MINI_PLAYER_MARGIN_DP = 12;
     private final Handler autoHideHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideControlsRunnable = this::hideControls;
     private AppCompatImageButton settingsBtn,playPauseBtn, closePlayerBtn,muteBtn,lockUiBtn;
@@ -262,10 +267,22 @@ public class MainActivity extends AppCompatActivity {
         super.onConfigurationChanged(newConfig);
         SystemUiUtils.setSystemBarsVisible(this, newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE);
         int currentState = bottomSheetBehavior.getState();
-        adjustWebViewContainerLayout(currentState);
-        if (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
-            bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            if (bottomSheetLayout.getVisibility() == View.VISIBLE
+                    && currentState != BottomSheetBehavior.STATE_EXPANDED) {
+                currentState = BottomSheetBehavior.STATE_EXPANDED;
+                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
+        } else if (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            if (collapsingFromLandscape) {
+                collapsingFromLandscape = false;
+            } else if (bottomSheetLayout.getVisibility() == View.VISIBLE) {
+                currentState = BottomSheetBehavior.STATE_EXPANDED;
+                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
         }
+        adjustWebViewContainerLayout(currentState);
+        bottomSheetLayout.post(() -> adjustWebViewContainerLayout(bottomSheetBehavior.getState()));
     }
 
 
@@ -698,7 +715,7 @@ public class MainActivity extends AppCompatActivity {
                 descSection.setPadding(descPad, descPad, descPad, descPad + systemBars.bottom);
             }
             if (bottomSheetBehavior != null) {
-                bottomSheetBehavior.setPeekHeight(dpToPx(90) + dpToPx(12) + navBarBottomPx);
+                bottomSheetBehavior.setPeekHeight(dpToPx(MINI_PLAYER_HEIGHT_DP) + dpToPx(MINI_PLAYER_MARGIN_DP) + navBarBottomPx);
                 adjustWebViewContainerLayout(bottomSheetBehavior.getState());
             }
             return insets;
@@ -718,24 +735,37 @@ public class MainActivity extends AppCompatActivity {
     private void configureBottomSheet(Bundle savedInstanceState) {
         bottomSheetLayout.setVisibility(View.GONE);
         bottomSheetBehavior = BottomSheetBehavior.from(bottomSheetLayout);
-        bottomSheetBehavior.setPeekHeight(dpToPx(90) + dpToPx(12));
+        if (bottomSheetBehavior instanceof com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior) {
+            com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?> miniBehavior =
+                    (com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?>) bottomSheetBehavior;
+            miniBehavior.setTouchTargetView(webviewContainer);
+            miniBehavior.setOnSwipeUpListener(() -> {
+                if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                }
+            });
+        }
+        bottomSheetBehavior.setPeekHeight(dpToPx(MINI_PLAYER_HEIGHT_DP) + dpToPx(MINI_PLAYER_MARGIN_DP));
 
         bottomSheetBehavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
             @Override
             public void onStateChanged(@NonNull View bottomSheet, int newState) {
-                adjustWebViewContainerLayout(newState);
                 if (newState == BottomSheetBehavior.STATE_COLLAPSED) {
-                    bottomSheetLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                    if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                        collapsingFromLandscape = true;
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    }
+                    applySlideState(0f);
                     addFligToDismiss();
                 } else if (newState == BottomSheetBehavior.STATE_EXPANDED) {
-                    bottomSheetLayout.setBackgroundColor(resolveThemeBackgroundColor());
+                    applySlideState(1f);
                     webView.setOnTouchListener(null);
                 }
             }
 
             @Override
             public void onSlide(@NonNull View bottomSheet, float slideOffset) {
-                // No action needed
+                applySlideState(Math.max(0f, Math.min(1f, slideOffset)));
             }
         });
 
@@ -793,32 +823,71 @@ public class MainActivity extends AppCompatActivity {
     private void adjustWebViewContainerLayout(int newState) {
         android.widget.LinearLayout.LayoutParams params =
                 (android.widget.LinearLayout.LayoutParams) webviewContainer.getLayoutParams();
-        View descSection = findViewById(R.id.description_section);
+        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int targetHeight = isLandscape ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
 
-        if (newState == BottomSheetBehavior.STATE_COLLAPSED) {
-            bottomSheetLayout.setPadding(0, 0, 0, 0);
-            bottomSheetLayout.setMinimumHeight(0);
-            params.width = dpToPx(160);
-            params.height = dpToPx(90);
-            params.gravity = android.view.Gravity.END;
-            params.setMargins(0, 0, dpToPx(12), dpToPx(12) + navBarBottomPx);
-            if (descSection != null) descSection.setVisibility(View.GONE);
-        } else {
-            bottomSheetLayout.setPadding(0, statusBarTopPx, 0, 0);
-            View mainView = findViewById(R.id.main);
-            int fullHeight = mainView.getHeight();
-            if (fullHeight > 0) {
-                bottomSheetLayout.setMinimumHeight(fullHeight);
-            }
-            boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (params.width != ViewGroup.LayoutParams.MATCH_PARENT || params.height != targetHeight) {
             params.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            params.height = isLandscape ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+            params.height = targetHeight;
             params.gravity = android.view.Gravity.NO_GRAVITY;
             params.setMargins(0, 0, 0, 0);
-            if (descSection != null) descSection.setVisibility(isLandscape ? View.GONE : View.VISIBLE);
+            webviewContainer.setLayoutParams(params);
         }
 
-        webviewContainer.setLayoutParams(params);
+        bottomSheetLayout.setPadding(0, 0, 0, 0);
+        View mainView = findViewById(R.id.main);
+        int fullHeight = mainView != null ? mainView.getHeight() : 0;
+        if (fullHeight > 0 && bottomSheetLayout.getMinimumHeight() != fullHeight) {
+            bottomSheetLayout.setMinimumHeight(fullHeight);
+        }
+
+        applySlideState(newState == BottomSheetBehavior.STATE_COLLAPSED ? 0f : 1f);
+    }
+
+    private void applySlideState(float t) {
+        View descSection = findViewById(R.id.description_section);
+        View bottomSheetLl = findViewById(R.id.bottom_sheet_ll);
+        View mainView = findViewById(R.id.main);
+        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+
+        int maxW = webviewContainer.getWidth();
+        if (maxW <= 0) {
+            maxW = (mainView != null && mainView.getWidth() > 0)
+                    ? mainView.getWidth()
+                    : getResources().getDisplayMetrics().widthPixels;
+        }
+        int maxH = webviewContainer.getHeight();
+        if (maxH <= 0) {
+            maxH = Math.round(maxW * 9f / 16f);
+        }
+
+        float minScale = Math.min(1f, (float) dpToPx(MINI_PLAYER_WIDTH_DP) / maxW);
+        float scale = minScale + (1f - minScale) * t;
+
+        webviewContainer.setPivotX(maxW);
+        webviewContainer.setPivotY(0f);
+        webviewContainer.setScaleX(scale);
+        webviewContainer.setScaleY(scale);
+        webviewContainer.setTranslationX(-dpToPx(MINI_PLAYER_MARGIN_DP) * (1f - t));
+
+        if (bottomSheetLl != null) {
+            bottomSheetLl.setTranslationY(statusBarTopPx * t);
+        }
+
+        int bgColor = resolveThemeBackgroundColor();
+        bottomSheetLayout.setBackgroundColor(t <= 0f
+                ? android.graphics.Color.TRANSPARENT
+                : androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, Math.round(255 * t)));
+
+        if (descSection != null) {
+            if (isLandscape) {
+                descSection.setVisibility(View.GONE);
+            } else {
+                descSection.setVisibility(t <= 0f ? View.INVISIBLE : View.VISIBLE);
+                descSection.setAlpha(t);
+                descSection.setTranslationY(maxH * (scale - 1f));
+            }
+        }
     }
     private void hideControls() {
         controls.setVisibility(View.GONE);

@@ -6,8 +6,8 @@
     android:layout_height="match_parent"
     android:background="@android:color/transparent"
     android:elevation="8dp"
-    app:behavior_peekHeight="102dp"
-    app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
+    app:behavior_peekHeight="138dp"
+    app:layout_behavior="com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior">
 
     <LinearLayout
         android:layout_width="match_parent"
