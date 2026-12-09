@@ -283,6 +283,27 @@ public class AllFragment extends Fragment {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (galleryPreferences != null) {
+            int preferredColumns = galleryPreferences.getColumnCount();
+            if (preferredColumns != currentColumns) {
+                currentColumns = preferredColumns;
+                if (adapter != null && !cachedMedia.isEmpty()) {
+                    List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
+                    if (activeLayout == null) {
+                        int sw = getResources().getDisplayMetrics().widthPixels;
+                        int sh = getResources().getDisplayMetrics().heightPixels;
+                        activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh);
+                        layoutCache.put(currentColumns, activeLayout);
+                    }
+                    adapter.updateListFast(activeLayout);
+                }
+            }
+        }
+    }
+
+    @Override
     public void onStop() {
         super.onStop();
         if (pinchZoomHelper != null) pinchZoomHelper.clearFocalPunch();

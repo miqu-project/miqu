@@ -400,6 +400,28 @@ public class GalleryActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (galleryPreferences != null) {
+            int preferredColumns = galleryPreferences.getColumnCount();
+            if (preferredColumns != currentColumns) {
+                currentColumns = preferredColumns;
+                if (adapter != null && !cachedMedia.isEmpty()) {
+                    boolean showHeaders = !"trash".equals(albumId);
+                    List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
+                    if (activeLayout == null) {
+                        int sw = getResources().getDisplayMetrics().widthPixels;
+                        int sh = getResources().getDisplayMetrics().heightPixels;
+                        activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, showHeaders);
+                        layoutCache.put(currentColumns, activeLayout);
+                    }
+                    adapter.updateListFast(activeLayout);
+                }
+            }
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         if (pinchZoomHelper != null) pinchZoomHelper.clearFocalPunch();

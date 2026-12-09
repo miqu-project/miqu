@@ -328,10 +328,10 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         int newWidth = item.targetWidth;
         int newHeight = item.targetHeight;
 
-        // 1. Layout Stability - Prevents unnecessary re-layouts during scroll
-        if (h.lastWidth != newWidth || h.lastHeight != newHeight) {
+        // 1. Layout Stability - Fill span width inside the 1dp-margined card while keeping pre-calculated height
+        if (h.lastHeight != newHeight) {
             ViewGroup.LayoutParams lp = h.imageView.getLayoutParams();
-            lp.width = newWidth;
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = newHeight;
             h.imageView.setLayoutParams(lp);
             h.lastWidth = newWidth;
