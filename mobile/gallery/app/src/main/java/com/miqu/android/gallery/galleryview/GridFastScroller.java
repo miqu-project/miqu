@@ -32,16 +32,18 @@ import java.util.Locale;
 public class GridFastScroller extends View {
 
     private static final long HIDE_DELAY_MS = 1200L;
-    private static final SimpleDateFormat MONTH_YEAR_FMT = new SimpleDateFormat("MMM yyyy", Locale.getDefault());
+    private final SimpleDateFormat monthYearFmt = new SimpleDateFormat("MMM yyyy", Locale.getDefault());
 
     private final RecyclerView recyclerView;
     private final GalleryViewAdapter adapter;
 
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bubbleShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF thumbRect = new RectF();
     private final RectF bubbleRect = new RectF();
+    private final RectF bubbleShadowRect = new RectF();
 
     private final float density;
     private final float thumbWidth;
@@ -88,9 +90,8 @@ public class GridFastScroller extends View {
         int onSurfaceColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0xFFFFFFFF);
 
         thumbPaint.setColor(primaryColor);
+        bubbleShadowPaint.setColor(0x28000000);
         bubblePaint.setColor(surfaceColor);
-        bubblePaint.setShadowLayer(6f * density, 0f, 2f * density, 0x40000000);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
         setAlpha(0f);
 
         textPaint.setColor(onSurfaceColor);
@@ -201,7 +202,7 @@ public class GridFastScroller extends View {
     private String resolveDateLabel(List<GalleryListItem> items, int pos) {
         GalleryListItem item = items.get(pos);
         if (item.isMedia() && item.media != null) {
-            return MONTH_YEAR_FMT.format(new Date(item.media.getBestDateMillis()));
+            return monthYearFmt.format(new Date(item.media.getBestDateMillis()));
         }
         if (item.title != null && !item.title.isEmpty()) {
             return item.title;
@@ -209,7 +210,7 @@ public class GridFastScroller extends View {
         for (int i = pos + 1; i < items.size(); i++) {
             GalleryListItem next = items.get(i);
             if (next.isMedia() && next.media != null) {
-                return MONTH_YEAR_FMT.format(new Date(next.media.getBestDateMillis()));
+                return monthYearFmt.format(new Date(next.media.getBestDateMillis()));
             }
         }
         return "";
@@ -240,6 +241,8 @@ public class GridFastScroller extends View {
             bubbleRect.set(bRight - bWidth, bTop, bRight, bTop + bHeight);
 
             float bRadius = bHeight * 0.5f;
+            bubbleShadowRect.set(bubbleRect.left, bubbleRect.top + 2f * density, bubbleRect.right, bubbleRect.bottom + 2f * density);
+            canvas.drawRoundRect(bubbleShadowRect, bRadius, bRadius, bubbleShadowPaint);
             canvas.drawRoundRect(bubbleRect, bRadius, bRadius, bubblePaint);
 
             float textY = bubbleRect.centerY() - (fm.ascent + fm.descent) * 0.5f;

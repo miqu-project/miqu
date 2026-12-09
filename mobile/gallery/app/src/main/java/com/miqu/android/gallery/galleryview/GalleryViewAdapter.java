@@ -406,6 +406,13 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     public void updateList(List<GalleryListItem> newList) {
+        if (itemList.isEmpty()) {
+            if (!newList.isEmpty()) {
+                itemList.addAll(newList);
+                notifyItemRangeInserted(0, newList.size());
+            }
+            return;
+        }
         DiffUtil.DiffResult diff = DiffUtil.calculateDiff(
                 new GalleryDiffCallback(new ArrayList<>(itemList), newList)
         );

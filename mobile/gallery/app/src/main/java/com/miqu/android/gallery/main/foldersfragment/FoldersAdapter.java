@@ -23,6 +23,7 @@ import com.miqu.android.gallery.R;
 
 import com.miqu.android.gallery.vault.VaultSetupActivity;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
@@ -111,8 +112,10 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
                 Glide.with(context)
                         .load(album.coverUri)
                         .centerCrop()
+                        .format(DecodeFormat.PREFER_RGB_565)
                         .diskCacheStrategy(DiskCacheStrategy.ALL)
                         .skipMemoryCache(false)
+                        .dontAnimate()
                         .into(holder.albumImage);
             } else {
                 holder.albumImage.setImageResource(R.drawable.ic_gallery);

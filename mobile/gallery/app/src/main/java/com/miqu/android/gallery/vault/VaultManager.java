@@ -27,7 +27,10 @@ public class VaultManager {
 
     public static File copyToVault(Context context, Uri uri, String name) throws Exception {
         File vaultDir = getVaultDir(context);
-        File dest = new File(vaultDir, System.currentTimeMillis() + "_" + name);
+        String safeName = (name != null && !name.trim().isEmpty())
+                ? new File(name).getName().replaceAll("[^a-zA-Z0-9._-]", "_")
+                : "vault_media";
+        File dest = new File(vaultDir, System.currentTimeMillis() + "_" + safeName);
 
         try (
                 InputStream in = context.getContentResolver().openInputStream(uri);
@@ -39,6 +42,10 @@ public class VaultManager {
             while ((len = in.read(buf)) > 0) {
                 out.write(buf, 0, len);
             }
+            out.flush();
+        } catch (Exception e) {
+            if (dest.exists()) dest.delete();
+            throw e;
         }
         return dest;
     }

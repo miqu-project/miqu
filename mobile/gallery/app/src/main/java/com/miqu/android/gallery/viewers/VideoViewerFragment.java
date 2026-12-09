@@ -245,9 +245,8 @@ public class VideoViewerFragment extends Fragment {
             currentWidth = currentMediaItem.width;
             currentHeight = currentMediaItem.height;
 
-            // Instantly rebuild the URI
-            Uri baseUri = currentMediaItem.isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            currentUri = ContentUris.withAppendedId(baseUri, currentMediaItem.id);
+            // Rebuild the URI (supports customUri for Vault/legacy trash as well as MediaStore)
+            currentUri = currentMediaItem.getUri();
 
             // FIXED: Trashed state comes directly from the album ID argument
             isTrashed = "trash".equals(albumId);
@@ -744,31 +743,52 @@ public class VideoViewerFragment extends Fragment {
         dimensionsText.setText(String.format(java.util.Locale.US, "%dx%d", currentMediaItem.width, currentMediaItem.height));
         resolutionText.setText("–");
 
+        TextView sizeText         = bottomDetailsPanel.findViewById(R.id.size_text);
+
         // FIXED: JIT File lookup for File Path, Title, and Size
         if (metadataExecutor != null && !metadataExecutor.isShutdown()) {
             metadataExecutor.execute(() -> {
                 String dName = "Unknown Video";
                 String dPath = "Unknown Path";
+                String dSize = "Unknown Size";
 
-                try (Cursor cursor = requireContext().getContentResolver().query(
-                        currentUri,
-                        new String[]{MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATA},
-                        null, null, null)) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        String name = cursor.getString(0);
-                        if (name != null) dName = name;
-                        String path = cursor.getString(1);
-                        if (path != null) dPath = path;
+                if ("file".equals(currentUri.getScheme()) && currentUri.getPath() != null) {
+                    java.io.File file = new java.io.File(currentUri.getPath());
+                    dName = file.getName();
+                    com.miqu.android.gallery.vault.VaultItem vItem =
+                            com.miqu.android.gallery.vault.VaultDatabase.getInstance(requireContext()).getById(currentMediaItem.id);
+                    if (vItem != null && vItem.displayName != null && !vItem.displayName.isEmpty()) {
+                        dName = vItem.displayName;
                     }
-                } catch (Exception ignored) {}
+                    dPath = file.getAbsolutePath();
+                    if (file.exists()) {
+                        dSize = android.text.format.Formatter.formatShortFileSize(requireContext(), file.length());
+                    }
+                } else {
+                    try (Cursor cursor = requireContext().getContentResolver().query(
+                            currentUri,
+                            new String[]{MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.SIZE},
+                            null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            String name = cursor.getString(0);
+                            if (name != null) dName = name;
+                            String path = cursor.getString(1);
+                            if (path != null) dPath = path;
+                            long bytes = cursor.getLong(2);
+                            if (bytes > 0) dSize = android.text.format.Formatter.formatShortFileSize(requireContext(), bytes);
+                        }
+                    } catch (Exception ignored) {}
+                }
 
                 final String finalName = dName;
                 final String finalPath = dPath;
+                final String finalSize = dSize;
 
                 uiHandler.post(() -> {
                     if (isAdded()) {
                         titleView.setText(finalName);
                         pathText.setText(finalPath);
+                        if (sizeText != null) sizeText.setText(finalSize);
                     }
                 });
             });

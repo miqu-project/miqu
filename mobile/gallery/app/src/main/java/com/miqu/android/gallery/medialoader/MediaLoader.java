@@ -270,7 +270,7 @@ public class MediaLoader {
             try {
                 date = Long.parseLong(file.getName().split("_")[0]);
             } catch (Exception ignored) {}
-            list.add(new GalleryMediaItem(file.getAbsolutePath().hashCode(), date, 1, 1, isVideo, 0));
+            list.add(new GalleryMediaItem(file.getAbsolutePath().hashCode(), date, 1, 1, isVideo, 0, Uri.fromFile(file).toString()));
         }
         Collections.sort(list, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
         return list;

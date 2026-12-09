@@ -5,6 +5,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.Priority;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -17,7 +18,7 @@ import java.util.List;
  */
 public final class GridPreloadHelper {
 
-    private static final int PRELOAD_AHEAD = 15;
+    private static final int PRELOAD_AHEAD = 25;
 
     private GridPreloadHelper() {}
 
@@ -62,6 +63,7 @@ public final class GridPreloadHelper {
                             .override(item.targetWidth, item.targetHeight)
                             .centerCrop()
                             .format(DecodeFormat.PREFER_RGB_565)
+                            .priority(Priority.LOW)
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             .preload(item.targetWidth, item.targetHeight);
                 }

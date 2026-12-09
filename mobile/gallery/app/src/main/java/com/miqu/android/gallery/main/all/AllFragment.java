@@ -114,8 +114,6 @@ public class AllFragment extends Fragment {
         recyclerView.setItemAnimator(null);
         recyclerView.setHasFixedSize(true);
         recyclerView.setItemViewCacheSize(20);
-        recyclerView.setDrawingCacheEnabled(true);
-        recyclerView.setDrawingCacheQuality(View.DRAWING_CACHE_QUALITY_HIGH);
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);

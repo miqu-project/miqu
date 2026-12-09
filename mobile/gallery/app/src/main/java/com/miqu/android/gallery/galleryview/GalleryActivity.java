@@ -159,8 +159,6 @@ public class GalleryActivity extends AppCompatActivity {
         recyclerView.setItemAnimator(null);
         recyclerView.setHasFixedSize(true); // Since your SmartLayoutEngine pre-calculates sizes
         recyclerView.setItemViewCacheSize(20); // Keep 20 items in memory ready to go
-        recyclerView.setDrawingCacheEnabled(true);
-        recyclerView.setDrawingCacheQuality(View.DRAWING_CACHE_QUALITY_HIGH);
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);
