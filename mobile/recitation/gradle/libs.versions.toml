@@ -12,7 +12,8 @@ navigation = "2.7.7"
 markwon = "4.6.2"
 lottie = "6.4.0"
 media = "1.7.0"
-onnxruntimeAndroid = "1.21.1"
+litert = "2.4.1"
+sentencepiece4j = "1.0.2"
 swiperefreshlayout = "1.1.0"
 youtubePlayer = "12.1.0"
 glide = "4.16.0"
@@ -33,7 +34,8 @@ markwon-ext-tables = { group = "io.noties.markwon", name = "ext-tables", version
 markwon-ext-strikethrough = { group = "io.noties.markwon", name = "ext-strikethrough", version.ref = "markwon" }
 lottie = { group = "com.airbnb.android", name = "lottie", version.ref = "lottie" }
 androidx-media = { group = "androidx.media", name = "media", version.ref = "media" }
-onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+sentencepiece4j = { group = "io.github.eix128", name = "sentencepiece4j", version.ref = "sentencepiece4j" }
 androidx-swiperefreshlayout = { group = "androidx.swiperefreshlayout", name = "swiperefreshlayout", version.ref = "swiperefreshlayout" }
 youtube-player = { group = "com.pierfrancescosoffritti.androidyoutubeplayer", name = "core", version.ref = "youtubePlayer" }
 glide = { group = "com.github.bumptech.glide", name = "glide", version.ref = "glide" }

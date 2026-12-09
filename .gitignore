@@ -72,3 +72,6 @@ mobile/recitation/tools/quran-wbw-pipeline/data/
 **/tools/quran-wbw-pipeline/**/*.pdf
 mobile/recitation/tools/quran-wbw-pipeline/studio/pages/
 mobile/recitation/tools/quran-wbw-pipeline/studio/modified/
+
+# Large on-device ML models (exceeds GitHub 100MB limit)
+*.tflite

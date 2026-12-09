@@ -1,8 +1,6 @@
 package com.miqu.android.recitation.ui.search;
 
 import android.content.Intent;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -20,19 +18,22 @@ import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
-import com.miqu.android.recitation.data.search.EmbeddingsDatabaseHelper;
-import com.miqu.android.recitation.data.search.MiniLMTokenizer;
-import com.miqu.android.recitation.data.search.OnnxHelper;
+import com.miqu.android.recitation.data.search.LiteRTEmbedder;
+import com.miqu.android.recitation.data.search.VectorIndex;
 import com.miqu.android.recitation.databinding.ActivityDeepSearchBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.Verse;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,22 +44,23 @@ public class DeepSearchActivity extends AppCompatActivity {
     public static final int MODE_TOKEN = 1;
     public static final int MODE_SEMANTIC = 2;
 
+    private static final int RRF_K = 60;
+
     private ActivityDeepSearchBinding binding;
     private QuranDatabaseHelper quranDb;
     private SurahRepository surahRepo;
     private UserSettings userSettings;
-    private EmbeddingsDatabaseHelper embeddingsDb;
-    private MiniLMTokenizer tokenizer;
-    private OnnxHelper onnxHelper;
+    private LiteRTEmbedder embedder;
     private DeepSearchAdapter adapter;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Map<Integer, float[]> memoryCacheEmbeddings = new HashMap<>();
+    private final Map<String, VectorIndex> loadedIndexes = new HashMap<>();
     private final Map<Integer, String> surahNameMap = new HashMap<>();
     private final Map<Integer, Verse> verseMap = new HashMap<>();
 
     private int searchMode = MODE_EXACT;
     private String currentQuery = "";
+    private String lastStatusNote = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,7 +93,6 @@ public class DeepSearchActivity extends AppCompatActivity {
         quranDb = QuranDatabaseHelper.getInstance(this);
         surahRepo = new SurahRepository(this);
         userSettings = new UserSettings(this);
-        embeddingsDb = new EmbeddingsDatabaseHelper(this);
 
         for (Surah s : surahRepo.getSurahs()) {
             surahNameMap.put(s.id, s.transliteration);
@@ -146,8 +147,19 @@ public class DeepSearchActivity extends AppCompatActivity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdownNow();
+        if (embedder != null) {
+            embedder.close();
+            embedder = null;
+        }
+    }
+
     private void runSearch(String query) {
-        showLoading(true, searchMode == MODE_SEMANTIC ? "Running semantic search..." : "Searching...");
+        lastStatusNote = "";
+        showLoading(true, searchMode == MODE_SEMANTIC ? "Running EmbeddingGemma AI search..." : "Searching...");
         executor.execute(() -> {
             try {
                 ensureVersesLoaded();
@@ -165,7 +177,11 @@ public class DeepSearchActivity extends AppCompatActivity {
                     binding.textEmpty.setText(results.isEmpty()
                             ? getString(R.string.no_search_results)
                             : getString(R.string.deep_search_empty));
-                    binding.textStatus.setText(results.size() + " results");
+                    String status = results.size() + " results";
+                    if (!lastStatusNote.isEmpty()) {
+                        status = status + " • " + lastStatusNote;
+                    }
+                    binding.textStatus.setText(status);
                     binding.textStatus.setVisibility(View.VISIBLE);
                 });
             } catch (Exception e) {
@@ -193,27 +209,29 @@ public class DeepSearchActivity extends AppCompatActivity {
         String langKey = userSettings.getTranslation();
 
         for (Verse v : verseMap.values()) {
-            String text = v.getTranslation(langKey);
-            if (text == null || text.isEmpty()) text = v.english;
-            if (text == null) continue;
-            String lowerText = text.toLowerCase(Locale.ROOT);
+            String trans = v.getTranslation(langKey);
+            if (trans == null || trans.isEmpty()) trans = v.english;
+            String combined = ((trans != null ? trans : "") + " " + (v.arabic != null ? v.arabic : ""))
+                    .toLowerCase(Locale.ROOT);
+            String displayText = (trans != null && !trans.isEmpty()) ? trans : v.arabic;
+            if (displayText == null) continue;
             String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
 
             if (!tokenMode) {
-                if (lowerText.contains(lowerQuery)) {
+                if (combined.contains(lowerQuery)) {
                     results.add(new DeepSearchAdapter.ResultItem(
-                            v.surahNumber, surahName, v.verseNumber, text, "Exact", 1f));
+                            v.surahNumber, surahName, v.verseNumber, displayText, "Exact", 1f));
                 }
             } else {
                 int matches = 0;
                 for (String token : tokens) {
-                    if (!token.isEmpty() && lowerText.contains(token)) {
+                    if (!token.isEmpty() && combined.contains(token)) {
                         matches++;
                     }
                 }
                 if (matches > 0) {
                     results.add(new DeepSearchAdapter.ResultItem(
-                            v.surahNumber, surahName, v.verseNumber, text,
+                            v.surahNumber, surahName, v.verseNumber, displayText,
                             matches + "/" + tokens.length + " words", matches));
                 }
             }
@@ -227,80 +245,102 @@ public class DeepSearchActivity extends AppCompatActivity {
     }
 
     private List<DeepSearchAdapter.ResultItem> runSemanticSearch(String query) throws Exception {
-        if (tokenizer == null) tokenizer = new MiniLMTokenizer(this);
-        if (onnxHelper == null) onnxHelper = new OnnxHelper(this);
+        String[] availableBins = getAssets().list("embeddings");
+        Set<String> availableSet = availableBins != null
+                ? new HashSet<>(Arrays.asList(availableBins))
+                : new HashSet<>();
 
-        final String language = "english";
-        if (!embeddingsDb.hasEmbeddingsForLanguage(language)) {
-            runOnUiThread(() -> binding.textLoadingMessage.setText(
-                    "First-time setup: indexing Quranic verses for semantic search..."));
-            SQLiteDatabase db = embeddingsDb.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                int total = verseMap.size();
-                int count = 0;
-                for (Verse v : verseMap.values()) {
-                    String text = v.english != null ? v.english : "";
-                    int[] ids = tokenizer.tokenize(text, 48);
-                    float[] emb = onnxHelper.getSentenceEmbedding(ids);
-                    embeddingsDb.insertEmbedding(v.id, v.surahNumber, v.verseNumber, emb, language);
-                    memoryCacheEmbeddings.put(v.id, emb);
-                    count++;
-                    if (count % 500 == 0) {
-                        final int progress = count;
-                        runOnUiThread(() -> binding.textLoadingMessage.setText(
-                                "Indexing semantic embeddings (" + progress + "/" + total + ")..."));
-                    }
-                }
-                db.setTransactionSuccessful();
-            } finally {
-                db.endTransaction();
-            }
+        if (availableSet.isEmpty()) {
+            lastStatusNote = "Precomputed indexes not found in assets/embeddings/ (showing lexical fallback)";
+            return runLexicalSearch(query, true);
         }
 
-        int[] queryIds = tokenizer.tokenize(query, 32);
-        float[] queryEmbedding = onnxHelper.getSentenceEmbedding(queryIds);
+        if (embedder == null) {
+            embedder = new LiteRTEmbedder(this);
+        }
+        float[] queryVec = embedder.embedQuery(query);
 
-        List<DeepSearchAdapter.ResultItem> scored = new ArrayList<>();
-        SQLiteDatabase db = embeddingsDb.getReadableDatabase();
-        try (Cursor cursor = db.query(
-                EmbeddingsDatabaseHelper.TABLE_EMBEDDINGS,
-                new String[]{
-                        EmbeddingsDatabaseHelper.COL_VERSE_INDEX,
-                        EmbeddingsDatabaseHelper.COL_SURAH_ID,
-                        EmbeddingsDatabaseHelper.COL_VERSE_ID,
-                        EmbeddingsDatabaseHelper.COL_EMBEDDING
-                },
-                EmbeddingsDatabaseHelper.COL_LANGUAGE + "=?",
-                new String[]{language},
-                null, null, null)) {
+        // Select active translation + Arabic + active Tafsir (+ English fallback if needed)
+        Set<String> targetBins = new LinkedHashSet<>();
+        String transBin = "verses_" + userSettings.getTranslation() + ".bin";
+        if (availableSet.contains(transBin)) targetBins.add(transBin);
+        if (availableSet.contains("verses_english.bin")) targetBins.add("verses_english.bin");
+        if (availableSet.contains("verses_arabic.bin")) targetBins.add("verses_arabic.bin");
 
-            while (cursor.moveToNext()) {
-                int verseIndex = cursor.getInt(0);
-                int surahId = cursor.getInt(1);
-                int verseId = cursor.getInt(2);
+        String tafsirBin = userSettings.getTafsir().replace(".md", ".bin");
+        if (availableSet.contains(tafsirBin)) targetBins.add(tafsirBin);
+        else if (availableSet.contains("tafsir_en_ibne_katheer.bin")) targetBins.add("tafsir_en_ibne_katheer.bin");
 
-                float[] emb = memoryCacheEmbeddings.get(verseIndex);
-                if (emb == null) {
-                    emb = EmbeddingsDatabaseHelper.stringToEmbedding(cursor.getString(3));
-                    memoryCacheEmbeddings.put(verseIndex, emb);
-                }
-                float sim = OnnxHelper.cosineSimilarity(queryEmbedding, emb);
-                Verse v = verseMap.get(verseIndex);
-                if (v != null && sim > 0.2f) {
-                    String surahName = surahNameMap.getOrDefault(surahId, "Surah " + surahId);
-                    int pct = Math.max(0, Math.min(100, Math.round(sim * 100f)));
-                    scored.add(new DeepSearchAdapter.ResultItem(
-                            surahId, surahName, verseId, v.english, pct + "% match", sim));
+        if (targetBins.isEmpty()) {
+            targetBins.addAll(availableSet);
+        }
+
+        Map<Integer, Float> rrfScores = new HashMap<>();
+        Map<Integer, Float> bestSim = new HashMap<>();
+        Map<Integer, String> sourceTag = new HashMap<>();
+
+        for (String binName : targetBins) {
+            VectorIndex index = loadedIndexes.get(binName);
+            if (index == null) {
+                index = VectorIndex.loadFromAsset(this, "embeddings/" + binName);
+                loadedIndexes.put(binName, index);
+            }
+            List<VectorIndex.Match> matches = index.search(queryVec, 100, 0.20f);
+            String tag = binName.startsWith("tafsir_") ? "Tafsir" : "Verse";
+            float weight = binName.startsWith("tafsir_") ? 0.85f : 1.0f;
+
+            for (int rank = 0; rank < matches.size(); rank++) {
+                VectorIndex.Match m = matches.get(rank);
+                rrfScores.merge(m.verseId, weight / (RRF_K + rank + 1), Float::sum);
+                Float prevSim = bestSim.get(m.verseId);
+                if (prevSim == null || m.score > prevSim) {
+                    bestSim.put(m.verseId, m.score);
+                    sourceTag.put(m.verseId, tag);
                 }
             }
         }
 
-        scored.sort((a, b) -> Float.compare(b.score, a.score));
-        if (scored.size() > 60) {
-            return new ArrayList<>(scored.subList(0, 60));
+        // Fuse lexical token matches via RRF for exact term boost
+        List<DeepSearchAdapter.ResultItem> lexical = runLexicalSearch(query, true);
+        Map<Integer, Integer> verseKeyToId = new HashMap<>();
+        for (Verse v : verseMap.values()) {
+            verseKeyToId.put(v.surahNumber * 1000 + v.verseNumber, v.id);
         }
-        return scored;
+        int lexLimit = Math.min(lexical.size(), 80);
+        for (int rank = 0; rank < lexLimit; rank++) {
+            DeepSearchAdapter.ResultItem lex = lexical.get(rank);
+            Integer vid = verseKeyToId.get(lex.surahNumber * 1000 + lex.verseNumber);
+            if (vid != null) {
+                rrfScores.merge(vid, 0.6f / (RRF_K + rank + 1), Float::sum);
+                sourceTag.putIfAbsent(vid, "Lexical");
+            }
+        }
+
+        String langKey = userSettings.getTranslation();
+        List<DeepSearchAdapter.ResultItem> results = new ArrayList<>();
+        for (Map.Entry<Integer, Float> entry : rrfScores.entrySet()) {
+            Verse v = verseMap.get(entry.getKey());
+            if (v == null) continue;
+            String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
+            String text = v.getTranslation(langKey);
+            if (text == null || text.isEmpty()) text = v.english;
+            if (text == null || text.isEmpty()) text = v.arabic;
+
+            float sim = bestSim.getOrDefault(v.id, 0f);
+            int pct = Math.max(0, Math.min(100, Math.round(sim * 100f)));
+            String tag = sourceTag.getOrDefault(v.id, "Verse");
+            String badge = sim > 0f ? (pct + "% AI • " + tag) : tag;
+
+            results.add(new DeepSearchAdapter.ResultItem(
+                    v.surahNumber, surahName, v.verseNumber, text, badge, entry.getValue()));
+        }
+
+        results.sort((a, b) -> Float.compare(b.score, a.score));
+        lastStatusNote = "Hybrid LiteRT + RRF (" + targetBins.size() + " indexes)";
+        if (results.size() > 60) {
+            return new ArrayList<>(results.subList(0, 60));
+        }
+        return results;
     }
 
     private void showLoading(boolean loading, String msg) {
@@ -308,15 +348,6 @@ public class DeepSearchActivity extends AppCompatActivity {
         binding.textLoadingMessage.setText(msg);
         if (loading) {
             binding.textEmpty.setVisibility(View.GONE);
-        }
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        executor.shutdownNow();
-        if (onnxHelper != null) {
-            onnxHelper.close();
         }
     }
 }

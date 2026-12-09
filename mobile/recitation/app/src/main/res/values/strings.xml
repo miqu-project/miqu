@@ -81,7 +81,7 @@
     <string name="search_mode_tokens">Tokens</string>
     <string name="search_mode_semantic">Semantic (AI)</string>
     <string name="deep_search_empty">Enter a query and press Search</string>
-    <string name="deep_search_desc">Exact, multi-word, and on-device MiniLM semantic search</string>
+    <string name="deep_search_desc">Exact, multi-word, and on-device EmbeddingGemma AI search</string>
     <string name="play_pause">Play / Pause</string>
     <string name="search">Search</string>
 </resources>
