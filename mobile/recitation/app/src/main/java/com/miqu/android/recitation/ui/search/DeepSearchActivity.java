@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
+import com.miqu.android.recitation.data.TafsirRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.data.search.LiteRTEmbedder;
 import com.miqu.android.recitation.data.search.VectorIndex;
@@ -207,32 +208,52 @@ public class DeepSearchActivity extends AppCompatActivity {
         String lowerQuery = query.toLowerCase(Locale.ROOT).trim();
         String[] tokens = lowerQuery.split("\\s+");
         String langKey = userSettings.getTranslation();
+        String transName = UserSettings.getTranslationDisplayName(langKey);
 
         for (Verse v : verseMap.values()) {
             String trans = v.getTranslation(langKey);
-            if (trans == null || trans.isEmpty()) trans = v.english;
-            String combined = ((trans != null ? trans : "") + " " + (v.arabic != null ? v.arabic : ""))
-                    .toLowerCase(Locale.ROOT);
+            boolean usingFallbackEnglish = false;
+            if (trans == null || trans.isEmpty()) {
+                trans = v.english;
+                usingFallbackEnglish = true;
+            }
+            String activeTransName = usingFallbackEnglish ? "Sahih Intl" : transName;
+            String lowerTrans = trans != null ? trans.toLowerCase(Locale.ROOT) : "";
+            String lowerArabic = v.arabic != null ? v.arabic.toLowerCase(Locale.ROOT) : "";
             String displayText = (trans != null && !trans.isEmpty()) ? trans : v.arabic;
             if (displayText == null) continue;
             String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
 
             if (!tokenMode) {
-                if (combined.contains(lowerQuery)) {
+                boolean inTrans = lowerTrans.contains(lowerQuery);
+                boolean inArabic = lowerArabic.contains(lowerQuery);
+                if (inTrans || inArabic) {
+                    String src = (inTrans && inArabic) ? (activeTransName + ", Arabic")
+                            : (inTrans ? activeTransName : "Arabic");
                     results.add(new DeepSearchAdapter.ResultItem(
-                            v.surahNumber, surahName, v.verseNumber, displayText, "Exact", 1f));
+                            v.surahNumber, surahName, v.verseNumber, displayText,
+                            "Exact • " + src, 1f));
                 }
             } else {
                 int matches = 0;
+                boolean inTrans = false;
+                boolean inArabic = false;
                 for (String token : tokens) {
-                    if (!token.isEmpty() && combined.contains(token)) {
+                    if (token.isEmpty()) continue;
+                    boolean tHit = lowerTrans.contains(token);
+                    boolean aHit = lowerArabic.contains(token);
+                    if (tHit || aHit) {
                         matches++;
+                        if (tHit) inTrans = true;
+                        if (aHit) inArabic = true;
                     }
                 }
                 if (matches > 0) {
+                    String src = (inTrans && inArabic) ? (activeTransName + ", Arabic")
+                            : (inTrans ? activeTransName : "Arabic");
                     results.add(new DeepSearchAdapter.ResultItem(
                             v.surahNumber, surahName, v.verseNumber, displayText,
-                            matches + "/" + tokens.length + " words", matches));
+                            matches + "/" + tokens.length + " words • " + src, matches));
                 }
             }
         }
@@ -262,7 +283,10 @@ public class DeepSearchActivity extends AppCompatActivity {
 
         // Select active translation + Arabic + active Tafsir (+ English fallback if needed)
         Set<String> targetBins = new LinkedHashSet<>();
-        String transBin = "verses_" + userSettings.getTranslation() + ".bin";
+        String langKey = userSettings.getTranslation();
+        String transBin = UserSettings.TRANS_YUSUF_ALI.equals(langKey)
+                ? "verses_english_y.bin"
+                : "verses_" + langKey + ".bin";
         if (availableSet.contains(transBin)) targetBins.add(transBin);
         if (availableSet.contains("verses_english.bin")) targetBins.add("verses_english.bin");
         if (availableSet.contains("verses_arabic.bin")) targetBins.add("verses_arabic.bin");
@@ -277,7 +301,8 @@ public class DeepSearchActivity extends AppCompatActivity {
 
         Map<Integer, Float> rrfScores = new HashMap<>();
         Map<Integer, Float> bestSim = new HashMap<>();
-        Map<Integer, String> sourceTag = new HashMap<>();
+        Map<Integer, String> primarySource = new HashMap<>();
+        Map<Integer, Set<String>> allSources = new HashMap<>();
 
         for (String binName : targetBins) {
             VectorIndex index = loadedIndexes.get(binName);
@@ -286,16 +311,17 @@ public class DeepSearchActivity extends AppCompatActivity {
                 loadedIndexes.put(binName, index);
             }
             List<VectorIndex.Match> matches = index.search(queryVec, 100, 0.20f);
-            String tag = binName.startsWith("tafsir_") ? "Tafsir" : "Verse";
+            String sourceName = getSourceDisplayName(binName);
             float weight = binName.startsWith("tafsir_") ? 0.85f : 1.0f;
 
             for (int rank = 0; rank < matches.size(); rank++) {
                 VectorIndex.Match m = matches.get(rank);
                 rrfScores.merge(m.verseId, weight / (RRF_K + rank + 1), Float::sum);
+                allSources.computeIfAbsent(m.verseId, k -> new LinkedHashSet<>()).add(sourceName);
                 Float prevSim = bestSim.get(m.verseId);
                 if (prevSim == null || m.score > prevSim) {
                     bestSim.put(m.verseId, m.score);
-                    sourceTag.put(m.verseId, tag);
+                    primarySource.put(m.verseId, sourceName);
                 }
             }
         }
@@ -306,17 +332,20 @@ public class DeepSearchActivity extends AppCompatActivity {
         for (Verse v : verseMap.values()) {
             verseKeyToId.put(v.surahNumber * 1000 + v.verseNumber, v.id);
         }
+        Map<Integer, String> lexicalSources = new HashMap<>();
         int lexLimit = Math.min(lexical.size(), 80);
         for (int rank = 0; rank < lexLimit; rank++) {
             DeepSearchAdapter.ResultItem lex = lexical.get(rank);
             Integer vid = verseKeyToId.get(lex.surahNumber * 1000 + lex.verseNumber);
             if (vid != null) {
                 rrfScores.merge(vid, 0.6f / (RRF_K + rank + 1), Float::sum);
-                sourceTag.putIfAbsent(vid, "Lexical");
+                int dotIdx = lex.badge.indexOf("• ");
+                if (dotIdx >= 0) {
+                    lexicalSources.putIfAbsent(vid, lex.badge.substring(dotIdx + 2));
+                }
             }
         }
 
-        String langKey = userSettings.getTranslation();
         List<DeepSearchAdapter.ResultItem> results = new ArrayList<>();
         for (Map.Entry<Integer, Float> entry : rrfScores.entrySet()) {
             Verse v = verseMap.get(entry.getKey());
@@ -328,8 +357,15 @@ public class DeepSearchActivity extends AppCompatActivity {
 
             float sim = bestSim.getOrDefault(v.id, 0f);
             int pct = Math.max(0, Math.min(100, Math.round(sim * 100f)));
-            String tag = sourceTag.getOrDefault(v.id, "Verse");
-            String badge = sim > 0f ? (pct + "% AI • " + tag) : tag;
+            String badge;
+            if (sim > 0f) {
+                String sourceLabel = formatMatchedSources(
+                        primarySource.get(v.id), allSources.get(v.id));
+                badge = pct + "% AI • " + sourceLabel;
+            } else {
+                String lexSrc = lexicalSources.getOrDefault(v.id, UserSettings.getTranslationDisplayName(langKey));
+                badge = "Lexical • " + lexSrc;
+            }
 
             results.add(new DeepSearchAdapter.ResultItem(
                     v.surahNumber, surahName, v.verseNumber, text, badge, entry.getValue()));
@@ -341,6 +377,50 @@ public class DeepSearchActivity extends AppCompatActivity {
             return new ArrayList<>(results.subList(0, 60));
         }
         return results;
+    }
+
+    private String getSourceDisplayName(String binName) {
+        switch (binName) {
+            case "verses_english.bin":
+                return "Sahih Intl";
+            case "verses_english_y.bin":
+                return "Yusuf Ali";
+            case "verses_arabic.bin":
+                return "Arabic";
+            case "verses_bengali.bin":
+                return "Bengali";
+            case "verses_urdu.bin":
+                return "Urdu";
+            case "verses_indonesian.bin":
+                return "Indonesian";
+            case "verses_assamese.bin":
+                return "Assamese";
+            default:
+                if (binName.startsWith("tafsir_")) {
+                    for (TafsirRepository.TafsirBook book : TafsirRepository.AVAILABLE_TAFSIRS) {
+                        if (binName.equals(book.fileName.replace(".md", ".bin"))) {
+                            return "Tafsir: " + book.displayName;
+                        }
+                    }
+                    return "Tafsir";
+                }
+                return binName.replace(".bin", "");
+        }
+    }
+
+    private String formatMatchedSources(String primary, Set<String> sources) {
+        if (primary == null) primary = "Verse";
+        if (sources == null || sources.size() <= 1) return primary;
+        String secondary = null;
+        for (String s : sources) {
+            if (!s.equals(primary)) {
+                secondary = s;
+                break;
+            }
+        }
+        if (secondary == null) return primary;
+        if (sources.size() == 2) return primary + " + " + secondary;
+        return primary + " (+" + (sources.size() - 1) + ")";
     }
 
     private void showLoading(boolean loading, String msg) {
