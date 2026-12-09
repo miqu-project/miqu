@@ -5,16 +5,27 @@ import android.content.ContentUris;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.transition.ChangeBounds;
+import android.transition.ChangeClipBounds;
+import android.transition.ChangeImageTransform;
+import android.transition.ChangeTransform;
+import android.transition.TransitionSet;
+import android.transition.TransitionValues;
 import android.util.Log;
 import android.util.Pair;
 import android.util.TypedValue;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -126,6 +137,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupSharedElementTransitions();
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_viewer);
         Log.d(TAG, "onCreate: Postponing Transition");
@@ -928,5 +940,74 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         int b = Color.blue(themeColor);
 
         main.setBackgroundColor(Color.argb(alphaInt, r, g, b));
+    }
+
+    private void setupSharedElementTransitions() {
+        getWindow().setSharedElementEnterTransition(buildSharedElementTransition(true));
+        getWindow().setSharedElementReturnTransition(buildSharedElementTransition(false));
+    }
+
+    private TransitionSet buildSharedElementTransition(boolean entering) {
+        TransitionSet set = new TransitionSet();
+        set.addTransition(new ChangeBounds());
+        set.addTransition(new ChangeTransform());
+        set.addTransition(new ChangeClipBounds());
+        set.addTransition(new CenterCropChangeImageTransform(entering));
+        return set;
+    }
+
+    /**
+     * Grid thumbnails in 4/5-column mode are pre-cropped 1:1 bitmaps by Glide.
+     * Standard ChangeImageTransform reads the 1:1 thumbnail matrix and squishes the
+     * full-aspect-ratio viewer drawable into/out of the square cell. Computing the
+     * centerCrop matrix from the viewer's full drawable keeps the transition un-squished.
+     */
+    private static class CenterCropChangeImageTransform extends ChangeImageTransform {
+        private static final String PROPNAME_MATRIX = "android:changeImageTransform:matrix";
+        private static final String PROPNAME_BOUNDS = "android:changeImageTransform:bounds";
+        private final boolean entering;
+
+        CenterCropChangeImageTransform(boolean entering) {
+            this.entering = entering;
+        }
+
+        @Override
+        public android.animation.Animator createAnimator(
+                ViewGroup sceneRoot,
+                TransitionValues startValues,
+                TransitionValues endValues) {
+            if (startValues != null && endValues != null) {
+                TransitionValues viewerValues = entering ? endValues : startValues;
+                TransitionValues gridValues = entering ? startValues : endValues;
+                if (viewerValues.view instanceof ImageView) {
+                    Drawable drawable = ((ImageView) viewerValues.view).getDrawable();
+                    Rect gridBounds = (Rect) gridValues.values.get(PROPNAME_BOUNDS);
+                    if (drawable != null && gridBounds != null) {
+                        Matrix centerCrop = computeCenterCropMatrix(drawable, gridBounds);
+                        if (centerCrop != null) {
+                            gridValues.values.put(PROPNAME_MATRIX, centerCrop);
+                        }
+                    }
+                }
+            }
+            return super.createAnimator(sceneRoot, startValues, endValues);
+        }
+
+        private static Matrix computeCenterCropMatrix(Drawable drawable, Rect bounds) {
+            int dWidth = drawable.getIntrinsicWidth();
+            int dHeight = drawable.getIntrinsicHeight();
+            int vWidth = bounds.width();
+            int vHeight = bounds.height();
+            if (dWidth <= 0 || dHeight <= 0 || vWidth <= 0 || vHeight <= 0) {
+                return null;
+            }
+            float scale = Math.max((float) vWidth / dWidth, (float) vHeight / dHeight);
+            float dx = (vWidth - dWidth * scale) * 0.5f;
+            float dy = (vHeight - dHeight * scale) * 0.5f;
+            Matrix matrix = new Matrix();
+            matrix.setScale(scale, scale);
+            matrix.postTranslate(dx, dy);
+            return matrix;
+        }
     }
 }

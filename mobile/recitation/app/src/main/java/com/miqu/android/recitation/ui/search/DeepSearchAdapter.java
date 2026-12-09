@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.miqu.android.recitation.databinding.ItemDeepSearchResultBinding;
+import com.miqu.android.recitation.model.RootEntry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,14 +27,23 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
         public final String text;
         public final String badge;
         public final float score;
+        public final String titleOverride;
+        public final RootEntry rootEntry;
 
         public ResultItem(int surahNumber, String surahName, int verseNumber, String text, String badge, float score) {
+            this(surahNumber, surahName, verseNumber, text, badge, score, null, null);
+        }
+
+        public ResultItem(int surahNumber, String surahName, int verseNumber, String text, String badge,
+                          float score, String titleOverride, RootEntry rootEntry) {
             this.surahNumber = surahNumber;
             this.surahName = surahName;
             this.verseNumber = verseNumber;
             this.text = text;
             this.badge = badge;
             this.score = score;
+            this.titleOverride = titleOverride;
+            this.rootEntry = rootEntry;
         }
     }
 
@@ -84,7 +94,10 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
         }
 
         void bind(ResultItem item) {
-            binding.textVerseRef.setText(item.surahName + " • " + item.surahNumber + ":" + item.verseNumber);
+            String title = item.titleOverride != null
+                    ? item.titleOverride
+                    : (item.surahName + " • " + item.surahNumber + ":" + item.verseNumber);
+            binding.textVerseRef.setText(title);
             if (item.badge != null && !item.badge.isEmpty()) {
                 binding.textScoreBadge.setText(item.badge);
                 binding.textScoreBadge.setVisibility(View.VISIBLE);
