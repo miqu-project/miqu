@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:background="?android:attr/colorBackground"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <!-- AppBarLayout with Toolbar -->
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:theme="@style/ThemeOverlay.MaterialComponents.ActionBar">
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="?attr/colorPrimary"
+            app:title="AI Chat"
+            app:layout_scrollFlags="scroll|enterAlways">
+            <com.google.android.material.imageview.ShapeableImageView
+                android:layout_width="wrap_content"
+                app:srcCompat="@drawable/ic_settings"
+                android:id="@+id/ai_chat_settings_icon"
+                android:layout_gravity="end"
+                android:padding="10dp"
+                android:layout_marginEnd="20dp"
+                app:tint="?attr/colorOnPrimary"
+                android:layout_height="wrap_content"/>
+        </com.google.android.material.appbar.MaterialToolbar>
+
+    </com.google.android.material.appbar.AppBarLayout>
+
+
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:fillViewport="true"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:orientation="vertical"
+            android:layout_height="wrap_content">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:elevation="2dp"
+                android:layout_margin="14dp"
+                android:background="@drawable/bg_translate_edit_text"
+                android:layout_height="wrap_content">
+
+                <!-- Input Section -->
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/inputET"
+                    android:gravity="start|top"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:justificationMode="inter_word"
+                    android:background="@null"
+                    android:inputType="text"
+                    android:hint="Type here.."
+                    android:imeOptions="actionGo"
+                    android:singleLine="true"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:padding="10dp" />
+            </LinearLayout>
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/progress_bar"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                app:trackThickness="2dp"
+                app:indicatorDirectionLinear="startToEnd"
+                app:showAnimationBehavior="inward"
+                app:hideAnimationBehavior="escape"
+                app:indeterminateAnimationType="disjoint"
+                app:trackColor="@android:color/transparent"
+                app:indicatorColor="?attr/colorOnPrimary"
+                android:indeterminate="true"
+                android:visibility="gone" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:elevation="2dp"
+            android:layout_margin="14dp"
+            android:background="@drawable/bg_translate_edit_text"
+            android:layout_height="wrap_content">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/response_tv"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="10dp"
+                android:minLines="3"
+                android:justificationMode="inter_word"
+                android:hint="AI Response will appear here..."
+                android:textAppearance="?attr/textAppearanceBody1"
+                android:textColor="?android:attr/textColor"/>
+        </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

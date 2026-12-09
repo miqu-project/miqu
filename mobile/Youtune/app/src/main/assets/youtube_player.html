@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>YouTube IFrame Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body, #player {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            background-color: black;
+        }
+    </style>
+</head>
+<body>
+<!-- YouTube player container -->
+<div id="player"></div>
+
+
+<script>
+    let player;
+
+    // 1. Dynamically load YouTube IFrame API asynchronously
+    (function loadYouTubeAPI() {
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+    })();
+
+    // 2. Called by YouTube API when ready
+    function onYouTubeIframeAPIReady() {
+        player = new YT.Player('player', {
+            height: '100%',
+            width: '100%',
+            videoId: '',
+            playerVars: {
+                autoplay: 0,
+                rel: 0,
+                playsinline: 1,
+                controls: 1,
+                modestbranding: 1
+            },
+            events: {
+                'onReady': onPlayerReady,
+                'onStateChange': onPlayerStateChange,
+                'onPlaybackQualityChange': onQualityChange,
+                'onError': onError
+            }
+        });
+    }
+
+    // 3. Player event handlers
+    function onPlayerReady(event) {
+        // Restore saved quality if any
+        const stored = localStorage.getItem('yt-player-quality');
+        if (stored) {
+            try {
+                const obj = JSON.parse(stored);
+                if (obj && obj.data) {
+                    const data = JSON.parse(obj.data);
+                    setQuality(data.quality);
+                }
+            } catch (e) {
+                console.warn("Failed to restore quality", e);
+            }
+        }
+
+        if (window.AndroidBridge && AndroidBridge.onPlayerReady) {
+            AndroidBridge.onPlayerReady();
+        }
+    }
+
+    function onPlayerStateChange(event) {
+        if (window.AndroidBridge && AndroidBridge.onPlayerStateChange) {
+            AndroidBridge.onPlayerStateChange(event.data);
+        }
+    }
+
+    function onQualityChange(event) {
+        if (window.AndroidBridge && AndroidBridge.onPlaybackQualityChange) {
+            AndroidBridge.onPlaybackQualityChange(event.data);
+        }
+    }
+
+    function onError(event) {
+        if (window.AndroidBridge && AndroidBridge.onError) {
+            AndroidBridge.onError(event.data);
+        }
+    }
+
+    // 4. Player control functions
+    function loadVideo(videoId, startSeconds = 0) {
+        if (player && player.loadVideoById) {
+            player.loadVideoById(videoId, startSeconds);
+        }
+    }
+
+    function playVideo() { if (player) player.playVideo(); }
+    function pauseVideo() { if (player) player.pauseVideo(); }
+    function stopVideo() { if (player) player.stopVideo(); }
+    function seekTo(seconds) { if (player) player.seekTo(seconds, true); }
+
+    // 5. Robust setQuality logic
+function setQuality(playbackQuality) {
+  if (playbackQuality == "auto") {
+    localStorage.removeItem("yt-player-quality");
+  } else {
+    var now = Date.now();
+    const qualityData = {
+            quality: 144,
+            previousQuality: 360
+            };
+
+    localStorage.setItem("yt-player-quality", JSON.stringify({
+        data: JSON.stringify(qualityData),
+        creation: now,
+        expiration: now + 2419200000
+    }));
+     localStorage.setItem("yt_quality", tiny);
+  }
+
+  if (player) {
+    var currentTime = player.getCurrentTime();
+    player.loadVideoById(player.getVideoData().video_id, currentTime);
+  }
+}
+
+    function getCurrentTime() {
+        if (player && player.getCurrentTime && window.AndroidBridge && AndroidBridge.onCurrentTime) {
+            AndroidBridge.onCurrentTime(player.getCurrentTime());
+        }
+    }
+
+</script>
+</body>
+</html>

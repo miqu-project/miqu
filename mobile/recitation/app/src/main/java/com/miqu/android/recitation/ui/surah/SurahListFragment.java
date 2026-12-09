@@ -13,7 +13,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.miqu.android.recitation.R;
@@ -21,6 +23,7 @@ import com.miqu.android.recitation.audio.PlaybackService;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.FragmentSurahListBinding;
+import com.miqu.android.recitation.databinding.HeaderSurahListBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 import com.miqu.android.recitation.ui.reader.TafsirActivity;
@@ -32,6 +35,7 @@ import java.util.List;
 public class SurahListFragment extends Fragment {
 
     private FragmentSurahListBinding binding;
+    private HeaderSurahListBinding headerBinding;
     private SurahRepository surahRepository;
     private UserSettings userSettings;
     private SurahAdapter adapter;
@@ -61,11 +65,30 @@ public class SurahListFragment extends Fragment {
         );
 
         binding.recyclerViewSurahs.setLayoutManager(new LinearLayoutManager(requireContext()));
-        binding.recyclerViewSurahs.setAdapter(adapter);
+
+        headerBinding = HeaderSurahListBinding.inflate(
+                getLayoutInflater(), binding.recyclerViewSurahs, false);
+        RecyclerView.Adapter<RecyclerView.ViewHolder> headerAdapter =
+                new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                    @NonNull
+                    @Override
+                    public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                        return new RecyclerView.ViewHolder(headerBinding.getRoot()) {};
+                    }
+
+                    @Override
+                    public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {}
+
+                    @Override
+                    public int getItemCount() {
+                        return 1;
+                    }
+                };
+
+        binding.recyclerViewSurahs.setAdapter(new ConcatAdapter(headerAdapter, adapter));
         adapter.submitList(allSurahs);
 
-        binding.chipGroupFilter.setOnCheckedStateChangeListener((group, checkedIds) -> filterSurahs());
-        updateContinueCards();
+        headerBinding.chipGroupFilter.setOnCheckedStateChangeListener((group, checkedIds) -> filterSurahs());
     }
 
     private void openSurah(Surah surah) {
@@ -134,31 +157,40 @@ public class SurahListFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (binding != null) {
+        if (headerBinding != null) {
+            updateContinueCards();
+        }
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && headerBinding != null) {
             updateContinueCards();
         }
     }
 
     private void updateContinueCards() {
+        if (headerBinding == null) return;
         boolean showRead = userSettings.hasLastRead();
         boolean isServiceActive = PlaybackService.sSurahId > 0
                 && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering || PlaybackService.sVerseNumber > 0);
         boolean showPlay = isServiceActive || userSettings.hasLastPlayed();
 
         if (!showRead && !showPlay) {
-            binding.layoutContinueRow.setVisibility(View.GONE);
+            headerBinding.layoutContinueRow.setVisibility(View.GONE);
             return;
         }
-        binding.layoutContinueRow.setVisibility(View.VISIBLE);
-        binding.spaceContinueGap.setVisibility((showRead && showPlay) ? View.VISIBLE : View.GONE);
+        headerBinding.layoutContinueRow.setVisibility(View.VISIBLE);
+        headerBinding.spaceContinueGap.setVisibility((showRead && showPlay) ? View.VISIBLE : View.GONE);
 
         if (showRead) {
             int surahId = userSettings.getLastReadSurah();
             int verseNum = userSettings.getLastReadVerse();
             String surahName = userSettings.getLastReadSurahName();
-            binding.textContinueReadingSubtitle.setText(surahName + " • Ayah " + verseNum);
-            binding.cardContinueReading.setVisibility(View.VISIBLE);
-            binding.cardContinueReading.setOnClickListener(v -> {
+            headerBinding.textContinueReadingSubtitle.setText(surahName + " • Ayah " + verseNum);
+            headerBinding.cardContinueReading.setVisibility(View.VISIBLE);
+            headerBinding.cardContinueReading.setOnClickListener(v -> {
                 Surah surah = surahRepository.getSurahById(surahId);
                 Intent intent = new Intent(requireContext(), ReaderActivity.class);
                 intent.putExtra(ReaderActivity.EXTRA_SURAH_ID, surahId);
@@ -171,7 +203,7 @@ public class SurahListFragment extends Fragment {
                 startActivity(intent);
             });
         } else {
-            binding.cardContinueReading.setVisibility(View.GONE);
+            headerBinding.cardContinueReading.setVisibility(View.GONE);
         }
 
         if (showPlay) {
@@ -192,14 +224,14 @@ public class SurahListFragment extends Fragment {
             } else {
                 title = "Continue Playing";
             }
-            binding.textContinuePlayingTitle.setText(title);
-            binding.textContinuePlayingSubtitle.setText(playName + " • Ayah " + playVerse);
-            binding.iconContinuePlaying.setImageResource(
+            headerBinding.textContinuePlayingTitle.setText(title);
+            headerBinding.textContinuePlayingSubtitle.setText(playName + " • Ayah " + playVerse);
+            headerBinding.iconContinuePlaying.setImageResource(
                     (isServiceActive && PlaybackService.sIsPlaying)
                             ? com.miqu.android.recitation.R.drawable.ic_pause
                             : com.miqu.android.recitation.R.drawable.ic_play_arrow);
-            binding.cardContinuePlaying.setVisibility(View.VISIBLE);
-            binding.cardContinuePlaying.setOnClickListener(v -> {
+            headerBinding.cardContinuePlaying.setVisibility(View.VISIBLE);
+            headerBinding.cardContinuePlaying.setOnClickListener(v -> {
                 Intent playerIntent = new Intent(requireContext(),
                         com.miqu.android.recitation.ui.player.PlayerActivity.class);
                 playerIntent.putExtra(
@@ -209,12 +241,13 @@ public class SurahListFragment extends Fragment {
                 startActivity(playerIntent);
             });
         } else {
-            binding.cardContinuePlaying.setVisibility(View.GONE);
+            headerBinding.cardContinuePlaying.setVisibility(View.GONE);
         }
     }
 
     private void filterSurahs() {
-        int checkedChipId = binding.chipGroupFilter.getCheckedChipId();
+        if (headerBinding == null) return;
+        int checkedChipId = headerBinding.chipGroupFilter.getCheckedChipId();
         List<Surah> filtered = new ArrayList<>();
         for (Surah surah : allSurahs) {
             if (checkedChipId == R.id.chipMeccan) {
@@ -232,6 +265,7 @@ public class SurahListFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        headerBinding = null;
         binding = null;
     }
 }

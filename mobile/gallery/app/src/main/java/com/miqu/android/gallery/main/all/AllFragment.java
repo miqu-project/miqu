@@ -30,7 +30,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.view.ActionMode;
 import androidx.core.app.ActivityOptionsCompat;
 import androidx.core.app.SharedElementCallback;
 import androidx.core.view.MenuProvider;
@@ -40,6 +39,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.main.mainactivity.MainActivity;
 import com.miqu.android.gallery.galleryview.GalleryListItem;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.galleryview.GalleryPreferences;
@@ -66,9 +66,9 @@ import java.util.concurrent.Executors;
 public class AllFragment extends Fragment {
 
     private static final int TOTAL_SPANS = 60;
-    private static final int MIN_COLUMNS = 3;
-    private static final int MAX_COLUMNS = 5;
-    private static final int DEFAULT_COLUMNS = 4;
+    private static final int MIN_COLUMNS = GalleryPreferences.MODE_SMART;
+    private static final int MAX_COLUMNS = GalleryPreferences.MODE_COMPACT;
+    private static final int DEFAULT_COLUMNS = GalleryPreferences.DEFAULT_COLUMN_COUNT;
     private static final String ALBUM_ID = "all"; // Use a constant for the pool key
 
     // Components
@@ -92,9 +92,8 @@ public class AllFragment extends Fragment {
     private List<GalleryMediaItem> cachedMedia = new ArrayList<>();
     private final Map<Integer, List<GalleryListItem>> layoutCache = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.Future<?> currentLoadTask;
-    private ActionMode actionMode;
     private final Runnable debouncedReloadRunnable = () -> {
-        if (actionMode == null) reloadMedia();
+        if (!isSelectionActive()) reloadMedia();
     };
     private List<Uri> pendingActionUris = new ArrayList<>();
 
@@ -102,7 +101,7 @@ public class AllFragment extends Fragment {
             registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
                 if (result.getResultCode() == Activity.RESULT_OK && !pendingActionUris.isEmpty()) {
                     removeItemsFromUI(new ArrayList<>(pendingActionUris));
-                    if (actionMode != null) actionMode.finish();
+                    finishSelection();
                 }
                 pendingActionUris.clear();
             });
@@ -157,14 +156,14 @@ public class AllFragment extends Fragment {
                     @Override
                     public void onSelectionChanged(int selectedCount) {
                         if (selectedCount > 0) {
-                            if (actionMode == null && getActivity() instanceof AppCompatActivity) {
-                                actionMode = ((AppCompatActivity) getActivity()).startSupportActionMode(actionModeCallback);
+                            if (!isSelectionActive() && getActivity() instanceof MainActivity) {
+                                ((MainActivity) getActivity()).startSelectionMode(
+                                        selectedCount + " Selected", selectionToolbarCallbacks);
+                            } else if (getActivity() instanceof MainActivity) {
+                                ((MainActivity) getActivity()).updateSelectionTitle(selectedCount + " Selected");
                             }
-                            if (actionMode != null) {
-                                actionMode.setTitle(selectedCount + " Selected");
-                            }
-                        } else if (actionMode != null) {
-                            actionMode.finish();
+                        } else {
+                            finishSelection();
                         }
                     }
                 });
@@ -237,7 +236,7 @@ public class AllFragment extends Fragment {
             });
 
             // Pre-warm remaining column layouts in background so first pinch-zoom is instant
-            for (int cols = MIN_COLUMNS; cols <= MAX_COLUMNS; cols++) {
+            for (int cols : GalleryPreferences.COLUMN_MODES) {
                 if (Thread.currentThread().isInterrupted()) break;
                 if (!layoutCache.containsKey(cols)) {
                     layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh));
@@ -306,7 +305,7 @@ public class AllFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (actionMode == null && SharedMediaPool.getMediaVersion() != lastLoadedVersion) {
+        if (!isSelectionActive() && SharedMediaPool.getMediaVersion() != lastLoadedVersion) {
             reloadMedia();
         }
         if (galleryPreferences != null) {
@@ -398,9 +397,8 @@ public class AllFragment extends Fragment {
             public boolean onMenuItemSelected(@NonNull MenuItem menuItem) {
                 if (menuItem.getItemId() == R.id.action_select && adapter != null) {
                     adapter.enterSelectionMode(null);
-                    if (actionMode == null && getActivity() instanceof AppCompatActivity) {
-                        actionMode = ((AppCompatActivity) getActivity()).startSupportActionMode(actionModeCallback);
-                        if (actionMode != null) actionMode.setTitle("0 Selected");
+                    if (!isSelectionActive() && getActivity() instanceof MainActivity) {
+                        ((MainActivity) getActivity()).startSelectionMode("0 Selected", selectionToolbarCallbacks);
                     }
                     return true;
                 }
@@ -436,80 +434,83 @@ public class AllFragment extends Fragment {
         });
     }
 
-    private final ActionMode.Callback actionModeCallback = new ActionMode.Callback() {
-        @Override
-        public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-            mode.getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode, menu);
-            MenuItem copyItem = menu.findItem(R.id.action_copy_to_folder);
-            MenuItem moveItem = menu.findItem(R.id.action_move_to_folder);
-            if (copyItem != null) copyItem.setVisible(false);
-            if (moveItem != null) moveItem.setVisible(false);
-            return true;
+    private boolean isSelectionActive() {
+        return getActivity() instanceof MainActivity && ((MainActivity) getActivity()).isSelectionModeActive();
+    }
+
+    private void finishSelection() {
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).finishSelectionMode();
         }
+    }
 
-        @Override
-        public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-            return false;
-        }
-
-        @Override
-        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-            if (adapter == null) return false;
-            int itemId = item.getItemId();
-            if (itemId == R.id.action_select_all) {
-                adapter.selectAll();
-                return true;
-            }
-            if (adapter.getSelectedItems().isEmpty()) return true;
-
-            List<Uri> selectedUris = new ArrayList<>(adapter.getSelectedItems());
-            if (itemId == R.id.action_share) {
-                MediaShareUtils.shareMedia(requireContext(), selectedUris);
-                mode.finish();
-                return true;
-            } else if (itemId == R.id.action_trash) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    pendingActionUris = selectedUris;
-                    PendingIntent req = MediaStore.createTrashRequest(requireContext().getContentResolver(), selectedUris, true);
-                    mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
-                } else {
-                    Toast.makeText(requireContext(), "Open an album to move items to trash on this Android version", Toast.LENGTH_SHORT).show();
+    private final MainActivity.SelectionToolbarCallbacks selectionToolbarCallbacks =
+            new MainActivity.SelectionToolbarCallbacks() {
+                @Override
+                public void onConfigureMenu(Menu menu) {
+                    MenuItem copyItem = menu.findItem(R.id.action_copy_to_folder);
+                    MenuItem moveItem = menu.findItem(R.id.action_move_to_folder);
+                    if (copyItem != null) copyItem.setVisible(false);
+                    if (moveItem != null) moveItem.setVisible(false);
                 }
-                return true;
-            } else if (itemId == R.id.action_delete_from_device) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    pendingActionUris = selectedUris;
-                    PendingIntent req = MediaStore.createDeleteRequest(requireContext().getContentResolver(), selectedUris);
-                    mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
-                } else {
-                    executorService.execute(() -> {
-                        List<Uri> deleted = new ArrayList<>();
-                        for (Uri uri : selectedUris) {
-                            try {
-                                if (requireContext().getContentResolver().delete(uri, null, null) > 0) {
-                                    deleted.add(uri);
-                                }
-                            } catch (Exception ignored) {}
+
+                @Override
+                public boolean onMenuItemClicked(MenuItem item) {
+                    if (adapter == null) return false;
+                    int itemId = item.getItemId();
+                    if (itemId == R.id.action_select_all) {
+                        adapter.selectAll();
+                        return true;
+                    }
+                    if (adapter.getSelectedItems().isEmpty()) return true;
+
+                    List<Uri> selectedUris = new ArrayList<>(adapter.getSelectedItems());
+                    if (itemId == R.id.action_share) {
+                        MediaShareUtils.shareMedia(requireContext(), selectedUris);
+                        finishSelection();
+                        return true;
+                    } else if (itemId == R.id.action_trash) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            pendingActionUris = selectedUris;
+                            PendingIntent req = MediaStore.createTrashRequest(requireContext().getContentResolver(), selectedUris, true);
+                            mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+                        } else {
+                            Toast.makeText(requireContext(), "Open an album to move items to trash on this Android version", Toast.LENGTH_SHORT).show();
                         }
-                        if (isAdded()) {
-                            requireActivity().runOnUiThread(() -> {
-                                removeItemsFromUI(deleted);
-                                mode.finish();
+                        return true;
+                    } else if (itemId == R.id.action_delete_from_device) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            pendingActionUris = selectedUris;
+                            PendingIntent req = MediaStore.createDeleteRequest(requireContext().getContentResolver(), selectedUris);
+                            mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+                        } else {
+                            executorService.execute(() -> {
+                                List<Uri> deleted = new ArrayList<>();
+                                for (Uri uri : selectedUris) {
+                                    try {
+                                        if (requireContext().getContentResolver().delete(uri, null, null) > 0) {
+                                            deleted.add(uri);
+                                        }
+                                    } catch (Exception ignored) {}
+                                }
+                                if (isAdded()) {
+                                    requireActivity().runOnUiThread(() -> {
+                                        removeItemsFromUI(deleted);
+                                        finishSelection();
+                                    });
+                                }
                             });
                         }
-                    });
+                        return true;
+                    }
+                    return false;
                 }
-                return true;
-            }
-            return false;
-        }
 
-        @Override
-        public void onDestroyActionMode(ActionMode mode) {
-            actionMode = null;
-            if (adapter != null) adapter.exitSelectionMode();
-        }
-    };
+                @Override
+                public void onSelectionClosed() {
+                    if (adapter != null) adapter.exitSelectionMode();
+                }
+            };
 
     @Override
     public void onDestroy() {

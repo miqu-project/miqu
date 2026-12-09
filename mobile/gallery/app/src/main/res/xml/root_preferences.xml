@@ -59,7 +59,7 @@
                 <ListPreference
                     android:key="gallery_column_count"
                     android:title="Grid density"
-                    android:defaultValue="4"
+                    android:defaultValue="3"
                     android:entries="@array/column_count_entries"
                     android:entryValues="@array/column_count_values"
                     android:summary="Current: %s" />

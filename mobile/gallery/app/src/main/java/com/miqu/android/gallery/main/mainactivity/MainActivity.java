@@ -41,6 +41,8 @@ import com.miqu.android.gallery.settings.SettingsActivity;
 import com.miqu.android.gallery.utils.SharedMediaPool;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.search.SearchBar;
 
 import java.util.ArrayList;
@@ -59,6 +61,16 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQUEST_PERMISSION = 100;
 
     private AppBarLayout appBarLayout;
+    private SearchBar searchBar;
+    private MaterialToolbar selectionToolbar;
+    private View statusBarScrim;
+    private SelectionToolbarCallbacks selectionCallbacks;
+
+    public interface SelectionToolbarCallbacks {
+        void onConfigureMenu(Menu menu);
+        boolean onMenuItemClicked(MenuItem item);
+        void onSelectionClosed();
+    }
 
     private Fragment currentFragment;
 
@@ -85,7 +97,9 @@ public class MainActivity extends AppCompatActivity {
 
         fragmentContainer = findViewById(R.id.fragment_container);
 
-        SearchBar searchBar = findViewById(R.id.search_bar);
+        searchBar = findViewById(R.id.search_bar);
+        selectionToolbar = findViewById(R.id.selection_toolbar);
+        selectionToolbar.setNavigationOnClickListener(v -> finishSelectionMode());
         setSupportActionBar(searchBar);
         searchBar.setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, SearchActivity.class))
@@ -179,17 +193,40 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupInsets() {
 
+        final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
+        final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
+        View searchBarView = findViewById(R.id.search_bar);
+        View selectionToolbarView = findViewById(R.id.selection_toolbar);
+        statusBarScrim = findViewById(R.id.status_bar_scrim);
+        if (statusBarScrim != null) {
+            int bgColor = MaterialColors.getColor(
+                    statusBarScrim, android.R.attr.colorBackground, android.graphics.Color.BLACK);
+            int topAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 220);
+            int midAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 140);
+            statusBarScrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{topAlpha, midAlpha, android.graphics.Color.TRANSPARENT}
+            ));
+        }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, 0);
+            v.setPadding(systemBars.left, 0, systemBars.right, 0);
+            if (statusBarScrim != null) {
+                android.view.ViewGroup.LayoutParams scrimLp = statusBarScrim.getLayoutParams();
+                scrimLp.height = systemBars.top + scrimFadePx;
+                statusBarScrim.setLayoutParams(scrimLp);
+            }
+            if (searchBarView != null && searchBarView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams lp =
+                        (android.view.ViewGroup.MarginLayoutParams) searchBarView.getLayoutParams();
+                lp.topMargin = baseSearchMargin + systemBars.top;
+                searchBarView.setLayoutParams(lp);
+            }
+            if (selectionToolbarView != null) {
+                selectionToolbarView.setPadding(0, systemBars.top, 0, 0);
+            }
             return insets;
         });
-//         If need tranparent status abr and item goes through it then just comment the above comment out the follwoing.
-//        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.toolbar), (v, insets) -> {
-//            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-//            v.setPadding(0, systemBars.top, 0,0);
-//            return insets;
-//        });
 
 
 
@@ -205,6 +242,7 @@ public class MainActivity extends AppCompatActivity {
     private void switchFragment(Fragment targetFragment) {
         if (currentFragment == targetFragment) return;
         if (targetFragment == null) return;
+        if (isSelectionModeActive()) finishSelectionMode();
 
         androidx.fragment.app.FragmentTransaction transaction =
                 getSupportFragmentManager().beginTransaction();
@@ -351,13 +389,14 @@ public class MainActivity extends AppCompatActivity {
         }
     }
     private void handleBack() {
-
+        if (isSelectionModeActive()) {
+            finishSelectionMode();
+            return;
+        }
         if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
             drawerLayout.closeDrawer(GravityCompat.END);
             return;
         }
-
-
 
         finish(); // normal back behavior
     }
@@ -413,6 +452,51 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+    }
+
+    public boolean isSelectionModeActive() {
+        return selectionCallbacks != null;
+    }
+
+    public void startSelectionMode(@NonNull String title, @NonNull SelectionToolbarCallbacks callbacks) {
+        selectionCallbacks = callbacks;
+        searchBar.setVisibility(View.GONE);
+        if (statusBarScrim != null) statusBarScrim.setVisibility(View.GONE);
+
+        selectionToolbar.setTitle(title);
+        selectionToolbar.getMenu().clear();
+        selectionToolbar.inflateMenu(R.menu.menu_gallery_activity_action_mode);
+        callbacks.onConfigureMenu(selectionToolbar.getMenu());
+        selectionToolbar.setOnMenuItemClickListener(callbacks::onMenuItemClicked);
+        selectionToolbar.setVisibility(View.VISIBLE);
+
+        int surfaceColor = MaterialColors.getColor(
+                selectionToolbar,
+                com.google.android.material.R.attr.colorSurfaceContainer,
+                android.graphics.Color.TRANSPARENT
+        );
+        appBarLayout.setBackgroundColor(surfaceColor);
+        appBarLayout.setExpanded(true, false);
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, GravityCompat.END);
+    }
+
+    public void updateSelectionTitle(@NonNull String title) {
+        if (selectionToolbar != null) {
+            selectionToolbar.setTitle(title);
+        }
+    }
+
+    public void finishSelectionMode() {
+        if (selectionCallbacks == null) return;
+        SelectionToolbarCallbacks cb = selectionCallbacks;
+        selectionCallbacks = null;
+
+        selectionToolbar.setVisibility(View.GONE);
+        searchBar.setVisibility(View.VISIBLE);
+        if (statusBarScrim != null) statusBarScrim.setVisibility(View.VISIBLE);
+        appBarLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.END);
+        cb.onSelectionClosed();
     }
 }
 

@@ -14,11 +14,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class SurahRepository {
+    private static volatile List<Surah> cachedSurahs;
     private final Context context;
-    private List<Surah> cachedSurahs;
 
     public SurahRepository(Context context) {
-        this.context = context;
+        this.context = context.getApplicationContext();
     }
 
     public List<Surah> getSurahs() {
@@ -52,7 +52,10 @@ public class SurahRepository {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        cachedSurahs = list;
+        if (!list.isEmpty()) {
+            cachedSurahs = java.util.Collections.unmodifiableList(list);
+            return cachedSurahs;
+        }
         return list;
     }
 

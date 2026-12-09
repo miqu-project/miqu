@@ -1,0 +1,94 @@
+<PreferenceScreen
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory
+        app:title="Display">
+        <ListPreference
+            app:key="pref_theme"
+            app:title="App Theme"
+            app:entries="@array/theme_entries"
+            app:entryValues="@array/theme_values"
+            app:defaultValue="system"
+            app:summary="%s" />
+    </PreferenceCategory>
+
+
+
+    <PreferenceCategory
+        app:title="Player">
+        <SwitchPreferenceCompat
+            app:key="pref_background_playback"
+            app:title="Background playback"
+            app:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="show_custom_controls"
+            app:title="Show custom controls"
+            app:summary="Application restart required"
+            app:defaultValue="true" />
+
+    </PreferenceCategory>
+
+
+    <PreferenceCategory
+        app:title="Shorts">
+        <SwitchPreferenceCompat
+            app:key="pref_shorts_enabled"
+            app:title="Show shorts"
+            app:summary="If disable, No shorts will be shown at all"
+            app:defaultValue="true" />
+        <SwitchPreferenceCompat
+            app:key="pref_shorts_in-shelf"
+            app:summary="Dedicated horizontally scrollable shelf for showing and playing shorts.\nIf disabled, will show and play shorts as regular videos."
+            app:title="Show shorts in shelf"
+            app:defaultValue="true" />
+
+    </PreferenceCategory>
+
+
+
+
+    <PreferenceCategory
+        app:title="Pipe">
+        <ListPreference
+            app:key="pref_pipe_algorithm"
+            app:title="Select pipe you want to use"
+            app:entries="@array/pipe_algorithm_entries"
+            app:entryValues="@array/pipe_algorithm_values"
+            app:defaultValue="manual_scraping"
+            app:summary="%s" />
+    </PreferenceCategory>
+
+
+
+
+    <PreferenceCategory
+        app:title="History">
+        <SwitchPreferenceCompat
+            app:key="pref_watch_history"
+            app:title="Watch history"
+            app:defaultValue="true" />
+        <SwitchPreferenceCompat
+            app:key="pref_search_history"
+            app:title="Search history"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="Home Feed">
+
+        <SwitchPreferenceCompat
+            app:key="pref_home_feed"
+            app:title="Enable Home Page Feed Algorithm"
+            app:summary="Experimental: builds feed from your search history"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="Debugging">
+        <SwitchPreferenceCompat
+            app:key="pref_show_log"
+            app:title="Show Log"
+            app:summary="Show a small log overlay during search"
+            app:defaultValue="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

@@ -48,10 +48,11 @@ public class MainActivity extends AppCompatActivity {
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
 
-    private final SurahListFragment surahListFragment = new SurahListFragment();
-    private final FavoritesFragment favoritesFragment = new FavoritesFragment();
-    private final SpecialFragment specialFragment = new SpecialFragment();
-    private final MoreFragment moreFragment = new MoreFragment();
+    private Fragment surahListFragment;
+    private Fragment favoritesFragment;
+    private Fragment specialFragment;
+    private Fragment moreFragment;
+    private Fragment activeFragment;
 
     private final ActivityResultLauncher<String> notificationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> { });
@@ -71,9 +72,29 @@ public class MainActivity extends AppCompatActivity {
 
         searchRepo = new UnifiedSearchRepository(this);
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.appBarLayout, (v, insets) -> {
-            Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-            v.setPadding(v.getPaddingLeft(), statusBars.top, v.getPaddingRight(), v.getPaddingBottom());
+        final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
+        final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
+        int bgColor = com.google.android.material.color.MaterialColors.getColor(
+                binding.statusBarScrim, android.R.attr.colorBackground, android.graphics.Color.BLACK);
+        int topAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 220);
+        int midAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 140);
+        binding.statusBarScrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topAlpha, midAlpha, android.graphics.Color.TRANSPARENT}
+        ));
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.coordinatorLayout, (v, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(systemBars.left, 0, systemBars.right, 0);
+            android.view.ViewGroup.LayoutParams scrimLp = binding.statusBarScrim.getLayoutParams();
+            scrimLp.height = systemBars.top + scrimFadePx;
+            binding.statusBarScrim.setLayoutParams(scrimLp);
+            if (binding.searchBar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams lp =
+                        (android.view.ViewGroup.MarginLayoutParams) binding.searchBar.getLayoutParams();
+                lp.topMargin = baseSearchMargin + systemBars.top;
+                binding.searchBar.setLayoutParams(lp);
+            }
             return insets;
         });
 
@@ -98,22 +119,37 @@ public class MainActivity extends AppCompatActivity {
         });
 
         if (savedInstanceState == null) {
-            switchFragment(surahListFragment);
+            surahListFragment = new SurahListFragment();
+            favoritesFragment = new FavoritesFragment();
+            specialFragment = new SpecialFragment();
+            moreFragment = new MoreFragment();
+            switchFragment(surahListFragment, "SURAHS");
+        } else {
+            surahListFragment = getOrCreateFragment("SURAHS", SurahListFragment::new);
+            favoritesFragment = getOrCreateFragment("FAVORITES", FavoritesFragment::new);
+            specialFragment = getOrCreateFragment("SPECIAL", SpecialFragment::new);
+            moreFragment = getOrCreateFragment("MORE", MoreFragment::new);
+            for (Fragment f : getSupportFragmentManager().getFragments()) {
+                if (f != null && !f.isHidden()) {
+                    activeFragment = f;
+                    break;
+                }
+            }
         }
 
         binding.bottomNavigation.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
             if (id == R.id.nav_surahs) {
-                switchFragment(surahListFragment);
+                switchFragment(surahListFragment, "SURAHS");
                 return true;
             } else if (id == R.id.nav_favorites) {
-                switchFragment(favoritesFragment);
+                switchFragment(favoritesFragment, "FAVORITES");
                 return true;
             } else if (id == R.id.nav_special) {
-                switchFragment(specialFragment);
+                switchFragment(specialFragment, "SPECIAL");
                 return true;
             } else if (id == R.id.nav_more) {
-                switchFragment(moreFragment);
+                switchFragment(moreFragment, "MORE");
                 return true;
             }
             return false;
@@ -247,9 +283,23 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void switchFragment(Fragment fragment) {
-        getSupportFragmentManager().beginTransaction()
-                .replace(R.id.nav_host_fragment, fragment)
-                .commit();
+    private Fragment getOrCreateFragment(String tag, java.util.function.Supplier<Fragment> factory) {
+        Fragment existing = getSupportFragmentManager().findFragmentByTag(tag);
+        return existing != null ? existing : factory.get();
+    }
+
+    private void switchFragment(Fragment fragment, String tag) {
+        if (activeFragment == fragment || fragment == null) return;
+        androidx.fragment.app.FragmentTransaction tx = getSupportFragmentManager().beginTransaction();
+        if (activeFragment != null) {
+            tx.hide(activeFragment);
+        }
+        if (!fragment.isAdded()) {
+            tx.add(R.id.nav_host_fragment, fragment, tag);
+        } else {
+            tx.show(fragment);
+        }
+        tx.commit();
+        activeFragment = fragment;
     }
 }

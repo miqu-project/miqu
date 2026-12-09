@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <title>YouTube Player Bridge</title>
+        <style>
+            html, body { height:100%; width:100%; margin:0; padding:0; background:#000; overflow:hidden; }
+        </style>
+        <script defer src="https://www.youtube.com/iframe_api"></script>
+    </head>
+    <body>
+        <div id="youTubePlayerDOM"></div>
+        <script type="text/javascript">
+            "use strict";
+            let player;
+
+            function onYouTubeIframeAPIReady() {
+                if (!window.YouTubePlayerBridge) { console.error("Bridge not found"); return; }
+                window.YouTubePlayerBridge.sendYouTubeIFrameAPIReady();
+
+                const cfg = {
+                    height:'100%', width:'100%',
+                    videoId: <<injectedVideoId>>,
+                    playerVars: <<injectedPlayerVars>>,
+                    events: {
+                        onReady: ()=>{ window.YouTubePlayerBridge.sendReady(); },
+
+
+                        onError: e=>window.YouTubePlayerBridge.sendError(e.data),
+
+                    }
+                };
+                player = new YT.Player('youTubePlayerDOM', cfg);
+            }
+
+
+
+
+
+            function pauseVideo(){ if(player) player.pauseVideo(); }
+            function playVideo(){ if(player) player.playVideo(); }
+            function cueVideoById(videoId, seconds){ if(player) player.cueVideoById(videoId, seconds); }
+        </script>
+    </body>
+</html>

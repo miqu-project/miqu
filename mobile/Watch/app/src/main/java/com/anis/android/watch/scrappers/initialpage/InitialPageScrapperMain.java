@@ -1,0 +1,64 @@
+package com.anis.android.watch.scrappers.initialpage;
+
+import android.content.Context;
+
+import com.anis.android.watch.log.SaveUtil;
+import com.anis.android.watch.scrappers.commonUtils.JsonUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public class InitialPageScrapperMain {
+
+    private final OnScrapCompleteListener listener;
+
+    public InitialPageScrapperMain(OnScrapCompleteListener listener) {
+        this.listener = listener;
+    }
+
+    public interface OnScrapCompleteListener {
+        void onScrapSuccess(JSONObject result);
+        void onScrapError(Exception e);
+    }
+
+    public void startScraping(Context context, String searchUrl) {
+        HttpGet.fetch(context, searchUrl, new HttpGet.Callback() {
+            @Override
+            public void onSuccess(String html) {
+                try {
+                    String decodedJson = GetInitialData.extractInitialData(html);
+                    JSONObject ytInitialJson = JsonUtils.parseJsonSafely(decodedJson);
+                    JSONObject ytcfgParameters = YtcfgExtractor.extractAndDecodeYtCfg(html);
+                    SaveUtil.saveToStorage(context,ytcfgParameters.toString(),"ytcfg_parameters.json");
+
+                    JSONArray videos = Parser.extractVideos(ytInitialJson);
+                    JSONArray reels = Parser.extractReels(ytInitialJson);
+                    JSONObject continuation = Parser.extractContinuation(ytInitialJson);
+
+                    JSONObject result = new JSONObject();
+                    result.put("status", "success");
+                    result.put("video_count", videos.length());
+                    result.put("videos", videos);
+                    result.put("reels_count", reels.length());
+                    result.put("reels", reels);
+                    result.put("ytcfg",ytcfgParameters);
+
+                    if (continuation.has("continuation")) {
+                        result.put("continuation", continuation.optString("continuation"));
+                        result.put("clickTrackingParams", continuation.optString("clickTrackingParams"));
+                    }
+
+                    if (listener != null) listener.onScrapSuccess(result);
+
+                } catch (Exception e) {
+                    if (listener != null) listener.onScrapError(e);
+                }
+            }
+
+            @Override
+            public void onError(Exception e) {
+                if (listener != null) listener.onScrapError(e);
+            }
+        });
+    }
+}

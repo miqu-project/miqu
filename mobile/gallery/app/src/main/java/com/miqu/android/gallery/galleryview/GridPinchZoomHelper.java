@@ -291,9 +291,9 @@ public class GridPinchZoomHelper {
         int targetCols = initialColumns;
         if (!isOutOfBoundsOut) {
             if (scale > 1.005f) {
-                targetCols = Math.max(minColumns, initialColumns - 1);
+                targetCols = stepColumns(initialColumns, -1);
             } else if (scale < 0.995f) {
-                targetCols = Math.min(maxColumns, initialColumns + 1);
+                targetCols = stepColumns(initialColumns, 1);
             }
         }
 
@@ -398,6 +398,19 @@ public class GridPinchZoomHelper {
             bitmapInitial.recycle();
         }
         bitmapInitial = null;
+    }
+
+    private int stepColumns(int current, int delta) {
+        int[] modes = GalleryPreferences.COLUMN_MODES;
+        int idx = 0;
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i] == current) {
+                idx = i;
+                break;
+            }
+        }
+        int nextIdx = Math.max(0, Math.min(modes.length - 1, idx + delta));
+        return modes[nextIdx];
     }
 
     private void switchColumnsAnchored(int newColumns) {

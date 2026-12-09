@@ -57,6 +57,8 @@
             android:layout_height="wrap_content"
             android:background="@drawable/bg_player_deck"
             android:clickable="true"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:focusable="true"
             android:orientation="vertical"
             android:paddingHorizontal="18dp"
@@ -187,9 +189,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="8dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingTop="4dp"
+                android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPrevSurah"

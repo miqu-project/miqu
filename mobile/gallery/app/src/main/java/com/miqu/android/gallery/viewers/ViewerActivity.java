@@ -84,6 +84,7 @@ import java.util.concurrent.Executors;
 public class ViewerActivity extends AppCompatActivity implements ViewerInteractionListener {
 
     private ViewPager2 viewPager;
+    private View appBar;
     private View bottomBar;
     private LinearLayout trashOptions;
     private MaterialTextView trashExpiry;
@@ -246,7 +247,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
-        View appBar = findViewById(R.id.app_bar);
+        appBar = findViewById(R.id.app_bar);
         bottomBar = findViewById(R.id.bottom_bar);
         trashOptions = findViewById(R.id.trash_options);
         trashExpiry = findViewById(R.id.trash_expiry_tv);
@@ -1047,6 +1048,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     }
 
     private void exitFullScreen(boolean includeStatusBar) {
+        if (appBar != null) appBar.setVisibility(View.VISIBLE);
         toolbar.setVisibility(View.VISIBLE);
         if ("trash".equals(albumId)) {
             bottomBar.setVisibility(View.GONE);
@@ -1061,6 +1063,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     }
 
     private void enterFullScreen(boolean includeStatusBar) {
+        if (appBar != null) appBar.setVisibility(View.GONE);
         toolbar.setVisibility(View.GONE);
         bottomBar.setVisibility(View.GONE);
         trashOptions.setVisibility(View.GONE);
@@ -1119,6 +1122,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     private void setupSharedElementTransitions() {
         getWindow().setSharedElementEnterTransition(buildSharedElementTransition(true));
         getWindow().setSharedElementReturnTransition(buildSharedElementTransition(false));
+        getWindow().setTransitionBackgroundFadeDuration(150L);
     }
 
     private TransitionSet buildSharedElementTransition(boolean entering) {
@@ -1127,6 +1131,8 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         set.addTransition(new ChangeTransform());
         set.addTransition(new ChangeClipBounds());
         set.addTransition(new CenterCropChangeImageTransform(entering));
+        set.setDuration(entering ? 200L : 185L);
+        set.setInterpolator(new androidx.interpolator.view.animation.FastOutSlowInInterpolator());
         return set;
     }
 

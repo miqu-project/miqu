@@ -20,6 +20,7 @@
             android:layout_marginHorizontal="16dp"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="8dp"
+            android:visibility="gone"
             android:hint="Search name, reg no., phone, complaint, diagnosis..."
             app:boxCornerRadiusTopStart="28dp"
             app:boxCornerRadiusTopEnd="28dp"

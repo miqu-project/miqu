@@ -1,10 +1,20 @@
 package com.miqu.android.doctor;
 
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -12,17 +22,34 @@ import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.navigation.ui.AppBarConfiguration;
 import androidx.navigation.ui.NavigationUI;
+import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.search.SearchView;
+import com.miqu.android.doctor.data.NoteEntity;
+import com.miqu.android.doctor.data.NotesDatabaseHelper;
+import com.miqu.android.doctor.data.OpdDatabaseHelper;
+import com.miqu.android.doctor.data.OpdPatientSummary;
 import com.miqu.android.doctor.databinding.ActivityMainBinding;
+import com.miqu.android.doctor.ui.notes.NoteEditorActivity;
+import com.miqu.android.doctor.ui.opd.OpdPatientDetailActivity;
+import com.miqu.android.doctor.ui.search.UnifiedSearchAdapter;
+import com.miqu.android.doctor.ui.search.UnifiedSearchAdapter.SearchHit;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
     private ActivityMainBinding binding;
+    private final Handler searchHandler = new Handler(Looper.getMainLooper());
+    private Runnable searchRunnable;
+    private UnifiedSearchAdapter searchAdapter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -31,20 +58,53 @@ public class MainActivity extends AppCompatActivity {
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
+        final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
+        final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
+        final int surfaceColor = MaterialColors.getColor(
+                binding.statusBarScrim, com.google.android.material.R.attr.colorSurface, Color.BLACK);
+        int topAlpha = ColorUtils.setAlphaComponent(surfaceColor, 220);
+        int midAlpha = ColorUtils.setAlphaComponent(surfaceColor, 140);
+        binding.statusBarScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topAlpha, midAlpha, Color.TRANSPARENT}
+        ));
+
         ViewCompat.setOnApplyWindowInsetsListener(binding.coordinator, (v, insets) -> {
-            Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            binding.appBarLayout.setPadding(
-                    binding.appBarLayout.getPaddingLeft(),
-                    statusBars.top,
-                    binding.appBarLayout.getPaddingRight(),
-                    binding.appBarLayout.getPaddingBottom());
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(systemBars.left, 0, systemBars.right, 0);
+
+            ViewGroup.LayoutParams scrimLp = binding.statusBarScrim.getLayoutParams();
+            scrimLp.height = systemBars.top + scrimFadePx;
+            binding.statusBarScrim.setLayoutParams(scrimLp);
+
+            if (binding.searchBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp =
+                        (ViewGroup.MarginLayoutParams) binding.searchBar.getLayoutParams();
+                lp.topMargin = baseSearchMargin + systemBars.top;
+                binding.searchBar.setLayoutParams(lp);
+            }
+
+            binding.topToolbar.setPadding(
+                    binding.topToolbar.getPaddingLeft(),
+                    systemBars.top,
+                    binding.topToolbar.getPaddingRight(),
+                    binding.topToolbar.getPaddingBottom());
+
             binding.bottomNav.setPadding(
                     binding.bottomNav.getPaddingLeft(),
                     binding.bottomNav.getPaddingTop(),
                     binding.bottomNav.getPaddingRight(),
-                    navBars.bottom);
+                    systemBars.bottom);
             return insets;
+        });
+
+        binding.searchBar.inflateMenu(R.menu.menu_main);
+        binding.searchBar.setOnMenuItemClickListener(menuItem -> {
+            if (menuItem.getItemId() == R.id.action_about) {
+                showAboutDialog();
+                return true;
+            }
+            return false;
         });
 
         NavHostFragment navHostFragment = (NavHostFragment)
@@ -58,24 +118,124 @@ public class MainActivity extends AppCompatActivity {
 
             NavigationUI.setupWithNavController(binding.topToolbar, navController, appBarConfiguration);
             NavigationUI.setupWithNavController(binding.bottomNav, navController);
-
-            binding.topToolbar.inflateMenu(R.menu.menu_main);
-            binding.topToolbar.setOnMenuItemClickListener(menuItem -> {
-                if (menuItem.getItemId() == R.id.action_about) {
-                    showAboutDialog();
-                    return true;
-                }
-                return false;
-            });
+            setupSearch(navController);
 
             navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
                 if (topLevelDestinations.contains(destination.getId())) {
+                    binding.searchBar.setVisibility(View.VISIBLE);
+                    binding.topToolbar.setVisibility(View.GONE);
+                    binding.appBarLayout.setBackgroundColor(Color.TRANSPARENT);
+                    binding.statusBarScrim.setVisibility(View.VISIBLE);
                     binding.bottomNav.setVisibility(View.VISIBLE);
+                    binding.bottomNav.post(() -> {
+                        if (binding != null && binding.bottomNav.getVisibility() == View.VISIBLE) {
+                            binding.navHostFragment.setPadding(0, 0, 0, binding.bottomNav.getHeight());
+                        }
+                    });
                 } else {
+                    binding.searchBar.setVisibility(View.GONE);
+                    binding.topToolbar.setVisibility(View.VISIBLE);
+                    binding.appBarLayout.setBackgroundColor(surfaceColor);
+                    binding.appBarLayout.setExpanded(true, false);
+                    binding.statusBarScrim.setVisibility(View.GONE);
                     binding.bottomNav.setVisibility(View.GONE);
+                    binding.navHostFragment.setPadding(0, 0, 0, 0);
                 }
             });
         }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (binding.searchView.isShowing()) {
+                    binding.searchView.hide();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
+    }
+
+    private void setupSearch(@NonNull NavController navController) {
+        binding.searchView.setupWithSearchBar(binding.searchBar);
+
+        searchAdapter = new UnifiedSearchAdapter(item -> item.onClick.run());
+        binding.recyclerSearchResults.setLayoutManager(new LinearLayoutManager(this));
+        binding.recyclerSearchResults.setAdapter(searchAdapter);
+
+        binding.searchView.getEditText().addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String q = s != null ? s.toString() : "";
+                if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
+                searchRunnable = () -> executeSearch(q, navController);
+                searchHandler.postDelayed(searchRunnable, 150);
+            }
+        });
+
+        binding.searchView.addTransitionListener((searchView, previousState, newState) -> {
+            if (newState == SearchView.TransitionState.SHOWN) {
+                executeSearch(binding.searchView.getText().toString(), navController);
+            }
+        });
+    }
+
+    private void executeSearch(String rawQuery, @NonNull NavController navController) {
+        String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.getDefault());
+        new Thread(() -> {
+            List<SearchHit> hits = new ArrayList<>();
+
+            if (q.isEmpty() || "pregnancy calculator edd lmp gestational".contains(q)) {
+                hits.add(new SearchHit("Pregnancy Calculator", "Tools • EDD & Gestational Age",
+                        () -> navController.navigate(R.id.nav_pregnancy)));
+            }
+            if (q.isEmpty() || "rabies im id pep vaccine calculator".contains(q)) {
+                hits.add(new SearchHit("Rabies IM/ID Calculator", "Tools • PEP Dose Schedule",
+                        () -> navController.navigate(R.id.nav_rabies)));
+            }
+
+            if (!q.isEmpty()) {
+                List<NoteEntity> notes = NotesDatabaseHelper.getInstance(this).getAllNotes();
+                for (NoteEntity note : notes) {
+                    String title = note.title != null ? note.title : "";
+                    String body = note.content != null ? note.content : "";
+                    if (title.toLowerCase(Locale.getDefault()).contains(q)
+                            || body.toLowerCase(Locale.getDefault()).contains(q)) {
+                        long noteId = note.id;
+                        hits.add(new SearchHit(
+                                title.isEmpty() ? "Untitled Note" : title,
+                                "Clinical Note",
+                                () -> NoteEditorActivity.startView(this, noteId)));
+                    }
+                }
+
+                List<OpdPatientSummary> patients =
+                        OpdDatabaseHelper.getInstance(this).searchPatientSummaries(q);
+                for (OpdPatientSummary summary : patients) {
+                    long patientId = summary.patient.id;
+                    String subtitle = summary.patient.regNo != null && !summary.patient.regNo.isEmpty()
+                            ? "OPD • Reg " + summary.patient.regNo
+                            : "OPD Patient";
+                    hits.add(new SearchHit(
+                            summary.patient.name,
+                            subtitle,
+                            () -> OpdPatientDetailActivity.start(this, patientId)));
+                }
+            }
+
+            runOnUiThread(() -> {
+                searchAdapter.submitList(hits);
+                binding.textNoResults.setVisibility(hits.isEmpty() ? View.VISIBLE : View.GONE);
+            });
+        }, "doctor-search").start();
     }
 
     private void showAboutDialog() {

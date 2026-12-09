@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class SmartLayoutEngine {
+    public static final int MODE_SMART = 2;
     private static final float RATIO_PANORAMA = 1.75f;
     private static final float MAX_HERO_HEIGHT_PCT = 0.85f;
     private static final float MAX_ROW_HEIGHT_PCT = 0.65f;
@@ -50,8 +51,11 @@ public class SmartLayoutEngine {
         int systemMonth = cal.get(Calendar.MONTH);
         int systemDayOfYear = cal.get(Calendar.DAY_OF_YEAR);
 
-        int defaultSpanSize = TOTAL_SPANS / targetColumns;
-        int defaultSquareHeight = screenWidth / targetColumns;
+        boolean isSmart = (targetColumns == MODE_SMART);
+        boolean isDense = (targetColumns >= 5);
+        int gridColumns = isSmart ? 3 : Math.max(1, targetColumns);
+        int defaultSpanSize = TOTAL_SPANS / gridColumns;
+        int defaultSquareHeight = screenWidth / gridColumns;
         int minRowHeight = Math.round(screenWidth * MIN_ROW_WIDTH_PCT);
         int maxHeroHeight = Math.max(minRowHeight, Math.round(screenHeight * MAX_HERO_HEIGHT_PCT));
         int maxMultiRowHeight = Math.max(minRowHeight, Math.round(screenHeight * MAX_ROW_HEIGHT_PCT));
@@ -78,7 +82,7 @@ public class SmartLayoutEngine {
 
                 if (yearChanged || monthChanged) {
                     boolean isCurrentMonthAndYear = (itemY == systemYear) && (itemM == systemMonth);
-                    boolean shouldHideMonth = (targetColumns == 3 || targetColumns == 4) && isCurrentMonthAndYear;
+                    boolean shouldHideMonth = !isDense && isCurrentMonthAndYear;
 
                     if (!shouldHideMonth) {
                         GalleryListItem headerItem;
@@ -89,7 +93,7 @@ public class SmartLayoutEngine {
                             String headerText = mFormat.format(headerDate) + ", " + yFormat.format(headerDate);
                             headerItem = GalleryListItem.header(GalleryListItem.TYPE_MONTH, headerText);
                         }
-                        headerItem.hideCheckButton = (targetColumns == 3 || targetColumns == 4);
+                        headerItem.hideCheckButton = !isDense;
                         processedList.add(headerItem);
                     }
                     curY = itemY;
@@ -97,7 +101,7 @@ public class SmartLayoutEngine {
                 }
 
                 // DATE HEADER: "Today", "Yesterday", "Tuesday", etc.
-                if ((targetColumns == 3 || targetColumns == 4) && (itemDayOfYear != curDayOfYear || itemY != curDayYear)) {
+                if (!isDense && (itemDayOfYear != curDayOfYear || itemY != curDayYear)) {
                     String displayLabel = getRelativeDayLabel(currentMillis, systemYear, systemDayOfYear, lookaheadCal, dFormat);
                     processedList.add(GalleryListItem.header(GalleryListItem.TYPE_DATE, displayLabel));
                     curDayOfYear = itemDayOfYear;
@@ -105,8 +109,8 @@ public class SmartLayoutEngine {
                 }
             }
 
-            // --- 2. Smart Layout (ONLY for 3 Columns) ---
-            if (targetColumns == 3) {
+            // --- 2. Smart Layout (ONLY for Smart mode) ---
+            if (isSmart) {
                 float r1 = item1.getAspectRatio();
 
                 // Panorama / ultra-wide items always get their own full-width hero row.

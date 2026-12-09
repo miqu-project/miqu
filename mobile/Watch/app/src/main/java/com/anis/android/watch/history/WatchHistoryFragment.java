@@ -1,0 +1,80 @@
+package com.anis.android.watch.history;
+
+import static android.app.Activity.RESULT_OK;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.anis.android.watch.R;
+import com.anis.android.watch.home.activity.MainActivity;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class WatchHistoryFragment extends Fragment {
+
+    private HistoryManager historyManager;
+    private WatchHistoryAdapter adapter;
+
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater,
+                             @Nullable ViewGroup container,
+                             @Nullable Bundle savedInstanceState) {
+        View view = inflater.inflate(R.layout.fragment_watch_history, container, false);
+        RecyclerView recyclerView = view.findViewById(R.id.recycler_watch_history);
+
+        historyManager = new HistoryManager(requireContext());
+        adapter = new WatchHistoryAdapter();
+
+        recyclerView.setLayoutManager(new LinearLayoutManager(requireContext()));
+        adapter.setOnItemClickListener(item -> {
+            Intent resultIntent = new Intent();
+            resultIntent.putExtra("video_id", item.videoId);
+            resultIntent.putExtra("channel_thumb", item.channelThumb);
+            requireActivity().setResult(RESULT_OK, resultIntent);
+            requireActivity().finish(); // close HistoryActivity
+        });
+
+        recyclerView.setAdapter(adapter);
+
+        loadWatchHistory();
+        return view;
+    }
+
+    private void loadWatchHistory() {
+        JSONArray historyArray = historyManager.getWatchHistory();
+        List<WatchHistoryItem> list = new ArrayList<>();
+
+        for (int i = 0; i < historyArray.length(); i++) {
+            JSONObject obj = historyArray.optJSONObject(i);
+            if (obj != null) {
+                WatchHistoryItem item = new WatchHistoryItem();
+                item.videoId = obj.optString("videoId");
+                item.title = obj.optString("title");
+                item.thumbnailUrl = obj.optString("thumbnailUrl");
+                item.channelName = obj.optString("channelName");
+                item.channelThumb = obj.optString("channelThumb");
+                item.duration = obj.optString("duration");
+                item.views = obj.optString("views");
+                item.timestamp = obj.optLong("timestamp");
+                list.add(item);
+            }
+        }
+
+        adapter.setItems(list);
+    }
+}

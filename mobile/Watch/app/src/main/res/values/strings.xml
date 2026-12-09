@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Watch</string>
+    <string-array name="theme_entries">
+        <item>System default</item>
+        <item>Light</item>
+        <item>Dark</item>
+    </string-array>
+
+    <string-array name="theme_values">
+        <item>system</item>
+        <item>light</item>
+        <item>dark</item>
+    </string-array>
+
+    <string-array name="pipe_algorithm_entries">
+        <item>ManualScrapping->IFrame</item>
+        <item>FullManualScrapping->ExoPlayer</item>
+        <item>ManualScrap->YTDLP->Exoplayer</item>
+        <item>ManulScrap->NewPipeExtractor->NewPipePlayer</item>
+        <item>OfficialAPI->Iframe</item>
+    </string-array>
+
+    <string-array name="pipe_algorithm_values">
+        <item>manual_scrap_iframe</item>
+        <item>manual_scrap_full</item>
+        <item>scrap_ytdlp</item>
+        <item>scrap_newpipe</item>
+        <item>official_api</item>
+    </string-array>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+</resources>

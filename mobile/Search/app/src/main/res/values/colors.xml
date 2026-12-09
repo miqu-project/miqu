@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="transparent">#00FFFFFF</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="light_blue_50">#FFE1F5FE</color>
+    <color name="light_blue_200">#FF81D4FA</color>
+    <color name="light_blue_600">#FF039BE5</color>
+    <color name="light_blue_900">#FF01579B</color>
+    <color name="very_light_red">#FFFFCDD2</color>
+    <color name="very_light_green">#FFC8E6C9</color>
+    <color name="very_light_blue">#FFBBDEFB</color>
+    <color name="very_light_yellow">#FFFFF9C4</color>
+
+    <color name="green_5">#001a00</color>
+    <color name="green_10">#003300</color>
+    <color name="green_20">#004d00</color>
+    <color name="green_30">#006600</color>
+    <color name="green_40">#007f00</color>
+    <color name="green_50">#009900</color>
+    <color name="green_60">#00b300</color>
+    <color name="green_70">#00cc00</color>
+    <color name="green_80">#00e600</color>
+    <color name="green_85">#1aff1a</color>
+    <color name="green_90">#4dff4d</color>
+    <color name="green_95">#80ff80</color>
+    <color name="green_99">#ccffcc</color>
+
+
+    <color name="very_light_purple">#FFD1C4E9</color>
+    <color name="very_light_orange">#FFFFE0B2</color>
+    <color name="very_light_teal">#FFB2DFDB</color>
+    <color name="very_light_pink">#FFF8BBD0</color>
+    <color name="very_light_gray">#FFE0E0E0</color>
+    <color name="very_light_brown">#FFD7CCC8</color>
+    <array name="light_color_array">
+        <item>@color/very_light_red</item>
+        <item>@color/very_light_green</item>
+        <item>@color/very_light_blue</item>
+        <item>@color/very_light_yellow</item>
+        <item>@color/very_light_purple</item>
+        <item>@color/very_light_orange</item>
+        <item>@color/very_light_teal</item>
+        <item>@color/very_light_pink</item>
+        <item>@color/very_light_gray</item>
+        <item>@color/very_light_brown</item>
+    </array>
+
+    <color name="very_dark_red">#FFB71C1C</color>
+    <color name="very_dark_green">#FF4CAF50</color>
+    <color name="very_dark_blue">#FF1976D2</color>
+    <color name="very_dark_yellow">#FFFFEB3B</color>
+    <color name="very_dark_purple">#FF9C27B0</color>
+    <color name="very_dark_orange">#FFFF9800</color>
+    <color name="very_dark_teal">#FF009688</color>
+    <color name="very_dark_pink">#FFC2185B</color>
+    <color name="very_dark_gray">#FF616161</color>
+    <color name="very_dark_brown">#FF795548</color>
+
+
+
+    <array name="dark_color_array">
+        <item>@color/very_dark_red</item>
+
+        <item>@color/very_dark_blue</item>
+
+        <item>@color/very_dark_purple</item>
+
+        <item>@color/very_dark_teal</item>
+        <item>@color/very_dark_pink</item>
+        <item>@color/very_dark_gray</item>
+        <item>@color/very_dark_brown</item>
+    </array>
+
+</resources>

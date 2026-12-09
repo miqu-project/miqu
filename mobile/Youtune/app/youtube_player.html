@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>YouTube IFrame Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body, #player {
+          margin: 0;
+          padding: 0;
+          height: 100%;
+          width: 100%;
+          background-color: black;
+        }
+    </style>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script>
+        let player;
+        let lastQuality = localStorage.getItem('yt_quality') || 'auto';
+
+        function onYouTubeIframeAPIReady() {
+          player = new YT.Player('player', {
+            height: '100%',
+            width: '100%',
+            videoId: '', // Will be set from Android
+            playerVars: {
+              rel: 0,
+              playsinline: 1,
+              controls: 1,
+              modestbranding: 1,
+            },
+            events: {
+              'onReady': onPlayerReady,
+              'onStateChange': onPlayerStateChange,
+              'onPlaybackQualityChange': onQualityChange,
+              'onError': onError
+            }
+          });
+        }
+
+        function onPlayerReady(event) {
+          if (lastQuality !== 'auto') player.setPlaybackQuality(lastQuality);
+          AndroidBridge.onPlayerReady();
+        }
+
+        function onPlayerStateChange(event) {
+          AndroidBridge.onPlayerStateChange(event.data);
+        }
+
+        function onQualityChange(event) {
+          const q = event.data;
+          localStorage.setItem('yt_quality', q);
+          AndroidBridge.onPlaybackQualityChange(q);
+        }
+
+        function onError(event) {
+          AndroidBridge.onError(event.data);
+        }
+
+        // JS APIs callable from Android:
+        function loadVideo(videoId, startSeconds = 0) {
+          player.loadVideoById(videoId, startSeconds);
+        }
+
+        function playVideo() { player.playVideo(); }
+        function pauseVideo() { player.pauseVideo(); }
+        function stopVideo() { player.stopVideo(); }
+        function seekTo(seconds) { player.seekTo(seconds, true); }
+        function setQuality(quality) {
+          localStorage.setItem('yt_quality', quality);
+          player.setPlaybackQuality(quality);
+        }
+        function getCurrentTime() { AndroidBridge.onCurrentTime(player.getCurrentTime()); }
+    </script>
+</head>
+<body>
+<div id="player"></div>
+</body>
+</html>

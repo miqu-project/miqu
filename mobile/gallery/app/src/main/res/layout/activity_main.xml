@@ -24,6 +24,12 @@
             android:layout_width="match_parent"
 
             android:layout_height="match_parent" />
+
+        <View
+            android:id="@+id/status_bar_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_gravity="top" />
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottom_nav"
             android:layout_width="match_parent"
@@ -35,14 +41,27 @@
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/app_bar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
+            app:elevation="0dp">
 
             <com.google.android.material.search.SearchBar
                 android:id="@+id/search_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginVertical="8dp"
                 android:hint="Search anything"
                 app:layout_scrollFlags="scroll|enterAlways" />
+
+            <com.google.android.material.appbar.MaterialToolbar
+                android:id="@+id/selection_toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="?attr/actionBarSize"
+                android:background="?attr/colorSurfaceContainer"
+                android:visibility="gone"
+                app:navigationIcon="@drawable/ic_close" />
 
         </com.google.android.material.appbar.AppBarLayout>
 

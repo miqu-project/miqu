@@ -12,14 +12,14 @@
     </string-array>
 
     <string-array name="column_count_entries">
-        <item>Smart spanning (3 columns)</item>
-        <item>4 columns</item>
+        <item>Smart (Comfortable)</item>
+        <item>3 columns</item>
         <item>5 columns</item>
     </string-array>
 
     <string-array name="column_count_values">
+        <item>2</item>
         <item>3</item>
-        <item>4</item>
         <item>5</item>
     </string-array>
 

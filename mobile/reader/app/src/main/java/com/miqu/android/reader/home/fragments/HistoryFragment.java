@@ -4,7 +4,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 
+import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -31,6 +33,7 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
     private RecyclerView historyRecyclerView;
     private TextView emptyTextView;
     private HistoryAdapter adapter;
+    private RecyclerView.Adapter<RecyclerView.ViewHolder> headerAdapter;
     private SwipeRefreshLayout swipeRefreshLayout;
 
     private List<HistoryItem> fullHistoryList;
@@ -44,6 +47,23 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
         emptyTextView = view.findViewById(R.id.emptyTextView);
         swipeRefreshLayout = view.findViewById(R.id.swipe_refresh_layout);
         historyRecyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
+
+        View headerView = inflater.inflate(R.layout.header_history, historyRecyclerView, false);
+        headerAdapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                return new RecyclerView.ViewHolder(headerView) {};
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {}
+
+            @Override
+            public int getItemCount() {
+                return 1;
+            }
+        };
 
         loadHistory();
 
@@ -59,12 +79,8 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
     private void loadHistory() {
         fullHistoryList = HistoryManager.getHistory(requireContext()); // <- Save full list here
 
-        if (fullHistoryList.isEmpty()) {
-            emptyTextView.setVisibility(View.VISIBLE);
-            swipeRefreshLayout.setVisibility(View.GONE);
-        } else {
-            emptyTextView.setVisibility(View.GONE);
-            swipeRefreshLayout.setVisibility(View.VISIBLE);
+        setHistoryVisible(!fullHistoryList.isEmpty());
+        if (!fullHistoryList.isEmpty()) {
             adapter = new HistoryAdapter(fullHistoryList, new HistoryAdapter.OnHistoryItemInteractionListener() {
                 @Override
                 public void onItemClick(HistoryItem item) {
@@ -80,7 +96,7 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
                 }
             });
 
-            historyRecyclerView.setAdapter(adapter);
+            setHistoryAdapter(adapter);
         }
 
         swipeRefreshLayout.setRefreshing(false);
@@ -112,16 +128,10 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
                 showOptionsDialog(item, position);
             }
         });
-        historyRecyclerView.setAdapter(adapter);
+        setHistoryAdapter(adapter);
 
 
-        if (filteredList.isEmpty()) {
-            emptyTextView.setVisibility(View.VISIBLE);
-            swipeRefreshLayout.setVisibility(View.GONE);
-        } else {
-            emptyTextView.setVisibility(View.GONE);
-            swipeRefreshLayout.setVisibility(View.VISIBLE);
-        }
+        setHistoryVisible(!filteredList.isEmpty());
     }
 
 
@@ -156,8 +166,7 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
 
                             // Show empty state if list is now empty
                             if (fullHistoryList.isEmpty()) {
-                                emptyTextView.setVisibility(View.VISIBLE);
-                                swipeRefreshLayout.setVisibility(View.GONE);
+                                setHistoryVisible(false);
                             }
                             break;
                     }
@@ -191,13 +200,22 @@ public class HistoryFragment extends Fragment implements SearchableFragment, His
                     showOptionsDialog(item, position);
                 }
             });
-            historyRecyclerView.setAdapter(adapter);
+            setHistoryAdapter(adapter);
 
         }
 
         // 4. Show empty state
-        emptyTextView.setVisibility(View.VISIBLE);
-        swipeRefreshLayout.setVisibility(View.GONE);
+        setHistoryVisible(false);
+    }
+
+    private void setHistoryAdapter(HistoryAdapter historyAdapter) {
+        this.adapter = historyAdapter;
+        historyRecyclerView.setAdapter(new ConcatAdapter(headerAdapter, historyAdapter));
+    }
+
+    private void setHistoryVisible(boolean visible) {
+        emptyTextView.setVisibility(visible ? View.GONE : View.VISIBLE);
+        swipeRefreshLayout.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     @Override

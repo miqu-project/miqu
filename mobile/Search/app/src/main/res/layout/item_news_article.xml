@@ -1,0 +1,64 @@
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_margin="5dp"
+    android:padding="10dp"
+    android:elevation="4dp"
+    android:background="@drawable/bg_item_news_article"
+    android:clipToPadding="false">
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/backgroundImageView"
+        app:shapeAppearance="@style/ShapeAppearance.Material3.Corner.Medium"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:layout_centerHorizontal="true"
+        android:scaleType="centerCrop"
+        android:contentDescription="Image not available"
+        android:layout_alignParentTop="true"
+        android:layout_marginBottom="10dp"
+        android:elevation="2dp"
+        />
+    <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/titleTextView"
+        android:layout_width="match_parent"
+        android:layout_below="@id/backgroundImageView"
+        android:layout_height="wrap_content"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="?attr/colorOnPrimary"
+        android:text="Title"
+        android:layout_marginBottom="10dp" />
+
+    <!-- ImageView -->
+
+
+    <!-- Description TextView -->
+    <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/descriptionTextView"
+        android:layout_width="match_parent"
+        android:layout_below="@id/titleTextView"
+        android:layout_height="wrap_content"
+        android:textColor="?attr/colorOnPrimary"
+        android:textSize="12sp"
+        android:lineSpacingExtra="4dp"
+        android:text="Description goes here. The text will wrap around the image that is aligned to the right side. This part of the text is for testing how it looks with more content in the layout."
+        android:justificationMode="inter_word"
+        android:layout_marginBottom="10dp"
+        android:elegantTextHeight="true"
+        android:paddingEnd="16dp" />
+
+    <!-- Source TextView -->
+    <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/source"
+        android:layout_width="match_parent"
+        android:layout_below="@id/descriptionTextView"
+        android:layout_height="wrap_content"
+        android:textColor="?attr/colorOnPrimary"
+        android:textSize="14sp"
+        android:layout_marginBottom="10dp"
+        android:text="Source: DD News - Top Stories"
+        android:textStyle="italic"
+        android:paddingEnd="16dp" />
+
+</RelativeLayout>

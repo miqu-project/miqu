@@ -8,8 +8,13 @@ import androidx.preference.PreferenceManager;
 
 public class GalleryPreferences {
 
+    public static final int MODE_SMART = SmartLayoutEngine.MODE_SMART;
+    public static final int MODE_MEDIUM = 3;
+    public static final int MODE_COMPACT = 5;
+    public static final int DEFAULT_COLUMN_COUNT = MODE_MEDIUM;
+    public static final int[] COLUMN_MODES = { MODE_SMART, MODE_MEDIUM, MODE_COMPACT };
+
     private static final String KEY_COLUMN_COUNT = "gallery_column_count";
-    private static final int DEFAULT_COLUMN_COUNT = 4;
 
     private final Context context;
 
@@ -32,7 +37,11 @@ public class GalleryPreferences {
                 String.valueOf(DEFAULT_COLUMN_COUNT)); // ✅ FIX
 
         try {
-            return Integer.parseInt(value);
+            int parsed = Integer.parseInt(value);
+            if (parsed == MODE_SMART || parsed == MODE_MEDIUM || parsed == MODE_COMPACT) {
+                return parsed;
+            }
+            return DEFAULT_COLUMN_COUNT;
         } catch (Exception e) {
             return DEFAULT_COLUMN_COUNT; // safety fallback
         }

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <title>YouTube Player Bridge</title>
+        <style>
+            html, body {
+                height: 100%;
+                width: 100%;
+                margin: 0;
+                padding: 0;
+                background-color: #000;
+                overflow: hidden;
+            }
+        </style>
+        <script defer src="https://www.youtube.com/iframe_api"></script>
+    </head>
+    <body>
+        <div id="youTubePlayerDOM"></div>
+    </body>
+    <script type="text/javascript">
+        "use strict";
+
+        const UNSTARTED = "UNSTARTED";
+        const ENDED = "ENDED";
+        const PLAYING = "PLAYING";
+        const PAUSED = "PAUSED";
+        const BUFFERING = "BUFFERING";
+        const CUED = "CUED";
+
+        const YouTubePlayerBridge = window.YouTubePlayerBridge;
+        const YouTubePlayerCallbacks = window.YouTubePlayerCallbacks;
+
+        let player;
+        let timerId;
+
+        // YouTube API ready
+        function onYouTubeIframeAPIReady() {
+            if (!YouTubePlayerBridge) {
+                console.error("YouTubePlayerBridge not found!");
+                return;
+            }
+
+            YouTubePlayerBridge.sendYouTubeIFrameAPIReady();
+
+            const youtubePlayerConfig = {
+                height: '100%',
+                width: '100%',
+                events: {
+                    onReady: () => { YouTubePlayerBridge.sendReady(); },
+                    onStateChange: (event) => { sendPlayerStateChange(event.data); },
+                    onPlaybackQualityChange: (event) => { YouTubePlayerBridge.sendPlaybackQualityChange(event.data); },
+                    onPlaybackRateChange: (event) => { YouTubePlayerBridge.sendPlaybackRateChange(event.data); },
+                    onError: (error) => { YouTubePlayerBridge.sendError(error.data); },
+                    onApiChange: () => { YouTubePlayerBridge.sendApiChange(); }
+                },
+                playerVars: <<injectedPlayerVars>>
+            };
+
+            if (<<injectedVideoId>>) {
+                youtubePlayerConfig.videoId = <<injectedVideoId>>;
+            }
+
+            player = new YT.Player('youTubePlayerDOM', youtubePlayerConfig);
+        }
+
+        // --- Helper Functions ---
+
+        function sendVideoData(player) {
+            YouTubePlayerBridge.sendVideoDuration(player.getDuration());
+        }
+
+        function sendVideoIdFromPlaylistIfAvailable(player) {
+            const playlist = player.getPlaylist();
+            if (playlist?.length) {
+                const videoId = playlist[player.getPlaylistIndex()];
+                YouTubePlayerBridge.sendVideoId(videoId);
+            }
+        }
+
+        function sendStateChange(newState) {
+            YouTubePlayerBridge.sendStateChange(newState);
+        }
+
+        function startSendCurrentTimeInterval(player) {
+            timerId = setInterval(() => {
+                YouTubePlayerBridge.sendVideoCurrentTime(player.getCurrentTime());
+                YouTubePlayerBridge.sendVideoLoadedFraction(player.getVideoLoadedFraction());
+            }, 250); // updated interval for better performance
+        }
+
+        // --- Player State Handler ---
+
+        function sendPlayerStateChange(playerState) {
+            clearInterval(timerId);
+
+            if (!player) return;
+
+            switch (playerState) {
+                case YT.PlayerState.UNSTARTED:
+                    sendStateChange(UNSTARTED);
+                    sendVideoIdFromPlaylistIfAvailable(player);
+                    break;
+                case YT.PlayerState.ENDED:
+                    sendStateChange(ENDED);
+                    break;
+                case YT.PlayerState.PLAYING:
+                    sendStateChange(PLAYING);
+                    startSendCurrentTimeInterval(player);
+                    sendVideoData(player);
+                    break;
+                case YT.PlayerState.PAUSED:
+                    sendStateChange(PAUSED);
+                    break;
+                case YT.PlayerState.BUFFERING:
+                    sendStateChange(BUFFERING);
+                    break;
+                case YT.PlayerState.CUED:
+                    sendStateChange(CUED);
+                    break;
+            }
+        }
+
+        // --- Player Controls (with existence checks) ---
+
+        function seekTo(startSeconds) { if (player) player.seekTo(startSeconds, true); }
+        function pauseVideo() { if (player) player.pauseVideo(); }
+        function playVideo() { if (player) player.playVideo(); }
+        function loadVideo(videoId, startSeconds) { if (player) { player.loadVideoById(videoId, startSeconds); YouTubePlayerBridge.sendVideoId(videoId); } }
+        function cueVideo(videoId, startSeconds) { if (player) { player.cueVideoById(videoId, startSeconds); YouTubePlayerBridge.sendVideoId(videoId); } }
+        function mute() { if (player) player.mute(); }
+        function unMute() { if (player) player.unMute(); }
+        function setVolume(volumePercent) { if (player) player.setVolume(volumePercent); }
+        function setPlaybackRate(rate) { if (player) player.setPlaybackRate(rate); }
+        function nextVideo() { if (player) player.nextVideo(); }
+        function previousVideo() { if (player) player.previousVideo(); }
+        function playVideoAt(index) { if (player) player.playVideoAt(index); }
+        function setLoop(loop) { if (player) player.setLoop(loop); }
+        function setShuffle(shuffle) { if (player) player.setShuffle(shuffle); }
+        function getMuteValue(requestId) { if (player) YouTubePlayerCallbacks.sendBooleanValue(requestId, player.isMuted()); }
+
+        // --- Video Quality Functions ---
+
+        function sendVideoQuality(player) {
+            if (player) {
+                YouTubePlayerBridge.sendVideoQuality(JSON.stringify(player.getAvailableQualityLevels()));
+                console.log("Available Qualities sent");
+            }
+        }
+
+        function requestAvailableQualities() {
+            if (player) sendVideoQuality(player);
+        }
+
+       function setPlaybackQuality(resolution) {
+    if (!player) return;
+
+    // Map numeric resolution to YouTube quality strings
+    const qualityMap = {
+        144: "tiny",
+        240: "small",
+        360: "medium",
+        480: "large",
+        720: "hd720",
+        1080: "hd1080",
+        1440: "highres",
+        2160: "highres"
+    };
+
+    const quality = qualityMap[resolution] || "auto"; // fallback to auto
+
+    // Update localStorage
+    const now = Date.now();
+    const expiration = now + 28 * 24 * 60 * 60 * 1000; // 28 days
+
+    localStorage.setItem('yt-player-performance-cap-active-set', JSON.stringify({ data: {}, creation: now, expiration }));
+    localStorage.setItem('yt-player-performance-cap', JSON.stringify({ data: [], creation: now, expiration }));
+    localStorage.setItem('yt-player-quality', JSON.stringify({ data: { quality: quality, previousQuality: 240}, creation: now, expiration }));
+    const currentTime = player.getCurrentTime();
+    player.loadVideoById(player.getVideoData().video_id, currentTime);
+}
+
+    </script>
+</html>

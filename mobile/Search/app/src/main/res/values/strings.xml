@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Search</string>
+    <string name="search_hint">Search by Anis</string>
+    <string name="voice_promt">Speak Now for web search</string>
+    <string name="voice_lang">en-IN</string>
+    <string name="title_activity_settings">SettingsActivity</string>
+
+    <!-- Preference Titles -->
+    <string name="messages_header">Messages</string>
+    <string name="sync_header">Sync</string>
+
+    <!-- Messages Preferences -->
+    <string name="signature_title">Your signature</string>
+    <string name="reply_title">Default reply action</string>
+
+    <!-- Sync Preferences -->
+    <string name="sync_title">Sync email periodically</string>
+    <string name="attachment_title">Download incoming attachments</string>
+    <string name="attachment_summary_on">Automatically download attachments for incoming emails
+    </string>
+    <string name="attachment_summary_off">Only download attachments when manually requested</string>
+    <string name="file_indexing_description">
+        Refresh the index of files to get the latest files in search. We are not doing automatic refreshes because that will lead to too many refreshes.
+</string>
+    <string name="custom_link_hint">The query you type in search bar will be available in a variable %query. Use it to construct the link. e.g. https://www.google.com/q?%query.</string>
+    <string name="web_engines_general_guide_text">Clicking on keyboard Go button does web search. By default, it will open web search results in device browser in google website. You can change this behavior.</string>
+    <string name="tesseract_description">We are depending on Tesseract OCR to recognize text from Image. This requires Tesseract trained data. Download the eng.traineddata from the Github Page from the below link. After that import the file here.</string>
+
+</resources>

@@ -24,12 +24,12 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.view.ActionMode;
 import androidx.core.app.ActivityOptionsCompat;
 import androidx.core.app.SharedElementCallback;
 import androidx.core.graphics.Insets;
@@ -58,9 +58,9 @@ import java.util.concurrent.Executors;
 public class GalleryActivity extends AppCompatActivity {
 
     private static final int TOTAL_SPANS = 60;
-    private static final int MIN_COLUMNS = 3;
-    private static final int MAX_COLUMNS = 5;
-    private static final int DEFAULT_COLUMNS = 4;
+    private static final int MIN_COLUMNS = GalleryPreferences.MODE_SMART;
+    private static final int MAX_COLUMNS = GalleryPreferences.MODE_COMPACT;
+    private static final int DEFAULT_COLUMNS = GalleryPreferences.DEFAULT_COLUMN_COUNT;
 
     private ImageView zoomOverlayInitial;
     private GridPinchZoomHelper pinchZoomHelper;
@@ -70,7 +70,9 @@ public class GalleryActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private GridLayoutManager layoutManager;
     private boolean isTransitioning = false;
-    private ActionMode actionMode;
+    private boolean isSelectionMode = false;
+    private MaterialToolbar toolbar;
+    private OnBackPressedCallback selectionBackCallback;
 
     private String albumId, albumName;
     private int currentColumns = DEFAULT_COLUMNS;
@@ -118,19 +120,27 @@ public class GalleryActivity extends AppCompatActivity {
 
         albumId = getIntent().getStringExtra("album_id");
         albumName = getIntent().getStringExtra("album_name");
-        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle(albumName);
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
+        selectionBackCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                finishSelectionMode();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, selectionBackCallback);
+
         executorService = Executors.newSingleThreadExecutor();
 
         deleteLauncher = registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
             if (result.getResultCode() == RESULT_OK) {
                 removeSelectedItemsFromUI(pendingDeleteUris);
-                if (actionMode != null) actionMode.finish();
+                finishSelectionMode();
             }
             pendingDeleteUris.clear();
         });
@@ -138,7 +148,7 @@ public class GalleryActivity extends AppCompatActivity {
         trashLauncher = registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
             if (result.getResultCode() == RESULT_OK) {
                 removeSelectedItemsFromUI(pendingDeleteUris);
-                if (actionMode != null) actionMode.finish();
+                finishSelectionMode();
             }
             pendingDeleteUris.clear();
         });
@@ -203,10 +213,13 @@ public class GalleryActivity extends AppCompatActivity {
                 },
                 selectedCount -> {
                     if (selectedCount > 0) {
-                        if (actionMode == null) actionMode = startSupportActionMode(actionModeCallback);
-                        actionMode.setTitle(selectedCount + " Selected");
-                    } else if (selectedCount == 0 && actionMode != null) {
-                        actionMode.finish();
+                        if (!isSelectionMode) {
+                            startSelectionMode(selectedCount + " Selected");
+                        } else if (getSupportActionBar() != null) {
+                            getSupportActionBar().setTitle(selectedCount + " Selected");
+                        }
+                    } else if (selectedCount == 0 && isSelectionMode) {
+                        finishSelectionMode();
                     }
                 }
         );
@@ -236,6 +249,14 @@ public class GalleryActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
+        if (isSelectionMode) {
+            if ("trash".equals(albumId) || "vault".equals(albumId)) {
+                getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode_trash, menu);
+            } else {
+                getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode, menu);
+            }
+            return true;
+        }
         // Inflate the menu resource
         getMenuInflater().inflate(R.menu.menu_gallery_activity, menu);
 
@@ -277,18 +298,23 @@ public class GalleryActivity extends AppCompatActivity {
         int id = item.getItemId();
 
         if (id == android.R.id.home) {
-            getOnBackPressedDispatcher().onBackPressed();
+            if (isSelectionMode) {
+                finishSelectionMode();
+            } else {
+                getOnBackPressedDispatcher().onBackPressed();
+            }
             return true;
+        }
+        if (isSelectionMode) {
+            return handleSelectionMenuItem(item);
         }
         else if (id == R.id.action_select) {
             if (adapter != null && !adapter.isSelectionMode) {
                 // This will show the checkboxes and trigger your selectionListener
                 adapter.enterSelectionMode(null);
 
-                // Manually start the action mode if your listener ignores 0 selections
-                if (actionMode == null) {
-                    actionMode = startSupportActionMode(actionModeCallback);
-                    actionMode.setTitle("Select items");
+                if (!isSelectionMode) {
+                    startSelectionMode("Select items");
                 }
             }
             return true;
@@ -341,7 +367,7 @@ public class GalleryActivity extends AppCompatActivity {
     }
 
     private void reloadMedia() {
-        if (actionMode != null || pendingBatchAction != PendingBatchAction.NONE) return;
+        if (isSelectionMode || pendingBatchAction != PendingBatchAction.NONE) return;
         if (progressBar != null && emptyText != null) {
             loadMedia(progressBar, emptyText);
         }
@@ -388,7 +414,7 @@ public class GalleryActivity extends AppCompatActivity {
             });
 
             // Pre-warm remaining column layouts in background so first pinch-zoom is instant
-            for (int cols = MIN_COLUMNS; cols <= MAX_COLUMNS; cols++) {
+            for (int cols : GalleryPreferences.COLUMN_MODES) {
                 if (Thread.currentThread().isInterrupted()) break;
                 if (!layoutCache.containsKey(cols)) {
                     layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh, showHeaders));
@@ -489,25 +515,30 @@ public class GalleryActivity extends AppCompatActivity {
         SharedMediaPool.clearPool(albumId);
     }
 
-    private final ActionMode.Callback actionModeCallback = new ActionMode.Callback() {
-        @Override
-        public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-            // 1. Inflate the correct menu based on the album type
-            if ("trash".equals(albumId) || "vault".equals(albumId)) {
-                getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode_trash, menu);
-            } else {
-                getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode, menu);
-            }
-            return true;
+    private void startSelectionMode(String title) {
+        isSelectionMode = true;
+        selectionBackCallback.setEnabled(true);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setTitle(title);
         }
+        toolbar.setNavigationIcon(R.drawable.ic_close);
+        invalidateOptionsMenu();
+    }
 
-        @Override
-        public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-            return false;
+    private void finishSelectionMode() {
+        if (!isSelectionMode) return;
+        isSelectionMode = false;
+        selectionBackCallback.setEnabled(false);
+        if (adapter != null) adapter.exitSelectionMode();
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setTitle(albumName);
+            getSupportActionBar().setDisplayHomeAsUpEnabled(false);
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
+        invalidateOptionsMenu();
+    }
 
-        @Override
-        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+    private boolean handleSelectionMenuItem(MenuItem item) {
             if (adapter == null) return false;
 
             int itemId = item.getItemId();
@@ -554,7 +585,7 @@ public class GalleryActivity extends AppCompatActivity {
                         }
                         runOnUiThread(() -> {
                             removeSelectedItemsFromUI(restored);
-                            mode.finish();
+                            finishSelectionMode();
                             Toast.makeText(GalleryActivity.this, "Restored " + restored.size() + " item(s) from Vault", Toast.LENGTH_SHORT).show();
                         });
                     });
@@ -585,7 +616,7 @@ public class GalleryActivity extends AppCompatActivity {
                         }
                         runOnUiThread(() -> {
                             removeSelectedItemsFromUI(deleted);
-                            mode.finish();
+                            finishSelectionMode();
                             Toast.makeText(GalleryActivity.this, "Deleted " + deleted.size() + " item(s) from Vault", Toast.LENGTH_SHORT).show();
                         });
                     });
@@ -606,7 +637,7 @@ public class GalleryActivity extends AppCompatActivity {
             // ==========================================
             else if (itemId == R.id.action_share) {
                 MediaShareUtils.shareMedia(GalleryActivity.this, selectedUris);
-                mode.finish();
+                finishSelectionMode();
                 return true;
 
             } else if (itemId == R.id.action_copy_to_folder) {
@@ -644,20 +675,14 @@ public class GalleryActivity extends AppCompatActivity {
             }
 
             return false;
-        }
+    }
 
-        @Override
-        public void onDestroyActionMode(ActionMode mode) {
-            actionMode = null;
-            if (adapter != null) adapter.exitSelectionMode();
-        }
-    };
     private void startMediaTransfer(List<GalleryMediaItem> items, boolean isMove) {
         MediaTransferManager transferManager = new MediaTransferManager(this, executorService);
         transferManager.startTransfer(items, isMove, new MediaTransferManager.TransferCallback() {
             @Override
             public void onTransferComplete() {
-                if (actionMode != null) actionMode.finish();
+                finishSelectionMode();
             }
             @Override
             public void onTransferFailed(String error) {}
@@ -700,7 +725,7 @@ public class GalleryActivity extends AppCompatActivity {
         if (legacyOperationQueue.isEmpty()) {
             runOnUiThread(() -> {
                 removeSelectedItemsFromUI(successfullyProcessedUris);
-                if (actionMode != null) actionMode.finish();
+                finishSelectionMode();
                 pendingBatchAction = PendingBatchAction.NONE;
                 currentLegacyItem = null;
                 currentTrashedBackupFile = null;
