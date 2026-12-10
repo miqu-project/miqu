@@ -50,7 +50,7 @@
             app:title="Select pipe you want to use"
             app:entries="@array/pipe_algorithm_entries"
             app:entryValues="@array/pipe_algorithm_values"
-            app:defaultValue="manual_scraping"
+            app:defaultValue="manual_scrap_iframe"
             app:summary="%s" />
     </PreferenceCategory>
 

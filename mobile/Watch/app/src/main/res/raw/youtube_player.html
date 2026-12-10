@@ -144,7 +144,11 @@
 
         function sendVideoQuality(player) {
             if (player) {
-                YouTubePlayerBridge.sendVideoQuality(JSON.stringify(player.getAvailableQualityLevels()));
+                let levels = player.getAvailableQualityLevels ? player.getAvailableQualityLevels() : [];
+                if (!levels || levels.length === 0 || (levels.length === 1 && levels[0] === "auto")) {
+                    levels = ["hd1080", "hd720", "large", "medium", "small", "tiny", "auto"];
+                }
+                YouTubePlayerBridge.sendVideoQuality(JSON.stringify(levels));
                 console.log("Available Qualities sent");
             }
         }
@@ -153,33 +157,44 @@
             if (player) sendVideoQuality(player);
         }
 
-       function setPlaybackQuality(resolution) {
-    if (!player) return;
+        function setPlaybackQuality(resolutionOrLevel) {
+            if (!player) return;
 
-    // Map numeric resolution to YouTube quality strings
-    const qualityMap = {
-        144: "tiny",
-        240: "small",
-        360: "medium",
-        480: "large",
-        720: "hd720",
-        1080: "hd1080",
-        1440: "highres",
-        2160: "highres"
-    };
+            const qualityMap = {
+                144: "tiny", "144": "tiny", "144p": "tiny", "tiny": "tiny",
+                240: "small", "240": "small", "240p": "small", "small": "small",
+                360: "medium", "360": "medium", "360p": "medium", "medium": "medium",
+                480: "large", "480": "large", "480p": "large", "large": "large",
+                720: "hd720", "720": "hd720", "720p": "hd720", "hd720": "hd720",
+                1080: "hd1080", "1080": "hd1080", "1080p": "hd1080", "hd1080": "hd1080",
+                1440: "hd1440", "1440": "hd1440", "1440p": "hd1440", "hd1440": "hd1440",
+                2160: "hd2160", "2160": "hd2160", "2160p": "hd2160", "hd2160": "hd2160",
+                "highres": "highres",
+                "auto": "auto"
+            };
 
-    const quality = qualityMap[resolution] || "auto"; // fallback to auto
+            const key = String(resolutionOrLevel).trim().toLowerCase();
+            const quality = qualityMap[key] || "auto";
 
-    // Update localStorage
-    const now = Date.now();
-    const expiration = now + 28 * 24 * 60 * 60 * 1000; // 28 days
+            // Update localStorage
+            const now = Date.now();
+            const expiration = now + 28 * 24 * 60 * 60 * 1000; // 28 days
 
-    localStorage.setItem('yt-player-performance-cap-active-set', JSON.stringify({ data: {}, creation: now, expiration }));
-    localStorage.setItem('yt-player-performance-cap', JSON.stringify({ data: [], creation: now, expiration }));
-    localStorage.setItem('yt-player-quality', JSON.stringify({ data: { quality: quality, previousQuality: 240}, creation: now, expiration }));
-    const currentTime = player.getCurrentTime();
-    player.loadVideoById(player.getVideoData().video_id, currentTime);
-}
+            localStorage.setItem('yt-player-performance-cap-active-set', JSON.stringify({ data: {}, creation: now, expiration }));
+            localStorage.setItem('yt-player-performance-cap', JSON.stringify({ data: [], creation: now, expiration }));
+            localStorage.setItem('yt-player-quality', JSON.stringify({ data: { quality: quality, previousQuality: 240 }, creation: now, expiration }));
+
+            if (typeof player.setPlaybackQuality === "function") {
+                try { player.setPlaybackQuality(quality); } catch (e) {}
+            }
+
+            const videoData = player.getVideoData ? player.getVideoData() : null;
+            const videoId = videoData && videoData.video_id ? videoData.video_id : null;
+            if (videoId) {
+                const currentTime = player.getCurrentTime ? player.getCurrentTime() : 0;
+                player.loadVideoById(videoId, currentTime);
+            }
+        }
 
     </script>
 </html>

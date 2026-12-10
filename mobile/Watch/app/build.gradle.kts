@@ -1,7 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    id("com.chaquo.python")
-
 }
 android {
     namespace = "com.anis.android.watch"
@@ -15,16 +13,6 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            // On Apple silicon, you can omit x86_64.
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-    }
-    flavorDimensions += "pyVersion"
-    productFlavors {
-        create("py310") { dimension = "pyVersion" }
-        create("py311") { dimension = "pyVersion" }
-        create("py314") { dimension = "pyVersion" }
     }
     buildTypes {
         release {
@@ -43,22 +31,6 @@ android {
 
 }
 
-chaquopy {
-    defaultConfig {
-        pip {
-            install("yt-dlp")
-        }
-    }
-    productFlavors {
-        getByName("py310") { version = "3.10" }
-        getByName("py311") { version = "3.11" }
-        getByName("py314") {
-            version = "3.14"
-            buildPython("/usr/bin/python3")
-        }
-    }
-}
-
 dependencies {
 
     implementation(libs.appcompat)
@@ -73,10 +45,7 @@ dependencies {
     implementation(libs.volley)
     implementation("com.github.bumptech.glide:glide:4.16.0")
     annotationProcessor("com.github.bumptech.glide:compiler:4.16.0")
-    implementation("com.google.android.exoplayer:exoplayer:2.19.1")
-    implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")
     implementation("com.google.android.flexbox:flexbox:3.0.0")
-    implementation("com.github.teamnewpipe:NewPipeExtractor:0.24.8")
     implementation(libs.preference)
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 

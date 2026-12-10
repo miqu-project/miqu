@@ -16,9 +16,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Watch">
         <activity
-            android:name=".exoplayer.ExoPlayerActivity"
-            android:exported="false" />
-        <activity
             android:name=".reelviewer.ReelViewerActivity"
             android:exported="false" />
         <activity

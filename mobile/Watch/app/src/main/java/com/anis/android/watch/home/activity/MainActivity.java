@@ -39,7 +39,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.anis.android.watch.R;
-import com.anis.android.watch.exoplayer.ExoPlayerActivity;
 import com.anis.android.watch.history.HistoryActivity;
 import com.anis.android.watch.history.HistoryManager;
 import com.anis.android.watch.home.adapter.FeedAdapter;
@@ -62,8 +61,6 @@ import com.anis.android.watch.scrappers.initialpage.InitialPageScrapperMain;
 import com.anis.android.watch.scrappers.nextpage.NextPageScrapperMain;
 import com.anis.android.watch.scrappers.singlevideobyid.SingeVideoDetailsScrapperMain;
 import com.anis.android.watch.settings.SettingsActivity;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.search.SearchBar;
@@ -186,9 +183,6 @@ public class MainActivity extends AppCompatActivity {
         });
         setupButton();
         setupRecyclerView();
-        if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(this));
-        }
         addFligToDismiss();
         loadHomeFeedIfEnabled();
     }
@@ -771,34 +765,53 @@ public class MainActivity extends AppCompatActivity {
 
     private void showQualityDialog() {
         if (availableQualities == null || availableQualities.isEmpty()) {
-
             return;
         }
         int checkedItem = availableQualities.size() - 1;
-        if(!currentQuality.isEmpty()){
+        if (!currentQuality.isEmpty()) {
             int index = availableQualities.indexOf(currentQuality);
             if (index >= 0) checkedItem = index;
         }
-        if(Objects.equals(currentQuality, "auto")){
-            checkedItem = availableQualities.size() -1;
+        if (Objects.equals(currentQuality, "auto")) {
+            int autoIdx = availableQualities.indexOf("auto");
+            checkedItem = autoIdx >= 0 ? autoIdx : availableQualities.size() - 1;
+        }
+
+        String[] displayLabels = new String[availableQualities.size()];
+        for (int i = 0; i < availableQualities.size(); i++) {
+            displayLabels[i] = formatQualityLabel(availableQualities.get(i));
         }
 
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Select Quality")
                 .setSingleChoiceItems(
-                        availableQualities.toArray(new String[0]),
+                        displayLabels,
                         checkedItem,
                         (dialog, which) -> {
-                            String selectedQuality = availableQualities.get(which);
-
-                            // Call WebView method
-                            runOnUiThread(() -> {
-                                webView.setPlaybackQuality(selectedQuality.trim());
-                            });
+                            String selectedQuality = availableQualities.get(which).trim();
+                            currentQuality = selectedQuality;
+                            runOnUiThread(() -> webView.setPlaybackQuality(selectedQuality));
                             dialog.dismiss();
                         })
                 .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
                 .show();
+    }
+
+    private String formatQualityLabel(String quality) {
+        if (quality == null) return "Auto";
+        switch (quality.trim().toLowerCase()) {
+            case "highres": return "Highres (4K+)";
+            case "hd2160": return "2160p (4K)";
+            case "hd1440": return "1440p";
+            case "hd1080": return "1080p";
+            case "hd720": return "720p";
+            case "large": return "480p";
+            case "medium": return "360p";
+            case "small": return "240p";
+            case "tiny": return "144p";
+            case "auto": return "Auto";
+            default: return quality;
+        }
     }
 
 
@@ -1057,27 +1070,7 @@ public class MainActivity extends AppCompatActivity {
                 historyManager.saveWatchHistory(videoId, video.title, video.thumbnailUrl, video.channelName, video.channelThumbnail, video.duration, video.views);
             }
         }
-        String playIn = defaultPreferences.getString("pref_pipe_algorithm", "manual_scrap_iframe");
-        if (playIn.equals("scrap_ytdlp")) {
-            Intent intent = new Intent(MainActivity.this, ExoPlayerActivity.class);
-            intent.putExtra("video_id", videoId);
-            intent.putExtra("play_mode", "ytdlp");
-            startActivity(intent);
-        } else if (playIn.equals("scrap_newpipe")) {
-            Intent intent = new Intent(MainActivity.this, ExoPlayerActivity.class);
-            intent.putExtra("video_id", videoId);
-            intent.putExtra("play_mode", "newpipe");
-            startActivity(intent);
-        } else if (playIn.equals("manual_scrap_full")) {
-            Intent intent = new Intent(MainActivity.this, ExoPlayerActivity.class);
-            intent.putExtra("video_id", videoId);
-            intent.putExtra("play_mode", "manual");
-            startActivity(intent);
-        } else if (playIn.equals("official_api")) {
-            Toast.makeText(MainActivity.this, "Official API Not implemented yet",Toast.LENGTH_LONG).show();
-        } else {
-            playInIframe(videoId, channelThumbnail);
-        }
+        playInIframe(videoId, channelThumbnail);
 
 
     }
@@ -1102,7 +1095,7 @@ public class MainActivity extends AppCompatActivity {
                     intent.putExtra("clicked_position", position);
                     startActivity(intent);
                 } else {
-                    playInIframe(reelList.get(position).id, "");
+                    playNow(null, null, reelList.get(position));
                 }
             }
 

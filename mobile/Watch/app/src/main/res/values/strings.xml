@@ -13,19 +13,11 @@
     </string-array>
 
     <string-array name="pipe_algorithm_entries">
-        <item>ManualScrapping->IFrame</item>
-        <item>FullManualScrapping->ExoPlayer</item>
-        <item>ManualScrap->YTDLP->Exoplayer</item>
-        <item>ManulScrap->NewPipeExtractor->NewPipePlayer</item>
-        <item>OfficialAPI->Iframe</item>
+        <item>ManualScraping -> IFrame</item>
     </string-array>
 
     <string-array name="pipe_algorithm_values">
         <item>manual_scrap_iframe</item>
-        <item>manual_scrap_full</item>
-        <item>scrap_ytdlp</item>
-        <item>scrap_newpipe</item>
-        <item>official_api</item>
     </string-array>
 
     <string-array name="shorts_mode_entries">
