@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <SwitchPreferenceCompat
+        app:defaultValue="false"
+        app:key="direct_search_focus"
+        app:summary="Open keyboard immediately on launch"
+        app:title="Direct search focus" />
+
+    <Preference
+        app:key="pref_file_storage_permission"
+        app:summary="Required to index device files"
+        app:title="All files access" />
+
+    <Preference
+        app:key="pref_reindex_files"
+        app:summary="Refresh the local file index for search suggestions"
+        app:title="Refresh file index" />
+
+</PreferenceScreen>

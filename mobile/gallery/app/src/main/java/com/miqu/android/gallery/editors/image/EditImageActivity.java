@@ -19,8 +19,8 @@ import android.widget.*;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import androidx.appcompat.widget.AppCompatEditText;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.core.graphics.Insets;
@@ -843,7 +843,7 @@ public class EditImageActivity extends AppCompatActivity {
                 Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.GRAY
         };
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
         builder.setTitle("Choose Text Color");
 
         String[] colorNames = {"White", "Black", "Red", "Green", "Blue",

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:id="@+id/app_bar"
+        app:elevation="0dp"
+        android:background="?android:attr/colorBackground"
+        android:layout_height="500dp">
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:background="?android:attr/colorBackground"
+            android:layout_height="match_parent"
+            app:layout_scrollFlags="scroll|enterAlways"
+            android:padding="10dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:layout_gravity="bottom"
+                android:gravity="center"
+                android:layout_height="wrap_content">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/input_edit_text"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:textSize="18sp"
+                    android:background="@drawable/bg_shortcuts"
+                    android:layout_marginEnd="10dp"
+                    android:paddingVertical="15dp"
+                    android:paddingHorizontal="25dp"
+                    android:enableTextStylingShortcuts="true"
+                    android:layout_height="wrap_content"
+                    android:hint="Start typing..."
+                    android:imeOptions="actionGo"
+                    android:singleLine="true"
+                    android:inputType="text" />
+
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/search_filter"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="15dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:scaleType="fitXY"
+                    app:srcCompat="@drawable/ic_filter"
+                    app:tint="?attr/colorOnSurface" />
+
+
+
+
+
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/mic_image_view"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="15dp"
+                    android:scaleType="fitXY"
+                    app:srcCompat="@drawable/ic_mic"
+                    app:tint="?attr/colorOnSurface" />
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/more_image_view"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="center"
+                    android:layout_marginEnd="15dp"
+                    android:scaleType="fitXY"
+                    app:srcCompat="@drawable/ic_app"
+                    app:tint="?attr/colorOnSurface" />
+
+            </LinearLayout>
+
+        </com.google.android.material.appbar.MaterialToolbar>
+
+
+
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/suggestions_recycler_view"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusable="true"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior"
+        android:background="@drawable/bg_main_recycler_view_suggestion"/>
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        app:trackThickness="2dp"
+        app:indicatorDirectionLinear="startToEnd"
+        app:showAnimationBehavior="inward"
+        app:hideAnimationBehavior="escape"
+        app:indeterminateAnimationType="disjoint"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior"
+        app:trackColor="@android:color/transparent"
+        app:indicatorColor="?attr/colorPrimary"
+        android:indeterminate="true"
+        android:id="@+id/progress_bar"
+        android:visibility="gone"/>
+
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

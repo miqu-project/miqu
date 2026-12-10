@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.anis.android.watch.log.SaveUtil;
 import com.anis.android.watch.scrappers.commonUtils.JsonUtils;
+import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,6 +30,7 @@ public class InitialPageScrapperMain {
                     String decodedJson = GetInitialData.extractInitialData(html);
                     JSONObject ytInitialJson = JsonUtils.parseJsonSafely(decodedJson);
                     JSONObject ytcfgParameters = YtcfgExtractor.extractAndDecodeYtCfg(html);
+                    ScrapperHttpClient.updateSessionMetadata(ytcfgParameters);
                     SaveUtil.saveToStorage(context,ytcfgParameters.toString(),"ytcfg_parameters.json");
 
                     if (ytInitialJson == null) {

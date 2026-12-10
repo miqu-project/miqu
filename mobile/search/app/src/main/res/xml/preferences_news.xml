@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <SwitchPreferenceCompat
+        app:defaultValue="true"
+        app:key="show_home_news_feed"
+        app:summary="Display cached top stories and infinite feed on the home screen"
+        app:title="Show news on home screen" />
+
+    <Preference
+        app:key="pref_clear_news_cache"
+        app:summary="Remove locally cached news articles"
+        app:title="Clear cached news" />
+
+</PreferenceScreen>

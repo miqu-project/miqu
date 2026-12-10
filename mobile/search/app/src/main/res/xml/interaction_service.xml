@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.miqu.android.search.assistant.AssistInteractionSessionService"
+    android:recognitionService="com.miqu.android.search.assistant.AssistRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLocalInteraction="true"
+    android:name="Assist"
+    android:icon="@drawable/ic_launcher_foreground"
+    android:settingsActivity="com.miqu.android.search.main.SettingsActivity"
+    android:supportsLaunchVoiceAssistFromKeyguard="true">
+</voice-interaction-service>

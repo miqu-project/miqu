@@ -187,12 +187,19 @@
             if (typeof player.setPlaybackQuality === "function") {
                 try { player.setPlaybackQuality(quality); } catch (e) {}
             }
+            if (typeof player.setPlaybackQualityRange === "function" && quality !== "auto") {
+                try { player.setPlaybackQualityRange(quality, quality); } catch (e) {}
+            }
 
             const videoData = player.getVideoData ? player.getVideoData() : null;
             const videoId = videoData && videoData.video_id ? videoData.video_id : null;
             if (videoId) {
                 const currentTime = player.getCurrentTime ? player.getCurrentTime() : 0;
-                player.loadVideoById(videoId, currentTime);
+                player.loadVideoById({
+                    videoId: videoId,
+                    startSeconds: currentTime,
+                    suggestedQuality: quality
+                });
             }
         }
 

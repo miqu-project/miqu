@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_filter"
+        app:key="pref_screen_search"
+        app:summary="Direct focus, all files access, file index"
+        app:title="Search &amp; Indexing">
+        <extra
+            android:name="settings_section"
+            android:value="search" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_app"
+        app:key="pref_screen_web_search"
+        app:summary="Search mode, engine, custom URL"
+        app:title="Web Search">
+        <extra
+            android:name="settings_section"
+            android:value="web_search" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_chat_ai"
+        app:key="pref_screen_ai"
+        app:summary="Default provider, API keys"
+        app:title="AI Provider">
+        <extra
+            android:name="settings_section"
+            android:value="ai" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/baseline_translate_24"
+        app:key="pref_screen_translate"
+        app:summary="Translation engine, default language"
+        app:title="Translation">
+        <extra
+            android:name="settings_section"
+            android:value="translate" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_lens"
+        app:key="pref_screen_lens"
+        app:summary="Tesseract offline OCR data"
+        app:title="Lens Settings">
+        <extra
+            android:name="settings_section"
+            android:value="lens" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/news"
+        app:key="pref_screen_news"
+        app:summary="Home feed visibility and cache"
+        app:title="News Settings">
+        <extra
+            android:name="settings_section"
+            android:value="news" />
+    </Preference>
+
+</PreferenceScreen>

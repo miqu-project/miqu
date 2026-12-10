@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <ListPreference
+        app:defaultValue="browser"
+        app:entries="@array/web_search_mode_entries"
+        app:entryValues="@array/web_search_mode_values"
+        app:key="pref_web_search_mode"
+        app:persistent="false"
+        app:title="Search mode"
+        app:useSimpleSummaryProvider="true" />
+
+    <ListPreference
+        app:defaultValue="duck"
+        app:entries="@array/web_search_engines"
+        app:entryValues="@array/web_search_engine_values"
+        app:key="selected_search_engine_browser"
+        app:title="Browser search engine"
+        app:useSimpleSummaryProvider="true" />
+
+    <EditTextPreference
+        app:key="api_key"
+        app:title="Google Custom Search API key"
+        app:useSimpleSummaryProvider="true" />
+
+    <EditTextPreference
+        app:key="engine_key"
+        app:title="Search Engine ID"
+        app:useSimpleSummaryProvider="true" />
+
+    <EditTextPreference
+        app:dialogMessage="Use %query as the search query placeholder"
+        app:key="custom_url_template"
+        app:title="Custom URL template"
+        app:useSimpleSummaryProvider="true" />
+
+</PreferenceScreen>

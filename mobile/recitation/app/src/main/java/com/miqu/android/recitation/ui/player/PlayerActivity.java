@@ -323,19 +323,17 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void showJumpToAyahDialog() {
-        EditText input = new EditText(this);
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_text_input, null);
+        TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
+        TextInputEditText input = dialogView.findViewById(R.id.editText);
+        inputLayout.setHint("1 - " + verses.size());
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setHint("1 - " + verses.size());
-        FrameLayout container = new FrameLayout(this);
-        int pad = dpToPx(20);
-        container.setPadding(pad, dpToPx(8), pad, 0);
-        container.addView(input);
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.jump_to_ayah)
-                .setView(container)
+                .setView(dialogView)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
-                    String raw = input.getText().toString().trim();
+                    String raw = input.getText() != null ? input.getText().toString().trim() : "";
                     if (raw.isEmpty()) return;
                     try {
                         int target = Integer.parseInt(raw);

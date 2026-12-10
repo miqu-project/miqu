@@ -2,14 +2,12 @@ package com.anis.android.watch.scrappers.initialpage;
 
 import android.content.Context;
 
-import com.android.volley.Request;
-import com.android.volley.toolbox.StringRequest;
 import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
 
-import java.util.Map;
+import okhttp3.Request;
 
 /**
- * Fetches raw HTML asynchronously using Volley.
+ * Fetches raw HTML asynchronously using OkHttp.
  */
 public class HttpGet {
 
@@ -24,24 +22,18 @@ public class HttpGet {
             return;
         }
         try {
-            StringRequest request = new StringRequest(
-                    Request.Method.GET,
-                    url,
-                    response -> {
-                        if (callback != null) callback.onSuccess(response);
-                    },
-                    error -> {
-                        if (callback != null) callback.onError(error);
-                    }
-            ) {
+            Request request = ScrapperHttpClient.buildGetRequest(context, url);
+            ScrapperHttpClient.enqueueStringDedup(context, "GET:" + url, request, new ScrapperHttpClient.StringCallback() {
                 @Override
-                public Map<String, String> getHeaders() {
-                    return ScrapperHttpClient.defaultHeaders();
+                public void onSuccess(String body) {
+                    if (callback != null) callback.onSuccess(body);
                 }
-            };
 
-            ScrapperHttpClient.applyDefaults(request);
-            ScrapperHttpClient.getQueue(context).add(request);
+                @Override
+                public void onError(Exception e) {
+                    if (callback != null) callback.onError(e);
+                }
+            });
         } catch (Exception e) {
             if (callback != null) callback.onError(e);
         }

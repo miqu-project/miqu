@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <ListPreference
+        app:defaultValue="google"
+        app:entries="@array/translation_engine_entries"
+        app:entryValues="@array/translation_engine_values"
+        app:key="saved_translation_engine"
+        app:title="Translation engine"
+        app:useSimpleSummaryProvider="true" />
+
+    <ListPreference
+        app:defaultValue="Assamese"
+        app:entries="@array/language_names"
+        app:entryValues="@array/language_names"
+        app:key="saved_translate_target_lang_name"
+        app:title="Default target language"
+        app:useSimpleSummaryProvider="true" />
+
+</PreferenceScreen>

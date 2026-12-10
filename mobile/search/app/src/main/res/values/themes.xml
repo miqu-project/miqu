@@ -1,0 +1,88 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme using Material 3 DayNight -->
+    <style name="Theme.Search" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
+    </style>
+
+    <style name="myAppWidgetInnerLinearLayoutTheme">
+        <item name="android:background">@drawable/bg_home_widget_linear_layout</item>
+        <item name="android:padding">@dimen/my_widget_padding</item>
+    </style>
+
+    <style name="myAppWidgetInnerTextViewTheme">
+        <item name="android:textColor">@color/widget_fg</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:text">Search</item>
+    </style>
+
+    <style name="myAppWidgeImageButton1">
+        <item name="android:tint">@color/widget_fg</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:src">@drawable/baseline_lens_blur_24</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+
+    <style name="myAppWidgeImageButton2">
+        <item name="android:tint">@color/widget_fg</item>
+        <item name="android:scaleType">centerCrop</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:src">@drawable/ic_assistant</item>
+    </style>
+
+    <style name="settingsCardTheme" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="cardElevation">2dp</item>
+        <item name="cardCornerRadius">16dp</item>
+        <item name="contentPadding">16dp</item>
+    </style>
+
+    <style name="settingsNestedCardTheme" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+        <item name="cardElevation">0dp</item>
+        <item name="cardCornerRadius">12dp</item>
+        <item name="contentPadding">14dp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="settingsEditTextsTheme" parent="Widget.AppCompat.EditText">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:inputType">textMultiLine</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:gravity">top|start</item>
+    </style>
+
+    <style name="settingSaveButtonTheme" parent="Widget.Material3.Button">
+        <item name="android:text">Save</item>
+        <item name="android:layout_gravity">center_horizontal</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="android:backgroundTint">?attr/colorPrimary</item>
+        <item name="android:elevation">2dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="cornerRadius">12dp</item>
+    </style>
+
+    <style name="ThemeForVoicePlate" parent="Theme.Search">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+
+    <style name="BookmarkCard" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="cardCornerRadius">20dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+</resources>

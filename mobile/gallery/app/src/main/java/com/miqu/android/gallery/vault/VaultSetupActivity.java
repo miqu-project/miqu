@@ -295,7 +295,7 @@ public class VaultSetupActivity extends AppCompatActivity {
     }
     private void showClearVaultDialog() {
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("Clear Vault")
                 .setMessage("This will remove your PIN and delete all vault data. Continue?")
                 .setPositiveButton("Clear", (dialog, which) -> {

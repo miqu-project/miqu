@@ -2,13 +2,11 @@ package com.anis.android.watch.scrappers.nextpage;
 
 import android.content.Context;
 
-import com.android.volley.Request;
-import com.android.volley.toolbox.JsonObjectRequest;
 import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
 
 import org.json.JSONObject;
 
-import java.util.Map;
+import okhttp3.Request;
 
 public class HttpPost {
 
@@ -39,25 +37,18 @@ public class HttpPost {
             requestBody.put("context", innerTubeContext);
             requestBody.put("continuation", continuationToken);
 
-            JsonObjectRequest jsonRequest = new JsonObjectRequest(
-                    Request.Method.POST,
-                    nextPageUrl,
-                    requestBody,
-                    response -> {
-                        if (callback != null) callback.onSuccess(response);
-                    },
-                    error -> {
-                        if (callback != null) callback.onError(error);
-                    }
-            ) {
+            Request request = ScrapperHttpClient.buildInnerTubePostRequest(context, nextPageUrl, requestBody);
+            ScrapperHttpClient.enqueueJsonDedup(context, "SEARCH:" + continuationToken, request, new ScrapperHttpClient.JsonCallback() {
                 @Override
-                public Map<String, String> getHeaders() {
-                    return ScrapperHttpClient.defaultHeaders();
+                public void onSuccess(JSONObject json) {
+                    if (callback != null) callback.onSuccess(json);
                 }
-            };
 
-            ScrapperHttpClient.applyDefaults(jsonRequest);
-            ScrapperHttpClient.getQueue(context).add(jsonRequest);
+                @Override
+                public void onError(Exception e) {
+                    if (callback != null) callback.onError(e);
+                }
+            });
         } catch (Exception e) {
             if (callback != null) callback.onError(e);
         }

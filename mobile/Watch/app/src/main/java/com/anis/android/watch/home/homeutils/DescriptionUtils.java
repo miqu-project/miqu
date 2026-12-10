@@ -13,8 +13,10 @@ import androidx.appcompat.widget.AppCompatImageView;
 
 import com.anis.android.watch.R;
 import com.bumptech.glide.Glide;
+import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
 
 import org.json.JSONObject;
 
@@ -113,6 +115,14 @@ public class DescriptionUtils {
         TextView bsUploadYear = view.findViewById(R.id.bs_upload_year);
         TextView bsOtherDetails = view.findViewById(R.id.other_details);
         View othersContainer = view.findViewById(R.id.others_container);
+        View durationCard = view.findViewById(R.id.duration_card);
+        TextView bsDurationValue = view.findViewById(R.id.bs_duration_value);
+        View categoryCard = view.findViewById(R.id.category_card);
+        TextView bsCategoryValue = view.findViewById(R.id.bs_category_value);
+        View metadataContainer = view.findViewById(R.id.metadata_container);
+        TextView bsMetadataDetails = view.findViewById(R.id.bs_metadata_details);
+        View tagsContainer = view.findViewById(R.id.tags_container);
+        FlexboxLayout bsTagsFlexbox = view.findViewById(R.id.bs_tags_flexbox);
         AppCompatImageView closeBtn = view.findViewById(R.id.close_bs_button);
 
         // --- Safe setting ---
@@ -148,13 +158,43 @@ public class DescriptionUtils {
                 bsUploadYear.setText(yearFormat.format(date));
                 bsUploadDateMonth.setText(monthDayFormat.format(date));
             } else {
-                bsUploadYear.setText("");
-                bsUploadDateMonth.setText("");
+                bsUploadYear.setText("Date");
+                bsUploadDateMonth.setText(publishedDateFull);
             }
         } else {
             bsUploadYear.setText("");
             bsUploadDateMonth.setText("");
         }
+
+        // --- Duration ---
+        String formattedDuration = formatDurationSeconds(result.optString("lengthSeconds", ""));
+        if (TextUtils.isEmpty(formattedDuration)) {
+            durationCard.setVisibility(View.GONE);
+        } else {
+            durationCard.setVisibility(View.VISIBLE);
+            bsDurationValue.setText(formattedDuration);
+        }
+
+        // --- Category ---
+        String category = result.optString("category", "").trim();
+        if (TextUtils.isEmpty(category)) {
+            categoryCard.setVisibility(View.GONE);
+        } else {
+            categoryCard.setVisibility(View.VISIBLE);
+            bsCategoryValue.setText(category);
+        }
+
+        // --- Extended Metadata ---
+        String metadataSummary = buildMetadataSummary(result);
+        if (TextUtils.isEmpty(metadataSummary)) {
+            metadataContainer.setVisibility(View.GONE);
+        } else {
+            metadataContainer.setVisibility(View.VISIBLE);
+            bsMetadataDetails.setText(metadataSummary);
+        }
+
+        // --- Tags / Keywords ---
+        populateTags(context, tagsContainer, bsTagsFlexbox, result.optString("keywords", ""));
 
         // --- Channel Thumb ---
         if (!TextUtils.isEmpty(channelThumb)) {
@@ -200,8 +240,91 @@ public class DescriptionUtils {
             return (diffDays / 365) + " years ago";
 
         } catch (ParseException e) {
-            return "";
+            return isoDateString;
         }
+    }
+
+    private static String formatDurationSeconds(String rawSeconds) {
+        if (TextUtils.isEmpty(rawSeconds)) return "";
+        try {
+            long totalSeconds = Long.parseLong(rawSeconds.trim());
+            if (totalSeconds <= 0) return "";
+            long hours = totalSeconds / 3600;
+            long minutes = (totalSeconds % 3600) / 60;
+            long seconds = totalSeconds % 60;
+            if (hours > 0) {
+                return String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds);
+            }
+            return String.format(Locale.US, "%d:%02d", minutes, seconds);
+        } catch (NumberFormatException e) {
+            return rawSeconds;
+        }
+    }
+
+    private static String buildMetadataSummary(JSONObject result) {
+        StringBuilder sb = new StringBuilder();
+        appendLine(sb, "Channel ID", result.optString("externalChannelId", ""));
+        appendLine(sb, "Channel URL", result.optString("ownerProfileUrl", ""));
+        appendLine(sb, "Video URL", result.optString("canonicalUrl", ""));
+        appendLine(sb, "Captions", result.optString("captionLanguages", ""));
+
+        int countriesCount = result.optInt("availableCountriesCount", 0);
+        if (countriesCount > 0) {
+            appendLine(sb, "Available In", countriesCount + " countries");
+        }
+
+        StringBuilder flags = new StringBuilder();
+        if (result.optBoolean("isLiveContent", false)) flags.append("Live Content");
+        if (result.optBoolean("isUnlisted", false)) {
+            if (flags.length() > 0) flags.append(" • ");
+            flags.append("Unlisted");
+        }
+        if (result.has("isFamilySafe")) {
+            if (flags.length() > 0) flags.append(" • ");
+            flags.append(result.optBoolean("isFamilySafe", true) ? "Family Safe" : "Age Restricted");
+        }
+        if (result.has("playableInEmbed")) {
+            if (flags.length() > 0) flags.append(" • ");
+            flags.append(result.optBoolean("playableInEmbed", true) ? "Embeddable" : "Embed Disabled");
+        }
+        appendLine(sb, "Flags", flags.toString());
+        return sb.toString().trim();
+    }
+
+    private static void appendLine(StringBuilder sb, String label, String value) {
+        if (TextUtils.isEmpty(value)) return;
+        if (sb.length() > 0) sb.append("\n");
+        sb.append(label).append(": ").append(value.trim());
+    }
+
+    private static void populateTags(Context context, View tagsContainer, FlexboxLayout flexbox, String keywordsRaw) {
+        flexbox.removeAllViews();
+        if (TextUtils.isEmpty(keywordsRaw)) {
+            tagsContainer.setVisibility(View.GONE);
+            return;
+        }
+        String[] tokens = keywordsRaw.split(",");
+        int added = 0;
+        int marginPx = (int) (4 * context.getResources().getDisplayMetrics().density);
+        for (String token : tokens) {
+            String tag = token.trim();
+            if (tag.isEmpty()) continue;
+            if (added >= 20) break;
+            Chip chip = new Chip(context);
+            chip.setText(tag);
+            chip.setClickable(false);
+            chip.setCheckable(false);
+            chip.setEnsureMinTouchTargetSize(false);
+            FlexboxLayout.LayoutParams params = new FlexboxLayout.LayoutParams(
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT,
+                    FlexboxLayout.LayoutParams.WRAP_CONTENT
+            );
+            params.setMargins(0, 0, marginPx, marginPx);
+            chip.setLayoutParams(params);
+            flexbox.addView(chip);
+            added++;
+        }
+        tagsContainer.setVisibility(added > 0 ? View.VISIBLE : View.GONE);
     }
 
     private static Date parseDateSafe(String isoDateString) {

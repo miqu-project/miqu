@@ -32,6 +32,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.audio.PlaybackService;
 import com.miqu.android.recitation.data.FavoritesRepository;
@@ -474,23 +475,22 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showFavoriteNoteDialog(Verse verse, FavoritesRepository favRepo, FavoriteVerse existing) {
-        EditText input = new EditText(this);
-        input.setHint(R.string.note_hint);
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_text_input, null);
+        TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
+        TextInputEditText input = dialogView.findViewById(R.id.editText);
+        inputLayout.setHint(R.string.note_hint);
         if (existing != null) {
             input.setText(existing.note);
-            input.setSelection(input.getText().length());
+            if (input.getText() != null) {
+                input.setSelection(input.getText().length());
+            }
         }
-
-        FrameLayout container = new FrameLayout(this);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        container.setPadding(pad, pad / 2, pad, 0);
-        container.addView(input);
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(existing != null ? R.string.edit_note : R.string.add_note)
-                .setView(container)
+                .setView(dialogView)
                 .setPositiveButton(R.string.save, (d, w) -> {
-                    String note = input.getText().toString().trim();
+                    String note = input.getText() != null ? input.getText().toString().trim() : "";
                     String trans = verse.getTranslation(userSettings.getTranslation());
                     favRepo.saveFavorite(new FavoriteVerse(
                             verse.surahNumber,

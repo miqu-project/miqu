@@ -64,6 +64,20 @@ public class YtcfgExtractor {
             String apiKey = ytcfg.optString("INNERTUBE_API_KEY", null);
             String visitorData = ytcfg.optString("VISITOR_DATA", null);
             JSONObject context = ytcfg.optJSONObject("INNERTUBE_CONTEXT");
+            String clientName = ytcfg.optString("INNERTUBE_CONTEXT_CLIENT_NAME", "");
+            if (clientName.isEmpty() && ytcfg.has("INNERTUBE_CONTEXT_CLIENT_NAME")) {
+                clientName = String.valueOf(ytcfg.optInt("INNERTUBE_CONTEXT_CLIENT_NAME", 2));
+            }
+            String clientVersion = ytcfg.optString("INNERTUBE_CONTEXT_CLIENT_VERSION", "");
+            if (clientVersion.isEmpty()) {
+                clientVersion = ytcfg.optString("INNERTUBE_CLIENT_VERSION", "");
+            }
+            if (clientVersion.isEmpty() && context != null) {
+                JSONObject client = context.optJSONObject("client");
+                if (client != null) {
+                    clientVersion = client.optString("clientVersion", "");
+                }
+            }
 
             JSONObject basePostBody = new JSONObject();
             if (context != null) basePostBody.put("context", context);
@@ -72,6 +86,8 @@ public class YtcfgExtractor {
             result.put("INNERTUBE_API_KEY", apiKey);
             result.put("VISITOR_DATA", visitorData);
             result.put("INNERTUBE_CONTEXT", context);
+            result.put("INNERTUBE_CONTEXT_CLIENT_NAME", clientName);
+            result.put("INNERTUBE_CONTEXT_CLIENT_VERSION", clientVersion);
             result.put("basePostBody", basePostBody);
 
             return result;

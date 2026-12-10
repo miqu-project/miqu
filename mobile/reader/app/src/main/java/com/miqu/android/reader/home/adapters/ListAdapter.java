@@ -127,7 +127,7 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.PdfViewHolder>
                     } else {
                         pdfList.add(position, tempFile);
                         notifyItemInserted(position);
-                        new android.app.AlertDialog.Builder(context)
+                        new MaterialAlertDialogBuilder(context)
                                 .setMessage("Failed to delete file.")
                                 .setPositiveButton("OK", null)
                                 .show();
@@ -193,7 +193,7 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.PdfViewHolder>
                                             pdfList.add(deletedPosition, tempFile);
                                             notifyItemInserted(deletedPosition);
 
-                                            new android.app.AlertDialog.Builder(context)
+                                            new MaterialAlertDialogBuilder(context)
                                                     .setMessage("Failed to delete file.")
                                                     .setPositiveButton("OK", null)
                                                     .show();

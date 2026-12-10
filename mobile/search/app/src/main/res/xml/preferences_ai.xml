@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <ListPreference
+        app:entries="@array/ai_provider_entries"
+        app:entryValues="@array/ai_provider_values"
+        app:key="selected_ai_provider"
+        app:title="Default AI provider"
+        app:useSimpleSummaryProvider="true" />
+
+    <EditTextPreference
+        app:key="api_key_chat_gpt"
+        app:title="OpenAI API key"
+        app:useSimpleSummaryProvider="true" />
+
+    <EditTextPreference
+        app:key="api_key_mistral"
+        app:title="Mistral API key"
+        app:useSimpleSummaryProvider="true" />
+
+</PreferenceScreen>

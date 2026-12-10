@@ -493,7 +493,7 @@ public class PdfReaderActivity extends AppCompatActivity {
         TextInputEditText pageNumberInput = dialogView.findViewById(R.id.pageNumberInput);
         MaterialButton jumpButton = dialogView.findViewById(R.id.jumpButton);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setView(dialogView)
                 .create();
 

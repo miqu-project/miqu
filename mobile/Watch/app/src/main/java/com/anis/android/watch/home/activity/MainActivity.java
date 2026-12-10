@@ -62,6 +62,7 @@ import com.anis.android.watch.scrappers.nextpage.NextPageScrapperMain;
 import com.anis.android.watch.scrappers.singlevideobyid.SingeVideoDetailsScrapperMain;
 import com.anis.android.watch.settings.SettingsActivity;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.search.SearchBar;
 import com.google.android.material.search.SearchView;
@@ -102,10 +103,15 @@ public class MainActivity extends AppCompatActivity {
     private double currentSecond;
     private double totalDuration;
     private  boolean isLoading = false;
+    private static final long NEXT_PAGE_COOLDOWN_MS = 1200L;
+    private String inFlightFeedQuery = null;
+    private String inFlightContinuationToken = null;
+    private long lastNextPageRequestMs = 0L;
     private LinearProgressIndicator progressIndicator;
 
 
     private String currentQuality = "auto";
+    private float currentPlaybackRate = 1.0f;
     private List<String> availableQualities = new ArrayList<>();
     private RecyclerView recyclerView;
     private SwipeRefreshLayout swipeRefreshLayout;
@@ -236,6 +242,16 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (webView != null
+                && !defaultPreferences.getBoolean("pref_background_playback", false)
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode())) {
+            webView.pauseVideo();
+        }
+    }
 
     @Override
     protected void onDestroy() {
@@ -418,6 +434,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void executeFeedQuery(String query, boolean isUserSearch, boolean fromSwipeRefresh) {
+        String normalizedQuery = query != null ? query.trim() : "";
+        if (!normalizedQuery.isEmpty() && normalizedQuery.equals(inFlightFeedQuery)) {
+            return;
+        }
+        inFlightFeedQuery = normalizedQuery;
         if (!fromSwipeRefresh) {
             progressIndicator.setVisibility(View.VISIBLE);
         }
@@ -429,6 +450,7 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onScrapSuccess(JSONObject result) {
                         runOnUiThread(() -> {
+                            inFlightFeedQuery = null;
                             continuationToken = result.optString("continuation", "");
                             hasMorePage = !continuationToken.isEmpty();
                             JSONObject ytcfg = result.optJSONObject("ytcfg");
@@ -443,6 +465,7 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onScrapError(Exception e) {
                         runOnUiThread(() -> {
+                            inFlightFeedQuery = null;
                             isLoading = false;
                             progressIndicator.setVisibility(View.GONE);
                             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
@@ -514,9 +537,13 @@ public class MainActivity extends AppCompatActivity {
                         currentQuality = quality;
 
                     }
-                    @Override public void onPlaybackRateChange(float rate) {}
+                    @Override public void onPlaybackRateChange(float rate) {
+                        currentPlaybackRate = rate;
+                    }
                     @Override public void onError(int errorCode) {
-
+                        String message = formatYouTubeError(errorCode);
+                        Log.e("MainActivity", "YouTube player error " + errorCode + ": " + message);
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
                     }
                     @Override public void onApiChange() {}
                     @Override public void onVideoDuration(double duration) {
@@ -653,12 +680,7 @@ public class MainActivity extends AppCompatActivity {
 
 
 
-        settingsBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                webView.requestAvailableQualities();
-            }
-        });
+        settingsBtn.setOnClickListener(v -> showPlayerSettingsDialog());
 
         muteBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -763,6 +785,65 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
+    private String formatYouTubeError(int errorCode) {
+        switch (errorCode) {
+            case 2:
+                return "Invalid video ID or player parameter (Error 2)";
+            case 5:
+                return "HTML5 player playback error (Error 5)";
+            case 100:
+                return "Video not found or private (Error 100)";
+            case 101:
+            case 150:
+                return "Embedded playback disabled by video owner (Error " + errorCode + ")";
+            case 152:
+            case 153:
+                return "Player embedder/origin restriction (Error " + errorCode + ")";
+            default:
+                return "Playback error (Code " + errorCode + ")";
+        }
+    }
+
+    private void showPlayerSettingsDialog() {
+        String speedText = currentPlaybackRate == 1.0f ? "Normal (1.0x)" : currentPlaybackRate + "x";
+        String[] options = {
+                "Quality (" + formatQualityLabel(currentQuality) + ")",
+                "Playback Speed (" + speedText + ")"
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Player Settings")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        webView.requestAvailableQualities();
+                    } else {
+                        showSpeedDialog();
+                    }
+                })
+                .show();
+    }
+
+    private void showSpeedDialog() {
+        final double[] rates = {0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0};
+        final String[] labels = {"0.25x", "0.5x", "0.75x", "Normal (1.0x)", "1.25x", "1.5x", "1.75x", "2.0x"};
+        int checkedItem = 3;
+        for (int i = 0; i < rates.length; i++) {
+            if (Math.abs(rates[i] - currentPlaybackRate) < 0.01) {
+                checkedItem = i;
+                break;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Playback Speed")
+                .setSingleChoiceItems(labels, checkedItem, (dialog, which) -> {
+                    double rate = rates[which];
+                    currentPlaybackRate = (float) rate;
+                    webView.setPlaybackRate(rate);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
+                .show();
+    }
+
     private void showQualityDialog() {
         if (availableQualities == null || availableQualities.isEmpty()) {
             return;
@@ -782,7 +863,7 @@ public class MainActivity extends AppCompatActivity {
             displayLabels[i] = formatQualityLabel(availableQualities.get(i));
         }
 
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("Select Quality")
                 .setSingleChoiceItems(
                         displayLabels,
@@ -1127,15 +1208,24 @@ public class MainActivity extends AppCompatActivity {
                 int totalItemCount = layoutManager.getItemCount();
                 int firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition();
 
-                if (!isLoading && hasMorePage) {
+                if (!isLoading && hasMorePage
+                        && continuationToken != null && !continuationToken.isEmpty()
+                        && !continuationToken.equals(inFlightContinuationToken)) {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (now - lastNextPageRequestMs < NEXT_PAGE_COOLDOWN_MS) {
+                        return;
+                    }
                     if ((visibleItemCount + firstVisibleItemPosition) >= totalItemCount - 5) {
                         isLoading = true;
+                        inFlightContinuationToken = continuationToken;
+                        lastNextPageRequestMs = now;
                         progressIndicator.setVisibility(View.VISIBLE);
 
                         // Load next page
                         NextPageScrapperMain nextPageScrapperMain = new NextPageScrapperMain(new NextPageScrapperMain.OnScrapCompleteListener() {
                             @Override
                             public void onScrapSuccess(JSONObject result) {
+                                inFlightContinuationToken = null;
                                 continuationToken = result.optString("continuation");
                                 if (continuationToken.isEmpty()) hasMorePage = false;
 
@@ -1144,6 +1234,7 @@ public class MainActivity extends AppCompatActivity {
 
                             @Override
                             public void onScrapError(Exception e) {
+                                inFlightContinuationToken = null;
                                 isLoading = false;
                                 progressIndicator.setVisibility(View.GONE);
                                 Log.e("MainActivity", "Next page load failed: " + e.getMessage());

@@ -15,6 +15,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.FavoritesRepository;
 import com.miqu.android.recitation.data.SurahRepository;
@@ -105,21 +107,20 @@ public class FavoritesFragment extends Fragment {
     }
 
     private void showEditNoteDialog(FavoriteVerse item) {
-        EditText input = new EditText(requireContext());
-        input.setHint(R.string.note_hint);
+        View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_text_input, null);
+        TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
+        TextInputEditText input = dialogView.findViewById(R.id.editText);
+        inputLayout.setHint(R.string.note_hint);
         input.setText(item.note);
-        input.setSelection(input.getText().length());
-
-        FrameLayout container = new FrameLayout(requireContext());
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        container.setPadding(pad, pad / 2, pad, 0);
-        container.addView(input);
+        if (input.getText() != null) {
+            input.setSelection(input.getText().length());
+        }
 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.edit_note)
-                .setView(container)
+                .setView(dialogView)
                 .setPositiveButton(R.string.save, (dialog, which) -> {
-                    String newNote = input.getText().toString().trim();
+                    String newNote = input.getText() != null ? input.getText().toString().trim() : "";
                     favoritesRepo.saveFavorite(new FavoriteVerse(
                             item.surahNumber,
                             item.surahName,

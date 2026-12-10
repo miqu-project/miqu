@@ -37,8 +37,8 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.core.app.ActivityOptionsCompat;
@@ -688,7 +688,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     }
 
     private void confirmDeleteVaultItem(GalleryMediaItem item) {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("Delete from Vault")
                 .setMessage("This item will be permanently deleted and cannot be recovered.")
                 .setPositiveButton("Delete", (dialog, which) -> deleteVaultItem(item))
