@@ -25,8 +25,12 @@
                     playerVars: <<injectedPlayerVars>>,
                     events: {
                         onReady: ()=>{ window.YouTubePlayerBridge.sendReady(); },
-
-
+                        onStateChange: e => {
+                            if (e.data === YT.PlayerState.ENDED && player) {
+                                player.seekTo(0);
+                                player.playVideo();
+                            }
+                        },
                         onError: e=>window.YouTubePlayerBridge.sendError(e.data),
 
                     }
@@ -41,6 +45,7 @@
             function pauseVideo(){ if(player) player.pauseVideo(); }
             function playVideo(){ if(player) player.playVideo(); }
             function cueVideoById(videoId, seconds){ if(player) player.cueVideoById(videoId, seconds); }
+            function loadVideoById(videoId, seconds){ if(player) player.loadVideoById(videoId, seconds); }
         </script>
     </body>
 </html>

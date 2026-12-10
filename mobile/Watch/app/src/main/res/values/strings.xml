@@ -27,6 +27,18 @@
         <item>scrap_newpipe</item>
         <item>official_api</item>
     </string-array>
+
+    <string-array name="shorts_mode_entries">
+        <item>Show in shelf and play as Short</item>
+        <item>Show as regular video and play in regular player</item>
+        <item>Do not populate at all</item>
+    </string-array>
+
+    <string-array name="shorts_mode_values">
+        <item>shelf</item>
+        <item>regular</item>
+        <item>hidden</item>
+    </string-array>
     <!-- TODO: Remove or change this placeholder text -->
     <string name="hello_blank_fragment">Hello blank fragment</string>
 </resources>

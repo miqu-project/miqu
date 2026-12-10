@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.constraintlayout)
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
     implementation(libs.volley)
@@ -77,5 +78,6 @@ dependencies {
     implementation("com.google.android.flexbox:flexbox:3.0.0")
     implementation("com.github.teamnewpipe:NewPipeExtractor:0.24.8")
     implementation(libs.preference)
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
 }

@@ -42,10 +42,12 @@ public class ReelsAdapter extends RecyclerView.Adapter<ReelsAdapter.ReelViewHold
     public void onBindViewHolder(@NonNull ReelViewHolder holder, int position) {
         MediaItem item = reels.get(position);
 
-        // dynamically make each reel half screen width
+        // Size each card to ~45% of screen width so 2 columns fit with a peek of the next card
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int cardWidth = (int) (screenWidth * 0.45f);
         ViewGroup.LayoutParams params = holder.itemView.getLayoutParams();
-        params.width = screenWidth / 2 ;
+        params.width = cardWidth;
+        params.height = (int) (cardWidth * 1.65f);
         holder.itemView.setLayoutParams(params);
 
         Glide.with(context)

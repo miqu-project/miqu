@@ -6,7 +6,6 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -82,14 +81,11 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         ReelsShelfViewHolder(@NonNull View itemView) {
             super(itemView);
             recyclerReels = itemView.findViewById(R.id.recyclerReels);
-
+            recyclerReels.setLayoutManager(
+                    new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false));
         }
 
         void bind(List<MediaItem> reels) {
-            GridLayoutManager layoutManager =
-                    new GridLayoutManager(context, 2, GridLayoutManager.HORIZONTAL, false);
-            recyclerReels.setLayoutManager(layoutManager);
-
             recyclerReels.setAdapter(new ReelsAdapter(context, reels, (item, position) -> {
                 if (listener != null) listener.onReelClick(reels, position);
             }));

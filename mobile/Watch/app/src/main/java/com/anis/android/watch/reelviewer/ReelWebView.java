@@ -82,4 +82,8 @@ public class ReelWebView extends WebView {
     public void cueVideo(String videoId, double startSeconds) {
         runJavascript("cueVideoById('" + videoId + "', " + startSeconds + ");");
     }
+
+    public void loadVideo(String videoId, double startSeconds) {
+        runJavascript("loadVideoById('" + videoId + "', " + startSeconds + ");");
+    }
 }

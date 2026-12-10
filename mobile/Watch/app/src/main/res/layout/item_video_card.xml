@@ -88,7 +88,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="10sp"
-                    android:textColor="@android:color/black"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:gravity="center_vertical"
                     android:ellipsize="end"
                     android:maxLines="1" />
@@ -98,14 +98,14 @@
                     android:layout_height="wrap_content"
                     android:text=" • "
                     android:textSize="10sp"
-                    android:textColor="@android:color/darker_gray" />
+                    android:textColor="?android:attr/textColorSecondary" />
 
                 <TextView
                     android:id="@+id/viewsTextView"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="10sp"
-                    android:textColor="@android:color/black"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:gravity="center_vertical"
                     android:ellipsize="end"
                     android:maxLines="1" />
@@ -115,14 +115,14 @@
                     android:layout_height="wrap_content"
                     android:text=" • "
                     android:textSize="10sp"
-                    android:textColor="@android:color/darker_gray" />
+                    android:textColor="?android:attr/textColorSecondary" />
 
                 <TextView
                     android:id="@+id/publishedTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="10sp"
-                    android:textColor="@android:color/black"
+                    android:textColor="?android:attr/textColorSecondary"
                     android:gravity="center_vertical"
                     android:ellipsize="end"
                     android:maxLines="1" />

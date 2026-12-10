@@ -25,19 +25,18 @@ public class NextPageScrapperMain {
             @Override
             public void onSuccess(JSONObject responseJson) {
                 try {
-                    JSONArray videos = ParserForNextPage.extractVideoArray(responseJson);
-                    JSONArray reels = ParserForNextPage.extractReels(responseJson);
+                    ParserForNextPage.ParsedFeed parsedFeed = ParserForNextPage.parseFeed(responseJson);
                     JSONObject continuationData = ParserForNextPage.extractContinuationFromResponse(responseJson);
-
 
                     JSONObject result = new JSONObject();
                     result.put("status", "success");
-                    result.put("video_count", videos.length());
-                    result.put("videos", videos);
-                    result.put("reels",reels);
-                    result.put("reels_count",reels.length());
-                    result.put("continuation", continuationData.optString("continuation"));
-                    result.put("clickTrackingParams", continuationData.optString("clickTrackingParams"));
+                    result.put("feed_items", parsedFeed.feedItems);
+                    result.put("video_count", parsedFeed.videos.length());
+                    result.put("videos", parsedFeed.videos);
+                    result.put("reels", parsedFeed.reels);
+                    result.put("reels_count", parsedFeed.reels.length());
+                    result.put("continuation", continuationData.optString("continuation", ""));
+                    result.put("clickTrackingParams", continuationData.optString("clickTrackingParams", ""));
                     if (listener != null) listener.onScrapSuccess(result);
 
                 } catch (Exception e) {

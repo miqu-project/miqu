@@ -64,8 +64,12 @@ public class ReelFragment extends Fragment {
             @Override
             public void onReady() {
                 isPlayerReady = true;
-                webView.cueVideo(videoId, lastPosition);
-                if (isVisibleToUser) webView.playVideo();
+                if (webView == null) return;
+                if (isVisibleToUser) {
+                    webView.playVideo();
+                } else {
+                    webView.cueVideo(videoId, lastPosition);
+                }
             }
 
             @Override
@@ -76,7 +80,7 @@ public class ReelFragment extends Fragment {
 
         String html = loadHTMLFromRawOnce()
                 .replace("<<injectedPlayerVars>>", "{"
-                        + "'autoplay': 0,"
+                        + "'autoplay': " + (isVisibleToUser ? 1 : 0) + ","
                         + "'controls': 1,"
                         + "'rel': 0,"
                         + "'modestbranding': 1,"
@@ -102,16 +106,32 @@ public class ReelFragment extends Fragment {
     private String loadHTMLFromRawOnce() {
         if (cachedHTML != null) return cachedHTML;
 
-        try (InputStream is = getResources().openRawResource(R.raw.reel_player)) {
-            byte[] buffer = new byte[is.available()];
-            is.read(buffer);
-            cachedHTML = new String(buffer, StandardCharsets.UTF_8);
+        try (InputStream is = getResources().openRawResource(R.raw.reel_player);
+             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = is.read(buffer)) != -1) {
+                baos.write(buffer, 0, read);
+            }
+            cachedHTML = baos.toString(StandardCharsets.UTF_8.name());
         } catch (Exception e) {
             e.printStackTrace();
             cachedHTML = "";
         }
 
         return cachedHTML;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        setVisibleToUser(true);
+    }
+
+    @Override
+    public void onPause() {
+        setVisibleToUser(false);
+        super.onPause();
     }
 
     @Override

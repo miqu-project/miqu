@@ -3,12 +3,12 @@ package com.anis.android.watch.scrappers.singlevideobyid;
 import android.content.Context;
 
 import com.android.volley.Request;
-import com.android.volley.RequestQueue;
 import com.android.volley.toolbox.JsonObjectRequest;
-import com.android.volley.toolbox.Volley;
+import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
 
-import org.json.JSONException;
 import org.json.JSONObject;
+
+import java.util.Map;
 
 public class HttpPostSingleVideo {
 
@@ -17,12 +17,24 @@ public class HttpPostSingleVideo {
         void onError(Exception error);
     }
 
+    public static void fetchVideoDetails(
+            Context context,
+            String apiKey,
+            String videoId,
+            JSONObject innertubeContext,
+            SingleVideoDetailsCallback callback
+    ) {
+        if (context == null || innertubeContext == null
+                || apiKey == null || apiKey.isEmpty()
+                || videoId == null || videoId.isEmpty()) {
+            if (callback != null) {
+                callback.onError(new IllegalArgumentException("Missing required InnerTube player parameters"));
+            }
+            return;
+        }
 
-    public static void fetchVideoDetails(Context context, String apiKey, String videoId, JSONObject innertubeContext, SingleVideoDetailsCallback callback) {
         String url = "https://www.youtube.com/youtubei/v1/player?key=" + apiKey;
-        RequestQueue requestQueue = Volley.newRequestQueue(context);
         try {
-            // Build POST body
             JSONObject postData = new JSONObject();
             postData.put("context", innertubeContext);
             postData.put("videoId", videoId);
@@ -31,14 +43,23 @@ public class HttpPostSingleVideo {
                     Request.Method.POST,
                     url,
                     postData,
-                    callback::onSuccess,
-                    callback::onError
-            );
+                    response -> {
+                        if (callback != null) callback.onSuccess(response);
+                    },
+                    error -> {
+                        if (callback != null) callback.onError(error);
+                    }
+            ) {
+                @Override
+                public Map<String, String> getHeaders() {
+                    return ScrapperHttpClient.defaultHeaders();
+                }
+            };
 
-            requestQueue.add(jsonObjectRequest);
-
-        } catch (JSONException e) {
-            callback.onError(e);
+            ScrapperHttpClient.applyDefaults(jsonObjectRequest);
+            ScrapperHttpClient.getQueue(context).add(jsonObjectRequest);
+        } catch (Exception e) {
+            if (callback != null) callback.onError(e);
         }
     }
 }

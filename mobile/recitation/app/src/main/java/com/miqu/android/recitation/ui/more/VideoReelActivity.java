@@ -1,14 +1,12 @@
 package com.miqu.android.recitation.ui.more;
 
 import android.os.Bundle;
-import android.widget.FrameLayout;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.miqu.android.recitation.data.VideoRepository;
@@ -31,13 +29,7 @@ public class VideoReelActivity extends AppCompatActivity {
         binding = ActivityVideoReelBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.btnBack, (v, insets) -> {
-            Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-            lp.topMargin = statusBars.top + (int) (12 * getResources().getDisplayMetrics().density);
-            v.setLayoutParams(lp);
-            return insets;
-        });
+        hideSystemBars();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -45,8 +37,6 @@ public class VideoReelActivity extends AppCompatActivity {
                 finish();
             }
         });
-
-        binding.btnBack.setOnClickListener(v -> finish());
 
         List<VideoEntry> videos = new VideoRepository(this).getVideos();
         int startIdx = Math.max(0, getIntent().getIntExtra(EXTRA_START_INDEX, 0));
@@ -82,6 +72,24 @@ public class VideoReelActivity extends AppCompatActivity {
         if (adapter != null) {
             adapter.resumeActive();
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemBars();
+        }
+    }
+
+    private void hideSystemBars() {
+        WindowInsetsControllerCompat controller =
+                new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        controller.setSystemBarsBehavior(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
+        controller.hide(WindowInsetsCompat.Type.systemBars());
     }
 
     @Override

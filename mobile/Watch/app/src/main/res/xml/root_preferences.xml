@@ -31,17 +31,13 @@
 
     <PreferenceCategory
         app:title="Shorts">
-        <SwitchPreferenceCompat
-            app:key="pref_shorts_enabled"
-            app:title="Show shorts"
-            app:summary="If disable, No shorts will be shown at all"
-            app:defaultValue="true" />
-        <SwitchPreferenceCompat
-            app:key="pref_shorts_in-shelf"
-            app:summary="Dedicated horizontally scrollable shelf for showing and playing shorts.\nIf disabled, will show and play shorts as regular videos."
-            app:title="Show shorts in shelf"
-            app:defaultValue="true" />
-
+        <ListPreference
+            app:key="pref_shorts_mode"
+            app:title="Shorts behavior"
+            app:entries="@array/shorts_mode_entries"
+            app:entryValues="@array/shorts_mode_values"
+            app:defaultValue="shelf"
+            app:summary="%s" />
     </PreferenceCategory>
 
 
@@ -79,7 +75,7 @@
         <SwitchPreferenceCompat
             app:key="pref_home_feed"
             app:title="Enable Home Page Feed Algorithm"
-            app:summary="Experimental: builds feed from your search history"
+            app:summary="Experimental: builds feed from your search and watch history"
             app:defaultValue="true" />
     </PreferenceCategory>
 

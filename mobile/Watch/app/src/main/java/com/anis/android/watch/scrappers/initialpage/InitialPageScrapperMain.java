@@ -31,17 +31,21 @@ public class InitialPageScrapperMain {
                     JSONObject ytcfgParameters = YtcfgExtractor.extractAndDecodeYtCfg(html);
                     SaveUtil.saveToStorage(context,ytcfgParameters.toString(),"ytcfg_parameters.json");
 
-                    JSONArray videos = Parser.extractVideos(ytInitialJson);
-                    JSONArray reels = Parser.extractReels(ytInitialJson);
+                    if (ytInitialJson == null) {
+                        throw new IllegalStateException("Failed to extract ytInitialData JSON from response");
+                    }
+
+                    Parser.ParsedFeed parsedFeed = Parser.parseFeed(ytInitialJson);
                     JSONObject continuation = Parser.extractContinuation(ytInitialJson);
 
                     JSONObject result = new JSONObject();
                     result.put("status", "success");
-                    result.put("video_count", videos.length());
-                    result.put("videos", videos);
-                    result.put("reels_count", reels.length());
-                    result.put("reels", reels);
-                    result.put("ytcfg",ytcfgParameters);
+                    result.put("feed_items", parsedFeed.feedItems);
+                    result.put("video_count", parsedFeed.videos.length());
+                    result.put("videos", parsedFeed.videos);
+                    result.put("reels_count", parsedFeed.reels.length());
+                    result.put("reels", parsedFeed.reels);
+                    result.put("ytcfg", ytcfgParameters);
 
                     if (continuation.has("continuation")) {
                         result.put("continuation", continuation.optString("continuation"));

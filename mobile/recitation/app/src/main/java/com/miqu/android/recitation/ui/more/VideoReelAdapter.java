@@ -1,13 +1,14 @@
 package com.miqu.android.recitation.ui.more;
 
 import android.annotation.SuppressLint;
-import android.content.Intent;
 import android.graphics.Color;
-import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.SparseArray;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -19,10 +20,12 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.miqu.android.recitation.databinding.ItemVideoReelBinding;
 import com.miqu.android.recitation.model.VideoEntry;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
+/**
+ * Full-screen vertical pager adapter for Special Recitations using the YouTube IFrame API
+ * (matching Watch's reel_player bridge for reliable playback, autoplay, and swipe pause/resume).
+ */
 public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.ReelViewHolder> {
 
     private final List<VideoEntry> videos;
@@ -31,7 +34,7 @@ public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.Reel
 
     public VideoReelAdapter(List<VideoEntry> videos, int initialPosition) {
         this.videos = videos;
-        this.activePosition = Math.max(0, initialPosition);
+        this.activePosition = initialPosition;
     }
 
     @NonNull
@@ -50,9 +53,9 @@ public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.Reel
 
     @Override
     public void onViewRecycled(@NonNull ReelViewHolder holder) {
-        int index = activeHolders.indexOfValue(holder);
-        if (index >= 0) {
-            activeHolders.removeAt(index);
+        int idx = activeHolders.indexOfValue(holder);
+        if (idx >= 0) {
+            activeHolders.removeAt(idx);
         }
         holder.pauseVideo();
         super.onViewRecycled(holder);
@@ -63,15 +66,15 @@ public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.Reel
         return videos.size();
     }
 
-    public void setActivePosition(int position) {
-        if (position == activePosition) {
+    public void setActivePosition(int newPosition) {
+        if (newPosition == activePosition) {
             return;
         }
         ReelViewHolder previous = activeHolders.get(activePosition);
         if (previous != null) {
             previous.pauseVideo();
         }
-        activePosition = position;
+        activePosition = newPosition;
         ReelViewHolder current = activeHolders.get(activePosition);
         if (current != null) {
             current.playVideo();
@@ -100,8 +103,10 @@ public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.Reel
 
     static class ReelViewHolder extends RecyclerView.ViewHolder {
         private final ItemVideoReelBinding binding;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private String loadedVideoId;
-        private boolean loadedWithAutoplay;
+        private boolean isPlayerReady;
+        private boolean isActive;
 
         @SuppressLint("SetJavaScriptEnabled")
         ReelViewHolder(ItemVideoReelBinding binding) {
@@ -113,85 +118,120 @@ public class VideoReelAdapter extends RecyclerView.Adapter<VideoReelAdapter.Reel
             settings.setDomStorageEnabled(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setLoadsImagesAutomatically(true);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             binding.youtubeWebView.setBackgroundColor(Color.BLACK);
             binding.youtubeWebView.setWebChromeClient(new WebChromeClient());
-            binding.youtubeWebView.setWebViewClient(new WebViewClient() {
-                @Override
-                public void onPageFinished(WebView view, String url) {
-                    binding.loadingIndicator.setVisibility(View.GONE);
+            binding.youtubeWebView.setWebViewClient(new WebViewClient());
+            binding.youtubeWebView.addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void sendReady() {
+                    mainHandler.post(() -> {
+                        isPlayerReady = true;
+                        binding.loadingIndicator.setVisibility(View.GONE);
+                        if (loadedVideoId == null) return;
+                        if (isActive) {
+                            runJavascript("playVideo();");
+                        } else {
+                            runJavascript("cueVideoById('" + loadedVideoId + "', 0);");
+                        }
+                    });
                 }
-            });
+
+                @JavascriptInterface
+                public void sendError(int errorCode) {
+                    mainHandler.post(() -> binding.loadingIndicator.setVisibility(View.GONE));
+                }
+            }, "YouTubePlayerBridge");
         }
 
-        void bind(VideoEntry video, boolean isActive) {
-            binding.videoTitle.setText(video.title);
-            binding.videoDesc.setText(video.desc);
+        void bind(VideoEntry video, boolean active) {
+            this.isActive = active;
 
-            binding.btnOpenExternal.setOnClickListener(v -> {
-                Intent webIntent = new Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://www.youtube.com/watch?v=" + video.id));
-                v.getContext().startActivity(webIntent);
-            });
-
-            if (!video.id.equals(loadedVideoId) || (isActive && !loadedWithAutoplay)) {
-                loadIframe(video.id, isActive);
-            } else if (isActive) {
-                resumeVideo();
+            String safeId = video.id != null ? video.id.replaceAll("[^a-zA-Z0-9_-]", "") : "";
+            if (!safeId.equals(loadedVideoId)) {
+                loadIframe(safeId, active);
+            } else if (active) {
+                playVideo();
             } else {
                 pauseVideo();
             }
         }
 
         void playVideo() {
-            if (loadedVideoId == null) {
-                return;
-            }
+            isActive = true;
             binding.youtubeWebView.onResume();
-            if (!loadedWithAutoplay) {
-                loadIframe(loadedVideoId, true);
-            } else {
-                sendPlayerCommand("playVideo");
+            if (isPlayerReady) {
+                runJavascript("playVideo();");
             }
         }
 
         void resumeVideo() {
+            isActive = true;
             binding.youtubeWebView.onResume();
+            if (isPlayerReady) {
+                runJavascript("playVideo();");
+            }
         }
 
         void pauseVideo() {
-            sendPlayerCommand("pauseVideo");
+            isActive = false;
+            if (isPlayerReady) {
+                runJavascript("pauseVideo();");
+            }
             binding.youtubeWebView.onPause();
         }
 
         void destroy() {
+            isPlayerReady = false;
             binding.youtubeWebView.loadUrl("about:blank");
             binding.youtubeWebView.destroy();
         }
 
-        private void loadIframe(String videoId, boolean autoplay) {
-            loadedVideoId = videoId;
-            loadedWithAutoplay = autoplay;
+        private void loadIframe(String safeId, boolean autoplay) {
+            loadedVideoId = safeId;
+            isPlayerReady = false;
             binding.loadingIndicator.setVisibility(View.VISIBLE);
             binding.youtubeWebView.onResume();
 
-            String safeId = videoId.replaceAll("[^a-zA-Z0-9_-]", "");
             String appOrigin = "https://" + binding.getRoot().getContext().getPackageName();
-            String embedUrl = "https://www.youtube.com/embed/" + safeId
-                    + "?autoplay=" + (autoplay ? 1 : 0)
-                    + "&playsinline=1&rel=0&modestbranding=1"
-                    + "&origin=" + Uri.encode(appOrigin);
+            String html = "<!DOCTYPE html><html><head>"
+                    + "<meta charset=\"UTF-8\">"
+                    + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">"
+                    + "<style>html,body{height:100%;width:100%;margin:0;padding:0;background:#000;overflow:hidden;}</style>"
+                    + "<script defer src=\"https://www.youtube.com/iframe_api\"></script>"
+                    + "</head><body>"
+                    + "<div id=\"youTubePlayerDOM\"></div>"
+                    + "<script type=\"text/javascript\">"
+                    + "let player;"
+                    + "function onYouTubeIframeAPIReady(){"
+                    + "if(!window.YouTubePlayerBridge)return;"
+                    + "player=new YT.Player('youTubePlayerDOM',{"
+                    + "height:'100%',width:'100%',"
+                    + "videoId:'" + safeId + "',"
+                    + "playerVars:{'autoplay':" + (autoplay ? 1 : 0)
+                    + ",'controls':1,'rel':0,'modestbranding':1,'iv_load_policy':3,'playsinline':1,'enablejsapi':1},"
+                    + "events:{"
+                    + "onReady:function(){window.YouTubePlayerBridge.sendReady();},"
+                    + "onError:function(e){window.YouTubePlayerBridge.sendError(e.data);}"
+                    + "}"
+                    + "});"
+                    + "}"
+                    + "function pauseVideo(){if(player&&player.pauseVideo)player.pauseVideo();}"
+                    + "function playVideo(){if(player&&player.playVideo)player.playVideo();}"
+                    + "function cueVideoById(id,s){if(player&&player.cueVideoById)player.cueVideoById(id,s);}"
+                    + "</script></body></html>";
 
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Referer", appOrigin + "/");
-            binding.youtubeWebView.loadUrl(embedUrl, headers);
+            binding.youtubeWebView.loadDataWithBaseURL(
+                    appOrigin,
+                    html,
+                    "text/html",
+                    "utf-8",
+                    null
+            );
         }
 
-        private void sendPlayerCommand(String func) {
-            String js = "playVideo".equals(func)
-                    ? "var v=document.querySelector('video');if(v)v.play();"
-                    : "var v=document.querySelector('video');if(v)v.pause();";
-            binding.youtubeWebView.evaluateJavascript(js, null);
+        private void runJavascript(String script) {
+            mainHandler.post(() -> binding.youtubeWebView.evaluateJavascript(script, null));
         }
     }
 }

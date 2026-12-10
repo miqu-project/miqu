@@ -5,10 +5,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.Menu;
@@ -34,6 +36,7 @@ import androidx.appcompat.widget.AppCompatSeekBar;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.anis.android.watch.R;
 import com.anis.android.watch.exoplayer.ExoPlayerActivity;
@@ -42,6 +45,8 @@ import com.anis.android.watch.history.HistoryManager;
 import com.anis.android.watch.home.adapter.FeedAdapter;
 import com.anis.android.watch.home.homeutils.DescriptionUtils;
 import com.anis.android.watch.home.homeutils.FileUtils;
+import com.anis.android.watch.home.homeutils.HomeFeedCache;
+import com.anis.android.watch.home.homeutils.HomeFeedQueryBuilder;
 
 
 import com.anis.android.watch.home.model.FeedItem;
@@ -106,6 +111,7 @@ public class MainActivity extends AppCompatActivity {
     private String currentQuality = "auto";
     private List<String> availableQualities = new ArrayList<>();
     private RecyclerView recyclerView;
+    private SwipeRefreshLayout swipeRefreshLayout;
     private FeedAdapter feedAdapter;
     private List<FeedItem> feedItems = new ArrayList<>();
 
@@ -114,6 +120,16 @@ public class MainActivity extends AppCompatActivity {
     private String innerTubeApiKey;
     private boolean hasMorePage = true;
     private SharedPreferences defaultPreferences;
+
+    private Drawable defaultSearchNavIcon;
+    private boolean isShowingSearchResults = false;
+    private String currentSearchQuery;
+    private List<FeedItem> savedFeedItems;
+    private String savedContinuationToken;
+    private JSONObject savedInnerTubeContext;
+    private String savedInnerTubeApiKey;
+    private boolean savedHasMorePage;
+    private Parcelable savedRecyclerState;
 
 
     private final ActivityResultLauncher<Intent> historyLauncher =
@@ -160,6 +176,8 @@ public class MainActivity extends AppCompatActivity {
                 } else if (bottomSheetBehavior != null
                         && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
                     bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+                } else if (isShowingSearchResults) {
+                    exitSearchResults();
                 } else {
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
@@ -172,8 +190,7 @@ public class MainActivity extends AppCompatActivity {
             Python.start(new AndroidPlatform(this));
         }
         addFligToDismiss();
-
-
+        loadHomeFeedIfEnabled();
     }
 
 
@@ -291,6 +308,7 @@ public class MainActivity extends AppCompatActivity {
         searchBar = findViewById(R.id.search_bar);
         materialSearchView = findViewById(R.id.search_view);
         setSupportActionBar(searchBar);
+        defaultSearchNavIcon = searchBar.getNavigationIcon();
         materialSearchView.getEditText().setOnEditorActionListener((v, actionId, event) -> {
             String query = materialSearchView.getText().toString().trim();
             if (!query.isEmpty()) {
@@ -300,23 +318,125 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void snapshotPreSearchState() {
+        savedFeedItems = new ArrayList<>(feedItems);
+        savedContinuationToken = continuationToken;
+        savedHasMorePage = hasMorePage;
+        savedInnerTubeContext = innerTubeContext;
+        savedInnerTubeApiKey = innerTubeApiKey;
+        if (recyclerView != null && recyclerView.getLayoutManager() != null) {
+            savedRecyclerState = recyclerView.getLayoutManager().onSaveInstanceState();
+        }
+    }
+
+    private void setSearchResultsMode(boolean active, @Nullable String query) {
+        isShowingSearchResults = active;
+        currentSearchQuery = active ? query : null;
+        if (active) {
+            searchBar.setText(query != null ? query : "");
+            searchBar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+            searchBar.setNavigationContentDescription("Back");
+            searchBar.setNavigationOnClickListener(v -> exitSearchResults());
+        } else {
+            searchBar.setText("");
+            materialSearchView.setText("");
+            searchBar.setNavigationIcon(defaultSearchNavIcon);
+            searchBar.setNavigationContentDescription(null);
+            searchBar.setNavigationOnClickListener(v -> materialSearchView.show());
+        }
+    }
+
+    private void exitSearchResults() {
+        if (!isShowingSearchResults) return;
+
+        isLoading = false;
+        progressIndicator.setVisibility(View.GONE);
+
+        feedItems.clear();
+        if (savedFeedItems != null) {
+            feedItems.addAll(savedFeedItems);
+        }
+        feedAdapter.notifyDataSetChanged();
+
+        continuationToken = savedContinuationToken;
+        hasMorePage = savedHasMorePage;
+        innerTubeContext = savedInnerTubeContext;
+        innerTubeApiKey = savedInnerTubeApiKey;
+
+        if (recyclerView != null && recyclerView.getLayoutManager() != null && savedRecyclerState != null) {
+            recyclerView.getLayoutManager().onRestoreInstanceState(savedRecyclerState);
+        }
+
+        savedFeedItems = null;
+        savedRecyclerState = null;
+
+        setSearchResultsMode(false, null);
+    }
+
+    private void loadHomeFeedIfEnabled() {
+        if (!defaultPreferences.getBoolean("pref_home_feed", true)) {
+            return;
+        }
+        if (HomeFeedCache.hasCachedFeed()) {
+            List<FeedItem> cachedItems = HomeFeedCache.getFeedItems();
+            if (cachedItems != null) {
+                feedItems.clear();
+                feedItems.addAll(cachedItems);
+                feedAdapter.notifyDataSetChanged();
+                continuationToken = HomeFeedCache.getContinuationToken();
+                hasMorePage = HomeFeedCache.hasMorePage();
+                innerTubeContext = HomeFeedCache.getInnerTubeContext();
+                innerTubeApiKey = HomeFeedCache.getInnerTubeApiKey();
+                recyclerView.setVisibility(View.VISIBLE);
+                return;
+            }
+        }
+        refreshHomeFeed(false);
+    }
+
+    private void refreshHomeFeed(boolean fromSwipeRefresh) {
+        if (!defaultPreferences.getBoolean("pref_home_feed", true)) {
+            if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+            return;
+        }
+        HistoryManager historyManager = new HistoryManager(this);
+        String seedQuery = HomeFeedQueryBuilder.buildSeedQuery(
+                historyManager.getSearchHistory(),
+                historyManager.getWatchHistory());
+        if (seedQuery != null && !seedQuery.isEmpty()) {
+            executeFeedQuery(seedQuery, false, fromSwipeRefresh);
+        } else if (swipeRefreshLayout != null) {
+            swipeRefreshLayout.setRefreshing(false);
+        }
+    }
+
     private void performSearch(String query) {
+        if (!isShowingSearchResults) {
+            snapshotPreSearchState();
+        }
         if (defaultPreferences.getBoolean("pref_search_history", true)) {
             HistoryManager historyManager = new HistoryManager(MainActivity.this);
             historyManager.saveSearchHistory(query);
         }
-        searchBar.setText(query);
+        setSearchResultsMode(true, query);
         materialSearchView.hide();
-        progressIndicator.setVisibility(View.VISIBLE);
+        executeFeedQuery(query, true, false);
+    }
+
+    private void executeFeedQuery(String query, boolean isUserSearch, boolean fromSwipeRefresh) {
+        if (!fromSwipeRefresh) {
+            progressIndicator.setVisibility(View.VISIBLE);
+        }
         isLoading = false;
 
-        String searchUrl = "https://m.youtube.com/results?sp=mAEA&search_query=" + query.replace(" ", "+");
+        String searchUrl = "https://m.youtube.com/results?sp=mAEA&search_query=" + android.net.Uri.encode(query);
         InitialPageScrapperMain initialPageScrapperMain = new InitialPageScrapperMain(
                 new InitialPageScrapperMain.OnScrapCompleteListener() {
                     @Override
                     public void onScrapSuccess(JSONObject result) {
                         runOnUiThread(() -> {
-                            continuationToken = result.optString("continuation");
+                            continuationToken = result.optString("continuation", "");
+                            hasMorePage = !continuationToken.isEmpty();
                             JSONObject ytcfg = result.optJSONObject("ytcfg");
                             if (ytcfg != null) {
                                 innerTubeContext = ytcfg.optJSONObject("INNERTUBE_CONTEXT");
@@ -328,7 +448,15 @@ public class MainActivity extends AppCompatActivity {
 
                     @Override
                     public void onScrapError(Exception e) {
-                        Log.d("MainActivity", String.valueOf(e.getMessage()));
+                        runOnUiThread(() -> {
+                            isLoading = false;
+                            progressIndicator.setVisibility(View.GONE);
+                            if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+                            Log.e("MainActivity", "Feed query failed: " + e.getMessage());
+                            if (isUserSearch) {
+                                Toast.makeText(MainActivity.this, "Search failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                            }
+                        });
                     }
                 });
         initialPageScrapperMain.startScraping(MainActivity.this, searchUrl);
@@ -922,12 +1050,12 @@ public class MainActivity extends AppCompatActivity {
             channelThumbnail = channelThumbH;
             videoId = videoIdH;
         } else if (video != null) {
-            if(defaultPreferences.getBoolean("pref_watch_history", true)){
-                HistoryManager historyManager = new HistoryManager(MainActivity.this);
-                historyManager.saveWatchHistory(videoId,video.title,video.thumbnailUrl,video.channelName,video.channelThumbnail,video.duration,video.views);
-            }
             channelThumbnail = video.channelThumbnail;
             videoId = video.id;
+            if (defaultPreferences.getBoolean("pref_watch_history", true)) {
+                HistoryManager historyManager = new HistoryManager(MainActivity.this);
+                historyManager.saveWatchHistory(videoId, video.title, video.thumbnailUrl, video.channelName, video.channelThumbnail, video.duration, video.views);
+            }
         }
         String playIn = defaultPreferences.getString("pref_pipe_algorithm", "manual_scrap_iframe");
         if (playIn.equals("scrap_ytdlp")) {
@@ -968,15 +1096,13 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onReelClick(List<MediaItem> reelList, int position) {
-
-
-                if(defaultPreferences.getBoolean("pref_shorts_in-shelf",true)){
+                if ("shelf".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"))) {
                     Intent intent = new Intent(MainActivity.this, ReelViewerActivity.class);
                     intent.putParcelableArrayListExtra("reel_list", new ArrayList<>(reelList));
                     intent.putExtra("clicked_position", position);
                     startActivity(intent);
                 } else {
-                    playInIframe(reelList.get(position).id,"");
+                    playInIframe(reelList.get(position).id, "");
                 }
             }
 
@@ -986,6 +1112,15 @@ public class MainActivity extends AppCompatActivity {
 
 
         recyclerView.setAdapter(feedAdapter);
+
+        swipeRefreshLayout = findViewById(R.id.swipe_refresh_layout);
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            if (isShowingSearchResults && currentSearchQuery != null && !currentSearchQuery.isEmpty()) {
+                executeFeedQuery(currentSearchQuery, true, true);
+            } else {
+                refreshHomeFeed(true);
+            }
+        });
 
         // --- Infinite scroll setup ---
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -1046,61 +1181,43 @@ public class MainActivity extends AppCompatActivity {
     }
     private void handleVideoAndReelObjects(JSONObject result, boolean isFirstPage) {
         try {
-            JSONArray videos = result.optJSONArray("videos");
-            JSONArray reels = result.optJSONArray("reels");
-
             int startIndex = isFirstPage ? 0 : feedItems.size();
             if (isFirstPage) feedItems.clear();
 
-            if(defaultPreferences.getBoolean("pref_shorts_enabled",true)){
-                if(defaultPreferences.getBoolean("pref_shorts_in-shelf", true)){
-                    if (reels != null && reels.length() > 0) {
-                        List<MediaItem> reelList = new ArrayList<>();
-                        for (int i = 0; i < reels.length(); i++) {
-                            JSONObject r = reels.getJSONObject(i);
-                            MediaItem item = new MediaItem();
-                            item.id = r.optString("reelId");
-                            item.title = r.optString("primaryText");
-                            item.thumbnailUrl = r.optString("thumbnail");
-                            item.views = r.optString("secondaryText");
-                            item.isReel = true;
-                            reelList.add(item);
-                        }
-                        feedItems.add(new FeedItem.ReelsShelf(reelList));
-                    }
-                } else {
-                    if (reels != null && reels.length() > 0) {
-                        for (int i = 0; i < reels.length(); i++) {
-                            JSONObject r = reels.getJSONObject(i);
-                            MediaItem item = new MediaItem();
-                            item.id = r.optString("reelId");
-                            item.title = r.optString("primaryText");
-                            item.thumbnailUrl = r.optString("thumbnail");
-                            item.views = r.optString("secondaryText");
-                            item.isReel = true;
-                            feedItems.add(new FeedItem.VideoCard(item));
-                        }
+            String shortsMode = defaultPreferences.getString("pref_shorts_mode", "shelf");
+            boolean shortsEnabled = !"hidden".equals(shortsMode);
+            boolean shortsInShelf = "shelf".equals(shortsMode);
 
+            JSONArray orderedFeed = result.optJSONArray("feed_items");
+            if (orderedFeed != null) {
+                for (int i = 0; i < orderedFeed.length(); i++) {
+                    JSONObject entry = orderedFeed.optJSONObject(i);
+                    if (entry == null) continue;
+
+                    String type = entry.optString("type");
+                    if ("video".equals(type)) {
+                        JSONObject v = entry.optJSONObject("data");
+                        if (v != null) {
+                            feedItems.add(new FeedItem.VideoCard(parseVideoItem(v)));
+                        }
+                    } else if ("reels_shelf".equals(type) && shortsEnabled) {
+                        JSONArray shelfReels = entry.optJSONArray("reels");
+                        appendReelsToFeed(shelfReels, shortsInShelf);
                     }
                 }
-
-            }
-
-            // --- Add vertical videos ---
-            if (videos != null && videos.length() > 0) {
-                for (int i = 0; i < videos.length(); i++) {
-                    JSONObject v = videos.getJSONObject(i);
-                    MediaItem item = new MediaItem();
-                    item.id = v.optString("videoId");
-                    item.title = v.optString("title");
-                    item.thumbnailUrl = v.optString("thumbnail");
-                    item.channelName = v.optString("channel");
-                    item.duration = v.optString("duration");
-                    item.views = v.optString("views");
-                    item.publishedTime = v.optString("publishedTime");
-                    item.channelThumbnail = v.optString("channelThumbnail");
-                    item.isReel = false;
-                    feedItems.add(new FeedItem.VideoCard(item));
+            } else {
+                // Fallback for legacy flat arrays
+                if (shortsEnabled) {
+                    appendReelsToFeed(result.optJSONArray("reels"), shortsInShelf);
+                }
+                JSONArray videos = result.optJSONArray("videos");
+                if (videos != null) {
+                    for (int i = 0; i < videos.length(); i++) {
+                        JSONObject v = videos.optJSONObject(i);
+                        if (v != null) {
+                            feedItems.add(new FeedItem.VideoCard(parseVideoItem(v)));
+                        }
+                    }
                 }
             }
 
@@ -1113,14 +1230,67 @@ public class MainActivity extends AppCompatActivity {
                 feedAdapter.notifyItemRangeInserted(startIndex, addedCount);
             }
 
+            if (!isShowingSearchResults) {
+                HomeFeedCache.save(feedItems, continuationToken, hasMorePage, innerTubeContext, innerTubeApiKey);
+            }
+
             recyclerView.setVisibility(View.VISIBLE);
             progressIndicator.setVisibility(View.GONE);
+            if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
             isLoading = false;
 
         } catch (Exception e) {
+            isLoading = false;
+            progressIndicator.setVisibility(View.GONE);
+            if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
             e.printStackTrace();
             Toast.makeText(this, "Error parsing: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void appendReelsToFeed(JSONArray reels, boolean inShelf) {
+        if (reels == null || reels.length() == 0) return;
+        if (inShelf) {
+            List<MediaItem> reelList = new ArrayList<>();
+            for (int i = 0; i < reels.length(); i++) {
+                JSONObject r = reels.optJSONObject(i);
+                if (r != null) reelList.add(parseReelItem(r));
+            }
+            if (!reelList.isEmpty()) {
+                feedItems.add(new FeedItem.ReelsShelf(reelList));
+            }
+        } else {
+            for (int i = 0; i < reels.length(); i++) {
+                JSONObject r = reels.optJSONObject(i);
+                if (r != null) {
+                    feedItems.add(new FeedItem.VideoCard(parseReelItem(r)));
+                }
+            }
+        }
+    }
+
+    private MediaItem parseReelItem(JSONObject r) {
+        MediaItem item = new MediaItem();
+        item.id = r.optString("reelId");
+        item.title = r.optString("primaryText");
+        item.thumbnailUrl = r.optString("thumbnail");
+        item.views = r.optString("secondaryText");
+        item.isReel = true;
+        return item;
+    }
+
+    private MediaItem parseVideoItem(JSONObject v) {
+        MediaItem item = new MediaItem();
+        item.id = v.optString("videoId");
+        item.title = v.optString("title");
+        item.thumbnailUrl = v.optString("thumbnail");
+        item.channelName = v.optString("channel");
+        item.duration = v.optString("duration");
+        item.views = v.optString("views");
+        item.publishedTime = v.optString("publishedTime");
+        item.channelThumbnail = v.optString("channelThumbnail");
+        item.isReel = false;
+        return item;
     }
 
     private void loadVideoDetailsById(String videoId, String channelThumb) {
