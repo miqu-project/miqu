@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg_start">#252B36</color>
-    <color name="widget_bg_end">#1B1B1F</color>
+    <color name="widget_bg_start">#252A34</color>
+    <color name="widget_bg_end">#1C1F26</color>
+    <color name="widget_stroke">#24FFFFFF</color>
     <color name="widget_fg">#E3E2E6</color>
+    <color name="widget_fg_muted">#B8BDC7</color>
+    <color name="widget_accent">#A8C7FA</color>
+    <color name="widget_action_bg">#18A8C7FA</color>
 </resources>

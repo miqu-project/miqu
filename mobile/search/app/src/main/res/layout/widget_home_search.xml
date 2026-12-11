@@ -1,39 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:gravity="bottom"
+    android:layout_height="match_parent"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:layout_height="match_parent">
+    android:padding="4dp">
+
     <LinearLayout
+        android:id="@+id/widget_pill_container"
         android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:background="@drawable/bg_home_widget_linear_layout"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:theme="@style/myAppWidgetInnerLinearLayoutTheme"
-        android:layout_height="wrap_content">
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp">
+
+        <ImageView
+            android:id="@+id/widget_search_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="Search"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_search"
+            android:tint="@color/widget_accent" />
+
         <TextView
-            android:theme="@style/myAppWidgetInnerTextViewTheme"
             android:id="@+id/search_widget_text_view"
             android:layout_width="0dp"
-            android:layout_marginStart="20dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:layout_height="wrap_content"/>
+            android:background="@android:color/transparent"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:text="Search..."
+            android:textColor="@color/widget_fg_muted"
+            android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/widget_mic_icon"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_widget_action_pill"
+            android:contentDescription="Voice search"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_mic"
+            android:tint="@color/widget_fg" />
 
         <ImageView
             android:id="@+id/widget_lens_icon"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:layout_marginEnd="15dp"
-            android:theme="@style/myAppWidgeImageButton1" />
-
-        <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:theme="@style/myAppWidgeImageButton2"
-            android:id="@+id/widget_mic_icon"
-            android:layout_marginEnd="20dp"
-            />
+            android:background="@drawable/bg_widget_action_pill"
+            android:contentDescription="Visual search"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_lens"
+            android:tint="@color/widget_fg" />
 
     </LinearLayout>
+
 </LinearLayout>

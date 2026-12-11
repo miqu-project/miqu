@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <SwitchPreferenceCompat
+        app:defaultValue="true"
+        app:key="define_show_phonetics"
+        app:summary="Display pronunciation guide when available"
+        app:title="Show phonetics" />
+
+    <SwitchPreferenceCompat
+        app:defaultValue="true"
+        app:key="define_show_examples"
+        app:summary="Include example sentences under definitions"
+        app:title="Show usage examples" />
+
+    <SwitchPreferenceCompat
+        app:defaultValue="true"
+        app:key="define_show_synonyms"
+        app:summary="Display related words for each part of speech"
+        app:title="Show synonyms" />
+
+    <Preference
+        app:key="pref_clear_define_cache"
+        app:summary="Remove cached word definitions from memory"
+        app:title="Clear definition cache" />
+
+</PreferenceScreen>

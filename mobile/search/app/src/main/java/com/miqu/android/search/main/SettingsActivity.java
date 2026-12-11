@@ -24,6 +24,7 @@ public class SettingsActivity extends AppCompatActivity
     public static final String SECTION_WEB_SEARCH = "web_search";
     public static final String SECTION_AI = "ai";
     public static final String SECTION_TRANSLATE = "translate";
+    public static final String SECTION_DEFINE = "define";
     public static final String SECTION_LENS = "lens";
     public static final String SECTION_NEWS = "news";
 
@@ -110,6 +111,7 @@ public class SettingsActivity extends AppCompatActivity
         if (SECTION_WEB_SEARCH.equals(section)) return "Web Search";
         if (SECTION_AI.equals(section)) return "AI Provider";
         if (SECTION_TRANSLATE.equals(section)) return "Translation";
+        if (SECTION_DEFINE.equals(section)) return "Definition Settings";
         if (SECTION_LENS.equals(section)) return "Lens Settings";
         if (SECTION_NEWS.equals(section)) return "News Settings";
         return "Settings";

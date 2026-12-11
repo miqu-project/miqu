@@ -131,7 +131,12 @@ public class Define extends AppCompatActivity {
         wordTitleTv.setText(word);
         wordTitleTv.setVisibility(View.VISIBLE);
 
-        dictionaryClient.fetchFullData(word, new DictionaryApiClient.DictionaryApiCallback() {
+        android.content.SharedPreferences prefs = getSharedPreferences("SettingsPrefs", MODE_PRIVATE);
+        boolean showPhonetics = prefs.getBoolean("define_show_phonetics", true);
+        boolean showExamples = prefs.getBoolean("define_show_examples", true);
+        boolean showSynonyms = prefs.getBoolean("define_show_synonyms", true);
+
+        dictionaryClient.fetchFullData(word, showPhonetics, showExamples, showSynonyms, new DictionaryApiClient.DictionaryApiCallback() {
             @Override
             public void onSuccess(String result) {
                 runOnUiThread(() -> {

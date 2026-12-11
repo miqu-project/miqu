@@ -48,6 +48,17 @@
 
     <Preference
         app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_dictionary"
+        app:key="pref_screen_define"
+        app:summary="Phonetics, examples, synonyms, cache"
+        app:title="Definition Settings">
+        <extra
+            android:name="settings_section"
+            android:value="define" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
         app:icon="@drawable/ic_lens"
         app:key="pref_screen_lens"
         app:summary="Tesseract offline OCR data"

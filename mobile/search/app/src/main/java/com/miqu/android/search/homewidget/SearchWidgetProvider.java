@@ -8,38 +8,65 @@ import android.content.Intent;
 import android.widget.RemoteViews;
 
 import com.miqu.android.search.R;
+import com.miqu.android.search.assistant.VoicePlateActivity;
 import com.miqu.android.search.main.MainActivity;
-
 
 public class SearchWidgetProvider extends AppWidgetProvider {
 
+    private static final String ACTION_WIDGET_SEARCH = "com.miqu.android.search.WIDGET_SEARCH";
+    private static final String ACTION_WIDGET_VOICE = "com.miqu.android.search.WIDGET_VOICE";
+    private static final String ACTION_WIDGET_LENS = "com.miqu.android.search.WIDGET_LENS";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int appWidgetId : appWidgetIds) {
-            Intent intentOnTextViewClick = new Intent(context, MainActivity.class);
+            PendingIntent searchPendingIntent = createMainIntent(
+                    context,
+                    appWidgetId * 10 + 1,
+                    ACTION_WIDGET_SEARCH,
+                    "WIDGET_ACTION_SEARCH"
+            );
 
-            intentOnTextViewClick.putExtra("WIDGET_ACTION","WIDGET_ACTION_SEARCH");
-            PendingIntent pendingIntentForMainActivity = PendingIntent.getActivity(context, 0, intentOnTextViewClick, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent voiceIntent = new Intent(context, VoicePlateActivity.class);
+            voiceIntent.setAction(Intent.ACTION_VOICE_COMMAND);
+            voiceIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent voicePendingIntent = PendingIntent.getActivity(
+                    context,
+                    appWidgetId * 10 + 2,
+                    voiceIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
 
-
-
-            Intent voiceIntent =  new Intent(Intent.ACTION_VOICE_COMMAND);
-            PendingIntent pendingVoiceIntent = PendingIntent.getActivity(context, 1,    voiceIntent,PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-
-
-            Intent intentLensAction = new Intent(context, MainActivity.class);
-            intentLensAction.putExtra("WIDGET_ACTION","WIDGET_ACTION_LENS");
-            PendingIntent pendingIntentForLensAction = PendingIntent.getActivity(context, 2,  intentLensAction, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
+            PendingIntent lensPendingIntent = createMainIntent(
+                    context,
+                    appWidgetId * 10 + 3,
+                    ACTION_WIDGET_LENS,
+                    "WIDGET_ACTION_LENS"
+            );
 
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_home_search);
-            views.setOnClickPendingIntent(R.id.search_widget_text_view, pendingIntentForMainActivity);
-            views.setOnClickPendingIntent(R.id.widget_mic_icon, pendingVoiceIntent);
-            views.setOnClickPendingIntent(R.id.widget_lens_icon, pendingIntentForLensAction);
+            views.setOnClickPendingIntent(R.id.widget_pill_container, searchPendingIntent);
+            views.setOnClickPendingIntent(R.id.search_widget_text_view, searchPendingIntent);
+            views.setOnClickPendingIntent(R.id.widget_mic_icon, voicePendingIntent);
+            views.setOnClickPendingIntent(R.id.widget_lens_icon, lensPendingIntent);
             appWidgetManager.updateAppWidget(appWidgetId, views);
         }
     }
-}
 
+    private static PendingIntent createMainIntent(
+            Context context,
+            int requestCode,
+            String action,
+            String widgetActionExtra) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setAction(action);
+        intent.putExtra("WIDGET_ACTION", widgetActionExtra);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+}

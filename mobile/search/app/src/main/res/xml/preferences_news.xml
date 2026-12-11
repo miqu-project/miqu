@@ -12,4 +12,20 @@
         app:summary="Remove locally cached news articles"
         app:title="Clear cached news" />
 
+    <PreferenceCategory app:title="News sources">
+
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:key="news_source_dd_news"
+            app:summary="Top stories from ddnews.gov.in"
+            app:title="DD News" />
+
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:key="news_source_bbc_news"
+            app:summary="World headlines RSS from bbc.co.uk"
+            app:title="BBC News" />
+
+    </PreferenceCategory>
+
 </PreferenceScreen>

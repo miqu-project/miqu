@@ -1,6 +1,7 @@
 package com.miqu.android.search.main;
 
 import com.miqu.android.search.lens.TessDataManager;
+import com.miqu.android.search.textprocessors.define.DictionaryApiClient;
 
 import android.Manifest;
 import android.app.Activity;
@@ -102,6 +103,9 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         } else if (SettingsActivity.SECTION_TRANSLATE.equals(currentSection)) {
             setPreferencesFromResource(R.xml.preferences_translate, rootKey);
             setupTranslationPreferences();
+        } else if (SettingsActivity.SECTION_DEFINE.equals(currentSection)) {
+            setPreferencesFromResource(R.xml.preferences_define, rootKey);
+            setupDefinePreferences();
         } else if (SettingsActivity.SECTION_LENS.equals(currentSection)) {
             setPreferencesFromResource(R.xml.preferences_lens, rootKey);
             setupLensPreferences();
@@ -121,6 +125,8 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             updateRootSummaries();
         } else if (SettingsActivity.SECTION_SEARCH.equals(currentSection)) {
             updateFileIndexingStatus();
+        } else if (SettingsActivity.SECTION_DEFINE.equals(currentSection)) {
+            updateDefineCacheStatus();
         } else if (SettingsActivity.SECTION_LENS.equals(currentSection)) {
             updateTesseractStatus();
         } else if (SettingsActivity.SECTION_NEWS.equals(currentSection)) {
@@ -174,6 +180,15 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             translatePref.setSummary(engine + " • " + lang);
         }
 
+        Preference definePref = findPreference("pref_screen_define");
+        if (definePref != null) {
+            boolean phonetics = prefs.getBoolean("define_show_phonetics", true);
+            boolean examples = prefs.getBoolean("define_show_examples", true);
+            boolean synonyms = prefs.getBoolean("define_show_synonyms", true);
+            int enabledCount = (phonetics ? 1 : 0) + (examples ? 1 : 0) + (synonyms ? 1 : 0);
+            definePref.setSummary(enabledCount + " of 3 display sections enabled");
+        }
+
         Preference lensPref = findPreference("pref_screen_lens");
         if (lensPref != null) {
             lensPref.setSummary(tessDataExists()
@@ -184,7 +199,12 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         Preference newsPref = findPreference("pref_screen_news");
         if (newsPref != null) {
             boolean showFeed = prefs.getBoolean(KEY_SHOW_HOME_NEWS_FEED, true);
-            newsPref.setSummary(showFeed ? "Home feed enabled" : "Home feed hidden");
+            boolean ddEnabled = prefs.getBoolean("news_source_dd_news", true);
+            boolean bbcEnabled = prefs.getBoolean("news_source_bbc_news", true);
+            int sourceCount = (ddEnabled ? 1 : 0) + (bbcEnabled ? 1 : 0);
+            newsPref.setSummary(showFeed
+                    ? "Home feed enabled • " + sourceCount + (sourceCount == 1 ? " source" : " sources")
+                    : "Home feed hidden");
         }
     }
 
@@ -392,6 +412,33 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         }
     }
 
+    private void setupDefinePreferences() {
+        updateDefineCacheStatus();
+        Preference clearDefineCachePref = findPreference("pref_clear_define_cache");
+        if (clearDefineCachePref != null) {
+            clearDefineCachePref.setOnPreferenceClickListener(preference -> {
+                if (DictionaryApiClient.getCacheSize() > 0) {
+                    DictionaryApiClient.clearCache();
+                    Toast.makeText(requireContext(), "Definition cache cleared", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(requireContext(), "No cached definitions to clear", Toast.LENGTH_SHORT).show();
+                }
+                updateDefineCacheStatus();
+                return true;
+            });
+        }
+    }
+
+    private void updateDefineCacheStatus() {
+        Preference clearDefineCachePref = findPreference("pref_clear_define_cache");
+        if (clearDefineCachePref != null) {
+            int count = DictionaryApiClient.getCacheSize();
+            clearDefineCachePref.setSummary(count > 0
+                    ? count + (count == 1 ? " cached word" : " cached words") + " — tap to clear"
+                    : "No cached definitions");
+        }
+    }
+
     private void setupNewsPreferences() {
         updateNewsCacheStatus();
         Preference clearCachePref = findPreference("pref_clear_news_cache");
@@ -406,6 +453,23 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 updateNewsCacheStatus();
                 return true;
             });
+        }
+
+        Preference.OnPreferenceChangeListener sourceChangeListener = (preference, newValue) -> {
+            File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
+            if (cacheFile.exists()) {
+                cacheFile.delete();
+            }
+            updateNewsCacheStatus();
+            return true;
+        };
+        Preference ddPref = findPreference("news_source_dd_news");
+        if (ddPref != null) {
+            ddPref.setOnPreferenceChangeListener(sourceChangeListener);
+        }
+        Preference bbcPref = findPreference("news_source_bbc_news");
+        if (bbcPref != null) {
+            bbcPref.setOnPreferenceChangeListener(sourceChangeListener);
         }
     }
 

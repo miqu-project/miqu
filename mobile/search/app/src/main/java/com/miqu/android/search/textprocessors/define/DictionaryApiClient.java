@@ -28,14 +28,31 @@ public class DictionaryApiClient {
 
     private Call activeCall;
 
+    public static int getCacheSize() {
+        return CACHE.size();
+    }
+
+    public static void clearCache() {
+        CACHE.clear();
+    }
+
     public void fetchFullData(String text, DictionaryApiCallback callback) {
+        fetchFullData(text, true, true, true, callback);
+    }
+
+    public void fetchFullData(
+            String text,
+            boolean showPhonetics,
+            boolean showExamples,
+            boolean showSynonyms,
+            DictionaryApiCallback callback) {
         String word = text != null ? text.trim() : "";
         if (word.isEmpty()) {
             callback.onFailure("Please enter a word to define.");
             return;
         }
 
-        String cacheKey = word.toLowerCase();
+        String cacheKey = word.toLowerCase() + "|" + showPhonetics + "|" + showExamples + "|" + showSynonyms;
         String cached = CACHE.get(cacheKey);
         if (cached != null) {
             callback.onSuccess(cached);
@@ -77,7 +94,7 @@ public class DictionaryApiClient {
                         callback.onFailure("Lookup failed (HTTP " + response.code() + "). Please try again.");
                         return;
                     }
-                    String formatted = formatDefinitions(body.string());
+                    String formatted = formatDefinitions(body.string(), showPhonetics, showExamples, showSynonyms);
                     if (formatted.isEmpty()) {
                         callback.onFailure("No definition found for \"" + word + "\".");
                     } else {
@@ -98,7 +115,11 @@ public class DictionaryApiClient {
         }
     }
 
-    private static String formatDefinitions(String responseBody) throws Exception {
+    private static String formatDefinitions(
+            String responseBody,
+            boolean showPhonetics,
+            boolean showExamples,
+            boolean showSynonyms) throws Exception {
         JSONArray jsonArray = new JSONArray(responseBody);
         if (jsonArray.length() == 0) {
             return "";
@@ -106,9 +127,11 @@ public class DictionaryApiClient {
         JSONObject firstEntry = jsonArray.getJSONObject(0);
         StringBuilder output = new StringBuilder();
 
-        String phonetic = firstEntry.optString("phonetic", "");
-        if (!phonetic.isEmpty()) {
-            output.append(phonetic).append("\n\n");
+        if (showPhonetics) {
+            String phonetic = firstEntry.optString("phonetic", "");
+            if (!phonetic.isEmpty()) {
+                output.append(phonetic).append("\n\n");
+            }
         }
 
         JSONArray meanings = firstEntry.optJSONArray("meanings");
@@ -129,24 +152,28 @@ public class DictionaryApiClient {
                     JSONObject def = definitions.getJSONObject(j);
                     output.append(j + 1).append(". ")
                             .append(def.optString("definition", "")).append("\n");
-                    String example = def.optString("example", "");
-                    if (!example.isEmpty()) {
-                        output.append("   \"").append(example).append("\"\n");
+                    if (showExamples) {
+                        String example = def.optString("example", "");
+                        if (!example.isEmpty()) {
+                            output.append("   \"").append(example).append("\"\n");
+                        }
                     }
                 }
             }
 
-            JSONArray synonyms = meaning.optJSONArray("synonyms");
-            if (synonyms != null && synonyms.length() > 0) {
-                output.append("Synonyms: ");
-                int limit = Math.min(synonyms.length(), 6);
-                for (int k = 0; k < limit; k++) {
-                    output.append(synonyms.getString(k));
-                    if (k < limit - 1) {
-                        output.append(", ");
+            if (showSynonyms) {
+                JSONArray synonyms = meaning.optJSONArray("synonyms");
+                if (synonyms != null && synonyms.length() > 0) {
+                    output.append("Synonyms: ");
+                    int limit = Math.min(synonyms.length(), 6);
+                    for (int k = 0; k < limit; k++) {
+                        output.append(synonyms.getString(k));
+                        if (k < limit - 1) {
+                            output.append(", ");
+                        }
                     }
+                    output.append("\n");
                 }
-                output.append("\n");
             }
             output.append("\n");
         }

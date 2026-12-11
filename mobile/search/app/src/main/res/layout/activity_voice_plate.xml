@@ -1,116 +1,203 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_gravity="bottom"
-    android:background="@drawable/bg_voice_plate_screen"
     android:id="@+id/frame_layout_voice_plate"
-    android:layout_height="match_parent">
-    <androidx.recyclerview.widget.RecyclerView
-        android:layout_width="match_parent"
-        android:id="@+id/recycler_view"
-        android:layout_above="@+id/bottom_layout"
-        android:layout_height="match_parent"/>
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:orientation="vertical"
-        android:background="@drawable/bg_ai_chat_input"
-        android:id="@+id/bottom_layout"
-        android:layout_alignParentBottom="true"
-        android:layout_marginHorizontal="14dp"
-        android:layout_marginBottom="6dp"
-        android:layout_height="wrap_content">
-        <HorizontalScrollView
-            android:id="@+id/suggestions_strip"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:visibility="gone"
-            android:scrollbars="none">
-            <LinearLayout
-                android:id="@+id/suggestionsLinearLayout"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:background="@android:color/transparent" />
-        </HorizontalScrollView>
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#55000000">
 
+    <View
+        android:id="@+id/voice_plate_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_above="@+id/assistant_sheet_container" />
+
+    <LinearLayout
+        android:id="@+id/assistant_sheet_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:background="@drawable/bg_assistant_sheet"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="6dp">
 
         <LinearLayout
-            android:id="@+id/linear_layout_container"
+            android:id="@+id/assistant_sheet_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
-            android:gravity="center_vertical">
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/decompressSearchViewButton"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="center_vertical"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Switch to keyboard"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                app:srcCompat="@drawable/ic_keyboard"
-                app:tint="?attr/colorOnSurface" />
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/input_edit_text"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:background="@null"
-                android:gravity="center_vertical|start"
-                android:hint="Ask anything..."
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
-                android:inputType="textMultiLine"
-                android:textSize="16sp"
-                android:textStyle="normal"
-                android:textAllCaps="false"
-                android:elegantTextHeight="true"
-                android:maxLines="3"
-                android:layout_weight="1"
-                android:paddingVertical="8dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="6dp" />
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/submit_icon"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="center_vertical"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Send"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                app:srcCompat="@drawable/ic_send"
+            android:paddingStart="18dp"
+            android:paddingEnd="10dp">
+
+            <ImageView
+                android:id="@+id/compact_speaking_icon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="Assistant"
+                app:srcCompat="@drawable/ic_speaking_person"
                 app:tint="?attr/colorPrimary" />
 
-            <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/assist_speak_button"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="center_vertical"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                android:contentDescription="Voice input"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                app:tint="?attr/colorOnSurface"
-                app:srcCompat="@drawable/ic_mic" />
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <androidx.appcompat.widget.AppCompatImageButton
-                android:id="@+id/circle_to_search_icon"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="center_vertical"
+                android:id="@+id/btn_expand_assistant"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Circle to search"
-                android:padding="10dp"
+                android:contentDescription="Expand"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
-                app:srcCompat="@drawable/ic_circle_to_draw"
-                app:tint="?attr/colorOnSurface" />
+                app:srcCompat="@drawable/ic_expand_full"
+                app:tint="?attr/colorOnSurfaceVariant" />
 
+        </LinearLayout>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recycler_view"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:visibility="gone" />
+
+        <ScrollView
+            android:id="@+id/compact_reply_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="18dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/compact_reply_tv"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.2"
+                android:textColor="?attr/colorOnSurface"
+                android:textIsSelectable="true"
+                android:textSize="15sp" />
+
+        </ScrollView>
+
+        <LinearLayout
+            android:id="@+id/bottom_layout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/bg_ai_chat_input"
+            android:orientation="vertical">
+
+            <HorizontalScrollView
+                android:id="@+id/suggestions_strip"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/suggestionsLinearLayout"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@android:color/transparent"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <LinearLayout
+                android:id="@+id/linear_layout_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/decompressSearchViewButton"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Switch to keyboard"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_keyboard"
+                    app:tint="?attr/colorOnSurface" />
+
+                <View
+                    android:id="@+id/voice_mode_spacer"
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1"
+                    android:visibility="gone" />
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/input_edit_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:elegantTextHeight="true"
+                    android:gravity="center_vertical|start"
+                    android:hint="Ask anything..."
+                    android:inputType="textCapSentences|textAutoCorrect|textMultiLine"
+                    android:maxLines="3"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="6dp"
+                    android:paddingVertical="8dp"
+                    android:textAllCaps="false"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:textSize="16sp"
+                    android:textStyle="normal" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/submit_icon"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Send"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_send"
+                    app:tint="?attr/colorPrimary" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/assist_speak_button"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Voice input"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_mic"
+                    app:tint="?attr/colorOnSurface" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/circle_to_search_icon"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Circle to search"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    app:srcCompat="@drawable/ic_circle_to_draw"
+                    app:tint="?attr/colorOnSurface" />
+
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </RelativeLayout>

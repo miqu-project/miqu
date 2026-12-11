@@ -50,19 +50,23 @@ public class VoicePlateActivity extends AppCompatActivity {
     private BroadcastReceiver broadcastReceiver;
     private String broadcastName = "com.miqu.android.search.assistant.RESPONSE_TO_ASSIST";
     private String myPackageName ="com.miqu.android.search";
-    private AppCompatImageButton decompressSearchViewButton,voiceIconButton,circleToSearchIcon,submitIcon;
+    private AppCompatImageButton decompressSearchViewButton,voiceIconButton,circleToSearchIcon,submitIcon,expandButton;
     private KeyguardManager keyguardManager;
     private TextInputEditText inputEditText;
     private List<Message> messageList = new ArrayList<>();
     private ChatAdapter adapter;
     //    private SearchView searchView;
     private boolean voiceMode = false;
+    private boolean isExpanded = false;
     private ValueAnimator blinkAnimator;
     private PowerManager powerManager;
     private String welcomeMessageIfScreenIsOn = "Hi";
     private String TAG ="Voice Plate Activity";
     private TextToSpeech textToSpeech;
     private RecyclerView recyclerView;
+    private View rootLayout, scrimView, sheetContainer, voiceModeSpacer;
+    private android.widget.ScrollView compactReplyScroll;
+    private TextView compactReplyTv;
     private int streamingMessageIndex = -1;
 
 
@@ -110,6 +114,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                             Message lastMessage = messageList.get(streamingMessageIndex);
                             lastMessage.setMessage((lastMessage.getMessage() + " " + updatedText).trim());
                             adapter.notifyItemChanged(streamingMessageIndex, "STREAMING_UPDATE");
+                            updateCompactReply(lastMessage.getMessage());
 
                         } else {
                             // Non-streaming final message
@@ -147,12 +152,28 @@ public class VoicePlateActivity extends AppCompatActivity {
         }
         powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         keyguardManager = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (isExpanded) {
+                    setExpandedMode(false);
+                } else {
+                    finish();
+                }
+            }
+        });
         handleIntent();
     }
 
     private void clearChat() {
         messageList.clear();
         adapter.notifyDataSetChanged();
+        if (compactReplyTv != null) {
+            compactReplyTv.setText("");
+        }
+        if (compactReplyScroll != null) {
+            compactReplyScroll.setVisibility(View.GONE);
+        }
     }
 
     @Override
@@ -188,15 +209,19 @@ public class VoicePlateActivity extends AppCompatActivity {
         androidx.activity.EdgeToEdge.enable(this);
         setContentView(R.layout.activity_voice_plate);
         android.view.View rootView = findViewById(R.id.frame_layout_voice_plate);
-        android.view.View bottomLayout = findViewById(R.id.bottom_layout);
+        android.view.View sheetView = findViewById(R.id.assistant_sheet_container);
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
             androidx.core.graphics.Insets sysBars = windowInsets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.systemBars()
                             | androidx.core.view.WindowInsetsCompat.Type.ime()
             );
-            int minGesturePad = Math.round(18 * getResources().getDisplayMetrics().density);
+            int minGesturePad = Math.round(14 * getResources().getDisplayMetrics().density);
+            int topSheetPad = Math.round(8 * getResources().getDisplayMetrics().density);
             int bottomPad = Math.max(sysBars.bottom, minGesturePad);
-            v.setPadding(sysBars.left, sysBars.top, sysBars.right, bottomPad);
+            v.setPadding(sysBars.left, isExpanded ? sysBars.top : 0, sysBars.right, 0);
+            if (sheetView != null) {
+                sheetView.setPadding(0, topSheetPad, 0, bottomPad);
+            }
             return androidx.core.view.WindowInsetsCompat.CONSUMED;
         });
         androidx.core.view.ViewCompat.requestApplyInsets(rootView);
@@ -210,11 +235,26 @@ public class VoicePlateActivity extends AppCompatActivity {
         inputEditText = findViewById(R.id.input_edit_text);
         submitIcon = findViewById(R.id.submit_icon);
         circleToSearchIcon = findViewById(R.id.circle_to_search_icon);
+        rootLayout = rootView;
+        scrimView = findViewById(R.id.voice_plate_scrim);
+        sheetContainer = findViewById(R.id.assistant_sheet_container);
+        voiceModeSpacer = findViewById(R.id.voice_mode_spacer);
+        expandButton = findViewById(R.id.btn_expand_assistant);
+        compactReplyScroll = findViewById(R.id.compact_reply_scroll);
+        compactReplyTv = findViewById(R.id.compact_reply_tv);
+
+        if (scrimView != null) {
+            scrimView.setOnClickListener(v -> finish());
+        }
+        if (expandButton != null) {
+            expandButton.setOnClickListener(v -> setExpandedMode(!isExpanded));
+        }
 
         voiceIconButton = findViewById(R.id.assist_speak_button);
         decompressSearchViewButton = findViewById(R.id.decompressSearchViewButton);
         voiceMode = VoiceModePreferenceManager.getVoiceMode(this);
         recyclerView = findViewById(R.id.recycler_view);
+        setExpandedMode(false);
 
 
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
@@ -233,8 +273,7 @@ public class VoicePlateActivity extends AppCompatActivity {
 //
 //        }
 
-//        outputBox.setText(welcomeMessageIfScreenIsOn);
-        addNewReceivedMessage(welcomeMessageIfScreenIsOn);
+        addNewStatusMessage(welcomeMessageIfScreenIsOn);
 
 
 
@@ -242,7 +281,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (voiceMode) {
             String welcomeMessageIfVoiceModeOn = "Speak Now";
 
-            addNewReceivedMessage(welcomeMessageIfVoiceModeOn);
+            addNewStatusMessage(welcomeMessageIfVoiceModeOn);
 //            outputBox.setText(welcomeMessageIfVoiceModeOn);
             inputEditText.clearFocus();
             speakWelcomeMessageAndGetVoice(false);
@@ -258,8 +297,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                     getVoiceIntent.putExtra("INTERACTION_MODE", false);
                     startService(getVoiceIntent);
                     String messageIfVoiceIconClicked = "Listening";
-//                    outputBox.setText(messageIfVoiceIconClicked);
-                    addNewReceivedMessage(messageIfVoiceIconClicked);
+                    addNewStatusMessage(messageIfVoiceIconClicked);
                     VoiceModePreferenceManager.setVoiceMode(VoicePlateActivity.this, true);
                     inputEditText.clearFocus();
                     compressSearchView(inputEditText);
@@ -310,7 +348,10 @@ public class VoicePlateActivity extends AppCompatActivity {
                 addNewSentMessage(query);
                 Log.d("Sent query:", query);
                 String encodedQuery = Base64.encodeToString(query.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                inputEditText.setText("");
+                if (inputEditText.getText() != null) {
+                    inputEditText.getText().clear();
+                }
+                inputEditText.requestFocus();
                 launchServiceProcessInput(encodedQuery);
                 VoiceModePreferenceManager.setVoiceMode(VoicePlateActivity.this, false);
             }
@@ -378,6 +419,9 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (decompressSearchViewButton != null) {
             decompressSearchViewButton.setVisibility(View.VISIBLE);
         }
+        if (voiceModeSpacer != null) {
+            voiceModeSpacer.setVisibility(View.VISIBLE);
+        }
         if (editText != null) {
             editText.setVisibility(View.GONE);
         }
@@ -389,6 +433,9 @@ public class VoicePlateActivity extends AppCompatActivity {
     private void deCompressSearchView(TextInputEditText editText) {
         if (decompressSearchViewButton != null) {
             decompressSearchViewButton.setVisibility(View.GONE);
+        }
+        if (voiceModeSpacer != null) {
+            voiceModeSpacer.setVisibility(View.GONE);
         }
         if (editText != null) {
             editText.setVisibility(View.VISIBLE);
@@ -568,15 +615,94 @@ public class VoicePlateActivity extends AppCompatActivity {
     }
 
 
+    private void setExpandedMode(boolean expanded) {
+        isExpanded = expanded;
+        if (rootLayout != null) {
+            if (expanded) {
+                rootLayout.setBackgroundResource(R.drawable.bg_voice_plate_screen);
+            } else {
+                rootLayout.setBackgroundColor(0x55000000);
+            }
+        }
+        if (scrimView != null) {
+            scrimView.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        }
+        if (sheetContainer != null) {
+            android.view.ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
+            lp.height = expanded
+                    ? android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            sheetContainer.setLayoutParams(lp);
+            if (expanded) {
+                sheetContainer.setBackground(null);
+            } else {
+                sheetContainer.setBackgroundResource(R.drawable.bg_assistant_sheet);
+            }
+        }
+        if (recyclerView != null) {
+            recyclerView.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            if (expanded && !messageList.isEmpty()) {
+                recyclerView.scrollToPosition(messageList.size() - 1);
+            }
+        }
+        if (compactReplyScroll != null) {
+            boolean hasCompactContent = compactReplyTv != null && compactReplyTv.getText() != null
+                    && compactReplyTv.getText().length() > 0;
+            compactReplyScroll.setVisibility(!expanded && hasCompactContent ? View.VISIBLE : View.GONE);
+        }
+        if (expandButton != null) {
+            expandButton.setImageResource(expanded ? R.drawable.ic_collapse_sheet : R.drawable.ic_expand_full);
+            expandButton.setContentDescription(expanded ? "Collapse" : "Expand");
+        }
+        if (rootLayout != null) {
+            androidx.core.view.ViewCompat.requestApplyInsets(rootLayout);
+        }
+    }
+
+    private void addNewStatusMessage(String status) {
+        messageList.add(new Message(status, false));
+        adapter.notifyItemInserted(messageList.size() - 1);
+        recyclerView.scrollToPosition(messageList.size() - 1);
+    }
+
+    private void updateCompactReply(String reply) {
+        if (compactReplyTv == null || compactReplyScroll == null) {
+            return;
+        }
+        compactReplyTv.setText(reply);
+        if (!isExpanded) {
+            compactReplyScroll.setVisibility(View.VISIBLE);
+            compactReplyScroll.post(() -> {
+                int maxCompactHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.30f);
+                if (compactReplyScroll.getHeight() > maxCompactHeight) {
+                    android.view.ViewGroup.LayoutParams lp = compactReplyScroll.getLayoutParams();
+                    lp.height = maxCompactHeight;
+                    compactReplyScroll.setLayoutParams(lp);
+                }
+                compactReplyScroll.scrollTo(0, compactReplyTv.getBottom());
+            });
+        }
+    }
+
     private void addNewSentMessage(String message){
         messageList.add(new Message(message, true)); // Sent
         adapter.notifyItemInserted(messageList.size() - 1);
         recyclerView.scrollToPosition(messageList.size() - 1);
+        if (compactReplyTv != null) {
+            compactReplyTv.setText("");
+        }
+        if (compactReplyScroll != null && !isExpanded) {
+            android.view.ViewGroup.LayoutParams lp = compactReplyScroll.getLayoutParams();
+            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            compactReplyScroll.setLayoutParams(lp);
+            compactReplyScroll.setVisibility(View.GONE);
+        }
     }
     private void addNewReceivedMessage(String message){
         messageList.add(new Message(message, false)); // Received
         adapter.notifyItemInserted(messageList.size() - 1);
         recyclerView.scrollToPosition(messageList.size() - 1);
+        updateCompactReply(message);
     }
 
 }

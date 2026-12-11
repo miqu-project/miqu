@@ -98,6 +98,7 @@ public class MainActivity extends AppCompatActivity {
     private int newsCurrentPage = 1;
     private boolean isNewsLoading = false;
     private boolean hasMoreNewsPages = true;
+    private String loadedNewsSourcesKey = null;
     private Chip chipApps, chipContacts, chipMessages, chipFiles;
     private RecyclerView suggestionsRecyclerView;
     private boolean includeApps;
@@ -261,11 +262,18 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (intent.hasExtra("WIDGET_ACTION")) {
-            if (Objects.equals(intent.getStringExtra("WIDGET_ACTION"), "WIDGET_ACTION_LENS")) {
+            String widgetAction = intent.getStringExtra("WIDGET_ACTION");
+            if (Objects.equals(widgetAction, "WIDGET_ACTION_LENS")) {
                 Log.d("MainActivity", "Launching lens");
                 launchLensActivity();
-            } else if (Objects.equals(intent.getStringExtra("WIDGET_ACTION"), "WIDGET_ACTION_SEARCH")) {
+            } else if (Objects.equals(widgetAction, "WIDGET_ACTION_SEARCH")) {
                 searchView.show();
+            } else if (Objects.equals(widgetAction, "WIDGET_ACTION_VOICE")) {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_AUDIO_PERMISSION_REQUEST_CODE);
+                } else {
+                    startListening();
+                }
             }
         }
         if (Objects.equals(intent.getAction(), "android.speech.action.WEB_SEARCH")) {
@@ -341,6 +349,15 @@ public class MainActivity extends AppCompatActivity {
         } else {
             if (homeSwipeRefresh != null) {
                 homeSwipeRefresh.setEnabled(true);
+            }
+            String currentSourcesKey = NewsFetcher.getEnabledSourcesKey(this);
+            if (loadedNewsSourcesKey != null
+                    && !loadedNewsSourcesKey.equals(currentSourcesKey)
+                    && homeNewsFetcher != null
+                    && !isNewsLoading) {
+                newsCurrentPage = 1;
+                hasMoreNewsPages = true;
+                loadHomeNewsPage(1, false);
             }
         }
     }
@@ -518,6 +535,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         isNewsLoading = true;
+        loadedNewsSourcesKey = NewsFetcher.getEnabledSourcesKey(this);
         if (page > 1 && homeNewsFooterAdapter != null) {
             homeNewsFooterAdapter.setLoadingMore(true);
         }
@@ -544,6 +562,11 @@ public class MainActivity extends AppCompatActivity {
                     }
                     if (homeHeaderAdapter != null) {
                         homeHeaderAdapter.setShowNewsHeader(true);
+                    }
+                } else if (page == 1) {
+                    homeNewsAdapter.setArticles(new ArrayList<>());
+                    if (homeHeaderAdapter != null) {
+                        homeHeaderAdapter.setShowNewsHeader(false);
                     }
                 }
             }
