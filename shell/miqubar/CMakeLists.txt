@@ -23,12 +23,14 @@ add_executable(miqubar
     src/modules/search_button.cpp
     src/modules/taskbar.cpp
     src/modules/sys_modules.cpp
+    src/modules/media_module.cpp
     src/popups/quick_settings_popup.cpp
     src/popups/brightness_popup.cpp
     src/popups/network_popup.cpp
     src/popups/bluetooth_popup.cpp
     src/popups/calendar_popup.cpp
     src/popups/power_popup.cpp
+    src/popups/media_popup.cpp
     src/backend/audio_backend.cpp
     src/backend/backlight_backend.cpp
 )

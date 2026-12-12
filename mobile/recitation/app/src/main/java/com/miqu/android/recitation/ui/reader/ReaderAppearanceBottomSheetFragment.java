@@ -188,6 +188,8 @@ public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragme
         binding.textCurrentReciter.setText(reciterName);
 
         int currentMode = settings.getAudioRecitationMode();
+        binding.layoutArabicReciter.setVisibility(
+                (currentMode == 0 || currentMode == 2) ? View.VISIBLE : View.GONE);
         binding.layoutTranslationReciter.setVisibility(
                 (currentMode == 1 || currentMode == 2) ? View.VISIBLE : View.GONE);
 

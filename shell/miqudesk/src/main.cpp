@@ -3,6 +3,7 @@
 #include "core/desk_config.hpp"
 #include "widgets/clock_widget.hpp"
 #include "widgets/system_widget.hpp"
+#include "widgets/media_widget.hpp"
 #include "widgets/app_shortcut_widget.hpp"
 #include <iostream>
 #include <csignal>
@@ -66,6 +67,9 @@ int main(int argc, char* argv[]) {
     // 2. Load config (syncs from toolkit, optionally overlays user config)
     miqudesk::DeskConfig::get().load(config_path);
 
+    // Initialize MprisManager for event-driven media widget
+    miqu::MprisManager::get().init(s_engine.get());
+
     // 3. Setup toolkit config watcher (registers inotify for toolkit + app config files)
     s_engine->setup_config_watcher();
 
@@ -83,9 +87,12 @@ int main(int argc, char* argv[]) {
 
     if (!canvas->init()) {
         std::cerr << "[miqudesk] Failed to initialize DesktopCanvas window." << std::endl;
+        miqu::MprisManager::get().shutdown();
         return 1;
     }
 
     std::cout << "[miqudesk] Desktop canvas active on LayerBottom. Running event loop." << std::endl;
-    return s_engine->enter_loop();
+    int ret = s_engine->enter_loop();
+    miqu::MprisManager::get().shutdown();
+    return ret;
 }

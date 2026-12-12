@@ -179,6 +179,8 @@ void BarConfig::load(const std::string& custom_path) {
         else if (key == "show_hover_popup") show_hover_popup = parse_bool(val);
         else if (key == "hover_popup_max_width") hover_popup_max_width = std::max(120, std::stoi(val));
         else if (key == "hover_delay_ms") hover_delay_ms = std::max(50, std::stoi(val));
+        else if (key == "show_media") show_media = parse_bool(val);
+        else if (key == "media_max_chars") media_max_chars = std::max(8, std::stoi(val));
         else if (key == "show_cpu") show_cpu = parse_bool(val);
         else if (key == "show_memory") show_memory = parse_bool(val);
         else if (key == "show_network") show_network = parse_bool(val);

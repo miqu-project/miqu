@@ -42,9 +42,7 @@ import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.utils.SharedMediaPool;
 import com.bumptech.glide.Glide;
-import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.load.DataSource;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
@@ -336,48 +334,14 @@ public class VideoViewerFragment extends Fragment {
 
     private void setupGlide() {
         if (currentUri == null) return;
-        final boolean[] transitionStarted = {false};
-        Runnable startTransitionOnce = () -> {
-            if (!transitionStarted[0] && isAdded()) {
-                transitionStarted[0] = true;
-                requireActivity().supportStartPostponedEnterTransition();
-            }
-        };
-
-        RequestBuilder<Drawable> thumbRequest = Glide.with(this)
-                .load(currentUri)
-                .override(384)
-                .fitCenter()
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                .listener(new RequestListener<Drawable>() {
-                    @Override
-                    public boolean onLoadFailed(@Nullable GlideException e, Object model,
-                                                Target<Drawable> target, boolean isFirstResource) {
-                        return false;
-                    }
-
-                    @Override
-                    public boolean onResourceReady(Drawable resource, Object model,
-                                                   Target<Drawable> target, DataSource dataSource,
-                                                   boolean isFirstResource) {
-                        imageView.post(() -> {
-                            startTransitionOnce.run();
-                            if (resource != null) alignPanelToTrueBottom(resource);
-                        });
-                        return false;
-                    }
-                });
-
         Glide.with(this)
                 .load(currentUri)
-                .thumbnail(thumbRequest)
                 .fitCenter()
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                 .listener(new RequestListener<Drawable>() {
                     @Override
                     public boolean onLoadFailed(@Nullable GlideException e, Object model,
                                                 Target<Drawable> target, boolean isFirstResource) {
-                        startTransitionOnce.run();
+                        requireActivity().supportStartPostponedEnterTransition();
                         return false;
                     }
 
@@ -386,7 +350,7 @@ public class VideoViewerFragment extends Fragment {
                                                    Target<Drawable> target, DataSource dataSource,
                                                    boolean isFirstResource) {
                         imageView.post(() -> {
-                            startTransitionOnce.run();
+                            requireActivity().supportStartPostponedEnterTransition();
                             if (resource != null) alignPanelToTrueBottom(resource);
                         });
                         return false;

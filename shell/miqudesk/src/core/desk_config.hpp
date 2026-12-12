@@ -64,6 +64,13 @@ struct DeskConfig {
     int system_width = 360;
     int system_height = 135;
 
+    // Media Widget
+    bool media_enabled = true;
+    int media_x = -1;
+    int media_y = -1;
+    int media_width = 360;
+    int media_height = 185;
+
     // Active path and watched directories for hot reload
     std::string active_config_path;
     std::vector<std::string> loaded_files;

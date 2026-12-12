@@ -75,3 +75,7 @@ mobile/recitation/tools/quran-wbw-pipeline/studio/modified/
 
 # Large on-device ML models (exceeds GitHub 100MB limit)
 *.tflite
+
+# Legacy mobile reference projects
+mobile/AnisServices/
+mobile/Anistant/

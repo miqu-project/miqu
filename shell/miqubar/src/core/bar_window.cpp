@@ -25,6 +25,13 @@ BarRootView::BarRootView() {
         miqu::Gravity::Left | miqu::Gravity::CenterVertical
     ));
     m_left_box->set_focusable(false);
+    if (cfg.show_media) {
+        m_media = std::make_shared<MediaModuleView>([this]() {
+            toggle_media();
+        });
+        m_media->set_focusable(false);
+        m_left_box->add_view(m_media);
+    }
     add_view(m_left_box);
 
     // 2. Center container (centered dock: workspace, start, search, windows)
@@ -245,6 +252,14 @@ void BarRootView::toggle_brightness() {
     });
     auto sz = content->measure_size();
     show_flyout(PopupType::Brightness, m_brightness, content, sz.width, sz.height);
+}
+
+void BarRootView::toggle_media() {
+    auto content = std::make_shared<MediaPopupView>([this]() {
+        if (m_popup) m_popup->dismiss();
+    });
+    auto sz = content->measure_size();
+    show_flyout(PopupType::Media, m_media, content, sz.width, sz.height);
 }
 
 void BarRootView::toggle_quick_settings() {

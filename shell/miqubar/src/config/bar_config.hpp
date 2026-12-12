@@ -67,6 +67,8 @@ public:
     int hover_delay_ms = 300;
 
     // Modules
+    bool show_media = true;
+    int media_max_chars = 28;
     bool show_cpu = false;
     bool show_memory = false;
     bool show_network = true;

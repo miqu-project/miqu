@@ -391,15 +391,25 @@ public class PlaybackService extends Service {
                 .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
                 .build());
 
-        Reciter reciter = sIsTranslation
-                ? ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier())
-                : ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
+        String artistName = getCurrentArtistLabel();
         String title = (sSurahName.isEmpty() ? "Surah " + sSurahId : sSurahName)
                 + (sVerseNumber > 0 ? " • Ayah " + sVerseNumber : "");
         mediaSession.setMetadata(new MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, reciter.name)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artistName)
                 .build());
+    }
+
+    private String getCurrentArtistLabel() {
+        if (sIsTranslation) {
+            if (audioPlayer != null && audioPlayer.isUsingTtsForCurrentSegment()) {
+                return "Device TTS • " + UserSettings.getTranslationDisplayName(userSettings.getTranslation());
+            }
+            return ReciterCatalogRepository.findReciterById(
+                    this, userSettings.getTranslationReciterIdentifier()).name;
+        }
+        return ReciterCatalogRepository.findReciterById(
+                this, userSettings.getReciterIdentifier()).name;
     }
 
     private Notification buildNotification(boolean isPlaying) {
@@ -417,16 +427,14 @@ public class PlaybackService extends Service {
         PendingIntent nextIntent = serviceActionIntent(ACTION_NEXT, 3);
         PendingIntent stopIntent = serviceActionIntent(ACTION_STOP, 4);
 
-        Reciter reciter = sIsTranslation
-                ? ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier())
-                : ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
+        String artistName = getCurrentArtistLabel();
         String title = (sSurahName.isEmpty() ? "Surah " + sSurahId : sSurahName)
                 + (sVerseNumber > 0 ? " • Ayah " + sVerseNumber : "");
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_quran)
                 .setContentTitle(title)
-                .setContentText(reciter.name)
+                .setContentText(artistName)
                 .setContentIntent(contentIntent)
                 .setDeleteIntent(stopIntent)
                 .setOngoing(isPlaying)

@@ -4,6 +4,7 @@
 #include "widgets/app_shortcut_widget.hpp"
 #include "widgets/clock_widget.hpp"
 #include "widgets/system_widget.hpp"
+#include "widgets/media_widget.hpp"
 #include <sys/poll.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
@@ -697,6 +698,27 @@ void DesktopCanvas::sync_builtin_widgets() {
     } else {
         if (sys_it != m_widgets.end()) {
             m_widgets.erase(sys_it);
+        }
+    }
+
+    // 3. Media Widget
+    auto media_it = std::find_if(m_widgets.begin(), m_widgets.end(), [](const std::shared_ptr<WidgetContainer>& wc) {
+        return wc && wc->get_widget() && wc->get_widget()->get_id() == "media";
+    });
+
+    if (cfg.media_enabled) {
+        if (media_it == m_widgets.end()) {
+            auto media_w = std::make_shared<MediaWidget>();
+            auto win = get_window();
+            int cw = (win && win->get_width() > 0) ? win->get_width() : m_last_canvas_width;
+            int ch = (win && win->get_height() > 0) ? win->get_height() : m_last_canvas_height;
+            int mx = (cfg.media_x < 0) ? ((cw > 0 ? cw : 1920) - cfg.media_width) / 2 : cfg.media_x;
+            int my = (cfg.media_y < 0) ? ((ch > 0 ? ch : 1080) - cfg.media_height) / 2 + 180 : cfg.media_y;
+            add_widget(media_w, mx, my, cfg.media_width, cfg.media_height);
+        }
+    } else {
+        if (media_it != m_widgets.end()) {
+            m_widgets.erase(media_it);
         }
     }
 }

@@ -232,6 +232,8 @@ public class SettingsFragment extends Fragment {
         } else {
             binding.toggleAudioMode.check(R.id.btnModeArabic);
         }
+        binding.layoutSettingsArabicReciter.setVisibility(
+                (curMode == 0 || curMode == 2) ? View.VISIBLE : View.GONE);
         binding.layoutSettingsTranslationReciter.setVisibility(
                 (curMode == 1 || curMode == 2) ? View.VISIBLE : View.GONE);
 
@@ -244,6 +246,8 @@ public class SettingsFragment extends Fragment {
                 mode = 2;
             }
             settings.setAudioRecitationMode(mode);
+            binding.layoutSettingsArabicReciter.setVisibility(
+                    (mode == 0 || mode == 2) ? View.VISIBLE : View.GONE);
             binding.layoutSettingsTranslationReciter.setVisibility(
                     (mode == 1 || mode == 2) ? View.VISIBLE : View.GONE);
         });
@@ -261,6 +265,12 @@ public class SettingsFragment extends Fragment {
         updateTranslationBitrateSummary();
         binding.rowBitrate.setOnClickListener(v -> openBitratePicker(false));
         binding.rowTranslationBitrate.setOnClickListener(v -> openBitratePicker(true));
+
+        // Speak displayed translation (TTS fallback) switch
+        binding.switchSettingsTranslationTts.setChecked(settings.isTranslationTtsEnabled());
+        binding.rowTranslationTts.setOnClickListener(v -> binding.switchSettingsTranslationTts.toggle());
+        binding.switchSettingsTranslationTts.setOnCheckedChangeListener((buttonView, isChecked) ->
+                settings.setTranslationTtsEnabled(isChecked));
 
         // Auto-play next surah switch
         binding.switchSettingsAutoplayNext.setChecked(settings.isAutoplayNextSurah());

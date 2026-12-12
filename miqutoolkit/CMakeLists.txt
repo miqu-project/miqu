@@ -195,6 +195,7 @@ add_library(miqutoolkit SHARED
     src/system/output_manager.cpp
     src/system/app_manager.cpp
     src/system/idle_manager.cpp
+    src/system/mpris_manager.cpp
     src/system/portal_file_chooser.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h
     ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.c

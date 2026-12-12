@@ -17,8 +17,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -29,18 +32,23 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.AppCompatEditText;
-import androidx.appcompat.widget.SearchView;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -83,10 +91,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class PdfReaderActivity extends AppCompatActivity {
     private MaterialToolbar toolbar;
@@ -103,19 +113,33 @@ public class PdfReaderActivity extends AppCompatActivity {
 
 
     private static final String MY_FILE_PROVIDER_AUTHORITY = "com.miqu.android.reader.fileprovider";
-    //menu
-    private MenuItem previousMatchItem;
-    private MenuItem nextMatchItem;
-    String currentSearchQuery = null;
+    private static final long SEARCH_DEBOUNCE_MS = 350L;
+
+    // Search UI & state
+    private View searchBar;
+    private ImageButton btnSearchBack;
+    private ImageButton btnSearchClear;
+    private ImageButton btnSearchPrev;
+    private ImageButton btnSearchNext;
+    private EditText etSearchQuery;
+    private TextView tvSearchCount;
+    private boolean isSearchMode = false;
+    private String currentSearchQuery = null;
+    private final AtomicInteger searchGeneration = new AtomicInteger(0);
+    private volatile List<Matches> allMatches = Collections.emptyList();
+    private int currentMatchIndex = -1;
+    private Runnable pendingSearchRunnable;
+
+    private final Paint highlightPaint = new Paint();
+    private final Paint currentHighlightPaint = new Paint();
+    private final Paint currentHighlightBorderPaint = new Paint();
+
     private boolean isSpeaking = false;
     private MenuItem speakMenuItem;
-    private  PDDocument document;
-    private
-    PDFTextStripper stripper;
+    private PDDocument document;
+    private PDFTextStripper stripper;
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
-    private List<Matches> allMatches = new ArrayList<>();
-    private int currentMatchIndex = -1;
 
     private MaterialTextView emptyToc;
 
@@ -171,7 +195,98 @@ public class PdfReaderActivity extends AppCompatActivity {
         navigationView = findViewById(R.id.navigationView);
         emptyToc = findViewById(R.id.emptyTocMessage);
 
+        initHighlightPaints();
+        setupSearchBar();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                    drawerLayout.closeDrawer(GravityCompat.END);
+                    return;
+                }
+                if (isSearchMode) {
+                    closeSearchBar();
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        });
+    }
 
+    private void initHighlightPaints() {
+        highlightPaint.setColor(Color.argb(95, 255, 235, 59));
+        highlightPaint.setStyle(Paint.Style.FILL);
+        highlightPaint.setAntiAlias(true);
+
+        currentHighlightPaint.setColor(Color.argb(140, 255, 152, 0));
+        currentHighlightPaint.setStyle(Paint.Style.FILL);
+        currentHighlightPaint.setAntiAlias(true);
+
+        currentHighlightBorderPaint.setColor(Color.rgb(230, 81, 0));
+        currentHighlightBorderPaint.setStyle(Paint.Style.STROKE);
+        currentHighlightBorderPaint.setStrokeWidth(2.5f);
+        currentHighlightBorderPaint.setAntiAlias(true);
+    }
+
+    private void setupSearchBar() {
+        searchBar = findViewById(R.id.search_bar);
+        btnSearchBack = findViewById(R.id.btn_search_back);
+        btnSearchClear = findViewById(R.id.btn_search_clear);
+        btnSearchPrev = findViewById(R.id.btn_search_prev);
+        btnSearchNext = findViewById(R.id.btn_search_next);
+        etSearchQuery = findViewById(R.id.et_search_query);
+        tvSearchCount = findViewById(R.id.tv_search_count);
+
+        btnSearchBack.setOnClickListener(v -> closeSearchBar());
+        btnSearchClear.setOnClickListener(v -> {
+            etSearchQuery.setText("");
+            etSearchQuery.requestFocus();
+            showKeyboard(etSearchQuery);
+        });
+        btnSearchPrev.setOnClickListener(v -> navigateToPreviousMatch());
+        btnSearchNext.setOnClickListener(v -> navigateToNextMatch());
+
+        etSearchQuery.setOnEditorActionListener((v, actionId, event) -> {
+            boolean isSearchAction = actionId == EditorInfo.IME_ACTION_SEARCH
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN);
+            if (isSearchAction) {
+                cancelPendingSearch();
+                hideKeyboard(etSearchQuery);
+                String query = etSearchQuery.getText() != null ? etSearchQuery.getText().toString() : "";
+                searchQuery(query, true);
+                return true;
+            }
+            return false;
+        });
+
+        etSearchQuery.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String raw = s != null ? s.toString() : "";
+                btnSearchClear.setVisibility(raw.isEmpty() ? View.GONE : View.VISIBLE);
+                cancelPendingSearch();
+
+                String trimmed = raw.trim();
+                if (trimmed.isEmpty()) {
+                    clearSearchResults();
+                    return;
+                }
+                if (trimmed.length() >= 2) {
+                    pendingSearchRunnable = () -> searchQuery(trimmed, false);
+                    mainHandler.postDelayed(pendingSearchRunnable, SEARCH_DEBOUNCE_MS);
+                }
+            }
+        });
+
+        updateSearchNavigationState();
     }
 
     private void setupExecutor() {
@@ -227,6 +342,9 @@ public class PdfReaderActivity extends AppCompatActivity {
                 })
 
                 .onTap(e -> {
+                    if (isSearchMode) {
+                        return false;
+                    }
                     Window window = getWindow();
                     runOnUiThread(() -> {
                         if (toolbar.getVisibility() == View.VISIBLE) {
@@ -373,25 +491,12 @@ public class PdfReaderActivity extends AppCompatActivity {
                 .onDraw(new OnDrawListener() {
                     @Override
                     public void onLayerDrawn(Canvas canvas, float pageWidth, float pageHeight, int displayedPage) {
-                        if (allMatches.isEmpty() || currentSearchQuery == null) return;
+                        List<Matches> matchesSnapshot = allMatches;
+                        int activeIndex = currentMatchIndex;
+                        if (matchesSnapshot.isEmpty() || currentSearchQuery == null) return;
 
-                        Paint highlightPaint = new Paint();
-                        highlightPaint.setColor(Color.YELLOW);
-                        highlightPaint.setAlpha(90);
-                        highlightPaint.setStyle(Paint.Style.FILL);
-
-                        Paint currentHighlightPaint = new Paint();
-                        currentHighlightPaint.setColor(Color.parseColor("#FFA500"));
-                        currentHighlightPaint.setAlpha(120);
-                        currentHighlightPaint.setStyle(Paint.Style.FILL);
-
-                        Paint borderPaint = new Paint();
-                        borderPaint.setColor(Color.RED);
-                        borderPaint.setStyle(Paint.Style.STROKE);
-                        borderPaint.setStrokeWidth(1);
-
-                        for (int i = 0; i < allMatches.size(); i++) {
-                            Matches match = allMatches.get(i);
+                        for (int i = 0; i < matchesSnapshot.size(); i++) {
+                            Matches match = matchesSnapshot.get(i);
                             if (match.page != displayedPage) continue;
 
                             float originalPageWidth = match.originalPageWidth > 0 ? match.originalPageWidth : 612f;
@@ -402,21 +507,19 @@ public class PdfReaderActivity extends AppCompatActivity {
 
                             for (RectF rect : match.textRects) {
                                 float left = rect.left * scaleX;
+                                float top = rect.top * scaleY;
                                 float right = rect.right * scaleX;
-                                float top = pageHeight - rect.top* scaleY;
-                                float bottom = pageHeight - rect.bottom * scaleY;
-
-
+                                float bottom = rect.bottom * scaleY;
 
                                 RectF screenRect = new RectF(left, top, right, bottom);
+                                float radius = Math.max(2f, Math.min(screenRect.height() * 0.15f, 6f));
 
-                                if (i == currentMatchIndex) {
-                                    canvas.drawRect(screenRect, currentHighlightPaint);
-                                    canvas.drawRect(screenRect, borderPaint);
+                                if (i == activeIndex) {
+                                    canvas.drawRoundRect(screenRect, radius, radius, currentHighlightPaint);
+                                    canvas.drawRoundRect(screenRect, radius, radius, currentHighlightBorderPaint);
                                 } else {
-                                    canvas.drawRect(screenRect, highlightPaint);
+                                    canvas.drawRoundRect(screenRect, radius, radius, highlightPaint);
                                 }
-
                             }
                         }
                     }
@@ -671,60 +774,7 @@ public class PdfReaderActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.pdf_reader_menu, menu);
-        MenuItem searchItem = menu.findItem(R.id.action_search);
-        previousMatchItem = menu.findItem(R.id.action_previous);
-        nextMatchItem = menu.findItem(R.id.action_next);
         speakMenuItem = menu.findItem(R.id.action_speak);
-
-        SearchView searchView = (SearchView) searchItem.getActionView();
-
-        if (searchView != null) {
-            searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
-                @Override
-                public boolean onQueryTextSubmit(String query) {
-                    searchView.clearFocus();
-                    searchQuery(query);
-                    return true;
-                }
-
-                @Override
-                public boolean onQueryTextChange(String newText) {
-                    // No longer hide navigation buttons on text change
-                    return false;
-                }
-            });
-
-            searchView.setQueryHint("Find in document");
-
-            searchItem.setOnActionExpandListener(new MenuItem.OnActionExpandListener() {
-                @Override
-                public boolean onMenuItemActionExpand(@NonNull MenuItem item) {
-                    for (int i = 0; i < menu.size(); i++) {
-                        MenuItem menuItem = menu.getItem(i);
-                        if (menuItem.getItemId() != R.id.action_search) {
-                            menuItem.setVisible(false);
-                            nextMatchItem.setVisible(true);
-                            previousMatchItem.setVisible(true);
-                        }
-                    }
-                    return true;
-                }
-
-                @Override
-                public boolean onMenuItemActionCollapse(@NonNull MenuItem item) {
-                    nextMatchItem.setVisible(false);
-                    previousMatchItem.setVisible(false);
-                    allMatches.clear();          // clear all found matches
-                    currentMatchIndex = -1;      // reset current match index
-                    pdfView.invalidate();        // force redraw to remove highlights
-
-                    supportInvalidateOptionsMenu();
-                    return true;
-                }
-            });
-
-        }
-
         return true;
     }
     @Override
@@ -751,17 +801,11 @@ public class PdfReaderActivity extends AppCompatActivity {
         } else if (id==R.id.switch_night_mode) {
             toggleNightMode(item);
             return  true;
-        }  else if (id==R.id.action_share) {
+        } else if (id == R.id.action_share) {
             shareFile();
-            return  true;
-        } else if (id == R.id.action_previous) {
-            navigateToPreviousMatch();
-            return true;
-
-        } else if (id == R.id.action_next) {
-            navigateToNextMatch();
             return true;
         } else if (id == R.id.action_search) {
+            openSearchBar();
             return true;
         } else if (id == R.id.action_speak) {
             if (!isSpeaking) {
@@ -817,92 +861,187 @@ public class PdfReaderActivity extends AppCompatActivity {
     }
 
 
-    void searchQuery(String query) {
-        if (pdfUri == null || query == null || query.trim().isEmpty()) return;
+    private void openSearchBar() {
+        isSearchMode = true;
+        toolbar.setVisibility(View.GONE);
+        searchBar.setVisibility(View.VISIBLE);
+        etSearchQuery.requestFocus();
+        if (etSearchQuery.getText() != null && etSearchQuery.getText().length() > 0) {
+            etSearchQuery.selectAll();
+        }
+        showKeyboard(etSearchQuery);
+    }
+
+    private void closeSearchBar() {
+        isSearchMode = false;
+        cancelPendingSearch();
+        hideKeyboard(etSearchQuery);
+        searchBar.setVisibility(View.GONE);
+        toolbar.setVisibility(View.VISIBLE);
+        toolbar.setAlpha(1f);
+        etSearchQuery.setText("");
+        clearSearchResults();
+        showLoading(false);
+    }
+
+    private void cancelPendingSearch() {
+        if (pendingSearchRunnable != null) {
+            mainHandler.removeCallbacks(pendingSearchRunnable);
+            pendingSearchRunnable = null;
+        }
+    }
+
+    private void clearSearchResults() {
+        searchGeneration.incrementAndGet();
+        currentSearchQuery = null;
+        allMatches = Collections.emptyList();
+        currentMatchIndex = -1;
+        tvSearchCount.setVisibility(View.GONE);
+        tvSearchCount.setText("");
+        updateSearchNavigationState();
+        pdfView.invalidate();
+    }
+
+    private void updateSearchNavigationState() {
+        boolean hasMatches = !allMatches.isEmpty();
+        btnSearchPrev.setEnabled(hasMatches);
+        btnSearchNext.setEnabled(hasMatches);
+        btnSearchPrev.setAlpha(hasMatches ? 1f : 0.35f);
+        btnSearchNext.setAlpha(hasMatches ? 1f : 0.35f);
+    }
+
+    private void showKeyboard(View view) {
+        view.post(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+    }
+
+    private void hideKeyboard(View view) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+    }
+
+    void searchQuery(String query, boolean advanceIfSame) {
+        if (pdfUri == null || query == null) return;
 
         String newQuery = query.trim().toLowerCase();
-
-        // If it's the same query, just jump to the current match again
-        if (newQuery.equals(currentSearchQuery) && !allMatches.isEmpty()) {
-            jumpToMatch(currentMatchIndex == -1 ? 0 : currentMatchIndex);
+        if (newQuery.isEmpty()) {
+            clearSearchResults();
             return;
         }
 
+        if (newQuery.equals(currentSearchQuery) && !allMatches.isEmpty()) {
+            if (advanceIfSame) {
+                navigateToNextMatch();
+            } else {
+                jumpToMatch(currentMatchIndex == -1 ? 0 : currentMatchIndex);
+            }
+            return;
+        }
+
+        final int myGen = searchGeneration.incrementAndGet();
         currentSearchQuery = newQuery;
-        allMatches.clear();
+        allMatches = Collections.emptyList();
         currentMatchIndex = -1;
-        runOnUiThread(() -> showLoading(true));
+        updateSearchNavigationState();
+        tvSearchCount.setText("...");
+        tvSearchCount.setVisibility(View.VISIBLE);
+        showLoading(true);
+        pdfView.invalidate();
 
         executorService.execute(() -> {
             try {
-                for (int page = 0; page < pageCount; page++) {
-                    PositionAwarePDFTextStripper positionStripper = new PositionAwarePDFTextStripper();
-                    List<Matches> pageMatches = positionStripper.findMatches(document, newQuery, page);
-                    allMatches.addAll(pageMatches);
+                if (document == null) {
+                    setupPdfBox();
+                }
+                if (document == null) {
+                    mainHandler.post(() -> {
+                        if (searchGeneration.get() != myGen) return;
+                        showLoading(false);
+                        tvSearchCount.setText("0 / 0");
+                        showToast("Document is not ready for search");
+                    });
+                    return;
                 }
 
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(false));
-                    Log.d("SearchDebug", String.format("Total matches found: %d", allMatches.size()));
+                int totalPages = pageCount > 0 ? pageCount : document.getNumberOfPages();
+                PositionAwarePDFTextStripper positionStripper = new PositionAwarePDFTextStripper();
+                List<Matches> found = new ArrayList<>();
+
+                for (int page = 0; page < totalPages; page++) {
+                    if (searchGeneration.get() != myGen) {
+                        return;
+                    }
+                    List<Matches> pageMatches = positionStripper.findMatches(document, newQuery, page);
+                    found.addAll(pageMatches);
+                }
+
+                if (searchGeneration.get() != myGen) {
+                    return;
+                }
+
+                final List<Matches> immutableResults = Collections.unmodifiableList(found);
+                mainHandler.post(() -> {
+                    if (searchGeneration.get() != myGen) return;
+                    showLoading(false);
+                    allMatches = immutableResults;
+                    updateSearchNavigationState();
 
                     if (!allMatches.isEmpty()) {
                         jumpToMatch(0);
-                        // Force redraw to show highlights
-                        pdfView.invalidate();
                     } else {
-                        showToast("No matches found");
-                        pdfView.invalidate(); // Clear any previous highlights
+                        currentMatchIndex = -1;
+                        tvSearchCount.setText("0 / 0");
+                        tvSearchCount.setVisibility(View.VISIBLE);
+                        pdfView.invalidate();
                     }
                 });
             } catch (Exception e) {
-                e.printStackTrace();
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(false));
+                Log.e("SearchDebug", "Search error", e);
+                mainHandler.post(() -> {
+                    if (searchGeneration.get() != myGen) return;
+                    showLoading(false);
+                    tvSearchCount.setText("0 / 0");
                     showToast("Search error: " + e.getMessage());
-                    Log.e("SearchDebug", "Search error", e);
                 });
             }
         });
     }
 
-
     void navigateToNextMatch() {
-        if (allMatches.isEmpty()) {
-            showToast("No search results");
-            return;
-        }
+        if (allMatches.isEmpty()) return;
 
-        currentMatchIndex++;
-        if (currentMatchIndex >= allMatches.size()) {
-            currentMatchIndex = 0; // wrap
-            showToast("Wrapped to first match");
+        int nextIndex = currentMatchIndex + 1;
+        if (nextIndex >= allMatches.size()) {
+            nextIndex = 0;
         }
-
-        jumpToMatch(currentMatchIndex);
-        pdfView.invalidate(); // Redraw to update current highlight
+        jumpToMatch(nextIndex);
     }
 
     void navigateToPreviousMatch() {
-        if (allMatches.isEmpty()) {
-            showToast("No search results");
-            return;
-        }
+        if (allMatches.isEmpty()) return;
 
-        currentMatchIndex--;
-        if (currentMatchIndex < 0) {
-            currentMatchIndex = allMatches.size() - 1; // wrap
-            showToast("Wrapped to last match");
+        int prevIndex = currentMatchIndex - 1;
+        if (prevIndex < 0) {
+            prevIndex = allMatches.size() - 1;
         }
-
-        jumpToMatch(currentMatchIndex);
-        pdfView.invalidate(); // Redraw to update current highlight
+        jumpToMatch(prevIndex);
     }
+
     private void jumpToMatch(int matchIndex) {
-        if (matchIndex >= 0 && matchIndex < allMatches.size()) {
-            Matches match = allMatches.get(matchIndex);
-            pdfView.jumpTo(match.page, true);
-            showToast("Match " + (matchIndex + 1) + " of " + allMatches.size() + " (Page " + (match.page + 1) + ")");
-        }
+        if (matchIndex < 0 || matchIndex >= allMatches.size()) return;
+
+        currentMatchIndex = matchIndex;
+        Matches match = allMatches.get(matchIndex);
+        tvSearchCount.setText((matchIndex + 1) + " / " + allMatches.size());
+        tvSearchCount.setVisibility(View.VISIBLE);
+        pdfView.jumpTo(match.page, true);
+        pdfView.invalidate();
     }
 
     // In the class
@@ -992,6 +1131,8 @@ public class PdfReaderActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        searchGeneration.incrementAndGet();
+        cancelPendingSearch();
         if (executorService != null) {
             executorService.shutdownNow();
         }

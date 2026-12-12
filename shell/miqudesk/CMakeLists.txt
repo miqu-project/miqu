@@ -23,6 +23,7 @@ add_executable(miqudesk
     src/core/desktop_scanner.cpp
     src/widgets/clock_widget.cpp
     src/widgets/system_widget.cpp
+    src/widgets/media_widget.cpp
     src/widgets/app_shortcut_widget.cpp
 )
 

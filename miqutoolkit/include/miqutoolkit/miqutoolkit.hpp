@@ -56,6 +56,7 @@
 #include "miqutoolkit/system/workspace_manager.hpp"
 #include "miqutoolkit/system/output_manager.hpp"
 #include "miqutoolkit/system/idle_manager.hpp"
+#include "miqutoolkit/system/mpris_manager.hpp"
 #include "miqutoolkit/system/portal_file_chooser.hpp"
 
 namespace miqutoolkit = miqu;

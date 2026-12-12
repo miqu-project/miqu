@@ -5,11 +5,20 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 
+import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.model.Reciter;
+import com.miqu.android.recitation.model.Verse;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class QuranAudioPlayer {
 
@@ -74,12 +83,22 @@ public class QuranAudioPlayer {
 
     private final Context context;
     private final UserSettings userSettings;
+    private final ExecutorService dbExecutor = Executors.newSingleThreadExecutor();
     private MediaPlayer mediaPlayer;
     private MediaPlayer standbyPlayer;
     private NextSegmentSpec standbySpec;
     private boolean standbyPrepared = false;
     private int standbyGeneration = -1;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private TextToSpeech tts;
+    private boolean ttsInitialized = false;
+    private boolean ttsInitializing = false;
+    private boolean isTtsSegment = false;
+    private boolean isTtsSpeaking = false;
+    private int pendingTtsGen = -1;
+    private String pendingTtsText;
+    private Locale pendingTtsLocale;
 
     private int currentSurah = 1;
     private int currentVerse = 1;
@@ -103,7 +122,7 @@ public class QuranAudioPlayer {
 
     public boolean isPlaying() {
         try {
-            return isPrepared && mediaPlayer != null && mediaPlayer.isPlaying();
+            return (isPrepared && mediaPlayer != null && mediaPlayer.isPlaying()) || isTtsSpeaking;
         } catch (Exception e) {
             return false;
         }
@@ -113,8 +132,12 @@ public class QuranAudioPlayer {
         return isSubSegmentTranslation;
     }
 
+    public boolean isUsingTtsForCurrentSegment() {
+        return isTtsSegment;
+    }
+
     public Integer getCurrentlyPlayingVerse() {
-        return (isPlaying() || mediaPlayer != null) ? currentVerse : null;
+        return (isPlaying() || mediaPlayer != null || isTtsSegment) ? currentVerse : null;
     }
 
     public int getCurrentSurah() {
@@ -156,6 +179,11 @@ public class QuranAudioPlayer {
         pauseRequested = true;
         cancelPrepareTimeout();
         try {
+            if (isTtsSegment) {
+                stopTtsUtterance();
+                postStateChanged(gen, false, false);
+                return;
+            }
             if (isPrepared && mediaPlayer != null && mediaPlayer.isPlaying()) {
                 mediaPlayer.pause();
             }
@@ -169,6 +197,10 @@ public class QuranAudioPlayer {
         final int gen = playbackGeneration;
         pauseRequested = false;
         try {
+            if (isTtsSegment) {
+                playCurrentVerseAudio();
+                return;
+            }
             if (isPrepared && mediaPlayer != null) {
                 mediaPlayer.start();
                 postStateChanged(gen, true, false);
@@ -230,6 +262,8 @@ public class QuranAudioPlayer {
 
     private void safeReleasePlayer() {
         cancelPrepareTimeout();
+        stopTtsUtterance();
+        isTtsSegment = false;
         releaseActivePlayerOnly();
         releaseStandbyPlayer();
     }
@@ -286,6 +320,17 @@ public class QuranAudioPlayer {
 
     public void release() {
         stop();
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception e) {
+                Log.w(TAG, "Error shutting down TTS", e);
+            }
+            tts = null;
+            ttsInitialized = false;
+            ttsInitializing = false;
+        }
         onVerseStarted = null;
         onSegmentChanged = null;
         onStateChanged = null;
@@ -293,14 +338,78 @@ public class QuranAudioPlayer {
         onError = null;
     }
 
+    private boolean isTranslationSegment(boolean isTranslation) {
+        int mode = userSettings.getAudioRecitationMode();
+        return (mode == MODE_TRANSLATION_ONLY) || (mode == MODE_BOTH && isTranslation);
+    }
+
+    /**
+     * When "Speak displayed translation" (TTS fallback) is enabled, checks whether a recorded
+     * translation voice exists for the user's selected written translation.
+     * Returns the matching reciter identifier, or null if device TTS should be used instead.
+     */
+    private String resolveMatchingRecordedTranslationReciter(String transKey) {
+        String key = transKey == null ? "" : transKey.toLowerCase(Locale.ROOT);
+        List<Reciter> reciters = ReciterCatalogRepository.getTranslationReciters(context);
+        for (Reciter r : reciters) {
+            String id = r.identifier != null ? r.identifier.toLowerCase(Locale.ROOT) : "";
+            String name = r.name != null ? r.name.toLowerCase(Locale.ROOT) : "";
+            switch (key) {
+                case UserSettings.TRANS_ENGLISH:
+                    if (id.equals("en.walk") || (id.startsWith("en.") && (name.contains("saheeh") || name.contains("sahih")))) {
+                        return r.identifier;
+                    }
+                    break;
+                case UserSettings.TRANS_YUSUF_ALI:
+                    if (id.startsWith("en.") && name.contains("yusuf")) {
+                        return r.identifier;
+                    }
+                    break;
+                case UserSettings.TRANS_URDU:
+                    if (id.startsWith("ur.")) {
+                        return r.identifier;
+                    }
+                    break;
+                case UserSettings.TRANS_INDONESIAN:
+                    if (id.startsWith("id.")) {
+                        return r.identifier;
+                    }
+                    break;
+                case UserSettings.TRANS_BENGALI:
+                    if (id.startsWith("bn.")) {
+                        return r.identifier;
+                    }
+                    break;
+                case UserSettings.TRANS_ASSAMESE:
+                    if (id.startsWith("as.")) {
+                        return r.identifier;
+                    }
+                    break;
+            }
+        }
+        return null;
+    }
+
+    private boolean shouldUseTtsForSegment(boolean isTranslation) {
+        if (!isTranslationSegment(isTranslation)) return false;
+        if (!userSettings.isTranslationTtsEnabled()) return false;
+        return resolveMatchingRecordedTranslationReciter(userSettings.getTranslation()) == null;
+    }
+
     private String buildAudioUrl(int surah, int verse, boolean isTranslation) {
         int globalVerse = getGlobalVerseIndex(surah, verse);
-        int mode = userSettings.getAudioRecitationMode();
-        boolean useTranslation = (mode == MODE_TRANSLATION_ONLY) || (mode == MODE_BOTH && isTranslation);
-
-        String reciterId = useTranslation
-                ? userSettings.getTranslationReciterIdentifier()
-                : userSettings.getReciterIdentifier();
+        boolean useTranslation = isTranslationSegment(isTranslation);
+        String reciterId;
+        if (useTranslation) {
+            if (userSettings.isTranslationTtsEnabled()) {
+                String matched = resolveMatchingRecordedTranslationReciter(userSettings.getTranslation());
+                reciterId = matched != null ? matched : userSettings.getTranslationReciterIdentifier();
+            } else {
+                reciterId = userSettings.getTranslationReciterIdentifier();
+            }
+        } else {
+            reciterId = userSettings.getReciterIdentifier();
+        }
         Reciter reciter = ReciterCatalogRepository.findReciterById(context, reciterId);
         int bitrate = useTranslation
                 ? userSettings.getTranslationBitrate()
@@ -406,7 +515,7 @@ public class QuranAudioPlayer {
     private void prewarmNextSegment(int expectedGen) {
         if (expectedGen != playbackGeneration || pauseRequested) return;
         NextSegmentSpec spec = resolveNextSegmentSpec();
-        if (spec == null) return;
+        if (spec == null || shouldUseTtsForSegment(spec.isTranslation)) return;
         if (standbyPlayer != null
                 && standbySpec != null
                 && standbyGeneration == expectedGen
@@ -500,6 +609,12 @@ public class QuranAudioPlayer {
         final int gen = ++playbackGeneration;
         final int verseAtStart = currentVerse;
         final boolean segmentAtStart = isSubSegmentTranslation;
+
+        if (shouldUseTtsForSegment(segmentAtStart)) {
+            playTranslationViaTts(gen, currentSurah, verseAtStart, segmentAtStart);
+            return;
+        }
+
         String url = buildAudioUrl(currentSurah, verseAtStart, segmentAtStart);
         Log.d(TAG, "Streaming audio from: " + url);
 
@@ -557,5 +672,163 @@ public class QuranAudioPlayer {
         currentVerse = spec.verse;
         isSubSegmentTranslation = spec.isTranslation;
         playCurrentVerseAudio();
+    }
+
+    private void stopTtsUtterance() {
+        isTtsSpeaking = false;
+        pendingTtsGen = -1;
+        pendingTtsText = null;
+        pendingTtsLocale = null;
+        if (tts != null) {
+            try {
+                tts.stop();
+            } catch (Exception e) {
+                Log.w(TAG, "Error stopping TTS", e);
+            }
+        }
+    }
+
+    private Locale resolveLocaleForTranslation(String transKey) {
+        if (transKey == null) return Locale.US;
+        switch (transKey.toLowerCase(Locale.ROOT)) {
+            case UserSettings.TRANS_BENGALI:
+                return new Locale("bn", "BD");
+            case UserSettings.TRANS_URDU:
+                return new Locale("ur", "PK");
+            case UserSettings.TRANS_INDONESIAN:
+                return new Locale("id", "ID");
+            case UserSettings.TRANS_ASSAMESE:
+                return new Locale("as", "IN");
+            case UserSettings.TRANS_YUSUF_ALI:
+            case UserSettings.TRANS_ENGLISH:
+            default:
+                return Locale.US;
+        }
+    }
+
+    private void playTranslationViaTts(int gen, int surah, int verseNumber, boolean segmentAtStart) {
+        safeReleasePlayer();
+        isTtsSegment = true;
+
+        mainHandler.post(() -> {
+            if (gen != playbackGeneration) return;
+            if (onVerseStarted != null) onVerseStarted.onVerseStarted(verseNumber);
+            if (onSegmentChanged != null) onSegmentChanged.onSegmentChanged(segmentAtStart);
+            if (onStateChanged != null) onStateChanged.onStateChanged(false, true);
+        });
+
+        final String transKey = userSettings.getTranslation();
+        dbExecutor.execute(() -> {
+            Verse verse = QuranDatabaseHelper.getInstance(context)
+                    .getVerseBySurahAndNumber(surah, verseNumber);
+            String text = verse != null ? verse.getTranslation(transKey) : "";
+            Locale locale = resolveLocaleForTranslation(transKey);
+            mainHandler.post(() -> {
+                if (gen != playbackGeneration || pauseRequested) return;
+                if (text == null || text.trim().isEmpty()) {
+                    if (onError != null) onError.onError("No translation text available for TTS");
+                    if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+                    return;
+                }
+                dispatchTtsUtterance(gen, text, locale);
+            });
+        });
+    }
+
+    private void dispatchTtsUtterance(int gen, String text, Locale locale) {
+        if (tts != null && ttsInitialized) {
+            speakWithInitializedTts(gen, text, locale);
+            return;
+        }
+        pendingTtsGen = gen;
+        pendingTtsText = text;
+        pendingTtsLocale = locale;
+        if (ttsInitializing) return;
+
+        ttsInitializing = true;
+        tts = new TextToSpeech(context.getApplicationContext(), status -> mainHandler.post(() -> {
+            ttsInitializing = false;
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                ttsInitialized = true;
+                tts.setAudioAttributes(new AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build());
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        int uttGen = parseUtteranceGen(utteranceId);
+                        mainHandler.post(() -> {
+                            if (uttGen != playbackGeneration || pauseRequested) return;
+                            isTtsSpeaking = true;
+                            if (onStateChanged != null) onStateChanged.onStateChanged(true, false);
+                            prewarmNextSegment(uttGen);
+                        });
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        int uttGen = parseUtteranceGen(utteranceId);
+                        mainHandler.post(() -> {
+                            if (uttGen != playbackGeneration) return;
+                            isTtsSpeaking = false;
+                            handleVerseCompleted();
+                        });
+                    }
+
+                    @Override
+                    public void onError(String utteranceId) {
+                        int uttGen = parseUtteranceGen(utteranceId);
+                        mainHandler.post(() -> {
+                            if (uttGen != playbackGeneration) return;
+                            isTtsSpeaking = false;
+                            if (onError != null) onError.onError("Device TTS failed to speak translation");
+                            if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+                        });
+                    }
+                });
+                if (pendingTtsGen == playbackGeneration && !pauseRequested && pendingTtsText != null) {
+                    String pText = pendingTtsText;
+                    Locale pLocale = pendingTtsLocale;
+                    int pGen = pendingTtsGen;
+                    pendingTtsText = null;
+                    pendingTtsLocale = null;
+                    pendingTtsGen = -1;
+                    speakWithInitializedTts(pGen, pText, pLocale);
+                }
+            } else {
+                ttsInitialized = false;
+                if (gen == playbackGeneration) {
+                    if (onError != null) onError.onError("Device TTS engine unavailable");
+                    if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+                }
+            }
+        }));
+    }
+
+    private void speakWithInitializedTts(int gen, String text, Locale locale) {
+        if (tts == null || gen != playbackGeneration || pauseRequested) return;
+        try {
+            int langResult = tts.setLanguage(locale);
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                Log.w(TAG, "TTS language not fully supported for locale " + locale + ", using default");
+            }
+            String utteranceId = "verse_tts_" + gen;
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+        } catch (Exception e) {
+            Log.e(TAG, "TTS speak failed", e);
+            isTtsSpeaking = false;
+            if (onError != null) onError.onError("Device TTS failed to speak translation");
+            if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+        }
+    }
+
+    private static int parseUtteranceGen(String utteranceId) {
+        if (utteranceId == null || !utteranceId.startsWith("verse_tts_")) return -1;
+        try {
+            return Integer.parseInt(utteranceId.substring("verse_tts_".length()));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 }

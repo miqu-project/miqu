@@ -30,6 +30,7 @@ public class UserSettings {
     public static final String PREF_AUTOPLAY_NEXT_SURAH = "pref_autoplay_next_surah";
     public static final String PREF_ARABIC_BITRATE = "pref_arabic_bitrate";
     public static final String PREF_TRANSLATION_BITRATE = "pref_translation_bitrate";
+    public static final String PREF_TRANSLATION_TTS_ENABLED = "pref_translation_tts_enabled";
 
     public static final String FONT_UTHMAN = "uthman";
     public static final String FONT_DEFAULT = "default";
@@ -264,5 +265,13 @@ public class UserSettings {
 
     public void setTranslationBitrate(int value) {
         prefs.edit().putInt(PREF_TRANSLATION_BITRATE, value).apply();
+    }
+
+    public boolean isTranslationTtsEnabled() {
+        return prefs.getBoolean(PREF_TRANSLATION_TTS_ENABLED, false);
+    }
+
+    public void setTranslationTtsEnabled(boolean value) {
+        prefs.edit().putBoolean(PREF_TRANSLATION_TTS_ENABLED, value).apply();
     }
 }

@@ -9,12 +9,14 @@
 #include "../modules/search_button.hpp"
 #include "../modules/taskbar.hpp"
 #include "../modules/sys_modules.hpp"
+#include "../modules/media_module.hpp"
 #include "../popups/quick_settings_popup.hpp"
 #include "../popups/brightness_popup.hpp"
 #include "../popups/network_popup.hpp"
 #include "../popups/bluetooth_popup.hpp"
 #include "../popups/calendar_popup.hpp"
 #include "../popups/power_popup.hpp"
+#include "../popups/media_popup.hpp"
 #include <memory>
 #include <thread>
 #include <atomic>
@@ -39,6 +41,7 @@ public:
     void toggle_bluetooth();
     void toggle_sound();
     void toggle_brightness();
+    void toggle_media();
     void toggle_quick_settings();
     void toggle_calendar();
     void toggle_power();
@@ -53,6 +56,7 @@ private:
     std::shared_ptr<WorkspaceButtonView> m_ws_btn;
     std::shared_ptr<SearchButtonView> m_search_btn;
     std::shared_ptr<TaskbarView> m_taskbar;
+    std::shared_ptr<MediaModuleView> m_media;
     std::shared_ptr<CpuModuleView> m_cpu;
     std::shared_ptr<MemoryModuleView> m_mem;
     std::shared_ptr<NetworkModuleView> m_network;
@@ -64,7 +68,7 @@ private:
     std::shared_ptr<ClockModuleView> m_clock;
     std::shared_ptr<PowerButtonView> m_power;
 
-    enum class PopupType { None, Network, Bluetooth, Sound, Brightness, Calendar, Power };
+    enum class PopupType { None, Media, Network, Bluetooth, Sound, Brightness, Calendar, Power };
     PopupType m_active_popup_type = PopupType::None;
     std::shared_ptr<miqu::PopupWindow> m_popup;
     void show_flyout(PopupType type, std::shared_ptr<miqu::View> anchor, std::shared_ptr<miqu::View> content, int width, int height);

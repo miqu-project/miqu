@@ -3,6 +3,7 @@
 #include "backend/audio_backend.hpp"
 #include "miqutoolkit/core/app_engine.hpp"
 #include "miqutoolkit/core/config.hpp"
+#include "miqutoolkit/system/mpris_manager.hpp"
 #include <iostream>
 #include <csignal>
 #include <string>
@@ -66,6 +67,9 @@ int main(int argc, char* argv[]) {
     // Initialize AudioBackend for event-driven audio telemetry
     miqubar::AudioBackend::get().init(s_engine.get());
 
+    // Initialize MprisManager for event-driven MPRIS media telemetry & controls
+    miqu::MprisManager::get().init(s_engine.get());
+
     // 2. Load configuration (syncs from toolkit, optionally overlays user config)
     miqubar::BarConfig::get().load(config_path);
 
@@ -83,12 +87,14 @@ int main(int argc, char* argv[]) {
 
     if (!bar->init()) {
         std::cerr << "[miqubar] Failed to initialize BarWindow." << std::endl;
+        miqu::MprisManager::get().shutdown();
         miqubar::AudioBackend::get().shutdown();
         return 1;
     }
 
     std::cout << "[miqubar] Bar active. Running event loop." << std::endl;
     int ret = s_engine->enter_loop();
+    miqu::MprisManager::get().shutdown();
     miqubar::AudioBackend::get().shutdown();
     return ret;
 }

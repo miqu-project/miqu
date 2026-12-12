@@ -306,6 +306,16 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
             else if (subkey == "width") { try { system_width = std::max(100, std::stoi(val)); } catch (...) {} }
             else if (subkey == "height") { try { system_height = std::max(50, std::stoi(val)); } catch (...) {} }
         }
+
+        // Media Widget settings
+        else if (current_section == "media" || lower_key.rfind("media_", 0) == 0) {
+            std::string subkey = (current_section == "media") ? lower_key : lower_key.substr(6);
+            if (subkey == "enabled") media_enabled = parse_bool(val);
+            else if (subkey == "x") { try { media_x = std::stoi(val); } catch (...) {} }
+            else if (subkey == "y") { try { media_y = std::stoi(val); } catch (...) {} }
+            else if (subkey == "width") { try { media_width = std::max(160, std::stoi(val)); } catch (...) {} }
+            else if (subkey == "height") { try { media_height = std::max(120, std::stoi(val)); } catch (...) {} }
+        }
     }
 }
 
