@@ -99,9 +99,16 @@ public class GalleryActivity extends AppCompatActivity {
     private GalleryMediaItem currentLegacyItem = null;
     private File currentTrashedBackupFile = null;
     private List<Uri> pendingDeleteUris = new ArrayList<>();
+    private boolean pendingRestore = false;
+    private final List<Long> pendingRestoreIds = new ArrayList<>();
+    private final List<com.miqu.android.gallery.vault.VaultItem> pendingVaultItems = new ArrayList<>();
     private java.util.concurrent.Future<?> currentLoadTask;
 
     // --- SKELETON URI BUILDER HELPER ---
+    private boolean shouldShowDateHeaders() {
+        return !"trash".equals(albumId) && !"restored".equals(albumId);
+    }
+
     private Uri getUriForSkeleton(GalleryMediaItem item) {
         return item.getUri();
     }
@@ -139,8 +146,33 @@ public class GalleryActivity extends AppCompatActivity {
 
         deleteLauncher = registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
             if (result.getResultCode() == RESULT_OK) {
+                if (!pendingVaultItems.isEmpty()) {
+                    List<com.miqu.android.gallery.vault.VaultItem> itemsToInsert = new ArrayList<>(pendingVaultItems);
+                    pendingVaultItems.clear();
+                    executorService.execute(() -> {
+                        com.miqu.android.gallery.vault.VaultDatabase db =
+                                com.miqu.android.gallery.vault.VaultDatabase.getInstance(GalleryActivity.this);
+                        for (com.miqu.android.gallery.vault.VaultItem vItem : itemsToInsert) {
+                            db.insert(vItem);
+                        }
+                        runOnUiThread(() -> Toast.makeText(
+                                GalleryActivity.this,
+                                "Moved " + itemsToInsert.size() + " item(s) to Vault",
+                                Toast.LENGTH_SHORT
+                        ).show());
+                    });
+                }
                 removeSelectedItemsFromUI(pendingDeleteUris);
                 finishSelectionMode();
+                SharedMediaPool.notifyMediaChanged();
+            } else if (!pendingVaultItems.isEmpty()) {
+                List<com.miqu.android.gallery.vault.VaultItem> itemsToRollback = new ArrayList<>(pendingVaultItems);
+                pendingVaultItems.clear();
+                executorService.execute(() -> {
+                    for (com.miqu.android.gallery.vault.VaultItem vItem : itemsToRollback) {
+                        com.miqu.android.gallery.vault.VaultManager.deleteVaultFile(vItem.vaultPath);
+                    }
+                });
             }
             pendingDeleteUris.clear();
         });
@@ -149,8 +181,25 @@ public class GalleryActivity extends AppCompatActivity {
             if (result.getResultCode() == RESULT_OK) {
                 removeSelectedItemsFromUI(pendingDeleteUris);
                 finishSelectionMode();
+                SharedMediaPool.notifyMediaChanged();
+                if (pendingRestore && !pendingRestoreIds.isEmpty()) {
+                    List<Long> idsToRecord = new ArrayList<>(pendingRestoreIds);
+                    executorService.execute(() ->
+                            com.miqu.android.gallery.db.RestoredDatabase.getInstance(GalleryActivity.this).recordRestored(idsToRecord));
+                    com.google.android.material.snackbar.Snackbar
+                            .make(recyclerView, "Restored " + idsToRecord.size() + " item(s)", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                            .setAction("View", v -> {
+                                Intent intent = new Intent(GalleryActivity.this, GalleryActivity.class);
+                                intent.putExtra("album_id", "restored");
+                                intent.putExtra("album_name", "Restored");
+                                startActivity(intent);
+                            })
+                            .show();
+                }
             }
             pendingDeleteUris.clear();
+            pendingRestore = false;
+            pendingRestoreIds.clear();
         });
 
         writePermissionLauncher = registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
@@ -252,6 +301,10 @@ public class GalleryActivity extends AppCompatActivity {
         if (isSelectionMode) {
             if ("trash".equals(albumId) || "vault".equals(albumId)) {
                 getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode_trash, menu);
+                MenuItem moveToVaultItem = menu.findItem(R.id.action_move_to_vault);
+                if (moveToVaultItem != null) {
+                    moveToVaultItem.setVisible(!"vault".equals(albumId));
+                }
             } else {
                 getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode, menu);
             }
@@ -265,22 +318,23 @@ public class GalleryActivity extends AppCompatActivity {
         MenuItem actionRenameFolder = menu.findItem(R.id.action_rename_folder);
 
         MenuItem actionEmptyTrash = menu.findItem(R.id.action_empty_trash);
+        MenuItem actionClearRestored = menu.findItem(R.id.action_clear_restored);
 
         // Adjust visibility based on whether we are in the "trash" album
-
-
-
         if ("trash".equals(albumId)) {
             actionEmptyTrash.setVisible(true);
+            actionClearRestored.setVisible(false);
             actionDeleteFolder.setVisible(false);
             actionRenameFolder.setVisible(false);
-        } else if ("videos".equals(albumId) || "favorites".equals(albumId) || "vault".equals(albumId)) {
+        } else if ("videos".equals(albumId) || "favorites".equals(albumId) || "vault".equals(albumId) || "restored".equals(albumId)) {
             /// for all special albums as they are not true folders
             actionEmptyTrash.setVisible(false);
+            actionClearRestored.setVisible("restored".equals(albumId));
             actionDeleteFolder.setVisible(false);
             actionRenameFolder.setVisible(false);
         } else {
             actionEmptyTrash.setVisible(false);
+            actionClearRestored.setVisible(false);
             actionDeleteFolder.setVisible(true);
             actionRenameFolder.setVisible(true);
         }
@@ -289,6 +343,7 @@ public class GalleryActivity extends AppCompatActivity {
         if (cachedMedia == null || cachedMedia.isEmpty()) {
             actionSelect.setVisible(false);
             actionEmptyTrash.setVisible(false);
+            actionClearRestored.setVisible(false);
         }
 
         return true;
@@ -347,6 +402,20 @@ public class GalleryActivity extends AppCompatActivity {
             }
             return true;
         }
+        else if (id == R.id.action_clear_restored) {
+            executorService.execute(() -> {
+                com.miqu.android.gallery.db.RestoredDatabase.getInstance(GalleryActivity.this).clearAll();
+                runOnUiThread(() -> {
+                    cachedMedia.clear();
+                    layoutCache.clear();
+                    SharedMediaPool.getPool(albumId).clear();
+                    adapter.updateList(new ArrayList<>());
+                    emptyText.setVisibility(View.VISIBLE);
+                    invalidateOptionsMenu();
+                });
+            });
+            return true;
+        }
 
         return super.onOptionsItemSelected(item);
     }
@@ -390,7 +459,7 @@ public class GalleryActivity extends AppCompatActivity {
 
             int sw = getResources().getDisplayMetrics().widthPixels;
             int sh = getResources().getDisplayMetrics().heightPixels;
-            boolean showHeaders = !"trash".equals(albumId);
+            boolean showHeaders = shouldShowDateHeaders();
             List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh,showHeaders);
 
             layoutCache.clear();
@@ -429,7 +498,7 @@ public class GalleryActivity extends AppCompatActivity {
                 galleryPreferences, new GridPinchZoomHelper.Host() {
                     @Override public int getCurrentColumns() { return currentColumns; }
                     @Override public void setCurrentColumns(int columns) { currentColumns = columns; }
-                    @Override public boolean shouldShowHeaders() { return !"trash".equals(albumId); }
+                    @Override public boolean shouldShowHeaders() { return shouldShowDateHeaders(); }
                     @Override public List<GalleryMediaItem> getCachedMedia() { return cachedMedia; }
                     @Override public Map<Integer, List<GalleryListItem>> getLayoutCache() { return layoutCache; }
                     @Override public void onFocalPunchLaunch(int mediaIndex, long mediaId, @NonNull ImageView focalPunchView) {
@@ -453,7 +522,7 @@ public class GalleryActivity extends AppCompatActivity {
         super.onActivityReenter(resultCode, data);
         if (data == null) return;
         clickedMediaIndex = data.getIntExtra("RETURN_POSITION", -1);
-        boolean showHeaders = !"trash".equals(albumId);
+        boolean showHeaders = shouldShowDateHeaders();
         GridTransitionHelper.handleReenter(
                 this,
                 clickedMediaIndex,
@@ -479,7 +548,7 @@ public class GalleryActivity extends AppCompatActivity {
             if (preferredColumns != currentColumns) {
                 currentColumns = preferredColumns;
                 if (adapter != null && !cachedMedia.isEmpty()) {
-                    boolean showHeaders = !"trash".equals(albumId);
+                    boolean showHeaders = shouldShowDateHeaders();
                     List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
                     if (activeLayout == null) {
                         int sw = getResources().getDisplayMetrics().widthPixels;
@@ -569,36 +638,27 @@ public class GalleryActivity extends AppCompatActivity {
             // ==========================================
             if (itemId == R.id.action_restore) {
                 if ("vault".equals(albumId)) {
-                    executorService.execute(() -> {
-                        com.miqu.android.gallery.vault.VaultDatabase db = com.miqu.android.gallery.vault.VaultDatabase.getInstance(GalleryActivity.this);
-                        List<Uri> restored = new ArrayList<>();
-                        for (GalleryMediaItem media : itemsToTransfer) {
-                            com.miqu.android.gallery.vault.VaultItem vItem = db.getById(media.id);
-                            if (vItem != null) {
-                                try {
-                                    com.miqu.android.gallery.vault.VaultManager.restoreToMediaStore(GalleryActivity.this, vItem);
-                                    com.miqu.android.gallery.vault.VaultManager.deleteVaultFile(vItem.vaultPath);
-                                    db.delete(vItem.id);
-                                    restored.add(getUriForSkeleton(media));
-                                } catch (Exception ignored) {}
-                            }
-                        }
-                        runOnUiThread(() -> {
-                            removeSelectedItemsFromUI(restored);
-                            finishSelectionMode();
-                            Toast.makeText(GalleryActivity.this, "Restored " + restored.size() + " item(s) from Vault", Toast.LENGTH_SHORT).show();
-                        });
-                    });
+                    restoreSelectedVaultItems(itemsToTransfer);
                     return true;
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     // Setting the trash flag to 'false' restores the item!
+                    pendingDeleteUris = new ArrayList<>(selectedUris);
+                    pendingRestore = true;
+                    pendingRestoreIds.clear();
+                    for (GalleryMediaItem media : itemsToTransfer) {
+                        pendingRestoreIds.add(media.id);
+                    }
                     PendingIntent untrashRequest = MediaStore.createTrashRequest(getContentResolver(), selectedUris, false);
                     trashLauncher.launch(new IntentSenderRequest.Builder(untrashRequest.getIntentSender()).build());
                 } else {
                     // Trigger legacy restore logic if applicable
                     // legacyBatchRestore(itemsToTransfer);
                 }
+                return true;
+
+            } else if (itemId == R.id.action_move_to_vault) {
+                moveSelectedItemsToVault(itemsToTransfer);
                 return true;
 
             } else if (itemId == R.id.action_delete_permanently) {
@@ -675,6 +735,193 @@ public class GalleryActivity extends AppCompatActivity {
             }
 
             return false;
+    }
+
+    private static final class BatchProgressDialog {
+        final androidx.appcompat.app.AlertDialog dialog;
+        final com.google.android.material.progressindicator.LinearProgressIndicator progressBar;
+        final android.widget.TextView statusText;
+
+        BatchProgressDialog(androidx.appcompat.app.AlertDialog dialog,
+                            com.google.android.material.progressindicator.LinearProgressIndicator progressBar,
+                            android.widget.TextView statusText) {
+            this.dialog = dialog;
+            this.progressBar = progressBar;
+            this.statusText = statusText;
+        }
+    }
+
+    private BatchProgressDialog showBatchProgressDialog(String title, String initialText, int total) {
+        android.widget.LinearLayout dialogLayout = new android.widget.LinearLayout(this);
+        dialogLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        dialogLayout.setPadding(pad, pad, pad, pad);
+
+        com.google.android.material.progressindicator.LinearProgressIndicator progressBar =
+                new com.google.android.material.progressindicator.LinearProgressIndicator(this);
+        progressBar.setIndeterminate(false);
+        progressBar.setMax(total);
+        progressBar.setProgress(0);
+
+        android.widget.TextView statusText = new android.widget.TextView(this);
+        statusText.setPadding(0, (int) (12 * getResources().getDisplayMetrics().density), 0, 0);
+        statusText.setText(initialText);
+
+        dialogLayout.addView(progressBar);
+        dialogLayout.addView(statusText);
+
+        androidx.appcompat.app.AlertDialog dialog =
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle(title)
+                        .setView(dialogLayout)
+                        .setCancelable(false)
+                        .show();
+        return new BatchProgressDialog(dialog, progressBar, statusText);
+    }
+
+    private void restoreSelectedVaultItems(List<GalleryMediaItem> itemsToTransfer) {
+        if (itemsToTransfer == null || itemsToTransfer.isEmpty()) return;
+        final List<GalleryMediaItem> snapshot = new ArrayList<>(itemsToTransfer);
+        final int total = snapshot.size();
+        final BatchProgressDialog progress = showBatchProgressDialog(
+                "Restoring from Vault", "Restoring 0 of " + total + "...", total);
+
+        executorService.execute(() -> {
+            com.miqu.android.gallery.vault.VaultDatabase db =
+                    com.miqu.android.gallery.vault.VaultDatabase.getInstance(GalleryActivity.this);
+            List<Uri> restored = new ArrayList<>();
+            int index = 0;
+            for (GalleryMediaItem media : snapshot) {
+                index++;
+                final int current = index;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        progress.progressBar.setProgress(current - 1);
+                        progress.statusText.setText("Restoring " + current + " of " + total + "...");
+                    }
+                });
+                com.miqu.android.gallery.vault.VaultItem vItem = db.getById(media.id);
+                if (vItem != null) {
+                    try {
+                        com.miqu.android.gallery.vault.VaultManager.restoreToMediaStore(GalleryActivity.this, vItem);
+                        com.miqu.android.gallery.vault.VaultManager.deleteVaultFile(vItem.vaultPath);
+                        db.delete(vItem.id);
+                        restored.add(getUriForSkeleton(media));
+                    } catch (Exception e) {
+                        android.util.Log.e("GalleryActivity", "Vault restore failed for id=" + media.id, e);
+                    }
+                }
+            }
+            runOnUiThread(() -> {
+                if (progress.dialog.isShowing()) {
+                    progress.dialog.dismiss();
+                }
+                removeSelectedItemsFromUI(restored);
+                finishSelectionMode();
+                SharedMediaPool.notifyMediaChanged();
+                Toast.makeText(GalleryActivity.this, "Restored " + restored.size() + " item(s) from Vault", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void moveSelectedItemsToVault(List<GalleryMediaItem> itemsToTransfer) {
+        if (itemsToTransfer == null || itemsToTransfer.isEmpty()) return;
+        final List<GalleryMediaItem> snapshot = new ArrayList<>(itemsToTransfer);
+        final int total = snapshot.size();
+        final BatchProgressDialog progress = showBatchProgressDialog(
+                "Moving to Vault", "Encrypting 0 of " + total + "...", total);
+
+        executorService.execute(() -> {
+            List<com.miqu.android.gallery.vault.VaultItem> copiedVaultItems = new ArrayList<>();
+            List<Uri> urisToDelete = new ArrayList<>();
+            int index = 0;
+            for (GalleryMediaItem media : snapshot) {
+                index++;
+                final int current = index;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        progress.progressBar.setProgress(current - 1);
+                        progress.statusText.setText("Encrypting " + current + " of " + total + "...");
+                    }
+                });
+                Uri itemUri = getUriForSkeleton(media);
+                String displayName = queryDisplayName(media.id, itemUri, media.isVideo);
+                try {
+                    File vaultFile = com.miqu.android.gallery.vault.VaultManager.copyToVault(
+                            getApplicationContext(), itemUri, displayName);
+                    copiedVaultItems.add(new com.miqu.android.gallery.vault.VaultItem(
+                            0,
+                            itemUri.toString(),
+                            vaultFile.getAbsolutePath(),
+                            displayName,
+                            System.currentTimeMillis(),
+                            media.isVideo,
+                            media.duration,
+                            media.width,
+                            media.height
+                    ));
+                    urisToDelete.add(itemUri);
+                } catch (Exception e) {
+                    android.util.Log.e("GalleryActivity", "Vault copy failed for " + itemUri, e);
+                }
+            }
+
+            runOnUiThread(() -> {
+                if (progress.dialog.isShowing()) {
+                    progress.dialog.dismiss();
+                }
+                if (copiedVaultItems.isEmpty()) {
+                    Toast.makeText(GalleryActivity.this, "Failed to move items to Vault", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingVaultItems.clear();
+                    pendingVaultItems.addAll(copiedVaultItems);
+                    pendingDeleteUris = new ArrayList<>(urisToDelete);
+                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), urisToDelete);
+                    deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                } else {
+                    executorService.execute(() -> {
+                        com.miqu.android.gallery.vault.VaultDatabase db =
+                                com.miqu.android.gallery.vault.VaultDatabase.getInstance(GalleryActivity.this);
+                        for (com.miqu.android.gallery.vault.VaultItem vItem : copiedVaultItems) {
+                            db.insert(vItem);
+                        }
+                        runOnUiThread(() -> {
+                            permanentlyDeleteOriginals(urisToDelete);
+                            Toast.makeText(GalleryActivity.this, "Moved " + copiedVaultItems.size() + " item(s) to Vault", Toast.LENGTH_SHORT).show();
+                        });
+                    });
+                }
+            });
+        });
+    }
+
+    private String queryDisplayName(long mediaId, Uri uri, boolean isVideo) {
+        String fallbackExt = isVideo ? ".mp4" : ".jpg";
+        String name = "vault_" + System.currentTimeMillis() + fallbackExt;
+        String[] proj = {MediaStore.MediaColumns.DISPLAY_NAME};
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.os.Bundle args = new android.os.Bundle();
+            args.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE);
+            args.putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                    MediaStore.Files.FileColumns._ID + "=?");
+            args.putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                    new String[]{String.valueOf(mediaId)});
+            try (Cursor c = getContentResolver().query(
+                    MediaStore.Files.getContentUri("external"), proj, args, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                    return c.getString(0);
+                }
+            } catch (Exception ignored) {}
+        } else {
+            try (Cursor c = getContentResolver().query(uri, proj, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                    return c.getString(0);
+                }
+            } catch (Exception ignored) {}
+        }
+        return name;
     }
 
     private void startMediaTransfer(List<GalleryMediaItem> items, boolean isMove) {
@@ -806,10 +1053,13 @@ public class GalleryActivity extends AppCompatActivity {
 
         // FIXED: Filter out the skeleton items by comparing generated URIs
         cachedMedia.removeIf(item -> urisToRemove.contains(getUriForSkeleton(item)));
+        ArrayList<GalleryMediaItem> pool = SharedMediaPool.getPool(albumId);
+        pool.clear();
+        pool.addAll(cachedMedia);
 
         // OPTIMIZATION: Background recalculation ONLY for the active column!
         executorService.execute(() -> {
-            boolean showHeaders = !"trash".equals(albumId);
+            boolean showHeaders = shouldShowDateHeaders();
             int sw = getResources().getDisplayMetrics().widthPixels;
             int sh = getResources().getDisplayMetrics().heightPixels;
 

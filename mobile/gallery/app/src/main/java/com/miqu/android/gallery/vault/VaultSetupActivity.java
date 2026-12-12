@@ -33,6 +33,7 @@ public class VaultSetupActivity extends AppCompatActivity {
     private SwitchMaterial switchSystemAuth;
     private TextView tvDeviceStatus;
     private SharedPreferences sharedPreferences;
+    private boolean suppressSwitchListener = false;
 
     private static final String PREFS_NAME = "vault_prefs";
     private static final String KEY_VAULT_PIN = "vault_pin";
@@ -66,6 +67,29 @@ public class VaultSetupActivity extends AppCompatActivity {
         loadSavedPreference();
 
         switchSystemAuth.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressSwitchListener) {
+                return;
+            }
+            if (!isChecked && isSystemAuthEnabled()) {
+                // Require authentication before disabling biometrics so an attacker cannot
+                // turn off biometrics and then set a new PIN without authenticating.
+                authenticateWithBiometrics(
+                        "Disable Biometric Authentication",
+                        "Authenticate to disable vault biometrics",
+                        () -> {
+                            sharedPreferences.edit()
+                                    .putBoolean(KEY_USE_SYSTEM_AUTH, false)
+                                    .apply();
+                            showStatus("Biometric authentication disabled", false);
+                        },
+                        () -> {
+                            suppressSwitchListener = true;
+                            switchSystemAuth.setChecked(true);
+                            suppressSwitchListener = false;
+                        }
+                );
+                return;
+            }
 
             sharedPreferences.edit()
                     .putBoolean(KEY_USE_SYSTEM_AUTH, isChecked)
@@ -82,7 +106,22 @@ public class VaultSetupActivity extends AppCompatActivity {
         LinearLayout changePin = findViewById(R.id.change_pin_setup_option);
         LinearLayout forgotPin = findViewById(R.id.forgot_pin_option);
         LinearLayout clearVault = findViewById(R.id.clear_vault_option);
-        setNewPin.setOnClickListener(v -> showSetNewPinDialog(false));
+        setNewPin.setOnClickListener(v -> {
+            if (isPinSet()) {
+                showToast("PIN already exists. Use Change PIN.");
+                return;
+            }
+            if (isSystemAuthEnabled()) {
+                authenticateWithBiometrics(
+                        "Set Vault PIN",
+                        "Authenticate to set a new vault PIN",
+                        () -> showSetNewPinDialog(false),
+                        null
+                );
+                return;
+            }
+            showSetNewPinDialog(false);
+        });
 
         changePin.setOnClickListener(v -> {
             if (!isPinSet()) {
@@ -106,12 +145,28 @@ public class VaultSetupActivity extends AppCompatActivity {
         return sharedPreferences.getBoolean(KEY_PIN_SETUP, false);
     }
 
+    private boolean isSystemAuthEnabled() {
+        return sharedPreferences.getBoolean(KEY_USE_SYSTEM_AUTH, false);
+    }
+
     private void showToast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     private void startBiometricForReset() {
+        authenticateWithBiometrics(
+                "Reset Vault PIN",
+                "Authenticate to reset your PIN",
+                () -> showSetNewPinDialog(true),
+                null
+        );
+    }
 
+    private void authenticateWithBiometrics(
+            String title,
+            String subtitle,
+            Runnable onSuccess,
+            Runnable onCancelOrError) {
         BiometricPrompt biometricPrompt =
                 new BiometricPrompt(
                         this,
@@ -119,14 +174,21 @@ public class VaultSetupActivity extends AppCompatActivity {
                         new BiometricPrompt.AuthenticationCallback() {
                             @Override
                             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                                runOnUiThread(() -> showSetNewPinDialog(true));
+                                runOnUiThread(onSuccess);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
+                                if (onCancelOrError != null) {
+                                    runOnUiThread(onCancelOrError);
+                                }
                             }
                         });
 
         BiometricPrompt.PromptInfo promptInfo =
                 new BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Reset Vault PIN")
-                        .setSubtitle("Authenticate to reset your PIN")
+                        .setTitle(title)
+                        .setSubtitle(subtitle)
                         .setAllowedAuthenticators(
                                 BiometricManager.Authenticators.BIOMETRIC_WEAK |
                                         BiometricManager.Authenticators.DEVICE_CREDENTIAL

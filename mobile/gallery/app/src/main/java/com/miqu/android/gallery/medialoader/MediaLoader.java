@@ -10,6 +10,7 @@ import android.provider.MediaStore;
 
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.db.FavoritesDatabase;
+import com.miqu.android.gallery.db.RestoredDatabase;
 import com.miqu.android.gallery.vault.VaultDatabase;
 import com.miqu.android.gallery.vault.VaultItem;
 
@@ -40,6 +41,7 @@ public class MediaLoader {
             case "videos":    return loadMediaTypeFast(context, MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO, true);
             case "images":    return loadMediaTypeFast(context, MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE, false);
             case "trash":     return loadTrashedUnified(context);
+            case "restored":  return loadRestoredUnified(context);
             case "favorites": return loadFavoritesUnified(context);
             case "vault":     return loadVault(context);
             default:          return loadFolderFast(context, albumId);
@@ -274,5 +276,41 @@ public class MediaLoader {
         }
         Collections.sort(list, (a, b) -> Long.compare(b.dateMillis, a.dateMillis));
         return list;
+    }
+
+    private List<GalleryMediaItem> loadRestoredUnified(Context context) {
+        List<Long> orderedIds = RestoredDatabase.getInstance(context).getRestoredOrderedIds();
+        if (orderedIds.isEmpty()) return new ArrayList<>();
+
+        java.util.Map<Long, GalleryMediaItem> itemById = new java.util.HashMap<>();
+        Uri uri = MediaStore.Files.getContentUri(VOLUME_EXTERNAL);
+        int chunkSize = 500;
+        for (int start = 0; start < orderedIds.size(); start += chunkSize) {
+            int end = Math.min(start + chunkSize, orderedIds.size());
+            StringBuilder idList = new StringBuilder();
+            for (int i = start; i < end; i++) {
+                if (idList.length() > 0) idList.append(",");
+                idList.append(orderedIds.get(i));
+            }
+            String selection = MediaStore.Files.FileColumns._ID + " IN (" + idList + ") AND " +
+                    MediaStore.Files.FileColumns.MEDIA_TYPE + " IN (" +
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE + "," +
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")";
+            try (Cursor cursor = context.getContentResolver().query(
+                    uri, getBaseProjection(), selection, null, null)) {
+                for (GalleryMediaItem item : processCursor(cursor, true, false)) {
+                    itemById.put(item.id, item);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        List<GalleryMediaItem> result = new ArrayList<>();
+        for (Long id : orderedIds) {
+            GalleryMediaItem item = itemById.get(id);
+            if (item != null) {
+                result.add(item);
+            }
+        }
+        return result;
     }
 }

@@ -24,20 +24,24 @@ public final class ViewerDateUtils {
      */
     public static String expiryText(long expiresSeconds) {
         if (expiresSeconds <= 0) return "";
+        if (expiresSeconds > 9_999_999_999L) {
+            expiresSeconds /= 1_000L;
+        }
 
-        long nowMillis  = System.currentTimeMillis();
+        long nowMillis = System.currentTimeMillis();
         long expiresMillis = expiresSeconds * 1_000L;
 
         if (expiresMillis <= nowMillis) return "Expired";
 
         ZoneId zone = ZoneId.systemDefault();
-        LocalDate today      = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate();
+        LocalDate today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate();
         LocalDate expiryDate = Instant.ofEpochMilli(expiresMillis).atZone(zone).toLocalDate();
 
         long days = ChronoUnit.DAYS.between(today, expiryDate);
-        if (days == 0) return "Expires today";
-        if (days == 1) return "Expires tomorrow";
-        return days + " days left";
+        String dateStr = expiryDate.format(DateTimeFormatter.ofPattern("d MMM"));
+        if (days <= 0) return "Deletes today";
+        if (days == 1) return "Deletes tomorrow (" + dateStr + ")";
+        return days + " days left • Deletes " + dateStr;
     }
 
     /**

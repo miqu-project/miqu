@@ -36,6 +36,7 @@ public class AlbumLoader {
         specialAlbums.add(new Album("favorites", "Favorites", null, 0,  true));
         specialAlbums.add(new Album("vault", "Vault", null, 0, true));
         specialAlbums.add(new Album("trash", "Trash", null, 0,  true));
+        specialAlbums.add(new Album("restored", "Restored", null, 0, true));
 
         return specialAlbums;
     }

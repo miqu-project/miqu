@@ -922,10 +922,14 @@ public class VideoViewerFragment extends Fragment {
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
                             .setConstantBitrateSeekingAlwaysEnabled(true);
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory mediaSourceFactory =
+                    com.miqu.android.gallery.vault.VaultManager.isVaultUri(currentUri)
+                            ? new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                                    new com.miqu.android.gallery.vault.VaultDataSource.Factory(requireContext()), extractorsFactory)
+                            : new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                                    requireContext(), extractorsFactory);
             player = new ExoPlayer.Builder(requireContext())
-                    .setMediaSourceFactory(
-                            new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                                    requireContext(), extractorsFactory))
+                    .setMediaSourceFactory(mediaSourceFactory)
                     .build();
             player.setPlayWhenReady(false);
             player.setRepeatMode(Player.REPEAT_MODE_ONE);

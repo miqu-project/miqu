@@ -570,6 +570,7 @@ public class PhotoViewerFragment extends Fragment {
     }
 
     private void checkIfSSVNeeded(Uri uri) {
+        if (com.miqu.android.gallery.vault.VaultManager.isVaultUri(uri)) return;
         if (ssvExecutor == null || ssvExecutor.isShutdown()) return;
 
         Context safeContext = getContext();

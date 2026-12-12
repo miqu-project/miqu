@@ -42,14 +42,26 @@
             android:layout_width="0dp"
             android:id="@+id/restore_trash_btn"
             android:text="Restore"
-            android:layout_margin="10dp"
+            android:layout_marginHorizontal="6dp"
+            android:layout_marginVertical="10dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"/>
         <com.google.android.material.button.MaterialButton
             android:layout_width="0dp"
-            android:layout_margin="10dp"
+            android:id="@+id/vault_trash_btn"
+            android:text="Vault"
+            app:icon="@drawable/ic_vault"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_marginHorizontal="6dp"
+            android:layout_marginVertical="10dp"
             android:layout_weight="1"
-            android:text="Delete Permanently"
+            android:layout_height="wrap_content"/>
+        <com.google.android.material.button.MaterialButton
+            android:layout_width="0dp"
+            android:layout_marginHorizontal="6dp"
+            android:layout_marginVertical="10dp"
+            android:layout_weight="1"
+            android:text="Delete"
             android:id="@+id/delete_forever_btn"
             android:layout_height="wrap_content"/>
         </LinearLayout>

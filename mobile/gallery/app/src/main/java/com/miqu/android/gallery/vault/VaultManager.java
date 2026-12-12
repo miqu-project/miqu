@@ -18,6 +18,19 @@ public class VaultManager {
 
     private static final String VAULT_FOLDER = ".miqu_vault";
 
+    public static boolean isVaultUri(Uri uri) {
+        if (uri == null || !"file".equals(uri.getScheme())) return false;
+        String path = uri.getPath();
+        return path != null && path.contains("/" + VAULT_FOLDER + "/");
+    }
+
+    public static boolean isVaultVideoUri(Uri uri) {
+        if (!isVaultUri(uri)) return false;
+        String path = uri.getPath();
+        return path != null && path.toLowerCase(java.util.Locale.US)
+                .matches(".*\\.(mp4|mkv|avi|mov|webm|3gp|m4v)\\.enc$");
+    }
+
     private static File getVaultDir(Context context) {
         // Private internal storage so vaulted files are hidden from file managers and MTP
         File dir = new File(context.getFilesDir(), VAULT_FOLDER);
@@ -30,19 +43,11 @@ public class VaultManager {
         String safeName = (name != null && !name.trim().isEmpty())
                 ? new File(name).getName().replaceAll("[^a-zA-Z0-9._-]", "_")
                 : "vault_media";
-        File dest = new File(vaultDir, System.currentTimeMillis() + "_" + safeName);
+        File dest = new File(vaultDir, System.currentTimeMillis() + "_" + safeName + ".enc");
 
-        try (
-                InputStream in = context.getContentResolver().openInputStream(uri);
-                OutputStream out = new FileOutputStream(dest)
-        ) {
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IllegalStateException("Cannot open input stream for " + uri);
-            byte[] buf = new byte[8192];
-            int len;
-            while ((len = in.read(buf)) > 0) {
-                out.write(buf, 0, len);
-            }
-            out.flush();
+            VaultCrypto.encryptToFile(context, in, dest);
         } catch (Exception e) {
             if (dest.exists()) dest.delete();
             throw e;
@@ -56,9 +61,12 @@ public class VaultManager {
 
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
+        String fallbackName = src.getName().endsWith(".enc")
+                ? src.getName().substring(0, src.getName().length() - 4)
+                : src.getName();
         String displayName = (item.displayName != null && !item.displayName.isEmpty())
                 ? item.displayName
-                : src.getName();
+                : fallbackName;
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.put(MediaStore.MediaColumns.RELATIVE_PATH,
@@ -74,7 +82,7 @@ public class VaultManager {
         if (destUri == null) throw new IllegalStateException("Failed to create MediaStore entry");
 
         try (
-                InputStream in = new FileInputStream(src);
+                InputStream in = VaultCrypto.openDecryptedStream(context, src);
                 OutputStream out = resolver.openOutputStream(destUri)
         ) {
             if (out == null) throw new IllegalStateException("Cannot open output stream for " + destUri);

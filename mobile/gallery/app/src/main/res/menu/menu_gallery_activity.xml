@@ -22,4 +22,9 @@
         android:title="Empty Trash"
         android:visible="false"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_clear_restored"
+        android:title="Clear list"
+        android:visible="false"
+        app:showAsAction="never" />
 </menu>

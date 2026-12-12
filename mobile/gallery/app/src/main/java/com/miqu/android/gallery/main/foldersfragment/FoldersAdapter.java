@@ -81,6 +81,10 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
                     holder.specialIcon.setImageResource(R.drawable.ic_delete);
                     holder.specialSubtitle.setText("Recently deleted");
                     break;
+                case "restored":
+                    holder.specialIcon.setImageResource(R.drawable.ic_restore);
+                    holder.specialSubtitle.setText("Recently restored");
+                    break;
                 case "favorites":
                     holder.specialIcon.setImageResource(R.drawable.ic_favorite);
                     holder.specialSubtitle.setText("Starred items");
@@ -169,6 +173,8 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
         context.startActivity(intent);
     }
     private void showBiometricPrompt() {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        boolean pinSetup = prefs.getBoolean(KEY_PIN_SETUP, false);
 
         Executor executor = ContextCompat.getMainExecutor(context);
 
@@ -188,8 +194,8 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
                                     int errorCode,
                                     @NonNull CharSequence errString) {
 
-                                if(errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON){
-                                   showPinPrompt();
+                                if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON && pinSetup) {
+                                    showPinPrompt();
                                 }
                             }
                         });
@@ -201,7 +207,7 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
                         .setAllowedAuthenticators(
                                 BiometricManager.Authenticators.BIOMETRIC_STRONG
                         )
-                        .setNegativeButtonText("Use PIN")
+                        .setNegativeButtonText(pinSetup ? "Use PIN" : "Cancel")
                         .build();
 
         biometricPrompt.authenticate(promptInfo);
@@ -209,9 +215,13 @@ public class FoldersAdapter extends RecyclerView.Adapter<FoldersAdapter.ViewHold
 
     private void showPinPrompt() {
 
-        SharedPreferences prefs =context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-
-        String savedPin = prefs.getString(KEY_VAULT_PIN, "1234");
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        boolean pinSetup = prefs.getBoolean(KEY_PIN_SETUP, false);
+        String savedPin = prefs.getString(KEY_VAULT_PIN, null);
+        if (!pinSetup || savedPin == null || savedPin.isEmpty()) {
+            launchVaultSetup();
+            return;
+        }
 
         BottomSheetDialog dialog = new BottomSheetDialog(context);
 
