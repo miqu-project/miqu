@@ -154,12 +154,15 @@ public class MainActivity extends AppCompatActivity {
                     });
 
 
+    private int activeNavTabId = R.id.nav_home;
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         if (savedInstanceState != null) {
+            activeNavTabId = savedInstanceState.getInt("active_tab", R.id.nav_home);
             innerTubeApiKey = savedInstanceState.getString("api_key");
             String contextString = savedInstanceState.getString("inner_tube_context");
             if (contextString != null) {
@@ -206,6 +209,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putInt("active_tab", bottomNav != null ? bottomNav.getSelectedItemId() : activeNavTabId);
         outState.putInt("BOTTOM_SHEET_STATE", bottomSheetBehavior.getState());
 
         // Save API key
@@ -231,8 +235,12 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        webView.destroy();
-        autoHideHandler.removeCallbacks(hideControlsRunnable); // Add this
+        if (webView != null) {
+            webView.destroy();
+        }
+        if (autoHideHandler != null) {
+            autoHideHandler.removeCallbacks(hideControlsRunnable);
+        }
     }
 
 
@@ -317,9 +325,9 @@ public class MainActivity extends AppCompatActivity {
                     moreContainer.setPadding(0, 0, 0, h);
                 }
             });
-            bottomNav.setSelectedItemId(R.id.nav_home);
             bottomNav.setOnItemSelectedListener(item -> {
                 int id = item.getItemId();
+                activeNavTabId = id;
                 boolean showMore = id == R.id.nav_more;
                 if (swipeRefresh != null) {
                     swipeRefresh.setVisibility(showMore ? View.GONE : View.VISIBLE);
@@ -330,6 +338,7 @@ public class MainActivity extends AppCompatActivity {
                 slideUpBottomNav();
                 return id == R.id.nav_home || id == R.id.nav_more;
             });
+            bottomNav.setSelectedItemId(activeNavTabId);
         }
 
         TextView versionText = findViewById(R.id.drawer_app_version);

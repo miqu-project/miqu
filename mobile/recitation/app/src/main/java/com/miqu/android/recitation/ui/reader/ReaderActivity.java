@@ -138,6 +138,9 @@ public class ReaderActivity extends AppCompatActivity {
         this.surahTransliteration = transliteration;
         int totalVerses = getIntent().getIntExtra(EXTRA_TOTAL_VERSES, 0);
         int targetVerse = getIntent().getIntExtra(EXTRA_TARGET_VERSE, -1);
+        if (savedInstanceState != null) {
+            targetVerse = savedInstanceState.getInt("saved_verse", targetVerse);
+        }
         String overrideTranslation = getIntent().getStringExtra(EXTRA_OVERRIDE_TRANSLATION);
         boolean forceShowTranslation = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_TRANSLATION, false);
         boolean forceShowArabic = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_ARABIC, false);
@@ -151,14 +154,10 @@ public class ReaderActivity extends AppCompatActivity {
                 (totalVerses > 0 ? totalVerses + " Verses • Surah #" + surahId : "Surah #" + surahId)
                         + transSubtitle);
 
-        binding.toolbar.inflateMenu(R.menu.menu_reader);
-        binding.toolbar.setOnMenuItemClickListener(item -> {
-            int id = item.getItemId();
-            if (id == R.id.action_play_surah) {
-                toggleSurahPlayback();
-                return true;
-            } else if (id == R.id.action_appearance) {
-                ReaderAppearanceBottomSheetFragment sheet = new ReaderAppearanceBottomSheetFragment(() -> {
+        getSupportFragmentManager().setFragmentResultListener(
+                ReaderAppearanceBottomSheetFragment.REQUEST_KEY,
+                this,
+                (requestKey, result) -> {
                     adapter.overrideTranslation = null;
                     adapter.forceShowTranslation = false;
                     adapter.forceShowArabic = false;
@@ -169,7 +168,16 @@ public class ReaderActivity extends AppCompatActivity {
                             PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0
                                     ? PlaybackService.sVerseNumber : null);
                 });
-                sheet.show(getSupportFragmentManager(), "AppearanceSheet");
+
+        binding.toolbar.inflateMenu(R.menu.menu_reader);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_play_surah) {
+                toggleSurahPlayback();
+                return true;
+            } else if (id == R.id.action_appearance) {
+                new ReaderAppearanceBottomSheetFragment()
+                        .show(getSupportFragmentManager(), "AppearanceSheet");
                 return true;
             }
             return false;
@@ -606,6 +614,18 @@ public class ReaderActivity extends AppCompatActivity {
             adapter.notifyDataSetChanged();
         }
         syncPlaybackUi();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (binding != null && !verses.isEmpty()) {
+            LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
+            int firstPos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
+            if (firstPos >= 0 && firstPos < verses.size()) {
+                outState.putInt("saved_verse", verses.get(firstPos).verseNumber);
+            }
+        }
     }
 
     @Override

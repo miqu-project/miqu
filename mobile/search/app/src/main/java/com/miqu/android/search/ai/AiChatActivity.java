@@ -89,9 +89,30 @@ public class AiChatActivity extends AppCompatActivity {
 
         updateProviderChip();
 
-        String initialText = getIntent().getStringExtra("INPUT");
-        if (initialText != null && !initialText.trim().isEmpty()) {
-            performChat(initialText.trim());
+        if (savedInstanceState != null) {
+            String savedResponse = savedInstanceState.getString("ai_response_text", "");
+            boolean showResult = savedInstanceState.getBoolean("ai_result_visible", false);
+            boolean showActions = savedInstanceState.getBoolean("ai_actions_visible", false);
+            if (showResult && !savedResponse.isEmpty()) {
+                resultContainer.setVisibility(View.VISIBLE);
+                responseTV.setText(savedResponse);
+                responseActions.setVisibility(showActions ? View.VISIBLE : View.GONE);
+            }
+        } else {
+            String initialText = getIntent().getStringExtra("INPUT");
+            if (initialText != null && !initialText.trim().isEmpty()) {
+                performChat(initialText.trim());
+            }
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (responseTV != null && resultContainer != null) {
+            outState.putString("ai_response_text", responseTV.getText().toString());
+            outState.putBoolean("ai_result_visible", resultContainer.getVisibility() == View.VISIBLE);
+            outState.putBoolean("ai_actions_visible", responseActions != null && responseActions.getVisibility() == View.VISIBLE);
         }
     }
 

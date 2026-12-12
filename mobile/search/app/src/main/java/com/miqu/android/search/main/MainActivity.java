@@ -140,9 +140,21 @@ public class MainActivity extends AppCompatActivity {
 
 
 
+    private static final String KEY_ACTIVE_TAB = "active_tab";
+    private int activeNavTabId = R.id.nav_home;
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(KEY_ACTIVE_TAB, bottomNav != null ? bottomNav.getSelectedItemId() : activeNavTabId);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            activeNavTabId = savedInstanceState.getInt(KEY_ACTIVE_TAB, R.id.nav_home);
+        }
         setContentView(R.layout.activity_main);
         fileIndexer = new FileIndexer(this);
         bottomNav = findViewById(R.id.bottom_nav);
@@ -400,9 +412,9 @@ public class MainActivity extends AppCompatActivity {
                     moreContainer.setPadding(0, 0, 0, h);
                 }
             });
-            bottomNav.setSelectedItemId(R.id.nav_home);
             bottomNav.setOnItemSelectedListener(item -> {
                 int id = item.getItemId();
+                activeNavTabId = id;
                 boolean showMore = id == R.id.nav_more;
                 if (swipeRefresh != null) {
                     swipeRefresh.setVisibility(showMore ? View.GONE : View.VISIBLE);
@@ -413,6 +425,7 @@ public class MainActivity extends AppCompatActivity {
                 slideUpBottomNav();
                 return id == R.id.nav_home || id == R.id.nav_more;
             });
+            bottomNav.setSelectedItemId(activeNavTabId);
         }
 
         TextView versionText = findViewById(R.id.drawer_app_version);

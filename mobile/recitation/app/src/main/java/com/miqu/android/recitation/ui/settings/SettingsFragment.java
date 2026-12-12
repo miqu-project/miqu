@@ -136,27 +136,23 @@ public class SettingsFragment extends Fragment {
             });
         });
 
-        // Show Arabic Text switch
-        binding.switchSettingsShowArabic.setChecked(settings.isShowArabic());
-        binding.rowShowArabic.setOnClickListener(v -> binding.switchSettingsShowArabic.toggle());
-        binding.switchSettingsShowArabic.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!isChecked && !settings.isShowTranslation()) {
-                binding.switchSettingsShowArabic.setChecked(true);
-                return;
-            }
-            settings.setShowArabic(isChecked);
-            updatePreview();
-        });
+        // Display Mode segmented toggle group
+        boolean showArabic = settings.isShowArabic();
+        boolean showTranslation = settings.isShowTranslation();
+        if (showArabic && showTranslation) {
+            binding.toggleDisplayMode.check(R.id.btnDisplayBoth);
+        } else if (!showArabic && showTranslation) {
+            binding.toggleDisplayMode.check(R.id.btnDisplayTranslation);
+        } else {
+            binding.toggleDisplayMode.check(R.id.btnDisplayArabic);
+        }
 
-        // Show Translation Text switch
-        binding.switchSettingsShowTranslation.setChecked(settings.isShowTranslation());
-        binding.rowShowTranslation.setOnClickListener(v -> binding.switchSettingsShowTranslation.toggle());
-        binding.switchSettingsShowTranslation.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!isChecked && !settings.isShowArabic()) {
-                binding.switchSettingsShowTranslation.setChecked(true);
-                return;
-            }
-            settings.setShowTranslation(isChecked);
+        binding.toggleDisplayMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            boolean arabic = checkedId == R.id.btnDisplayArabic || checkedId == R.id.btnDisplayBoth;
+            boolean translation = checkedId == R.id.btnDisplayTranslation || checkedId == R.id.btnDisplayBoth;
+            settings.setShowArabic(arabic);
+            settings.setShowTranslation(translation);
             updatePreview();
         });
     }
@@ -202,7 +198,7 @@ public class SettingsFragment extends Fragment {
         });
 
         // Arabic font size slider
-        float arabicSize = settings.getArabicFontSize();
+        float arabicSize = Math.max(18f, Math.min(42f, Math.round(settings.getArabicFontSize())));
         binding.sliderArabicFontSize.setValue(arabicSize);
         binding.textArabicSizeValue.setText((int) arabicSize + " sp");
         binding.sliderArabicFontSize.addOnChangeListener((slider, value, fromUser) -> {
@@ -212,7 +208,7 @@ public class SettingsFragment extends Fragment {
         });
 
         // Translation font size slider
-        float transSize = settings.getTranslationFontSize();
+        float transSize = Math.max(12f, Math.min(24f, Math.round(settings.getTranslationFontSize())));
         binding.sliderTranslationFontSize.setValue(transSize);
         binding.textTranslationSizeValue.setText((int) transSize + " sp");
         binding.sliderTranslationFontSize.addOnChangeListener((slider, value, fromUser) -> {

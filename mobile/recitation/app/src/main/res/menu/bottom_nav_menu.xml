@@ -18,6 +18,6 @@
         android:title="Learn" />
     <item
         android:id="@+id/nav_more"
-        android:icon="@drawable/ic_more_horiz"
+        android:icon="@drawable/ic_nav_more"
         android:title="@string/nav_more" />
 </menu>

@@ -14,6 +14,6 @@
         android:title="OPD" />
     <item
         android:id="@+id/nav_more"
-        android:icon="@drawable/ic_more_horiz"
+        android:icon="@drawable/ic_nav_more"
         android:title="More" />
 </menu>
