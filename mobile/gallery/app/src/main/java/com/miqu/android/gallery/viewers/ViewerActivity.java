@@ -289,7 +289,12 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         insetsController = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         insetsController.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
 
-        viewPager.setOffscreenPageLimit(1);
+        // Defer preloading adjacent pages until after the enter transition begins so launch only decodes the target item.
+        viewPager.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                viewPager.setOffscreenPageLimit(1);
+            }
+        }, 250);
         viewPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageScrollStateChanged(int state) {
