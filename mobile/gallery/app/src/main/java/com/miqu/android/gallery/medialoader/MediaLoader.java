@@ -23,6 +23,7 @@ import java.util.Set;
 public class MediaLoader {
 
     private static final String VOLUME_EXTERNAL = "external";
+    private static final int RECENTS_LIMIT = 300;
 
     /**
      * Optimized Sort Order:
@@ -37,6 +38,7 @@ public class MediaLoader {
 
     public List<GalleryMediaItem> getMediaForAlbum(Context context, String albumId) {
         switch (albumId) {
+            case "recents":   return loadRecentMediaFast(context);
             case "all":       return loadAllMediaFast(context);
             case "videos":    return loadMediaTypeFast(context, MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO, true);
             case "images":    return loadMediaTypeFast(context, MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE, false);
@@ -65,6 +67,27 @@ public class MediaLoader {
     // ===================================================
     // DATABASE LOADERS
     // ===================================================
+
+    private List<GalleryMediaItem> loadRecentMediaFast(Context context) {
+        Uri uri = MediaStore.Files.getContentUri(VOLUME_EXTERNAL);
+        String selection = MediaStore.Files.FileColumns.MEDIA_TYPE + " IN ("
+                + MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE + ","
+                + MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")";
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bundle args = new Bundle();
+            args.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection);
+            args.putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, UNIFIED_SORT_ORDER);
+            args.putInt(ContentResolver.QUERY_ARG_LIMIT, RECENTS_LIMIT);
+            try (Cursor cursor = context.getContentResolver().query(uri, getBaseProjection(), args, null)) {
+                return processCursor(cursor, true, false, RECENTS_LIMIT);
+            }
+        }
+
+        try (Cursor cursor = context.getContentResolver().query(uri, getBaseProjection(), selection, null, UNIFIED_SORT_ORDER)) {
+            return processCursor(cursor, true, false, RECENTS_LIMIT);
+        }
+    }
 
     private List<GalleryMediaItem> loadAllMediaFast(Context context) {
         Uri uri = MediaStore.Files.getContentUri(VOLUME_EXTERNAL);
@@ -125,8 +148,12 @@ public class MediaLoader {
         }
     }
     private List<GalleryMediaItem> processCursor(Cursor cursor, boolean checkMediaType, boolean forcedIsVideo) {
+        return processCursor(cursor, checkMediaType, forcedIsVideo, Integer.MAX_VALUE);
+    }
+
+    private List<GalleryMediaItem> processCursor(Cursor cursor, boolean checkMediaType, boolean forcedIsVideo, int maxItems) {
         List<GalleryMediaItem> list = new ArrayList<>();
-        if (cursor == null || !cursor.moveToFirst()) return list;
+        if (cursor == null || maxItems <= 0 || !cursor.moveToFirst()) return list;
 
         // CACHE COLUMN INDICES: Do this once before the loop!
         final int idIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
@@ -168,7 +195,7 @@ public class MediaLoader {
             }
 
             list.add(new GalleryMediaItem(id, dateMillis, Math.max(w, 1), Math.max(h, 1), isVideo, dur));
-        } while (cursor.moveToNext());
+        } while (list.size() < maxItems && cursor.moveToNext());
 
         return list;
     }

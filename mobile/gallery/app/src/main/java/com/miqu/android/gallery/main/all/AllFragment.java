@@ -69,7 +69,7 @@ public class AllFragment extends Fragment {
     private static final int MIN_COLUMNS = GalleryPreferences.MODE_SMART;
     private static final int MAX_COLUMNS = GalleryPreferences.MODE_COMPACT;
     private static final int DEFAULT_COLUMNS = GalleryPreferences.DEFAULT_COLUMN_COUNT;
-    private static final String ALBUM_ID = "all"; // Use a constant for the pool key
+    private static final String ALBUM_ID = "recents"; // Pool key for the Recents tab
 
     // Components
     private ImageView zoomOverlayInitial;

@@ -256,8 +256,10 @@ public class MainActivity extends AppCompatActivity {
         androidx.fragment.app.FragmentTransaction transaction =
                 getSupportFragmentManager().beginTransaction();
 
-        if (currentFragment != null) {
-            transaction.hide(currentFragment);
+        for (Fragment fragment : getSupportFragmentManager().getFragments()) {
+            if (fragment != null && fragment != targetFragment && fragment.isAdded() && !fragment.isHidden()) {
+                transaction.hide(fragment);
+            }
         }
 
         if (!targetFragment.isAdded()) {
@@ -273,8 +275,10 @@ public class MainActivity extends AppCompatActivity {
         isFragmentsAdded = true;
     }
     private Fragment getVisibleFragment() {
+        // Note: during onCreate() after recreation, fragment.isVisible() is false because
+        // views are not yet attached to a window; check isAdded() && !isHidden() instead.
         for (Fragment fragment : getSupportFragmentManager().getFragments()) {
-            if (fragment != null && fragment.isVisible()) {
+            if (fragment != null && fragment.isAdded() && !fragment.isHidden()) {
                 return fragment;
             }
         }

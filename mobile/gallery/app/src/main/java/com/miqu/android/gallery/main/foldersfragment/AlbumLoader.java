@@ -32,6 +32,7 @@ public class AlbumLoader {
 
         // Size and count are 0 here. Calculating these globally takes too long.
         // It's best to fetch these asynchronously in your Repository if needed.
+        specialAlbums.add(new Album("all", "All", null, 0, true));
         specialAlbums.add(new Album("videos", "Videos", null, 0,  true));
         specialAlbums.add(new Album("favorites", "Favorites", null, 0,  true));
         specialAlbums.add(new Album("vault", "Vault", null, 0, true));
