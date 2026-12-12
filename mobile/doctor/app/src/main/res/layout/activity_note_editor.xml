@@ -5,21 +5,28 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="?attr/colorSurface">
+    android:background="?attr/colorSurfaceContainerLowest"
+    android:orientation="vertical">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBarLayout"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainerLowest"
+        app:elevation="0dp">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
+            app:menu="@menu/menu_note_editor"
             app:navigationIcon="@drawable/ic_arrow_back"
-            app:title="Note Title"
-            app:menu="@menu/menu_note_editor" />
+            app:title="Note Title" />
+
+        <com.google.android.material.divider.MaterialDivider
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:dividerColor="?attr/colorOutlineVariant" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -33,32 +40,34 @@
             android:id="@+id/etNoteContent"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:fontFamily="monospace"
             android:gravity="top|start"
             android:hint="Start typing markdown (select text to format)..."
+            android:importantForAutofill="no"
             android:inputType="textMultiLine|textCapSentences"
-            android:fontFamily="monospace"
-            android:textSize="15sp"
-            android:padding="16dp"
-            android:background="@android:color/transparent"
+            android:lineSpacingMultiplier="1.3"
+            android:padding="18dp"
             android:scrollbars="vertical"
-            android:importantForAutofill="no" />
+            android:textSize="15sp" />
 
         <!-- Full-screen Preview Area -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/scrollPreviewArea"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone"
+            android:clipToPadding="false"
             android:fillViewport="true"
-            android:padding="16dp">
+            android:padding="18dp"
+            android:visibility="gone">
 
             <TextView
                 android:id="@+id/tvEditorPreview"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.3"
                 android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
                 android:textColor="?attr/colorOnSurface"
-                android:lineSpacingMultiplier="1.25"
                 android:textIsSelectable="true" />
 
         </androidx.core.widget.NestedScrollView>

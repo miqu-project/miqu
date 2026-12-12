@@ -310,8 +310,8 @@ public class MainActivity extends AppCompatActivity {
         if (bottomNav != null) {
             bottomNav.post(() -> {
                 int h = bottomNav.getHeight();
-                if (swipeRefresh != null) {
-                    swipeRefresh.setPadding(0, 0, 0, h);
+                if (videoRecyclerView != null) {
+                    videoRecyclerView.setPadding(0, 0, 0, h);
                 }
                 if (moreContainer != null) {
                     moreContainer.setPadding(0, 0, 0, h);
@@ -327,6 +327,7 @@ public class MainActivity extends AppCompatActivity {
                 if (moreContainer != null) {
                     moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
                 }
+                slideUpBottomNav();
                 return id == R.id.nav_home || id == R.id.nav_more;
             });
         }
@@ -971,7 +972,8 @@ public class MainActivity extends AppCompatActivity {
             }
             navBarBottomPx = systemBars.bottom;
             if (videoRecyclerView != null) {
-                videoRecyclerView.setPadding(0, 0, 0, systemBars.bottom);
+                int bottomNavH = bottomNav != null ? bottomNav.getHeight() : 0;
+                videoRecyclerView.setPadding(0, 0, 0, Math.max(systemBars.bottom, bottomNavH));
             }
             if (descSection != null) {
                 descSection.setPadding(descPad, descPad, descPad, descPad + systemBars.bottom);
@@ -982,6 +984,21 @@ public class MainActivity extends AppCompatActivity {
             }
             return insets;
         });
+    }
+
+    private void slideUpBottomNav() {
+        if (bottomNav == null) return;
+        ViewGroup.LayoutParams lp = bottomNav.getLayoutParams();
+        if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
+                    ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
+            if (behavior instanceof com.google.android.material.behavior.HideBottomViewOnScrollBehavior) {
+                @SuppressWarnings("unchecked")
+                com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View> hideBehavior =
+                        (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View>) behavior;
+                hideBehavior.slideUp(bottomNav);
+            }
+        }
     }
 
     private int dpToPx(int dp) {

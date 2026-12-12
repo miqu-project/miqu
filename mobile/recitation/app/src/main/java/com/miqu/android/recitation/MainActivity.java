@@ -146,6 +146,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         binding.bottomNavigation.setOnItemSelectedListener(item -> {
+            slideUpBottomNav();
             int id = item.getItemId();
             if (id == R.id.nav_surahs) {
                 switchFragment(surahListFragment, "SURAHS");
@@ -174,6 +175,21 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleSearchIntent(intent);
+    }
+
+    private void slideUpBottomNav() {
+        if (binding == null) return;
+        android.view.ViewGroup.LayoutParams lp = binding.bottomNavigation.getLayoutParams();
+        if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
+                    ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
+            if (behavior instanceof com.google.android.material.behavior.HideBottomViewOnScrollBehavior) {
+                @SuppressWarnings("unchecked")
+                com.google.android.material.behavior.HideBottomViewOnScrollBehavior<android.view.View> hideBehavior =
+                        (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<android.view.View>) behavior;
+                hideBehavior.slideUp(binding.bottomNavigation);
+            }
+        }
     }
 
     private void handleSearchIntent(Intent intent) {

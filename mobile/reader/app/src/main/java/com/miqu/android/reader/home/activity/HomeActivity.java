@@ -177,6 +177,22 @@ public class HomeActivity extends AppCompatActivity {
         }
         tx.commit();
         updateMenuForTab(position);
+        slideUpBottomNav();
+    }
+
+    private void slideUpBottomNav() {
+        if (bottomNav == null) return;
+        ViewGroup.LayoutParams lp = bottomNav.getLayoutParams();
+        if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
+                    ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
+            if (behavior instanceof com.google.android.material.behavior.HideBottomViewOnScrollBehavior) {
+                @SuppressWarnings("unchecked")
+                com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View> hideBehavior =
+                        (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View>) behavior;
+                hideBehavior.slideUp(bottomNav);
+            }
+        }
     }
 
     private void findViews() {
@@ -232,7 +248,6 @@ public class HomeActivity extends AppCompatActivity {
                 searchBarContainer.setLayoutParams(lp);
             }
 
-            bottomNav.post(() -> fragmentContainer.setPadding(0, 0, 0, bottomNav.getHeight()));
             return insets;
         });
     }
@@ -388,9 +403,6 @@ public class HomeActivity extends AppCompatActivity {
         sortSheet.setContentView(view);
 
         RadioGroup radioGroup = view.findViewById(R.id.radioGroup);
-        MaterialButton btnCancel = view.findViewById(R.id.btnCancel);
-        MaterialButton btnApply = view.findViewById(R.id.btnApply);
-
         switch (sorting) {
             case 0: radioGroup.check(R.id.rbAZ); break;
             case 1: radioGroup.check(R.id.rbZA); break;
@@ -400,27 +412,27 @@ public class HomeActivity extends AppCompatActivity {
             case 5: radioGroup.check(R.id.rbSmallestLargest); break;
         }
 
-        if (btnCancel != null) {
-            btnCancel.setOnClickListener(v -> sortSheet.dismiss());
-        }
-
-        btnApply.setOnClickListener(v -> {
-            int selectedId = radioGroup.getCheckedRadioButtonId();
-            int newSorting = sorting;
-
-            if (selectedId == R.id.rbAZ) newSorting = 0;
-            else if (selectedId == R.id.rbZA) newSorting = 1;
-            else if (selectedId == R.id.rbLatestOldest) newSorting = 2;
-            else if (selectedId == R.id.rbOldestLatest) newSorting = 3;
-            else if (selectedId == R.id.rbLargestSmallest) newSorting = 4;
-            else if (selectedId == R.id.rbSmallestLargest) newSorting = 5;
-
-            if (newSorting != sorting) {
-                sorting = newSorting;
-                controller.onSortRequested(sorting);
+        int[] optionIds = {
+                R.id.rbAZ,
+                R.id.rbZA,
+                R.id.rbLatestOldest,
+                R.id.rbOldestLatest,
+                R.id.rbLargestSmallest,
+                R.id.rbSmallestLargest
+        };
+        for (int i = 0; i < optionIds.length; i++) {
+            final int optionSort = i;
+            View option = view.findViewById(optionIds[i]);
+            if (option != null) {
+                option.setOnClickListener(v -> {
+                    if (optionSort != sorting) {
+                        sorting = optionSort;
+                        controller.onSortRequested(sorting);
+                    }
+                    sortSheet.dismiss();
+                });
             }
-            sortSheet.dismiss();
-        });
+        }
 
         sortSheet.show();
     }

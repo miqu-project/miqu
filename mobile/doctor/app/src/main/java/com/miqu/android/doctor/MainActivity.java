@@ -120,11 +120,7 @@ public class MainActivity extends AppCompatActivity {
                     binding.appBarLayout.setBackgroundColor(Color.TRANSPARENT);
                     binding.statusBarScrim.setVisibility(View.VISIBLE);
                     binding.bottomNav.setVisibility(View.VISIBLE);
-                    binding.bottomNav.post(() -> {
-                        if (binding != null && binding.bottomNav.getVisibility() == View.VISIBLE) {
-                            binding.navHostFragment.setPadding(0, 0, 0, binding.bottomNav.getHeight());
-                        }
-                    });
+                    slideUpBottomNav();
                 } else {
                     binding.searchBarContainer.setVisibility(View.GONE);
                     binding.topToolbar.setVisibility(View.VISIBLE);
@@ -149,6 +145,21 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    private void slideUpBottomNav() {
+        if (binding == null) return;
+        ViewGroup.LayoutParams lp = binding.bottomNav.getLayoutParams();
+        if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
+                    ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
+            if (behavior instanceof com.google.android.material.behavior.HideBottomViewOnScrollBehavior) {
+                @SuppressWarnings("unchecked")
+                com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View> hideBehavior =
+                        (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View>) behavior;
+                hideBehavior.slideUp(binding.bottomNav);
+            }
+        }
     }
 
     private void setupSearch(@NonNull NavController navController) {

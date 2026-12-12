@@ -1,5 +1,6 @@
 package com.miqu.android.search.main;
 
+import com.miqu.android.search.R;
 import com.miqu.android.search.assistant.VoicePlateActivity;
 import com.miqu.android.search.lens.TessDataManager;
 import com.miqu.android.search.news.NewsFetcher;
@@ -15,18 +16,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
-import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -36,32 +35,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
-import androidx.preference.EditTextPreference;
-import androidx.preference.ListPreference;
-import androidx.preference.Preference;
-import androidx.preference.PreferenceCategory;
-import androidx.preference.PreferenceFragmentCompat;
-import androidx.preference.PreferenceGroupAdapter;
-import androidx.preference.PreferenceScreen;
-import androidx.preference.PreferenceViewHolder;
-import androidx.preference.SwitchPreferenceCompat;
-import androidx.recyclerview.widget.RecyclerView;
+import androidx.fragment.app.Fragment;
 
-import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.shape.MaterialShapeDrawable;
-import com.google.android.material.shape.ShapeAppearanceModel;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
-import com.miqu.android.search.R;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -69,18 +48,31 @@ import java.util.Map;
 import java.util.TimeZone;
 
 /**
- * Multi-screen PreferenceFragmentCompat: renders the top-level settings directory
- * when no section argument is passed, or the requested sub-screen.
+ * Pure Material 3 multi-screen settings fragment backed directly by {@link SharedPreferences}.
  */
-public class SettingsFragment extends PreferenceFragmentCompat {
+public class SettingsFragment extends Fragment {
 
     private static final String SETTINGS_PREFS_NAME = "SettingsPrefs";
     private static final String NEWS_CACHE_FILE_NAME = "news_articles_cache.json";
 
+    private static final String KEY_DIRECT_SEARCH_FOCUS = "direct_search_focus";
+    private static final String KEY_WIDGET_DIRECT_SEARCH_FOCUS = "widget_direct_search_focus";
     private static final String KEY_OPEN_SEARCH_IN_DEFAULT_BROWSER = "open_search_in_default_browser";
     private static final String KEY_OPEN_SEARCH_IN_SELF_ACTIVITY = "open_search_in_self_activity";
     private static final String KEY_CREATE_CUSTOM_LINK_FOR_SEARCH = "create_custom_link_for_search";
-    private static final String KEY_SAVED_TRANSLATE_TARGET_LANGUAGE_CODE = "saved_translate_target_lang_code";
+    private static final String KEY_SELECTED_SEARCH_ENGINE_BROWSER = "selected_search_engine_browser";
+    private static final String KEY_API_KEY = "api_key";
+    private static final String KEY_ENGINE_KEY = "engine_key";
+    private static final String KEY_CUSTOM_URL_TEMPLATE = "custom_url_template";
+    private static final String KEY_SELECTED_AI_PROVIDER = "selected_ai_provider";
+    private static final String KEY_API_KEY_CHAT_GPT = "api_key_chat_gpt";
+    private static final String KEY_API_KEY_MISTRAL = "api_key_mistral";
+    private static final String KEY_SAVED_TRANSLATION_ENGINE = "saved_translation_engine";
+    private static final String KEY_SAVED_TRANSLATE_TARGET_LANG_NAME = "saved_translate_target_lang_name";
+    private static final String KEY_SAVED_TRANSLATE_TARGET_LANG_CODE = "saved_translate_target_lang_code";
+    private static final String KEY_DEFINE_SHOW_PHONETICS = "define_show_phonetics";
+    private static final String KEY_DEFINE_SHOW_EXAMPLES = "define_show_examples";
+    private static final String KEY_DEFINE_SHOW_SYNONYMS = "define_show_synonyms";
     private static final String KEY_SHOW_HOME_NEWS_FEED = "show_home_news_feed";
 
     private FileIndexer fileIndexer;
@@ -92,9 +84,33 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     private String lastRequestedPermission;
     private boolean pendingEnableGpsAfterPermission;
 
+    // Live-refreshable row holders
+    private SettingsUiHelper.RowHolder rootAssistantRow, rootPermissionsRow, rootLocationRow,
+            rootSearchRow, rootWebRow, rootAiRow, rootTranslateRow, rootDefineRow, rootLensRow, rootNewsRow;
+    private SettingsUiHelper.RowHolder reindexRow;
+    private boolean isIndexingInProgress;
+    private SettingsUiHelper.RowHolder clearDefineCacheRow;
+    private SettingsUiHelper.RowHolder lensTesseractRow;
+    private SettingsUiHelper.RowHolder clearNewsCacheRow;
+
+    private SettingsUiHelper.HeroCard assistantHero;
+    private SettingsUiHelper.RowHolder assistantDefaultRow, assistantHandsFreeRow, assistantWebSearchRow, assistantVoiceCmdRow;
+
+    private SettingsUiHelper.HeroCard permissionsHero;
+    private SettingsUiHelper.RowHolder permAllFilesRow, permMicRow, permCameraRow, permContactsRow,
+            permSmsRow, permPhoneRow, permLocationRow, permNotifRow, permTermuxRow;
+
+    private SettingsUiHelper.HeroCard locationHero;
+    private SettingsUiHelper.SwitchHolder locationGpsSwitch;
+    private SettingsUiHelper.RowHolder locationGpsPermRow, locationLatRow, locationLonRow, locationTzRow;
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Bundle args = getArguments();
+        currentSection = args != null ? args.getString(SettingsActivity.EXTRA_SECTION) : null;
+        fileIndexer = new FileIndexer(requireContext());
+
         tesseractPickerLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -104,16 +120,13 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                             copyTesseractFileToAppDirectory(uri);
                         }
                     }
-                }
-        );
+                });
         allFilesPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> refreshPermissionScreens()
-        );
+                result -> refreshPermissionScreens());
         readStoragePermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
-                granted -> refreshPermissionScreens()
-        );
+                granted -> refreshPermissionScreens());
         runtimePermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(),
                 results -> {
@@ -126,81 +139,60 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                     }
                     lastRequestedPermission = null;
                     refreshPermissionScreens();
-                }
-        );
+                });
     }
 
+    @Nullable
     @Override
-    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
-        getPreferenceManager().setSharedPreferencesName(SETTINGS_PREFS_NAME);
-        getPreferenceManager().setSharedPreferencesMode(Context.MODE_PRIVATE);
-
-        Bundle args = getArguments();
-        currentSection = args != null ? args.getString(SettingsActivity.EXTRA_SECTION) : null;
-        fileIndexer = new FileIndexer(requireContext());
+    public View onCreateView(
+            @NonNull LayoutInflater inflater,
+            @Nullable ViewGroup container,
+            @Nullable Bundle savedInstanceState) {
+        LinearLayout column = new LinearLayout(requireContext());
+        View root = SettingsUiHelper.createRootScroll(requireContext(), column);
 
         if (SettingsActivity.SECTION_SEARCH.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_search, rootKey);
-            setupFileIndexing();
+            buildSearchSection(column);
         } else if (SettingsActivity.SECTION_WEB_SEARCH.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_web_search, rootKey);
-            setupWebSearchPreferences();
+            buildWebSearchSection(column);
         } else if (SettingsActivity.SECTION_AI.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_ai, rootKey);
-            setupAiPreferences();
+            buildAiSection(column);
         } else if (SettingsActivity.SECTION_TRANSLATE.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_translate, rootKey);
-            setupTranslationPreferences();
+            buildTranslationSection(column);
         } else if (SettingsActivity.SECTION_DEFINE.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_define, rootKey);
-            setupDefinePreferences();
+            buildDefineSection(column);
         } else if (SettingsActivity.SECTION_LENS.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_lens, rootKey);
-            setupLensPreferences();
+            buildLensSection(column);
         } else if (SettingsActivity.SECTION_NEWS.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_news, rootKey);
-            setupNewsPreferences();
+            buildNewsSection(column);
         } else if (SettingsActivity.SECTION_ASSISTANT.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_assistant, rootKey);
-            setupAssistantPreferences();
+            buildAssistantSection(column);
         } else if (SettingsActivity.SECTION_PERMISSIONS.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_permissions, rootKey);
-            setupPermissionsPreferences();
+            buildPermissionsSection(column);
         } else if (SettingsActivity.SECTION_LOCATION.equals(currentSection)) {
-            setPreferencesFromResource(R.xml.preferences_location, rootKey);
-            setupLocationPreferences();
+            buildLocationSection(column);
         } else {
-            setPreferencesFromResource(R.xml.root_preferences, rootKey);
-            updateRootSummaries();
+            buildRootDirectory(column);
         }
-    }
-
-    @Override
-    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
-        setDivider(null);
-        setDividerHeight(0);
-        RecyclerView listView = getListView();
-        if (listView != null) {
-            float density = getResources().getDisplayMetrics().density;
-            int hPad = Math.round(16f * density);
-            int topPad = Math.round(8f * density);
-            int bottomPad = Math.round(40f * density);
-            listView.setClipToPadding(false);
-            listView.setPadding(hPad, topPad, hPad, bottomPad);
-            listView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        }
-    }
-
-    @NonNull
-    @Override
-    protected RecyclerView.Adapter onCreateAdapter(@NonNull PreferenceScreen preferenceScreen) {
-        return new Material3PreferenceGroupAdapter(preferenceScreen);
+        return root;
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        refreshCurrentSection();
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (fileIndexer != null) {
+            fileIndexer.close();
+        }
+    }
+
+    private void refreshCurrentSection() {
+        if (!isAdded()) return;
         if (currentSection == null) {
             updateRootSummaries();
         } else if (SettingsActivity.SECTION_SEARCH.equals(currentSection)) {
@@ -220,221 +212,239 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         }
     }
 
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        if (fileIndexer != null) {
-            fileIndexer.close();
+    private void openSection(@NonNull String section) {
+        if (getActivity() instanceof SettingsActivity) {
+            ((SettingsActivity) getActivity()).openSection(section);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Root Directory
+    // -------------------------------------------------------------------------
+
+    private void buildRootDirectory(@NonNull LinearLayout col) {
+        SettingsUiHelper.addSectionHeader(col, "System & Permissions", true);
+        LinearLayout sysCard = SettingsUiHelper.addCardGroup(col);
+        rootAssistantRow = SettingsUiHelper.addRow(sysCard, R.drawable.ic_assistant,
+                "Assistant & Headset", "Default assistant and headset voice triggers",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_ASSISTANT));
+        SettingsUiHelper.addDivider(sysCard, true);
+        rootPermissionsRow = SettingsUiHelper.addRow(sysCard, R.drawable.ic_settings,
+                "Permissions", "Manage storage, microphone, camera, contacts, and more",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_PERMISSIONS));
+        SettingsUiHelper.addDivider(sysCard, true);
+        rootLocationRow = SettingsUiHelper.addRow(sysCard, R.drawable.ic_location,
+                "Location & Sun Times", "Sunrise/sunset coordinates, GPS permission, time zone",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_LOCATION));
+
+        SettingsUiHelper.addSectionHeader(col, "Search & AI", false);
+        LinearLayout searchCard = SettingsUiHelper.addCardGroup(col);
+        rootSearchRow = SettingsUiHelper.addRow(searchCard, R.drawable.ic_filter,
+                "Search & Indexing", "Direct focus, all files access, file index",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_SEARCH));
+        SettingsUiHelper.addDivider(searchCard, true);
+        rootWebRow = SettingsUiHelper.addRow(searchCard, R.drawable.ic_app,
+                "Web Search", "Search mode, engine, custom URL",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_WEB_SEARCH));
+        SettingsUiHelper.addDivider(searchCard, true);
+        rootAiRow = SettingsUiHelper.addRow(searchCard, R.drawable.ic_chat_ai,
+                "AI Provider", "Default provider, API keys",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_AI));
+
+        SettingsUiHelper.addSectionHeader(col, "Tools & Content", false);
+        LinearLayout toolsCard = SettingsUiHelper.addCardGroup(col);
+        rootTranslateRow = SettingsUiHelper.addRow(toolsCard, R.drawable.baseline_translate_24,
+                "Translation", "Translation engine, default language",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_TRANSLATE));
+        SettingsUiHelper.addDivider(toolsCard, true);
+        rootDefineRow = SettingsUiHelper.addRow(toolsCard, R.drawable.ic_dictionary,
+                "Definition Settings", "Phonetics, examples, synonyms, cache",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_DEFINE));
+        SettingsUiHelper.addDivider(toolsCard, true);
+        rootLensRow = SettingsUiHelper.addRow(toolsCard, R.drawable.ic_lens,
+                "Lens Settings", "Tesseract offline OCR data",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_LENS));
+        SettingsUiHelper.addDivider(toolsCard, true);
+        rootNewsRow = SettingsUiHelper.addRow(toolsCard, R.drawable.news,
+                "News Settings", "Home feed visibility, sources, cache",
+                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_NEWS));
+
+        updateRootSummaries();
     }
 
     private void updateRootSummaries() {
         SharedPreferences prefs = getPrefs();
-
-        Preference assistantPref = findPreference("pref_screen_assistant");
-        if (assistantPref != null) {
+        if (rootAssistantRow != null) {
             int done = (isDefaultAssistant(requireContext()) ? 1 : 0)
                     + (isActionDefaultMiqu(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE) ? 1 : 0)
                     + (isActionDefaultMiqu(Intent.ACTION_VOICE_COMMAND) ? 1 : 0)
                     + (isActionDefaultMiqu(RecognizerIntent.ACTION_WEB_SEARCH) ? 1 : 0);
-            assistantPref.setSummary(done == 4
+            rootAssistantRow.setSummary(done == 4
                     ? "All 4 defaults configured ✓"
                     : done + " of 4 defaults configured");
         }
-
-        Preference permissionsPref = findPreference("pref_screen_permissions");
-        if (permissionsPref != null) {
+        if (rootPermissionsRow != null) {
             int[] counts = countGrantedPermissions();
-            permissionsPref.setSummary(counts[0] == counts[1]
+            rootPermissionsRow.setSummary(counts[0] == counts[1]
                     ? "All " + counts[1] + " permissions granted ✓"
                     : counts[0] + " of " + counts[1] + " permissions granted");
         }
-
-        Preference locationPref = findPreference("pref_screen_location");
-        if (locationPref != null) {
+        if (rootLocationRow != null) {
             LocationFeatureHelper.ResolvedLocation resolved =
                     LocationFeatureHelper.resolveLocation(requireContext());
             String tz = LocationFeatureHelper.resolveTimeZoneId(requireContext());
             if (resolved != null) {
-                locationPref.setSummary(String.format(Locale.US,
+                rootLocationRow.setSummary(String.format(Locale.US,
                         "%s (%.2f, %.2f) • %s",
                         resolved.source, resolved.latitude, resolved.longitude, tz));
             } else if (prefs.getBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, false)) {
-                locationPref.setSummary("GPS enabled (waiting for fix or permission) • " + tz);
+                rootLocationRow.setSummary("GPS enabled (waiting for fix or permission) • " + tz);
             } else {
-                locationPref.setSummary("Not configured — sunrise/sunset needs coordinates or GPS");
+                rootLocationRow.setSummary("Not configured — sunrise/sunset needs coordinates or GPS");
             }
         }
-
-        Preference searchPref = findPreference("pref_screen_search");
-        if (searchPref != null && fileIndexer != null) {
+        if (rootSearchRow != null && fileIndexer != null) {
             int count = fileIndexer.getFileCount();
-            searchPref.setSummary(count > 0
+            rootSearchRow.setSummary(count > 0
                     ? "Indexed files: " + count
                     : "Direct focus, all files access, file index");
         }
-
-        Preference webPref = findPreference("pref_screen_web_search");
-        if (webPref != null) {
+        if (rootWebRow != null) {
             if (prefs.getBoolean(KEY_OPEN_SEARCH_IN_SELF_ACTIVITY, false)) {
-                webPref.setSummary("Mode: In-app results");
+                rootWebRow.setSummary("Mode: In-app results");
             } else if (prefs.getBoolean(KEY_CREATE_CUSTOM_LINK_FOR_SEARCH, false)) {
-                webPref.setSummary("Mode: Custom URL");
+                rootWebRow.setSummary("Mode: Custom URL");
             } else {
-                String engine = prefs.getString("selected_search_engine_browser", "duck");
-                webPref.setSummary("Browser • " + engine);
+                String engine = prefs.getString(KEY_SELECTED_SEARCH_ENGINE_BROWSER, "duck");
+                rootWebRow.setSummary("Browser • " + engine);
             }
         }
-
-        Preference aiPref = findPreference("pref_screen_ai");
-        if (aiPref != null) {
-            String provider = prefs.getString("selected_ai_provider", "");
-            aiPref.setSummary(provider != null && !provider.isEmpty()
+        if (rootAiRow != null) {
+            String provider = prefs.getString(KEY_SELECTED_AI_PROVIDER, "");
+            rootAiRow.setSummary(!TextUtils.isEmpty(provider)
                     ? "Provider: " + provider
                     : "Default provider, API keys");
         }
-
-        Preference translatePref = findPreference("pref_screen_translate");
-        if (translatePref != null) {
-            String engine = prefs.getString("saved_translation_engine", "google");
-            String lang = prefs.getString("saved_translate_target_lang_name", "Assamese");
-            translatePref.setSummary(engine + " • " + lang);
+        if (rootTranslateRow != null) {
+            String engine = prefs.getString(KEY_SAVED_TRANSLATION_ENGINE, "google");
+            String lang = prefs.getString(KEY_SAVED_TRANSLATE_TARGET_LANG_NAME, "Assamese");
+            rootTranslateRow.setSummary(engine + " • " + lang);
         }
-
-        Preference definePref = findPreference("pref_screen_define");
-        if (definePref != null) {
-            boolean phonetics = prefs.getBoolean("define_show_phonetics", true);
-            boolean examples = prefs.getBoolean("define_show_examples", true);
-            boolean synonyms = prefs.getBoolean("define_show_synonyms", true);
+        if (rootDefineRow != null) {
+            boolean phonetics = prefs.getBoolean(KEY_DEFINE_SHOW_PHONETICS, true);
+            boolean examples = prefs.getBoolean(KEY_DEFINE_SHOW_EXAMPLES, true);
+            boolean synonyms = prefs.getBoolean(KEY_DEFINE_SHOW_SYNONYMS, true);
             int enabledCount = (phonetics ? 1 : 0) + (examples ? 1 : 0) + (synonyms ? 1 : 0);
-            definePref.setSummary(enabledCount + " of 3 display sections enabled");
+            rootDefineRow.setSummary(enabledCount + " of 3 display sections enabled");
         }
-
-        Preference lensPref = findPreference("pref_screen_lens");
-        if (lensPref != null) {
-            lensPref.setSummary(tessDataExists()
-                    ? "Tesseract OCR ready"
+        if (rootLensRow != null) {
+            rootLensRow.setSummary(tessDataExists()
+                    ? "Tesseract OCR ready ✓"
                     : "Offline OCR setup required");
         }
-
-        Preference newsPref = findPreference("pref_screen_news");
-        if (newsPref != null) {
+        if (rootNewsRow != null) {
             boolean showFeed = prefs.getBoolean(KEY_SHOW_HOME_NEWS_FEED, true);
             int sourceCount = NewsFetcher.getEnabledSourceCount(requireContext());
-            newsPref.setSummary(showFeed
+            rootNewsRow.setSummary(showFeed
                     ? "Home feed enabled • " + sourceCount + (sourceCount == 1 ? " source" : " sources")
                     : "Home feed hidden");
         }
     }
 
-    private void setupFileIndexing() {
-        Preference reindexPref = findPreference("pref_reindex_files");
-        if (reindexPref != null) {
-            reindexPref.setOnPreferenceClickListener(preference -> {
-                if (!fileIndexer.hasStoragePermission()) {
-                    new MaterialAlertDialogBuilder(requireContext())
-                            .setTitle("All files access required")
-                            .setMessage("To scan and index your device files, grant All files access in Permissions.")
-                            .setPositiveButton("Go to Permissions", (dialog, which) -> navigateToPermissionsSection())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+    // -------------------------------------------------------------------------
+    // Search & Indexing
+    // -------------------------------------------------------------------------
+
+    private void buildSearchSection(@NonNull LinearLayout col) {
+        SharedPreferences prefs = getPrefs();
+
+        SettingsUiHelper.addSectionHeader(col, "Search Focus", true);
+        LinearLayout focusCard = SettingsUiHelper.addCardGroup(col);
+        SettingsUiHelper.addSwitchRow(focusCard, R.drawable.ic_widget_search,
+                "Auto-focus when opening app",
+                "Open search bar and keyboard immediately when launching from the app icon",
+                prefs.getBoolean(KEY_DIRECT_SEARCH_FOCUS, false),
+                newValue -> {
+                    prefs.edit().putBoolean(KEY_DIRECT_SEARCH_FOCUS, newValue).apply();
                     return true;
-                }
-                new MaterialAlertDialogBuilder(requireContext())
-                        .setTitle("Refresh file index?")
-                        .setMessage("This will scan your device storage to update file search suggestions.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Refresh", (dialog, which) -> startFileIndexing(reindexPref))
-                        .show();
-                return true;
-            });
-        }
+                });
+        SettingsUiHelper.addDivider(focusCard, true);
+        SettingsUiHelper.addSwitchRow(focusCard, R.drawable.ic_keyboard,
+                "Auto-focus from home widget",
+                "Open search bar and keyboard immediately when tapping the home screen widget",
+                prefs.getBoolean(KEY_WIDGET_DIRECT_SEARCH_FOCUS, true),
+                newValue -> {
+                    prefs.edit().putBoolean(KEY_WIDGET_DIRECT_SEARCH_FOCUS, newValue).apply();
+                    return true;
+                });
+
+        SettingsUiHelper.addSectionHeader(col, "Device File Index", false);
+        LinearLayout indexCard = SettingsUiHelper.addCardGroup(col);
+        reindexRow = SettingsUiHelper.addRow(indexCard, R.drawable.ic_file,
+                "Refresh file index",
+                "Refresh the local file index for search suggestions",
+                0,
+                v -> onReindexClicked());
         updateFileIndexingStatus();
     }
 
-    private void navigateToPermissionsSection() {
-        if (getActivity() instanceof SettingsActivity) {
-            Preference target = new Preference(requireContext());
-            target.setFragment(SettingsFragment.class.getName());
-            target.getExtras().putString(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_PERMISSIONS);
-            ((SettingsActivity) getActivity()).onPreferenceStartFragment(this, target);
-        } else {
-            requestStoragePermission();
+    private void onReindexClicked() {
+        if (isIndexingInProgress) return;
+        if (!fileIndexer.hasStoragePermission()) {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("All files access required")
+                    .setMessage("To scan and index your device files, grant All files access in Permissions.")
+                    .setPositiveButton("Go to Permissions", (dialog, which) -> openSection(SettingsActivity.SECTION_PERMISSIONS))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
         }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Refresh file index?")
+                .setMessage("This will scan your device storage to update file search suggestions.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Refresh", (dialog, which) -> startFileIndexing())
+                .show();
     }
 
-    private void startFileIndexing(Preference reindexPref) {
-        reindexPref.setEnabled(false);
-        reindexPref.setSummary("Indexing device files...");
+    private void startFileIndexing() {
+        isIndexingInProgress = true;
+        if (reindexRow != null) {
+            reindexRow.root.setEnabled(false);
+            reindexRow.setSummary("Indexing device files...");
+        }
         Toast.makeText(requireContext(), "Indexing started", Toast.LENGTH_SHORT).show();
         fileIndexer.startIndexing(() -> {
-            if (!isAdded()) {
-                return;
+            if (!isAdded()) return;
+            isIndexingInProgress = false;
+            if (reindexRow != null) {
+                reindexRow.root.setEnabled(true);
             }
-            reindexPref.setEnabled(true);
             updateFileIndexingStatus();
-            Toast.makeText(
-                    requireContext(),
+            Toast.makeText(requireContext(),
                     "Indexed " + fileIndexer.getFileCount() + " files",
-                    Toast.LENGTH_SHORT
-            ).show();
+                    Toast.LENGTH_SHORT).show();
         });
     }
 
-    private void requestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-            intent.setData(Uri.fromParts("package", requireContext().getPackageName(), null));
-            allFilesPermissionLauncher.launch(intent);
-        } else {
-            readStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE);
-        }
-    }
-
     private void updateFileIndexingStatus() {
-        if (fileIndexer == null) {
-            return;
-        }
-        Preference reindexPref = findPreference("pref_reindex_files");
-        if (reindexPref != null && reindexPref.isEnabled()) {
-            if (!fileIndexer.hasStoragePermission()) {
-                reindexPref.setSummary("All files access required — tap to go to Permissions");
-            } else {
-                int count = fileIndexer.getFileCount();
-                reindexPref.setSummary(count > 0
-                        ? "Indexed files: " + count + " — tap to refresh"
-                        : "Not indexed yet — tap to scan");
-            }
+        if (fileIndexer == null || reindexRow == null || isIndexingInProgress) return;
+        if (!fileIndexer.hasStoragePermission()) {
+            reindexRow.setSummary("All files access required — tap to go to Permissions");
+        } else {
+            int count = fileIndexer.getFileCount();
+            reindexRow.setSummary(count > 0
+                    ? "Indexed files: " + count + " — tap to refresh"
+                    : "Not indexed yet — tap to scan");
         }
     }
 
-    private void refreshPermissionScreens() {
-        if (SettingsActivity.SECTION_SEARCH.equals(currentSection)) {
-            updateFileIndexingStatus();
-        } else if (SettingsActivity.SECTION_PERMISSIONS.equals(currentSection)) {
-            updatePermissionsStatuses();
-        } else if (SettingsActivity.SECTION_LOCATION.equals(currentSection)) {
-            if (pendingEnableGpsAfterPermission && LocationFeatureHelper.hasLocationPermission(requireContext())) {
-                SwitchPreferenceCompat gpsSwitch = findPreference(LocationFeatureHelper.KEY_USE_GPS_LOCATION);
-                if (gpsSwitch != null) {
-                    gpsSwitch.setChecked(true);
-                }
-            }
-            pendingEnableGpsAfterPermission = false;
-            updateLocationPreferencesStatus();
-        } else if (currentSection == null) {
-            updateRootSummaries();
-        }
-    }
+    // -------------------------------------------------------------------------
+    // Web Search
+    // -------------------------------------------------------------------------
 
-    private void setupWebSearchPreferences() {
+    private void buildWebSearchSection(@NonNull LinearLayout col) {
         SharedPreferences prefs = getPrefs();
-        ListPreference modePref = findPreference("pref_web_search_mode");
-        ListPreference browserEnginePref = findPreference("selected_search_engine_browser");
-        EditTextPreference apiKeyPref = findPreference("api_key");
-        EditTextPreference engineIdPref = findPreference("engine_key");
-        EditTextPreference customUrlPref = findPreference("custom_url_template");
-
         String currentMode = "browser";
         if (prefs.getBoolean(KEY_OPEN_SEARCH_IN_SELF_ACTIVITY, false)) {
             currentMode = "activity";
@@ -442,200 +452,333 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             currentMode = "custom";
         }
 
-        if (modePref != null) {
-            modePref.setValue(currentMode);
-            updateWebSearchVisibility(currentMode, browserEnginePref, apiKeyPref, engineIdPref, customUrlPref);
-            modePref.setOnPreferenceChangeListener((preference, newValue) -> {
-                String mode = String.valueOf(newValue);
-                prefs.edit()
-                        .putBoolean(KEY_OPEN_SEARCH_IN_DEFAULT_BROWSER, "browser".equals(mode))
-                        .putBoolean(KEY_OPEN_SEARCH_IN_SELF_ACTIVITY, "activity".equals(mode))
-                        .putBoolean(KEY_CREATE_CUSTOM_LINK_FOR_SEARCH, "custom".equals(mode))
-                        .apply();
-                updateWebSearchVisibility(mode, browserEnginePref, apiKeyPref, engineIdPref, customUrlPref);
-                return true;
-            });
-        }
-    }
+        SettingsUiHelper.addSectionHeader(col, "Search Behavior", true);
+        LinearLayout modeCard = SettingsUiHelper.addCardGroup(col);
 
-    private static void updateWebSearchVisibility(
-            String mode,
-            @Nullable Preference browserEnginePref,
-            @Nullable Preference apiKeyPref,
-            @Nullable Preference engineIdPref,
-            @Nullable Preference customUrlPref) {
-        if (browserEnginePref != null) {
-            browserEnginePref.setVisible("browser".equals(mode));
-        }
-        boolean isActivity = "activity".equals(mode);
-        if (apiKeyPref != null) {
-            apiKeyPref.setVisible(isActivity);
-        }
-        if (engineIdPref != null) {
-            engineIdPref.setVisible(isActivity);
-        }
-        if (customUrlPref != null) {
-            customUrlPref.setVisible("custom".equals(mode));
-        }
-    }
-
-    private void setupAiPreferences() {
-        ListPreference providerPref = findPreference("selected_ai_provider");
-        EditTextPreference chatGptKeyPref = findPreference("api_key_chat_gpt");
-        EditTextPreference mistralKeyPref = findPreference("api_key_mistral");
-
-        if (providerPref != null) {
-            updateAiVisibility(providerPref.getValue(), chatGptKeyPref, mistralKeyPref);
-            providerPref.setOnPreferenceChangeListener((preference, newValue) -> {
-                updateAiVisibility(String.valueOf(newValue), chatGptKeyPref, mistralKeyPref);
-                return true;
-            });
-        }
-    }
-
-    private static void updateAiVisibility(
-            @Nullable String provider,
-            @Nullable Preference chatGptKeyPref,
-            @Nullable Preference mistralKeyPref) {
-        if (chatGptKeyPref != null) {
-            chatGptKeyPref.setVisible("CHAT_GPT".equals(provider));
-        }
-        if (mistralKeyPref != null) {
-            mistralKeyPref.setVisible("MISTRAL".equals(provider));
-        }
-    }
-
-    private void setupTranslationPreferences() {
-        ListPreference targetLangPref = findPreference("saved_translate_target_lang_name");
-        if (targetLangPref != null) {
-            String[] names = getResources().getStringArray(R.array.language_names);
-            String[] codes = getResources().getStringArray(R.array.language_codes);
-            targetLangPref.setOnPreferenceChangeListener((preference, newValue) -> {
-                String selectedName = String.valueOf(newValue);
-                int index = Arrays.asList(names).indexOf(selectedName);
-                if (index >= 0 && index < codes.length) {
-                    getPrefs().edit()
-                            .putString(KEY_SAVED_TRANSLATE_TARGET_LANGUAGE_CODE, codes[index])
+        final LinearLayout[] dynamicGroupRef = new LinearLayout[1];
+        SettingsUiHelper.addSegmentedControl(
+                modeCard,
+                R.drawable.ic_app,
+                "Search mode",
+                "Choose how web searches open",
+                new String[]{"Browser", "In-app", "Custom URL"},
+                new String[]{"browser", "activity", "custom"},
+                currentMode,
+                (value, label) -> {
+                    prefs.edit()
+                            .putBoolean(KEY_OPEN_SEARCH_IN_DEFAULT_BROWSER, "browser".equals(value))
+                            .putBoolean(KEY_OPEN_SEARCH_IN_SELF_ACTIVITY, "activity".equals(value))
+                            .putBoolean(KEY_CREATE_CUSTOM_LINK_FOR_SEARCH, "custom".equals(value))
                             .apply();
-                }
-                return true;
-            });
+                    if (dynamicGroupRef[0] != null) {
+                        populateWebSearchOptions(dynamicGroupRef[0], value);
+                    }
+                });
+
+        SettingsUiHelper.addSectionHeader(col, "Configuration", false);
+        dynamicGroupRef[0] = SettingsUiHelper.addCardGroup(col);
+        populateWebSearchOptions(dynamicGroupRef[0], currentMode);
+    }
+
+    private void populateWebSearchOptions(@NonNull LinearLayout cardInner, @NonNull String mode) {
+        cardInner.removeAllViews();
+        SharedPreferences prefs = getPrefs();
+
+        if ("browser".equals(mode)) {
+            String[] engineLabels = getResources().getStringArray(R.array.web_search_engines);
+            String[] engineValues = getResources().getStringArray(R.array.web_search_engine_values);
+            String saved = prefs.getString(KEY_SELECTED_SEARCH_ENGINE_BROWSER, "duck");
+            SettingsUiHelper.addSegmentedControl(
+                    cardInner,
+                    R.drawable.ic_widget_search,
+                    "Browser search engine",
+                    "Used when opening web searches in your default browser",
+                    engineLabels,
+                    engineValues,
+                    saved,
+                    (val, lbl) -> prefs.edit().putString(KEY_SELECTED_SEARCH_ENGINE_BROWSER, val).apply());
+        } else if ("activity".equals(mode)) {
+            String apiKey = prefs.getString(KEY_API_KEY, "");
+            String engineId = prefs.getString(KEY_ENGINE_KEY, "");
+            final SettingsUiHelper.RowHolder[] apiRow = new SettingsUiHelper.RowHolder[1];
+            apiRow[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_settings,
+                    "Google Custom Search API key",
+                    TextUtils.isEmpty(apiKey) ? "Not set" : maskSecret(apiKey),
+                    R.drawable.ic_pen,
+                    v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                            "Google Custom Search API key", null, "API key",
+                            prefs.getString(KEY_API_KEY, ""),
+                            value -> {
+                                String trimmed = value.trim();
+                                prefs.edit().putString(KEY_API_KEY, trimmed).apply();
+                                apiRow[0].setSummary(TextUtils.isEmpty(trimmed) ? "Not set" : maskSecret(trimmed));
+                            }));
+            SettingsUiHelper.addDivider(cardInner, true);
+            final SettingsUiHelper.RowHolder[] idRow = new SettingsUiHelper.RowHolder[1];
+            idRow[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_filter,
+                    "Search Engine ID",
+                    TextUtils.isEmpty(engineId) ? "Not set" : engineId,
+                    R.drawable.ic_pen,
+                    v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                            "Search Engine ID", null, "Search Engine ID",
+                            prefs.getString(KEY_ENGINE_KEY, ""),
+                            value -> {
+                                String trimmed = value.trim();
+                                prefs.edit().putString(KEY_ENGINE_KEY, trimmed).apply();
+                                idRow[0].setSummary(TextUtils.isEmpty(trimmed) ? "Not set" : trimmed);
+                            }));
+        } else {
+            String customUrl = prefs.getString(KEY_CUSTOM_URL_TEMPLATE, "");
+            final SettingsUiHelper.RowHolder[] urlRow = new SettingsUiHelper.RowHolder[1];
+            urlRow[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_app,
+                    "Custom URL template",
+                    TextUtils.isEmpty(customUrl) ? "Use %query as the search query placeholder" : customUrl,
+                    R.drawable.ic_pen,
+                    v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                            "Custom URL template",
+                            "Use %query as the search query placeholder",
+                            "URL template",
+                            prefs.getString(KEY_CUSTOM_URL_TEMPLATE, ""),
+                            value -> {
+                                String trimmed = value.trim();
+                                prefs.edit().putString(KEY_CUSTOM_URL_TEMPLATE, trimmed).apply();
+                                urlRow[0].setSummary(TextUtils.isEmpty(trimmed)
+                                        ? "Use %query as the search query placeholder"
+                                        : trimmed);
+                            }));
         }
     }
 
-    private void setupLensPreferences() {
-        updateTesseractStatus();
-        Preference lensPref = findPreference("pref_lens_tesseract");
-        if (lensPref != null) {
-            lensPref.setOnPreferenceClickListener(preference -> {
-                boolean exists = tessDataExists();
-                com.google.android.material.dialog.MaterialAlertDialogBuilder builder =
-                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                                .setTitle("Tesseract English OCR")
-                                .setMessage(exists
-                                        ? "eng.traineddata (" + TessDataManager.getInstalledSizeLabel(requireContext()) + ") is installed and ready for offline Lens OCR.\n\nYou can re-download, import a local file, or remove it."
-                                        : "Lens uses Tesseract for offline text recognition.\n\nDownload eng.traineddata (~4.1 MB) directly or import a local .traineddata file.")
-                                .setPositiveButton("Download (~4 MB)", (dialog, which) -> startTesseractDownload())
-                                .setNeutralButton(exists ? "Replace file" : "Import file", (dialog, which) -> launchTesseractPicker());
-                if (exists) {
-                    builder.setNegativeButton("Remove", (dialog, which) -> {
-                        if (TessDataManager.deleteTrainedData(requireContext())) {
-                            Toast.makeText(requireContext(), "Tesseract data removed", Toast.LENGTH_SHORT).show();
-                        }
-                        updateTesseractStatus();
-                    });
-                } else {
-                    builder.setNegativeButton("Cancel", null);
-                }
-                builder.show();
-                return true;
-            });
+    // -------------------------------------------------------------------------
+    // AI Provider
+    // -------------------------------------------------------------------------
+
+    private void buildAiSection(@NonNull LinearLayout col) {
+        SharedPreferences prefs = getPrefs();
+        String[] labels = getResources().getStringArray(R.array.ai_provider_entries);
+        String[] values = getResources().getStringArray(R.array.ai_provider_values);
+        String current = prefs.getString(KEY_SELECTED_AI_PROVIDER, "");
+
+        SettingsUiHelper.addSectionHeader(col, "AI Provider", true);
+        LinearLayout providerCard = SettingsUiHelper.addCardGroup(col);
+
+        final LinearLayout[] keyGroupRef = new LinearLayout[1];
+        SettingsUiHelper.addSegmentedControl(
+                providerCard,
+                R.drawable.ic_chat_ai,
+                "Default AI provider",
+                "Select which AI model handles chat and assistant prompts",
+                labels,
+                values,
+                current,
+                (value, label) -> {
+                    prefs.edit().putString(KEY_SELECTED_AI_PROVIDER, value).apply();
+                    if (keyGroupRef[0] != null) {
+                        populateAiKeyCard(keyGroupRef[0], value);
+                    }
+                });
+
+        SettingsUiHelper.addSectionHeader(col, "Credentials", false);
+        keyGroupRef[0] = SettingsUiHelper.addCardGroup(col);
+        populateAiKeyCard(keyGroupRef[0], current);
+    }
+
+    private void populateAiKeyCard(@NonNull LinearLayout cardInner, @Nullable String provider) {
+        cardInner.removeAllViews();
+        SharedPreferences prefs = getPrefs();
+        if ("CHAT_GPT".equals(provider)) {
+            String key = prefs.getString(KEY_API_KEY_CHAT_GPT, "");
+            final SettingsUiHelper.RowHolder[] holder = new SettingsUiHelper.RowHolder[1];
+            holder[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_settings,
+                    "OpenAI API key",
+                    TextUtils.isEmpty(key) ? "Not set — tap to enter key" : maskSecret(key),
+                    R.drawable.ic_pen,
+                    v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                            "OpenAI API key", null, "sk-...",
+                            prefs.getString(KEY_API_KEY_CHAT_GPT, ""),
+                            val -> {
+                                String trimmed = val.trim();
+                                prefs.edit().putString(KEY_API_KEY_CHAT_GPT, trimmed).apply();
+                                holder[0].setSummary(TextUtils.isEmpty(trimmed)
+                                        ? "Not set — tap to enter key"
+                                        : maskSecret(trimmed));
+                            }));
+        } else if ("MISTRAL".equals(provider)) {
+            String key = prefs.getString(KEY_API_KEY_MISTRAL, "");
+            final SettingsUiHelper.RowHolder[] holder = new SettingsUiHelper.RowHolder[1];
+            holder[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_settings,
+                    "Mistral API key",
+                    TextUtils.isEmpty(key) ? "Not set — tap to enter key" : maskSecret(key),
+                    R.drawable.ic_pen,
+                    v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                            "Mistral API key", null, "API key",
+                            prefs.getString(KEY_API_KEY_MISTRAL, ""),
+                            val -> {
+                                String trimmed = val.trim();
+                                prefs.edit().putString(KEY_API_KEY_MISTRAL, trimmed).apply();
+                                holder[0].setSummary(TextUtils.isEmpty(trimmed)
+                                        ? "Not set — tap to enter key"
+                                        : maskSecret(trimmed));
+                            }));
+        } else {
+            SettingsUiHelper.addRow(cardInner, R.drawable.ic_info,
+                    "No provider selected",
+                    "Choose OpenAI (ChatGPT) or Mistral AI above to configure its API key",
+                    0, null);
         }
     }
 
-    private void setupDefinePreferences() {
+    // -------------------------------------------------------------------------
+    // Translation
+    // -------------------------------------------------------------------------
+
+    private void buildTranslationSection(@NonNull LinearLayout col) {
+        SharedPreferences prefs = getPrefs();
+        String[] engineLabels = getResources().getStringArray(R.array.translation_engine_entries);
+        String[] engineValues = getResources().getStringArray(R.array.translation_engine_values);
+        String currentEngine = prefs.getString(KEY_SAVED_TRANSLATION_ENGINE, "google");
+
+        SettingsUiHelper.addSectionHeader(col, "Engine", true);
+        LinearLayout engineCard = SettingsUiHelper.addCardGroup(col);
+        SettingsUiHelper.addSegmentedControl(
+                engineCard,
+                R.drawable.baseline_translate_24,
+                "Translation engine",
+                "Backend service used for text translation",
+                engineLabels,
+                engineValues,
+                currentEngine,
+                (value, label) -> prefs.edit().putString(KEY_SAVED_TRANSLATION_ENGINE, value).apply());
+
+        SettingsUiHelper.addSectionHeader(col, "Target Language", false);
+        LinearLayout langCard = SettingsUiHelper.addCardGroup(col);
+        String[] names = getResources().getStringArray(R.array.language_names);
+        String[] codes = getResources().getStringArray(R.array.language_codes);
+        String currentLang = prefs.getString(KEY_SAVED_TRANSLATE_TARGET_LANG_NAME, "Assamese");
+
+        final SettingsUiHelper.RowHolder[] langRow = new SettingsUiHelper.RowHolder[1];
+        langRow[0] = SettingsUiHelper.addRow(langCard, R.drawable.ic_translate,
+                "Default target language",
+                currentLang,
+                R.drawable.ic_chevron_right,
+                v -> {
+                    String active = prefs.getString(KEY_SAVED_TRANSLATE_TARGET_LANG_NAME, "Assamese");
+                    int idx = Arrays.asList(names).indexOf(active);
+                    SettingsUiHelper.showListPickerSheet(
+                            requireContext(),
+                            "Default target language",
+                            names,
+                            idx,
+                            pos -> {
+                                String selectedName = names[pos];
+                                SharedPreferences.Editor ed = prefs.edit()
+                                        .putString(KEY_SAVED_TRANSLATE_TARGET_LANG_NAME, selectedName);
+                                if (pos >= 0 && pos < codes.length) {
+                                    ed.putString(KEY_SAVED_TRANSLATE_TARGET_LANG_CODE, codes[pos]);
+                                }
+                                ed.apply();
+                                langRow[0].setSummary(selectedName);
+                            });
+                });
+    }
+
+    // -------------------------------------------------------------------------
+    // Definition Settings
+    // -------------------------------------------------------------------------
+
+    private void buildDefineSection(@NonNull LinearLayout col) {
+        SharedPreferences prefs = getPrefs();
+
+        SettingsUiHelper.addSectionHeader(col, "Display Sections", true);
+        LinearLayout displayCard = SettingsUiHelper.addCardGroup(col);
+        SettingsUiHelper.addSwitchRow(displayCard, R.drawable.ic_speaking_person,
+                "Show phonetics",
+                "Display pronunciation guide when available",
+                prefs.getBoolean(KEY_DEFINE_SHOW_PHONETICS, true),
+                newVal -> {
+                    prefs.edit().putBoolean(KEY_DEFINE_SHOW_PHONETICS, newVal).apply();
+                    return true;
+                });
+        SettingsUiHelper.addDivider(displayCard, true);
+        SettingsUiHelper.addSwitchRow(displayCard, R.drawable.ic_dictionary,
+                "Show usage examples",
+                "Include example sentences under definitions",
+                prefs.getBoolean(KEY_DEFINE_SHOW_EXAMPLES, true),
+                newVal -> {
+                    prefs.edit().putBoolean(KEY_DEFINE_SHOW_EXAMPLES, newVal).apply();
+                    return true;
+                });
+        SettingsUiHelper.addDivider(displayCard, true);
+        SettingsUiHelper.addSwitchRow(displayCard, R.drawable.ic_app,
+                "Show synonyms",
+                "Display related words for each part of speech",
+                prefs.getBoolean(KEY_DEFINE_SHOW_SYNONYMS, true),
+                newVal -> {
+                    prefs.edit().putBoolean(KEY_DEFINE_SHOW_SYNONYMS, newVal).apply();
+                    return true;
+                });
+
+        SettingsUiHelper.addSectionHeader(col, "Storage", false);
+        LinearLayout cacheCard = SettingsUiHelper.addCardGroup(col);
+        clearDefineCacheRow = SettingsUiHelper.addRow(cacheCard, R.drawable.ic_settings,
+                "Clear definition cache",
+                "Remove cached word definitions from memory",
+                0,
+                v -> {
+                    if (DictionaryApiClient.getCacheSize() > 0) {
+                        DictionaryApiClient.clearCache();
+                        Toast.makeText(requireContext(), "Definition cache cleared", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(requireContext(), "No cached definitions to clear", Toast.LENGTH_SHORT).show();
+                    }
+                    updateDefineCacheStatus();
+                });
         updateDefineCacheStatus();
-        Preference clearDefineCachePref = findPreference("pref_clear_define_cache");
-        if (clearDefineCachePref != null) {
-            clearDefineCachePref.setOnPreferenceClickListener(preference -> {
-                if (DictionaryApiClient.getCacheSize() > 0) {
-                    DictionaryApiClient.clearCache();
-                    Toast.makeText(requireContext(), "Definition cache cleared", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(requireContext(), "No cached definitions to clear", Toast.LENGTH_SHORT).show();
-                }
-                updateDefineCacheStatus();
-                return true;
-            });
-        }
     }
 
     private void updateDefineCacheStatus() {
-        Preference clearDefineCachePref = findPreference("pref_clear_define_cache");
-        if (clearDefineCachePref != null) {
-            int count = DictionaryApiClient.getCacheSize();
-            clearDefineCachePref.setSummary(count > 0
-                    ? count + (count == 1 ? " cached word" : " cached words") + " — tap to clear"
-                    : "No cached definitions");
-        }
+        if (clearDefineCacheRow == null) return;
+        int count = DictionaryApiClient.getCacheSize();
+        clearDefineCacheRow.setSummary(count > 0
+                ? count + (count == 1 ? " cached word" : " cached words") + " — tap to clear"
+                : "No cached definitions");
     }
 
-    private void setupNewsPreferences() {
-        updateNewsCacheStatus();
-        Preference clearCachePref = findPreference("pref_clear_news_cache");
-        if (clearCachePref != null) {
-            clearCachePref.setOnPreferenceClickListener(preference -> {
-                File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
-                if (cacheFile.exists() && cacheFile.delete()) {
-                    Toast.makeText(requireContext(), "News cache cleared", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(requireContext(), "No cached news to clear", Toast.LENGTH_SHORT).show();
+    // -------------------------------------------------------------------------
+    // Lens Settings
+    // -------------------------------------------------------------------------
+
+    private void buildLensSection(@NonNull LinearLayout col) {
+        SettingsUiHelper.addSectionHeader(col, "Offline OCR Data", true);
+        LinearLayout card = SettingsUiHelper.addCardGroup(col);
+        lensTesseractRow = SettingsUiHelper.addRow(card, R.drawable.ic_lens,
+                "Tesseract English data",
+                "Checking...",
+                0,
+                v -> showTesseractOptionsDialog());
+        updateTesseractStatus();
+    }
+
+    private void showTesseractOptionsDialog() {
+        boolean exists = tessDataExists();
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Tesseract English OCR")
+                .setMessage(exists
+                        ? "eng.traineddata (" + TessDataManager.getInstalledSizeLabel(requireContext()) + ") is installed and ready for offline Lens OCR.\n\nYou can re-download, import a local file, or remove it."
+                        : "Lens uses Tesseract for offline text recognition.\n\nDownload eng.traineddata (~4.1 MB) directly or import a local .traineddata file.")
+                .setPositiveButton("Download (~4 MB)", (dialog, which) -> startTesseractDownload())
+                .setNeutralButton(exists ? "Replace file" : "Import file", (dialog, which) -> launchTesseractPicker());
+        if (exists) {
+            builder.setNegativeButton("Remove", (dialog, which) -> {
+                if (TessDataManager.deleteTrainedData(requireContext())) {
+                    Toast.makeText(requireContext(), "Tesseract data removed", Toast.LENGTH_SHORT).show();
                 }
-                updateNewsCacheStatus();
-                return true;
+                updateTesseractStatus();
             });
+        } else {
+            builder.setNegativeButton("Cancel", null);
         }
-
-        Preference.OnPreferenceChangeListener sourceChangeListener = (preference, newValue) -> {
-            File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
-            if (cacheFile.exists()) {
-                cacheFile.delete();
-            }
-            updateNewsCacheStatus();
-            return true;
-        };
-
-        PreferenceScreen screen = getPreferenceScreen();
-        if (screen != null) {
-            Context prefContext = getPreferenceManager().getContext();
-            Map<String, PreferenceCategory> categories = new LinkedHashMap<>();
-            for (NewsFetcher.NewsSource source : NewsFetcher.ALL_SOURCES) {
-                PreferenceCategory category = categories.get(source.group);
-                if (category == null) {
-                    category = new PreferenceCategory(prefContext);
-                    category.setTitle(source.group);
-                    screen.addPreference(category);
-                    categories.put(source.group, category);
-                }
-                SwitchPreferenceCompat toggle = new SwitchPreferenceCompat(prefContext);
-                toggle.setKey(source.prefKey);
-                toggle.setTitle(source.label);
-                toggle.setSummary(source.summary);
-                toggle.setDefaultValue(source.defaultEnabled);
-                toggle.setOnPreferenceChangeListener(sourceChangeListener);
-                category.addPreference(toggle);
-            }
-        }
-    }
-
-    private void updateNewsCacheStatus() {
-        Preference clearCachePref = findPreference("pref_clear_news_cache");
-        if (clearCachePref != null) {
-            File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
-            clearCachePref.setSummary(cacheFile.exists()
-                    ? "Cached articles stored locally — tap to clear"
-                    : "No cached articles");
-        }
+        builder.show();
     }
 
     private void launchTesseractPicker() {
@@ -650,35 +793,32 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private void updateTesseractStatus() {
-        if (!isAdded()) return;
-        Preference lensPref = findPreference("pref_lens_tesseract");
-        if (lensPref != null) {
-            lensPref.setSummary(tessDataExists()
-                    ? "Installed (eng.traineddata • " + TessDataManager.getInstalledSizeLabel(requireContext()) + ")"
-                    : "Required for offline OCR — tap to download or import");
-        }
+        if (!isAdded() || lensTesseractRow == null) return;
+        boolean installed = tessDataExists();
+        lensTesseractRow.setSummary(installed
+                ? "Installed (eng.traineddata • " + TessDataManager.getInstalledSizeLabel(requireContext()) + ")"
+                : "Required for offline OCR — tap to download or import");
+        lensTesseractRow.setStatusBadge(installed);
     }
 
     private void startTesseractDownload() {
         if (!isAdded()) return;
-        android.content.Context ctx = requireContext();
-        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        Context ctx = requireContext();
+        int pad = SettingsUiHelper.dp(ctx, 24);
 
-        android.widget.LinearLayout container = new android.widget.LinearLayout(ctx);
-        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        LinearLayout container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(pad, pad / 2, pad, pad / 2);
 
-        android.widget.TextView statusText = new android.widget.TextView(ctx);
+        TextView statusText = new TextView(ctx);
         statusText.setText("Connecting...");
         container.addView(statusText);
 
-        com.google.android.material.progressindicator.LinearProgressIndicator progressBar =
-                new com.google.android.material.progressindicator.LinearProgressIndicator(ctx);
+        LinearProgressIndicator progressBar = new LinearProgressIndicator(ctx);
         progressBar.setIndeterminate(true);
-        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        );
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = pad / 2;
         progressBar.setLayoutParams(lp);
         container.addView(progressBar);
@@ -702,13 +842,13 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 if (percent >= 0) {
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(percent);
-                    statusText.setText(String.format(java.util.Locale.US,
+                    statusText.setText(String.format(Locale.US,
                             "Downloading... %d%% (%.1f / %.1f MB)",
                             percent,
                             downloadedBytes / (1024.0 * 1024.0),
                             totalBytes / (1024.0 * 1024.0)));
                 } else {
-                    statusText.setText(String.format(java.util.Locale.US,
+                    statusText.setText(String.format(Locale.US,
                             "Downloading... %.1f MB",
                             downloadedBytes / (1024.0 * 1024.0)));
                 }
@@ -716,19 +856,15 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 
             @Override
             public void onSuccess() {
-                if (progressDialog.isShowing()) {
-                    progressDialog.dismiss();
-                }
+                if (progressDialog.isShowing()) progressDialog.dismiss();
                 if (!isAdded()) return;
                 Toast.makeText(requireContext(), "Tesseract OCR data installed", Toast.LENGTH_SHORT).show();
                 updateTesseractStatus();
             }
 
             @Override
-            public void onError(@androidx.annotation.NonNull String message) {
-                if (progressDialog.isShowing()) {
-                    progressDialog.dismiss();
-                }
+            public void onError(@NonNull String message) {
+                if (progressDialog.isShowing()) progressDialog.dismiss();
                 if (!isAdded()) return;
                 Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
                 updateTesseractStatus();
@@ -748,7 +884,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             }
 
             @Override
-            public void onError(@androidx.annotation.NonNull String message) {
+            public void onError(@NonNull String message) {
                 if (!isAdded()) return;
                 Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
                 updateTesseractStatus();
@@ -756,474 +892,115 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         });
     }
 
-    @Override
-    public void onDisplayPreferenceDialog(@NonNull Preference preference) {
-        if (preference instanceof ListPreference) {
-            ListPreference listPreference = (ListPreference) preference;
-            CharSequence[] entries = listPreference.getEntries();
-            CharSequence[] entryValues = listPreference.getEntryValues();
-            int checkedIndex = listPreference.findIndexOfValue(listPreference.getValue());
-            CharSequence title = listPreference.getDialogTitle() != null
-                    ? listPreference.getDialogTitle()
-                    : listPreference.getTitle();
-            showListPickerSheet(title != null ? title.toString() : "", entries, checkedIndex, which -> {
-                if (which >= 0 && entryValues != null && which < entryValues.length) {
-                    String value = entryValues[which].toString();
-                    if (listPreference.callChangeListener(value)) {
-                        listPreference.setValue(value);
-                    }
-                }
-            });
-            return;
-        }
-        if (preference instanceof EditTextPreference) {
-            EditTextPreference editPref = (EditTextPreference) preference;
-            View dialogView = LayoutInflater.from(requireContext())
-                    .inflate(R.layout.dialog_edit_text_preference, null);
-            TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
-            TextInputEditText editText = dialogView.findViewById(R.id.editText);
-            if (editPref.getTitle() != null) {
-                inputLayout.setHint(editPref.getTitle());
-            }
-            if (editPref.getText() != null) {
-                editText.setText(editPref.getText());
-                if (editText.getText() != null) {
-                    editText.setSelection(editText.getText().length());
-                }
-            }
-            CharSequence title = editPref.getDialogTitle() != null
-                    ? editPref.getDialogTitle()
-                    : editPref.getTitle();
-            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(title)
-                    .setView(dialogView)
-                    .setPositiveButton(
-                            editPref.getPositiveButtonText() != null
-                                    ? editPref.getPositiveButtonText()
-                                    : getString(android.R.string.ok),
-                            (dialog, which) -> {
-                                String value = editText.getText() != null
-                                        ? editText.getText().toString()
-                                        : "";
-                                if (editPref.callChangeListener(value)) {
-                                    editPref.setText(value);
-                                }
-                            })
-                    .setNegativeButton(
-                            editPref.getNegativeButtonText() != null
-                                    ? editPref.getNegativeButtonText()
-                                    : getString(android.R.string.cancel),
-                            null);
-            if (editPref.getDialogMessage() != null) {
-                builder.setMessage(editPref.getDialogMessage());
-            }
-            builder.show();
-            editText.requestFocus();
-            return;
-        }
-        super.onDisplayPreferenceDialog(preference);
-    }
+    // -------------------------------------------------------------------------
+    // News Settings
+    // -------------------------------------------------------------------------
 
-    private void setupPermissionsPreferences() {
-        Preference allFilesPref = findPreference("pref_perm_all_files");
-        if (allFilesPref != null) {
-            allFilesPref.setOnPreferenceClickListener(p -> {
-                if (fileIndexer != null && fileIndexer.hasStoragePermission()) {
-                    Toast.makeText(requireContext(), "All files access already granted", Toast.LENGTH_SHORT).show();
-                } else {
-                    requestStoragePermission();
-                }
-                return true;
-            });
-        }
-
-        bindRuntimePermission("pref_perm_microphone", new String[]{Manifest.permission.RECORD_AUDIO});
-        bindRuntimePermission("pref_perm_camera", new String[]{Manifest.permission.CAMERA});
-        bindRuntimePermission("pref_perm_contacts", new String[]{Manifest.permission.READ_CONTACTS});
-        bindRuntimePermission("pref_perm_sms", new String[]{Manifest.permission.READ_SMS});
-        bindRuntimePermission("pref_perm_phone", new String[]{Manifest.permission.CALL_PHONE});
-        bindRuntimePermission("pref_perm_location", new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-        });
-
-        Preference notifPref = findPreference("pref_perm_notifications");
-        if (notifPref != null) {
-            notifPref.setOnPreferenceClickListener(p -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)) {
-                        Toast.makeText(requireContext(), "Notifications already granted", Toast.LENGTH_SHORT).show();
-                    } else {
-                        lastRequestedPermission = Manifest.permission.POST_NOTIFICATIONS;
-                        runtimePermissionLauncher.launch(new String[]{Manifest.permission.POST_NOTIFICATIONS});
-                    }
-                } else {
-                    openAppInfoSettings();
-                }
-                return true;
-            });
-        }
-
-        Preference termuxPref = findPreference("pref_perm_termux");
-        if (termuxPref != null) {
-            termuxPref.setOnPreferenceClickListener(p -> {
-                if (!isPackageInstalled("com.termux")) {
-                    Toast.makeText(requireContext(), "Termux is not installed", Toast.LENGTH_SHORT).show();
-                } else if (isPermissionGranted("com.termux.permission.RUN_COMMAND")) {
-                    Toast.makeText(requireContext(), "Termux permission already granted", Toast.LENGTH_SHORT).show();
-                } else {
-                    lastRequestedPermission = "com.termux.permission.RUN_COMMAND";
-                    runtimePermissionLauncher.launch(new String[]{"com.termux.permission.RUN_COMMAND"});
-                }
-                return true;
-            });
-        }
-
-        Preference appInfoPref = findPreference("pref_perm_app_info");
-        if (appInfoPref != null) {
-            appInfoPref.setOnPreferenceClickListener(p -> {
-                openAppInfoSettings();
-                return true;
-            });
-        }
-
-        updatePermissionsStatuses();
-    }
-
-    private void setupLocationPreferences() {
-        Preference statusPref = findPreference("pref_location_status");
-        if (statusPref != null) {
-            statusPref.setOnPreferenceClickListener(p -> {
-                updateLocationPreferencesStatus();
-                Toast.makeText(requireContext(), "Location status refreshed", Toast.LENGTH_SHORT).show();
-                return true;
-            });
-        }
-
-        SwitchPreferenceCompat gpsSwitch = findPreference(LocationFeatureHelper.KEY_USE_GPS_LOCATION);
-        if (gpsSwitch != null) {
-            gpsSwitch.setOnPreferenceChangeListener((pref, newValue) -> {
-                boolean enable = Boolean.TRUE.equals(newValue);
-                if (enable && !LocationFeatureHelper.hasLocationPermission(requireContext())) {
-                    pendingEnableGpsAfterPermission = true;
-                    lastRequestedPermission = Manifest.permission.ACCESS_FINE_LOCATION;
-                    runtimePermissionLauncher.launch(new String[]{
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                    });
-                    return false;
-                }
-                pendingEnableGpsAfterPermission = false;
-                pref.getSharedPreferences().edit()
-                        .putBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, enable)
-                        .apply();
-                updateLocationPreferencesStatus();
-                return true;
-            });
-        }
-
-        bindRuntimePermission("pref_location_gps_permission", new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-        });
-
-        EditTextPreference latPref = findPreference(LocationFeatureHelper.KEY_MANUAL_LATITUDE);
-        if (latPref != null) {
-            latPref.setOnPreferenceChangeListener((pref, newValue) -> {
-                String raw = newValue != null ? newValue.toString().trim() : "";
-                if (!raw.isEmpty()) {
-                    Double val = LocationFeatureHelper.parseDoubleOrNull(raw);
-                    if (val == null || val < -90.0 || val > 90.0) {
-                        Toast.makeText(requireContext(),
-                                "Latitude must be a number between -90 and 90",
-                                Toast.LENGTH_SHORT).show();
-                        return false;
-                    }
-                }
-                pref.getSharedPreferences().edit()
-                        .putString(LocationFeatureHelper.KEY_MANUAL_LATITUDE, raw)
-                        .apply();
-                updateLocationPreferencesStatus();
-                return true;
-            });
-        }
-
-        EditTextPreference lonPref = findPreference(LocationFeatureHelper.KEY_MANUAL_LONGITUDE);
-        if (lonPref != null) {
-            lonPref.setOnPreferenceChangeListener((pref, newValue) -> {
-                String raw = newValue != null ? newValue.toString().trim() : "";
-                if (!raw.isEmpty()) {
-                    Double val = LocationFeatureHelper.parseDoubleOrNull(raw);
-                    if (val == null || val < -180.0 || val > 180.0) {
-                        Toast.makeText(requireContext(),
-                                "Longitude must be a number between -180 and 180",
-                                Toast.LENGTH_SHORT).show();
-                        return false;
-                    }
-                }
-                pref.getSharedPreferences().edit()
-                        .putString(LocationFeatureHelper.KEY_MANUAL_LONGITUDE, raw)
-                        .apply();
-                updateLocationPreferencesStatus();
-                return true;
-            });
-        }
-
-        EditTextPreference tzPref = findPreference(LocationFeatureHelper.KEY_MANUAL_TIMEZONE);
-        if (tzPref != null) {
-            tzPref.setOnPreferenceChangeListener((pref, newValue) -> {
-                String raw = newValue != null ? newValue.toString().trim() : "";
-                if (!raw.isEmpty() && !LocationFeatureHelper.isValidTimeZoneId(raw)) {
-                    Toast.makeText(requireContext(),
-                            "Invalid time zone ID (e.g. Asia/Kolkata, UTC)",
-                            Toast.LENGTH_SHORT).show();
-                    return false;
-                }
-                pref.getSharedPreferences().edit()
-                        .putString(LocationFeatureHelper.KEY_MANUAL_TIMEZONE, raw)
-                        .apply();
-                updateLocationPreferencesStatus();
-                return true;
-            });
-        }
-
-        updateLocationPreferencesStatus();
-    }
-
-    private void updateLocationPreferencesStatus() {
-        Context ctx = requireContext();
+    private void buildNewsSection(@NonNull LinearLayout col) {
         SharedPreferences prefs = getPrefs();
 
-        setPermissionSummary("pref_location_gps_permission",
-                LocationFeatureHelper.hasLocationPermission(ctx),
-                "Granted ✓ — Device GPS/network location can be read",
-                "Not granted — tap to grant Location permission");
+        SettingsUiHelper.addSectionHeader(col, "Home Feed & Cache", true);
+        LinearLayout topCard = SettingsUiHelper.addCardGroup(col);
+        SettingsUiHelper.addSwitchRow(topCard, R.drawable.news,
+                "Show news on home screen",
+                "Display cached top stories and infinite feed on the home screen",
+                prefs.getBoolean(KEY_SHOW_HOME_NEWS_FEED, true),
+                newVal -> {
+                    prefs.edit().putBoolean(KEY_SHOW_HOME_NEWS_FEED, newVal).apply();
+                    return true;
+                });
+        SettingsUiHelper.addDivider(topCard, true);
+        clearNewsCacheRow = SettingsUiHelper.addRow(topCard, R.drawable.ic_settings,
+                "Clear cached news",
+                "Remove locally cached news articles",
+                0,
+                v -> {
+                    File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
+                    if (cacheFile.exists() && cacheFile.delete()) {
+                        Toast.makeText(requireContext(), "News cache cleared", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(requireContext(), "No cached news to clear", Toast.LENGTH_SHORT).show();
+                    }
+                    updateNewsCacheStatus();
+                });
+        updateNewsCacheStatus();
 
-        EditTextPreference latPref = findPreference(LocationFeatureHelper.KEY_MANUAL_LATITUDE);
-        if (latPref != null) {
-            String lat = prefs.getString(LocationFeatureHelper.KEY_MANUAL_LATITUDE, "");
-            latPref.setSummary(lat != null && !lat.trim().isEmpty() ? lat.trim() : "Not set");
-        }
-
-        EditTextPreference lonPref = findPreference(LocationFeatureHelper.KEY_MANUAL_LONGITUDE);
-        if (lonPref != null) {
-            String lon = prefs.getString(LocationFeatureHelper.KEY_MANUAL_LONGITUDE, "");
-            lonPref.setSummary(lon != null && !lon.trim().isEmpty() ? lon.trim() : "Not set");
-        }
-
-        EditTextPreference tzPref = findPreference(LocationFeatureHelper.KEY_MANUAL_TIMEZONE);
-        if (tzPref != null) {
-            String tz = prefs.getString(LocationFeatureHelper.KEY_MANUAL_TIMEZONE, "");
-            if (tz != null && !tz.trim().isEmpty() && LocationFeatureHelper.isValidTimeZoneId(tz.trim())) {
-                tzPref.setSummary("Custom: " + TimeZone.getTimeZone(tz.trim()).getID());
+        Map<String, LinearLayout> groupCards = new LinkedHashMap<>();
+        for (NewsFetcher.NewsSource source : NewsFetcher.ALL_SOURCES) {
+            LinearLayout card = groupCards.get(source.group);
+            if (card == null) {
+                SettingsUiHelper.addSectionHeader(col, source.group, false);
+                card = SettingsUiHelper.addCardGroup(col);
+                groupCards.put(source.group, card);
             } else {
-                tzPref.setSummary("Device default (" + TimeZone.getDefault().getID() + ")");
+                SettingsUiHelper.addDivider(card, false);
             }
-        }
-
-        Preference statusPref = findPreference("pref_location_status");
-        if (statusPref != null) {
-            LocationFeatureHelper.ResolvedLocation resolved = LocationFeatureHelper.resolveLocation(ctx);
-            String tzId = LocationFeatureHelper.resolveTimeZoneId(ctx);
-            String tzOrigin = LocationFeatureHelper.isCustomTimeZoneActive(ctx) ? "custom" : "device";
-            if (resolved != null) {
-                String sunTimes = LocationFeatureHelper.formatSunTimesPreview(resolved, tzId);
-                String base = String.format(Locale.US,
-                        "Source: %s (%.4f, %.4f)\nTime zone: %s (%s)",
-                        resolved.source, resolved.latitude, resolved.longitude, tzId, tzOrigin);
-                statusPref.setSummary(sunTimes != null ? base + "\n" + sunTimes : base);
-            } else if (prefs.getBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, false)) {
-                statusPref.setSummary(
-                        "GPS is enabled, but no GPS fix or permission is available yet and no manual coordinates are set.\n"
-                                + "Time zone: " + tzId + " (" + tzOrigin + ")");
-            } else {
-                statusPref.setSummary(
-                        "Not configured — sunrise and sunset cannot be calculated until you enter latitude & longitude or enable GPS.\n"
-                                + "Time zone: " + tzId + " (" + tzOrigin + ")");
-            }
+            SettingsUiHelper.addSwitchRow(card, 0,
+                    source.label,
+                    source.summary,
+                    prefs.getBoolean(source.prefKey, source.defaultEnabled),
+                    newVal -> {
+                        prefs.edit().putBoolean(source.prefKey, newVal).apply();
+                        File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
+                        if (cacheFile.exists()) {
+                            cacheFile.delete();
+                        }
+                        updateNewsCacheStatus();
+                        return true;
+                    });
         }
     }
 
-    private void bindRuntimePermission(String key, String[] permissions) {
-        Preference pref = findPreference(key);
-        if (pref == null) {
-            return;
-        }
-        pref.setOnPreferenceClickListener(p -> {
-            if (isAnyPermissionGranted(permissions)) {
-                Toast.makeText(requireContext(), "Already granted", Toast.LENGTH_SHORT).show();
-            } else {
-                lastRequestedPermission = permissions[0];
-                runtimePermissionLauncher.launch(permissions);
-            }
-            return true;
-        });
+    private void updateNewsCacheStatus() {
+        if (clearNewsCacheRow == null) return;
+        File cacheFile = new File(requireContext().getCacheDir(), NEWS_CACHE_FILE_NAME);
+        clearNewsCacheRow.setSummary(cacheFile.exists()
+                ? "Cached articles stored locally — tap to clear"
+                : "No cached articles");
     }
 
-    private void updatePermissionsStatuses() {
-        int[] counts = countGrantedPermissions();
-        Preference introPref = findPreference("pref_permissions_intro");
-        if (introPref != null) {
-            introPref.setTitle(counts[0] == counts[1]
-                    ? "All " + counts[1] + " permissions granted ✓"
-                    : counts[0] + " of " + counts[1] + " permissions granted");
-        }
+    // -------------------------------------------------------------------------
+    // Assistant & Headset
+    // -------------------------------------------------------------------------
 
-        boolean hasAllFiles = fileIndexer != null && fileIndexer.hasStoragePermission();
-        setPermissionSummary("pref_perm_all_files", hasAllFiles,
-                "Granted ✓ — Used to scan and index device files for search",
-                "Needed to scan and index device files. Tap to grant.");
+    private void buildAssistantSection(@NonNull LinearLayout col) {
+        assistantHero = SettingsUiHelper.addHeroCard(col, R.drawable.ic_assistant,
+                "Assistant & headset setup",
+                "Checking trigger defaults...");
 
-        setPermissionSummary("pref_perm_microphone",
-                isPermissionGranted(Manifest.permission.RECORD_AUDIO),
-                "Granted ✓ — Used for voice search, assistant, and speech recognition",
-                "Used for voice search and assistant. Tap to grant.");
+        SettingsUiHelper.addSectionHeader(col, "System Assistant", false);
+        LinearLayout sysCard = SettingsUiHelper.addCardGroup(col);
+        assistantDefaultRow = SettingsUiHelper.addRow(sysCard, R.drawable.ic_assistant,
+                "Default digital assistant",
+                "Required for corner swipe and lockscreen assistant",
+                R.drawable.ic_chevron_right,
+                v -> openDefaultAssistantSettings());
 
-        setPermissionSummary("pref_perm_camera",
-                isPermissionGranted(Manifest.permission.CAMERA),
-                "Granted ✓ — Used by Miqu Lens for visual search and OCR",
-                "Used by Miqu Lens for visual search and OCR. Tap to grant.");
+        SettingsUiHelper.addSectionHeader(col, "Headset Button Long-Press", false);
+        LinearLayout headsetCard = SettingsUiHelper.addCardGroup(col);
+        assistantHandsFreeRow = SettingsUiHelper.addRow(headsetCard, R.drawable.ic_mic,
+                "Screen off / locked headset",
+                "Used when screen is off or locked",
+                R.drawable.ic_chevron_right,
+                v -> handleActionDefaultClick(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE));
+        SettingsUiHelper.addDivider(headsetCard, true);
+        assistantWebSearchRow = SettingsUiHelper.addRow(headsetCard, R.drawable.ic_widget_mic,
+                "Screen on / unlocked headset",
+                "Used when screen is on and unlocked",
+                R.drawable.ic_chevron_right,
+                v -> handleActionDefaultClick(RecognizerIntent.ACTION_WEB_SEARCH));
+        SettingsUiHelper.addDivider(headsetCard, true);
+        assistantVoiceCmdRow = SettingsUiHelper.addRow(headsetCard, R.drawable.ic_mic,
+                "Bluetooth voice command",
+                "Used by some Bluetooth headsets",
+                R.drawable.ic_chevron_right,
+                v -> handleActionDefaultClick(Intent.ACTION_VOICE_COMMAND));
 
-        setPermissionSummary("pref_perm_contacts",
-                isPermissionGranted(Manifest.permission.READ_CONTACTS),
-                "Granted ✓ — Shows matching contacts in search suggestions",
-                "Used to search your contacts. Tap to grant.");
-
-        setPermissionSummary("pref_perm_sms",
-                isPermissionGranted(Manifest.permission.READ_SMS),
-                "Granted ✓ — Shows matching SMS messages in search suggestions",
-                "Used to search your SMS messages. Tap to grant.");
-
-        setPermissionSummary("pref_perm_phone",
-                isPermissionGranted(Manifest.permission.CALL_PHONE),
-                "Granted ✓ — Enables one-tap calling from contact suggestions",
-                "Used for one-tap calling from contacts. Tap to grant.");
-
-        setPermissionSummary("pref_perm_location",
-                isAnyPermissionGranted(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                }),
-                "Granted ✓ — Used for sunrise and sunset calculation when GPS is enabled",
-                "Used for sunrise and sunset calculation when GPS is enabled. Tap to grant.");
-
-        boolean notifGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                ? isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)
-                : NotificationManagerCompat.from(requireContext()).areNotificationsEnabled();
-        setPermissionSummary("pref_perm_notifications",
-                notifGranted,
-                "Granted ✓ — Shows file indexing progress and assistant status",
-                "Used for file indexing progress. Tap to grant.");
-
-        Preference termuxPref = findPreference("pref_perm_termux");
-        if (termuxPref != null) {
-            if (!isPackageInstalled("com.termux")) {
-                termuxPref.setSummary("Optional — Termux is not installed");
-            } else {
-                setPermissionSummary("pref_perm_termux",
-                        isPermissionGranted("com.termux.permission.RUN_COMMAND"),
-                        "Granted ✓ — Allows running Termux commands from assistant",
-                        "Optional: allows running Termux commands. Tap to grant.");
-            }
-        }
-    }
-
-    private void setPermissionSummary(String key, boolean granted, String grantedText, String missingText) {
-        Preference pref = findPreference(key);
-        if (pref != null) {
-            pref.setSummary(granted ? grantedText : missingText);
-        }
-    }
-
-    private int[] countGrantedPermissions() {
-        int total = 8;
-        int granted = 0;
-        if (fileIndexer != null && fileIndexer.hasStoragePermission()) granted++;
-        if (isPermissionGranted(Manifest.permission.RECORD_AUDIO)) granted++;
-        if (isPermissionGranted(Manifest.permission.CAMERA)) granted++;
-        if (isPermissionGranted(Manifest.permission.READ_CONTACTS)) granted++;
-        if (isPermissionGranted(Manifest.permission.READ_SMS)) granted++;
-        if (isPermissionGranted(Manifest.permission.CALL_PHONE)) granted++;
-        if (isAnyPermissionGranted(new String[]{
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-        })) granted++;
-        boolean notifGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                ? isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)
-                : NotificationManagerCompat.from(requireContext()).areNotificationsEnabled();
-        if (notifGranted) granted++;
-        return new int[]{granted, total};
-    }
-
-    private boolean isPermissionGranted(String permission) {
-        return ContextCompat.checkSelfPermission(requireContext(), permission)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private boolean isAnyPermissionGranted(String[] permissions) {
-        for (String perm : permissions) {
-            if (isPermissionGranted(perm)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean isPackageInstalled(String packageName) {
-        try {
-            requireContext().getPackageManager().getPackageInfo(packageName, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
-    }
-
-    private void showOpenAppInfoDialog(String title, String message) {
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("Open App Info", (d, w) -> openAppInfoSettings())
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private void openAppInfoSettings() {
-        try {
-            startActivity(new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", requireContext().getPackageName(), null)));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(requireContext(), "Unable to open App Info", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void setupAssistantPreferences() {
-        Preference defaultAssistantPref = findPreference("pref_assistant_default");
-        if (defaultAssistantPref != null) {
-            defaultAssistantPref.setOnPreferenceClickListener(p -> {
-                openDefaultAssistantSettings();
-                return true;
-            });
-        }
-
-        bindActionDefaultPreference("pref_assistant_hands_free", RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE);
-        bindActionDefaultPreference("pref_assistant_voice_command", Intent.ACTION_VOICE_COMMAND);
-        bindActionDefaultPreference("pref_assistant_web_search", RecognizerIntent.ACTION_WEB_SEARCH);
         updateAssistantStatuses();
     }
 
-    private void bindActionDefaultPreference(String key, String action) {
-        Preference pref = findPreference(key);
-        if (pref == null) {
-            return;
-        }
-        pref.setOnPreferenceClickListener(p -> {
-            handleActionDefaultClick(action);
-            return true;
-        });
-    }
-
     private void updateAssistantStatuses() {
+        if (!isAdded() || assistantHero == null) return;
         boolean defaultAssistant = isDefaultAssistant(requireContext());
         boolean handsFree = isActionDefaultMiqu(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE);
         boolean webSearch = isActionDefaultMiqu(RecognizerIntent.ACTION_WEB_SEARCH);
@@ -1233,60 +1010,53 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 + (webSearch ? 1 : 0)
                 + (voiceCommand ? 1 : 0);
 
-        Preference introPref = findPreference("pref_assistant_intro");
-        if (introPref != null) {
-            introPref.setTitle(done == 4
-                    ? "All 4 triggers configured ✓"
-                    : done + " of 4 triggers configured");
-            introPref.setSummary(done == 4
-                    ? "Corner swipe, lockscreen, and headset long-press triggers all point directly to Miqu."
-                    : "Android uses separate defaults for corner swipe, lockscreen, and headset buttons. Tap each item below to prevent hidden system pickers.");
-        }
+        assistantHero.setHighlighted(done == 4);
+        assistantHero.title.setText(done == 4
+                ? "All 4 triggers configured ✓"
+                : done + " of 4 triggers configured");
+        assistantHero.summary.setText(done == 4
+                ? "Corner swipe, lockscreen, and headset long-press triggers all point directly to Miqu."
+                : "Android uses separate defaults for corner swipe, lockscreen, and headset buttons. Tap each item below to prevent hidden system pickers.");
 
-        Preference defaultAssistantPref = findPreference("pref_assistant_default");
-        if (defaultAssistantPref != null) {
-            defaultAssistantPref.setSummary(defaultAssistant
+        if (assistantDefaultRow != null) {
+            assistantDefaultRow.setSummary(defaultAssistant
                     ? "Configured ✓ — Corner swipe & lockscreen assistant open Miqu"
                     : "Required for corner swipe & lockscreen assistant. Tap to choose Miqu in system settings.");
+            assistantDefaultRow.setStatusBadge(defaultAssistant);
         }
-        updateActionDefaultSummary(
-                "pref_assistant_hands_free",
-                RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE,
+        updateActionDefaultRow(assistantHandsFreeRow, RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE,
                 "Voice input starts directly when screen is off or locked",
                 "Prevents invisible lockscreen picker. Tap to choose Miqu → Always.");
-        updateActionDefaultSummary(
-                "pref_assistant_web_search",
-                RecognizerIntent.ACTION_WEB_SEARCH,
+        updateActionDefaultRow(assistantWebSearchRow, RecognizerIntent.ACTION_WEB_SEARCH,
                 "Launches Miqu voice search directly when unlocked",
                 "Used when pressing headset button while unlocked. Tap to choose Miqu → Always.");
-        updateActionDefaultSummary(
-                "pref_assistant_voice_command",
-                Intent.ACTION_VOICE_COMMAND,
+        updateActionDefaultRow(assistantVoiceCmdRow, Intent.ACTION_VOICE_COMMAND,
                 "Launches Miqu directly for Bluetooth voice commands",
                 "Used by some Bluetooth headsets. Tap to choose Miqu → Always.");
     }
 
-    private void updateActionDefaultSummary(
-            String key,
+    private void updateActionDefaultRow(
+            @Nullable SettingsUiHelper.RowHolder row,
             String action,
             String configuredDetail,
             String pickerPrompt) {
-        Preference pref = findPreference(key);
-        if (pref == null) {
-            return;
-        }
+        if (row == null) return;
         Context context = requireContext();
         PackageManager pm = context.getPackageManager();
         ResolveInfo info = pm.resolveActivity(new Intent(action), PackageManager.MATCH_DEFAULT_ONLY);
         if (info == null || info.activityInfo == null) {
-            pref.setSummary("No handler available on this device");
+            row.setSummary("No handler available on this device");
+            row.setStatusBadge(false);
         } else if (context.getPackageName().equals(info.activityInfo.packageName)) {
-            pref.setSummary("Configured ✓ — " + configuredDetail);
+            row.setSummary("Configured ✓ — " + configuredDetail);
+            row.setStatusBadge(true);
         } else if ("android".equals(info.activityInfo.packageName) || info.match == 0) {
-            pref.setSummary(pickerPrompt);
+            row.setSummary(pickerPrompt);
+            row.setStatusBadge(false);
         } else {
             CharSequence label = info.loadLabel(pm);
-            pref.setSummary("Currently set to " + label + ". Tap to clear its defaults, then choose Miqu → Always.");
+            row.setSummary("Currently set to " + label + ". Tap to clear its defaults, then choose Miqu → Always.");
+            row.setStatusBadge(false);
         }
     }
 
@@ -1366,151 +1136,434 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         return component != null && context.getPackageName().equals(component.getPackageName());
     }
 
-    private SharedPreferences getPrefs() {
-        return requireContext().getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
-    }
+    // -------------------------------------------------------------------------
+    // Permissions
+    // -------------------------------------------------------------------------
 
-    private interface OnListOptionSelected {
-        void onSelected(int position);
-    }
+    private void buildPermissionsSection(@NonNull LinearLayout col) {
+        permissionsHero = SettingsUiHelper.addHeroCard(col, R.drawable.ic_settings,
+                "App permissions",
+                "Miqu only requests permissions for features you use. Tap any permission below to grant or manage it.");
 
-    private void showListPickerSheet(
-            @NonNull String title,
-            @Nullable CharSequence[] entries,
-            int selectedIndex,
-            @NonNull OnListOptionSelected listener) {
-        if (entries == null || entries.length == 0) {
-            return;
-        }
-        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
-        View sheetView = getLayoutInflater().inflate(R.layout.dialog_settings_picker, null);
-        dialog.setContentView(sheetView);
-
-        TextView titleView = sheetView.findViewById(R.id.textPickerTitle);
-        titleView.setText(title);
-
-        RecyclerView recyclerView = sheetView.findViewById(R.id.recyclerPickerOptions);
-        recyclerView.setAdapter(new RecyclerView.Adapter<PickerOptionHolder>() {
-            @NonNull
-            @Override
-            public PickerOptionHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                View itemView = LayoutInflater.from(parent.getContext())
-                        .inflate(R.layout.item_settings_picker, parent, false);
-                return new PickerOptionHolder(itemView);
-            }
-
-            @Override
-            public void onBindViewHolder(@NonNull PickerOptionHolder holder, int position) {
-                boolean isSelected = position == selectedIndex;
-                holder.label.setText(entries[position]);
-                holder.checkIcon.setVisibility(isSelected ? View.VISIBLE : View.GONE);
-
-                int bgColor = isSelected
-                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorPrimaryContainer)
-                        : Color.TRANSPARENT;
-                int textColor = isSelected
-                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer)
-                        : MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnSurface);
-
-                holder.card.setCardBackgroundColor(bgColor);
-                holder.label.setTextColor(textColor);
-                holder.card.setOnClickListener(v -> {
-                    dialog.dismiss();
-                    listener.onSelected(position);
+        SettingsUiHelper.addSectionHeader(col, "Storage & Indexing", false);
+        LinearLayout storageCard = SettingsUiHelper.addCardGroup(col);
+        permAllFilesRow = SettingsUiHelper.addRow(storageCard, R.drawable.ic_file,
+                "All files access", "Checking...", R.drawable.ic_chevron_right, v -> {
+                    if (fileIndexer != null && fileIndexer.hasStoragePermission()) {
+                        Toast.makeText(requireContext(), "All files access already granted", Toast.LENGTH_SHORT).show();
+                    } else {
+                        requestStoragePermission();
+                    }
                 });
-            }
 
-            @Override
-            public int getItemCount() {
-                return entries.length;
+        SettingsUiHelper.addSectionHeader(col, "Voice, Camera & Assistant", false);
+        LinearLayout mediaCard = SettingsUiHelper.addCardGroup(col);
+        permMicRow = SettingsUiHelper.addRow(mediaCard, R.drawable.ic_mic,
+                "Microphone", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{Manifest.permission.RECORD_AUDIO}));
+        SettingsUiHelper.addDivider(mediaCard, true);
+        permCameraRow = SettingsUiHelper.addRow(mediaCard, R.drawable.ic_lens,
+                "Camera", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{Manifest.permission.CAMERA}));
+
+        SettingsUiHelper.addSectionHeader(col, "Contacts, Messages & Calls", false);
+        LinearLayout commCard = SettingsUiHelper.addCardGroup(col);
+        permContactsRow = SettingsUiHelper.addRow(commCard, R.drawable.ic_contact,
+                "Contacts", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{Manifest.permission.READ_CONTACTS}));
+        SettingsUiHelper.addDivider(commCard, true);
+        permSmsRow = SettingsUiHelper.addRow(commCard, R.drawable.ic_message,
+                "SMS messages", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{Manifest.permission.READ_SMS}));
+        SettingsUiHelper.addDivider(commCard, true);
+        permPhoneRow = SettingsUiHelper.addRow(commCard, R.drawable.ic_phone,
+                "Phone calls", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{Manifest.permission.CALL_PHONE}));
+
+        SettingsUiHelper.addSectionHeader(col, "Location & Notifications", false);
+        LinearLayout locCard = SettingsUiHelper.addCardGroup(col);
+        permLocationRow = SettingsUiHelper.addRow(locCard, R.drawable.ic_location,
+                "Location", "Checking...", R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                }));
+        SettingsUiHelper.addDivider(locCard, true);
+        permNotifRow = SettingsUiHelper.addRow(locCard, R.drawable.ic_info,
+                "Notifications", "Checking...", R.drawable.ic_chevron_right, v -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        if (isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)) {
+                            Toast.makeText(requireContext(), "Notifications already granted", Toast.LENGTH_SHORT).show();
+                        } else {
+                            lastRequestedPermission = Manifest.permission.POST_NOTIFICATIONS;
+                            runtimePermissionLauncher.launch(new String[]{Manifest.permission.POST_NOTIFICATIONS});
+                        }
+                    } else {
+                        openAppInfoSettings();
+                    }
+                });
+
+        SettingsUiHelper.addSectionHeader(col, "Advanced", false);
+        LinearLayout advCard = SettingsUiHelper.addCardGroup(col);
+        permTermuxRow = SettingsUiHelper.addRow(advCard, R.drawable.ic_settings,
+                "Termux command execution", "Checking...", R.drawable.ic_chevron_right, v -> {
+                    if (!isPackageInstalled("com.termux")) {
+                        Toast.makeText(requireContext(), "Termux is not installed", Toast.LENGTH_SHORT).show();
+                    } else if (isPermissionGranted("com.termux.permission.RUN_COMMAND")) {
+                        Toast.makeText(requireContext(), "Termux permission already granted", Toast.LENGTH_SHORT).show();
+                    } else {
+                        lastRequestedPermission = "com.termux.permission.RUN_COMMAND";
+                        runtimePermissionLauncher.launch(new String[]{"com.termux.permission.RUN_COMMAND"});
+                    }
+                });
+        SettingsUiHelper.addDivider(advCard, true);
+        SettingsUiHelper.addRow(advCard, R.drawable.ic_app,
+                "Open system App Info",
+                "Manage all app permissions and defaults in Android Settings",
+                R.drawable.ic_chevron_right,
+                v -> openAppInfoSettings());
+
+        updatePermissionsStatuses();
+    }
+
+    private void updatePermissionsStatuses() {
+        if (!isAdded() || permissionsHero == null) return;
+        int[] counts = countGrantedPermissions();
+        permissionsHero.setHighlighted(counts[0] == counts[1]);
+        permissionsHero.title.setText(counts[0] == counts[1]
+                ? "All " + counts[1] + " permissions granted ✓"
+                : counts[0] + " of " + counts[1] + " permissions granted");
+
+        applyPermStatus(permAllFilesRow, fileIndexer != null && fileIndexer.hasStoragePermission(),
+                "Granted ✓ — Used to scan and index device files for search",
+                "Needed to scan and index device files. Tap to grant.");
+        applyPermStatus(permMicRow, isPermissionGranted(Manifest.permission.RECORD_AUDIO),
+                "Granted ✓ — Used for voice search, assistant, and speech recognition",
+                "Used for voice search and assistant. Tap to grant.");
+        applyPermStatus(permCameraRow, isPermissionGranted(Manifest.permission.CAMERA),
+                "Granted ✓ — Used by Miqu Lens for visual search and OCR",
+                "Used by Miqu Lens for visual search and OCR. Tap to grant.");
+        applyPermStatus(permContactsRow, isPermissionGranted(Manifest.permission.READ_CONTACTS),
+                "Granted ✓ — Shows matching contacts in search suggestions",
+                "Used to search your contacts. Tap to grant.");
+        applyPermStatus(permSmsRow, isPermissionGranted(Manifest.permission.READ_SMS),
+                "Granted ✓ — Shows matching SMS messages in search suggestions",
+                "Used to search your SMS messages. Tap to grant.");
+        applyPermStatus(permPhoneRow, isPermissionGranted(Manifest.permission.CALL_PHONE),
+                "Granted ✓ — Enables one-tap calling from contact suggestions",
+                "Used for one-tap calling from contacts. Tap to grant.");
+        applyPermStatus(permLocationRow, isAnyPermissionGranted(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                }),
+                "Granted ✓ — Used for sunrise and sunset calculation when GPS is enabled",
+                "Used for sunrise and sunset calculation when GPS is enabled. Tap to grant.");
+
+        boolean notifGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)
+                : NotificationManagerCompat.from(requireContext()).areNotificationsEnabled();
+        applyPermStatus(permNotifRow, notifGranted,
+                "Granted ✓ — Shows file indexing progress and assistant status",
+                "Used for file indexing progress. Tap to grant.");
+
+        if (permTermuxRow != null) {
+            if (!isPackageInstalled("com.termux")) {
+                permTermuxRow.setSummary("Optional — Termux is not installed");
+                permTermuxRow.setStatusBadge(false);
+            } else {
+                applyPermStatus(permTermuxRow, isPermissionGranted("com.termux.permission.RUN_COMMAND"),
+                        "Granted ✓ — Allows running Termux commands from assistant",
+                        "Optional: allows running Termux commands. Tap to grant.");
             }
+        }
+    }
+
+    private static void applyPermStatus(
+            @Nullable SettingsUiHelper.RowHolder row,
+            boolean granted,
+            String grantedText,
+            String missingText) {
+        if (row == null) return;
+        row.setSummary(granted ? grantedText : missingText);
+        row.setStatusBadge(granted);
+    }
+
+    private void requestRuntimePermission(@NonNull String[] permissions) {
+        if (isAnyPermissionGranted(permissions)) {
+            Toast.makeText(requireContext(), "Already granted", Toast.LENGTH_SHORT).show();
+        } else {
+            lastRequestedPermission = permissions[0];
+            runtimePermissionLauncher.launch(permissions);
+        }
+    }
+
+    private void requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+            intent.setData(Uri.fromParts("package", requireContext().getPackageName(), null));
+            allFilesPermissionLauncher.launch(intent);
+        } else {
+            readStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+    }
+
+    private void refreshPermissionScreens() {
+        if (SettingsActivity.SECTION_LOCATION.equals(currentSection)
+                && pendingEnableGpsAfterPermission
+                && LocationFeatureHelper.hasLocationPermission(requireContext())) {
+            getPrefs().edit().putBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, true).apply();
+            if (locationGpsSwitch != null) {
+                locationGpsSwitch.materialSwitch.setChecked(true);
+            }
+        }
+        pendingEnableGpsAfterPermission = false;
+        refreshCurrentSection();
+    }
+
+    // -------------------------------------------------------------------------
+    // Location & Sun Times
+    // -------------------------------------------------------------------------
+
+    private void buildLocationSection(@NonNull LinearLayout col) {
+        SharedPreferences prefs = getPrefs();
+
+        locationHero = SettingsUiHelper.addHeroCard(col, R.drawable.ic_sunrise,
+                "Sunrise & Sunset Calculation",
+                "Checking current configuration...");
+        locationHero.card.setOnClickListener(v -> {
+            updateLocationPreferencesStatus();
+            Toast.makeText(requireContext(), "Location status refreshed", Toast.LENGTH_SHORT).show();
         });
 
-        dialog.show();
+        SettingsUiHelper.addSectionHeader(col, "GPS Location", false);
+        LinearLayout gpsCard = SettingsUiHelper.addCardGroup(col);
+        locationGpsSwitch = SettingsUiHelper.addSwitchRow(gpsCard, R.drawable.ic_location,
+                "Use device GPS location",
+                "Uses device GPS/network location when permitted (falls back to manual coordinates if no GPS fix yet)",
+                prefs.getBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, false),
+                enable -> {
+                    if (enable && !LocationFeatureHelper.hasLocationPermission(requireContext())) {
+                        pendingEnableGpsAfterPermission = true;
+                        lastRequestedPermission = Manifest.permission.ACCESS_FINE_LOCATION;
+                        runtimePermissionLauncher.launch(new String[]{
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                        });
+                        return false;
+                    }
+                    pendingEnableGpsAfterPermission = false;
+                    prefs.edit().putBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, enable).apply();
+                    updateLocationPreferencesStatus();
+                    return true;
+                });
+        SettingsUiHelper.addDivider(gpsCard, true);
+        locationGpsPermRow = SettingsUiHelper.addRow(gpsCard, R.drawable.ic_settings,
+                "Location permission",
+                "Checking...",
+                R.drawable.ic_chevron_right,
+                v -> requestRuntimePermission(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                }));
+
+        SettingsUiHelper.addSectionHeader(col, "Manual Coordinates & Time Zone", false);
+        LinearLayout manualCard = SettingsUiHelper.addCardGroup(col);
+        locationLatRow = SettingsUiHelper.addRow(manualCard, R.drawable.ic_location,
+                "Latitude", "Not set", R.drawable.ic_pen,
+                v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                        "Enter latitude",
+                        "Decimal degrees between -90 and 90 (e.g. 26.33 for North, -33.86 for South). Leave blank if using GPS.",
+                        "Latitude",
+                        prefs.getString(LocationFeatureHelper.KEY_MANUAL_LATITUDE, ""),
+                        value -> {
+                            String raw = value.trim();
+                            if (!raw.isEmpty()) {
+                                Double val = LocationFeatureHelper.parseDoubleOrNull(raw);
+                                if (val == null || val < -90.0 || val > 90.0) {
+                                    Toast.makeText(requireContext(),
+                                            "Latitude must be a number between -90 and 90",
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                            }
+                            prefs.edit().putString(LocationFeatureHelper.KEY_MANUAL_LATITUDE, raw).apply();
+                            updateLocationPreferencesStatus();
+                        }));
+        SettingsUiHelper.addDivider(manualCard, true);
+        locationLonRow = SettingsUiHelper.addRow(manualCard, R.drawable.ic_location,
+                "Longitude", "Not set", R.drawable.ic_pen,
+                v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                        "Enter longitude",
+                        "Decimal degrees between -180 and 180 (e.g. 90.88 for East, -74.00 for West). Leave blank if using GPS.",
+                        "Longitude",
+                        prefs.getString(LocationFeatureHelper.KEY_MANUAL_LONGITUDE, ""),
+                        value -> {
+                            String raw = value.trim();
+                            if (!raw.isEmpty()) {
+                                Double val = LocationFeatureHelper.parseDoubleOrNull(raw);
+                                if (val == null || val < -180.0 || val > 180.0) {
+                                    Toast.makeText(requireContext(),
+                                            "Longitude must be a number between -180 and 180",
+                                            Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                            }
+                            prefs.edit().putString(LocationFeatureHelper.KEY_MANUAL_LONGITUDE, raw).apply();
+                            updateLocationPreferencesStatus();
+                        }));
+        SettingsUiHelper.addDivider(manualCard, true);
+        locationTzRow = SettingsUiHelper.addRow(manualCard, R.drawable.ic_sunset,
+                "Time zone (optional)", "Device default", R.drawable.ic_pen,
+                v -> SettingsUiHelper.showTextInputDialog(requireContext(),
+                        "Enter time zone ID",
+                        "IANA time zone ID (e.g. Asia/Kolkata, America/New_York, UTC). Leave blank to use the device's current time zone automatically.",
+                        "Time zone ID",
+                        prefs.getString(LocationFeatureHelper.KEY_MANUAL_TIMEZONE, ""),
+                        value -> {
+                            String raw = value.trim();
+                            if (!raw.isEmpty() && !LocationFeatureHelper.isValidTimeZoneId(raw)) {
+                                Toast.makeText(requireContext(),
+                                        "Invalid time zone ID (e.g. Asia/Kolkata, UTC)",
+                                        Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            prefs.edit().putString(LocationFeatureHelper.KEY_MANUAL_TIMEZONE, raw).apply();
+                            updateLocationPreferencesStatus();
+                        }));
+
+        updateLocationPreferencesStatus();
     }
 
-    private static class PickerOptionHolder extends RecyclerView.ViewHolder {
-        final MaterialCardView card;
-        final TextView label;
-        final ImageView checkIcon;
+    private void updateLocationPreferencesStatus() {
+        if (!isAdded() || locationHero == null) return;
+        Context ctx = requireContext();
+        SharedPreferences prefs = getPrefs();
 
-        PickerOptionHolder(@NonNull View itemView) {
-            super(itemView);
-            card = itemView.findViewById(R.id.cardOption);
-            label = itemView.findViewById(R.id.textOptionLabel);
-            checkIcon = itemView.findViewById(R.id.iconOptionSelected);
+        applyPermStatus(locationGpsPermRow, LocationFeatureHelper.hasLocationPermission(ctx),
+                "Granted ✓ — Device GPS/network location can be read",
+                "Not granted — tap to grant Location permission");
+
+        if (locationGpsSwitch != null) {
+            boolean useGps = prefs.getBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, false);
+            locationGpsSwitch.materialSwitch.setChecked(useGps);
+            locationGpsSwitch.setSummary(useGps
+                    ? "On — uses device GPS/network location when permitted (falls back to manual coordinates)"
+                    : "Off — only manual latitude and longitude below are used");
+        }
+
+        if (locationLatRow != null) {
+            String lat = prefs.getString(LocationFeatureHelper.KEY_MANUAL_LATITUDE, "");
+            locationLatRow.setSummary(lat != null && !lat.trim().isEmpty() ? lat.trim() : "Not set");
+        }
+        if (locationLonRow != null) {
+            String lon = prefs.getString(LocationFeatureHelper.KEY_MANUAL_LONGITUDE, "");
+            locationLonRow.setSummary(lon != null && !lon.trim().isEmpty() ? lon.trim() : "Not set");
+        }
+        if (locationTzRow != null) {
+            String tz = prefs.getString(LocationFeatureHelper.KEY_MANUAL_TIMEZONE, "");
+            if (tz != null && !tz.trim().isEmpty() && LocationFeatureHelper.isValidTimeZoneId(tz.trim())) {
+                locationTzRow.setSummary("Custom: " + TimeZone.getTimeZone(tz.trim()).getID());
+            } else {
+                locationTzRow.setSummary("Device default (" + TimeZone.getDefault().getID() + ")");
+            }
+        }
+
+        LocationFeatureHelper.ResolvedLocation resolved = LocationFeatureHelper.resolveLocation(ctx);
+        String tzId = LocationFeatureHelper.resolveTimeZoneId(ctx);
+        String tzOrigin = LocationFeatureHelper.isCustomTimeZoneActive(ctx) ? "custom" : "device";
+        if (resolved != null) {
+            locationHero.setHighlighted(true);
+            locationHero.title.setText("Location active ✓");
+            String sunTimes = LocationFeatureHelper.formatSunTimesPreview(resolved, tzId);
+            String base = String.format(Locale.US,
+                    "Source: %s (%.4f, %.4f)\nTime zone: %s (%s)",
+                    resolved.source, resolved.latitude, resolved.longitude, tzId, tzOrigin);
+            locationHero.summary.setText(sunTimes != null ? base + "\n" + sunTimes : base);
+        } else if (prefs.getBoolean(LocationFeatureHelper.KEY_USE_GPS_LOCATION, false)) {
+            locationHero.setHighlighted(false);
+            locationHero.title.setText("Waiting for GPS fix");
+            locationHero.summary.setText(
+                    "GPS is enabled, but no GPS fix or permission is available yet and no manual coordinates are set.\n"
+                            + "Time zone: " + tzId + " (" + tzOrigin + ")");
+        } else {
+            locationHero.setHighlighted(false);
+            locationHero.title.setText("Sunrise & Sunset Calculation");
+            locationHero.summary.setText(
+                    "Not configured — sunrise and sunset cannot be calculated until you enter latitude & longitude or enable GPS.\n"
+                            + "Time zone: " + tzId + " (" + tzOrigin + ")");
         }
     }
 
-    private static class Material3PreferenceGroupAdapter extends PreferenceGroupAdapter {
+    // -------------------------------------------------------------------------
+    // Shared Utilities
+    // -------------------------------------------------------------------------
 
-        Material3PreferenceGroupAdapter(@NonNull PreferenceScreen preferenceGroup) {
-            super(preferenceGroup);
+    private int[] countGrantedPermissions() {
+        int total = 8;
+        int granted = 0;
+        if (fileIndexer != null && fileIndexer.hasStoragePermission()) granted++;
+        if (isPermissionGranted(Manifest.permission.RECORD_AUDIO)) granted++;
+        if (isPermissionGranted(Manifest.permission.CAMERA)) granted++;
+        if (isPermissionGranted(Manifest.permission.READ_CONTACTS)) granted++;
+        if (isPermissionGranted(Manifest.permission.READ_SMS)) granted++;
+        if (isPermissionGranted(Manifest.permission.CALL_PHONE)) granted++;
+        if (isAnyPermissionGranted(new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+        })) granted++;
+        boolean notifGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? isPermissionGranted(Manifest.permission.POST_NOTIFICATIONS)
+                : NotificationManagerCompat.from(requireContext()).areNotificationsEnabled();
+        if (notifGranted) granted++;
+        return new int[]{granted, total};
+    }
+
+    private boolean isPermissionGranted(String permission) {
+        return ContextCompat.checkSelfPermission(requireContext(), permission)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean isAnyPermissionGranted(String[] permissions) {
+        for (String perm : permissions) {
+            if (isPermissionGranted(perm)) return true;
         }
+        return false;
+    }
 
-        @Override
-        public void onBindViewHolder(@NonNull PreferenceViewHolder holder, int position) {
-            super.onBindViewHolder(holder, position);
-            Preference pref = getItem(position);
-            View itemView = holder.itemView;
-            float density = itemView.getResources().getDisplayMetrics().density;
-
-            if (pref instanceof PreferenceCategory) {
-                itemView.setBackground(null);
-                int hPad = Math.round(8f * density);
-                int topPad = Math.round((position == 0 ? 4f : 16f) * density);
-                int bottomPad = Math.round(6f * density);
-                itemView.setPadding(hPad, topPad, hPad, bottomPad);
-                TextView title = (TextView) holder.findViewById(android.R.id.title);
-                if (title != null) {
-                    title.setTextColor(MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorPrimary));
-                    title.setTextSize(13f);
-                    title.setLetterSpacing(0.03f);
-                }
-                return;
-            }
-
-            boolean isFirstInGroup = position == 0 || (getItem(position - 1) instanceof PreferenceCategory);
-            boolean isLastInGroup = position == getItemCount() - 1 || (getItem(position + 1) instanceof PreferenceCategory);
-
-            float outerRadius = 24f * density;
-            float innerRadius = 4f * density;
-            float topR = isFirstInGroup ? outerRadius : innerRadius;
-            float bottomR = isLastInGroup ? outerRadius : innerRadius;
-
-            ShapeAppearanceModel shape = ShapeAppearanceModel.builder()
-                    .setTopLeftCornerSize(topR)
-                    .setTopRightCornerSize(topR)
-                    .setBottomLeftCornerSize(bottomR)
-                    .setBottomRightCornerSize(bottomR)
-                    .build();
-
-            MaterialShapeDrawable bgDrawable = new MaterialShapeDrawable(shape);
-            int cardColor = MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSurfaceContainerLow);
-            bgDrawable.setFillColor(ColorStateList.valueOf(cardColor));
-
-            int rippleColor = MaterialColors.getColor(itemView, androidx.appcompat.R.attr.colorControlHighlight);
-            RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(rippleColor), bgDrawable, bgDrawable);
-            itemView.setBackground(ripple);
-            itemView.setClipToOutline(true);
-
-            int hPad = Math.round(16f * density);
-            int vPad = Math.round(14f * density);
-            itemView.setPadding(hPad, vPad, hPad, vPad);
-
-            ViewGroup.LayoutParams lp = itemView.getLayoutParams();
-            if (lp instanceof RecyclerView.LayoutParams) {
-                RecyclerView.LayoutParams rlp = (RecyclerView.LayoutParams) lp;
-                rlp.topMargin = Math.round((isFirstInGroup ? 2f : 1f) * density);
-                rlp.bottomMargin = Math.round((isLastInGroup ? 8f : 1f) * density);
-                itemView.setLayoutParams(rlp);
-            }
-
-            View iconView = holder.findViewById(android.R.id.icon);
-            if (iconView instanceof ImageView) {
-                int tint = MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorOnSecondaryContainer);
-                ((ImageView) iconView).setImageTintList(ColorStateList.valueOf(tint));
-            }
+    private boolean isPackageInstalled(String packageName) {
+        try {
+            requireContext().getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
         }
+    }
+
+    private void showOpenAppInfoDialog(String title, String message) {
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Open App Info", (d, w) -> openAppInfoSettings())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void openAppInfoSettings() {
+        try {
+            startActivity(new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", requireContext().getPackageName(), null)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(requireContext(), "Unable to open App Info", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static String maskSecret(@NonNull String value) {
+        if (value.length() <= 8) return "••••••••";
+        return value.substring(0, 4) + "••••" + value.substring(value.length() - 4);
+    }
+
+    private SharedPreferences getPrefs() {
+        return requireContext().getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
     }
 }

@@ -5,7 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="?attr/colorSurfaceContainerLowest">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -21,12 +21,12 @@
             android:layout_marginHorizontal="16dp"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="8dp"
-            android:visibility="gone"
             android:hint="Search all notes &amp; notebooks..."
-            app:boxCornerRadiusTopStart="28dp"
-            app:boxCornerRadiusTopEnd="28dp"
-            app:boxCornerRadiusBottomStart="28dp"
+            android:visibility="gone"
             app:boxCornerRadiusBottomEnd="28dp"
+            app:boxCornerRadiusBottomStart="28dp"
+            app:boxCornerRadiusTopEnd="28dp"
+            app:boxCornerRadiusTopStart="28dp"
             app:endIconMode="clear_text">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -42,13 +42,14 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <!-- Notebooks Grid/List (Active when not searching) -->
+            <!-- Notebooks List (Active when not searching) -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvNotebooks"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingBottom="88dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="104dp"
                 tools:listitem="@layout/item_notebook" />
 
             <!-- Smart Universal Search Results (Active when searching) -->
@@ -57,7 +58,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingBottom="88dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="104dp"
                 android:visibility="gone"
                 tools:listitem="@layout/item_search_result" />
 

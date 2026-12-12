@@ -389,7 +389,12 @@ public class ReaderActivity extends AppCompatActivity {
         View sheetView = getLayoutInflater().inflate(R.layout.bottom_sheet_verse_actions, null);
         dialog.setContentView(sheetView);
 
+        TextView verseKey = sheetView.findViewById(R.id.textSheetVerseKey);
         TextView title = sheetView.findViewById(R.id.textSheetTitle);
+        MaterialButton btnPlay = sheetView.findViewById(R.id.btnSheetPlay);
+        MaterialButton btnCopy = sheetView.findViewById(R.id.btnSheetCopy);
+        MaterialButton btnMorphology = sheetView.findViewById(R.id.btnSheetMorphology);
+        MaterialButton btnTafsir = sheetView.findViewById(R.id.btnSheetTafsir);
         MaterialButton btnBookmark = sheetView.findViewById(R.id.btnSheetBookmark);
         MaterialButton btnAllTrans = sheetView.findViewById(R.id.btnSheetAllTranslations);
         MaterialButton btnShareToggle = sheetView.findViewById(R.id.btnSheetShareToggle);
@@ -402,7 +407,59 @@ public class ReaderActivity extends AppCompatActivity {
         TextInputEditText editJump = sheetView.findViewById(R.id.editJumpAyah);
         MaterialButton btnJumpGo = sheetView.findViewById(R.id.btnJumpGo);
 
-        title.setText(surahTransliteration + " • Ayah " + verse.surahNumber + ":" + verse.verseNumber);
+        verseKey.setText(verse.surahNumber + ":" + verse.verseNumber);
+        title.setText(surahTransliteration + " • Ayah " + verse.verseNumber);
+
+        boolean isSameVerse = PlaybackService.sSurahId == surahId
+                && PlaybackService.sVerseNumber == verse.verseNumber;
+        if (isSameVerse && PlaybackService.sIsPlaying) {
+            btnPlay.setIconResource(R.drawable.ic_pause);
+            btnPlay.setText("Pause");
+        } else {
+            btnPlay.setIconResource(R.drawable.ic_play_arrow);
+            btnPlay.setText(R.string.play);
+        }
+
+        btnPlay.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (isSameVerse && PlaybackService.sIsPlaying) {
+                sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, verse.verseNumber);
+            } else if (isSameVerse && !PlaybackService.sIsPlaying) {
+                sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, verse.verseNumber);
+            } else {
+                sendPlaybackAction(PlaybackService.ACTION_PLAY_SINGLE, surahId, verse.verseNumber);
+            }
+        });
+
+        String translationText = verse.getTranslation(userSettings.getTranslation());
+        btnCopy.setOnClickListener(v -> {
+            dialog.dismiss();
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData clip = android.content.ClipData.newPlainText(
+                    "Ayah " + verse.surahNumber + ":" + verse.verseNumber,
+                    verse.arabic + "\n\n" + translationText + "\n(" + verse.surahNumber + ":" + verse.verseNumber + ")"
+            );
+            clipboard.setPrimaryClip(clip);
+            Toast.makeText(this, getString(R.string.verse_copied), Toast.LENGTH_SHORT).show();
+        });
+
+        btnMorphology.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent intent = new Intent(this, MorphologyActivity.class);
+            intent.putExtra(MorphologyActivity.EXTRA_SURAH, verse.surahNumber);
+            intent.putExtra(MorphologyActivity.EXTRA_VERSE, verse.verseNumber);
+            startActivity(intent);
+        });
+
+        btnTafsir.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent intent = new Intent(this, TafsirActivity.class);
+            intent.putExtra(TafsirActivity.EXTRA_SURAH, verse.surahNumber);
+            intent.putExtra(TafsirActivity.EXTRA_VERSE, verse.verseNumber);
+            intent.putExtra(TafsirActivity.EXTRA_GLOBAL_ID, verse.id);
+            startActivity(intent);
+        });
 
         FavoritesRepository favRepo = new FavoritesRepository(this);
         FavoriteVerse existingFav = favRepo.getFavorite(verse.surahNumber, verse.verseNumber);
@@ -427,7 +484,6 @@ public class ReaderActivity extends AppCompatActivity {
         btnShareToggle.setOnClickListener(v -> layoutShare.setVisibility(
                 layoutShare.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
 
-        String translationText = verse.getTranslation(userSettings.getTranslation());
         String reference = "Surah " + verse.surahNumber + " (" + surahTransliteration + "), Ayah " + verse.verseNumber;
 
         btnShareText.setOnClickListener(v -> {

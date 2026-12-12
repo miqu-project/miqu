@@ -13,6 +13,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -55,7 +56,7 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
     private static final String STORAGE_POOL_ID = "storage_manager";
     private static final int MAX_APP_CHIPS = 15;
 
-    private enum SortOrder { LARGEST, SMALLEST, NEWEST, OLDEST }
+    private enum SortOrder { LARGEST, SMALLEST, NEWEST, OLDEST, NAME_ASC, NAME_DESC }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final StorageScanner scanner = new StorageScanner();
@@ -369,6 +370,10 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
                     return Long.compare(b.getBestDateMillis(), a.getBestDateMillis());
                 case OLDEST:
                     return Long.compare(a.getBestDateMillis(), b.getBestDateMillis());
+                case NAME_ASC:
+                    return a.displayName.compareToIgnoreCase(b.displayName);
+                case NAME_DESC:
+                    return b.displayName.compareToIgnoreCase(a.displayName);
                 case LARGEST:
                 default:
                     return Long.compare(b.sizeBytes, a.sizeBytes);
@@ -573,28 +578,60 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
             adapter.clearSelection();
             updateSelectionUi();
             return true;
-        } else if (id == R.id.sort_largest) {
-            item.setChecked(true);
-            currentSort = SortOrder.LARGEST;
-            applyFilterAndSort();
-            return true;
-        } else if (id == R.id.sort_smallest) {
-            item.setChecked(true);
-            currentSort = SortOrder.SMALLEST;
-            applyFilterAndSort();
-            return true;
-        } else if (id == R.id.sort_newest) {
-            item.setChecked(true);
-            currentSort = SortOrder.NEWEST;
-            applyFilterAndSort();
-            return true;
-        } else if (id == R.id.sort_oldest) {
-            item.setChecked(true);
-            currentSort = SortOrder.OLDEST;
-            applyFilterAndSort();
+        } else if (id == R.id.action_sort) {
+            showSortBottomSheet();
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void showSortBottomSheet() {
+        BottomSheetDialog sortSheet = new BottomSheetDialog(this);
+        View view = LayoutInflater.from(this).inflate(R.layout.bottom_sheet_storage_sort, null);
+        sortSheet.setContentView(view);
+
+        RadioGroup radioGroup = view.findViewById(R.id.radioGroup);
+        switch (currentSort) {
+            case SMALLEST: radioGroup.check(R.id.rbSmallest); break;
+            case NEWEST: radioGroup.check(R.id.rbNewest); break;
+            case OLDEST: radioGroup.check(R.id.rbOldest); break;
+            case NAME_ASC: radioGroup.check(R.id.rbNameAsc); break;
+            case NAME_DESC: radioGroup.check(R.id.rbNameDesc); break;
+            case LARGEST:
+            default: radioGroup.check(R.id.rbLargest); break;
+        }
+
+        int[] optionIds = {
+                R.id.rbLargest,
+                R.id.rbSmallest,
+                R.id.rbNewest,
+                R.id.rbOldest,
+                R.id.rbNameAsc,
+                R.id.rbNameDesc
+        };
+        SortOrder[] orders = {
+                SortOrder.LARGEST,
+                SortOrder.SMALLEST,
+                SortOrder.NEWEST,
+                SortOrder.OLDEST,
+                SortOrder.NAME_ASC,
+                SortOrder.NAME_DESC
+        };
+        for (int i = 0; i < optionIds.length; i++) {
+            final SortOrder targetOrder = orders[i];
+            View option = view.findViewById(optionIds[i]);
+            if (option != null) {
+                option.setOnClickListener(v -> {
+                    if (currentSort != targetOrder) {
+                        currentSort = targetOrder;
+                        applyFilterAndSort();
+                    }
+                    sortSheet.dismiss();
+                });
+            }
+        }
+
+        sortSheet.show();
     }
 
     @Override

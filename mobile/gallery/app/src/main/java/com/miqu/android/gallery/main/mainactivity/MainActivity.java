@@ -251,6 +251,7 @@ public class MainActivity extends AppCompatActivity {
         if (currentFragment == targetFragment) return;
         if (targetFragment == null) return;
         if (isSelectionModeActive()) finishSelectionMode();
+        slideUpBottomNav();
 
         androidx.fragment.app.FragmentTransaction transaction =
                 getSupportFragmentManager().beginTransaction();
@@ -385,22 +386,28 @@ public class MainActivity extends AppCompatActivity {
             // Fragments will refresh when they become visible
         }
     }
+    private void slideUpBottomNav() {
+        if (bottomNav == null) return;
+        android.view.ViewGroup.LayoutParams lp = bottomNav.getLayoutParams();
+        if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
+                    ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
+            if (behavior instanceof com.google.android.material.behavior.HideBottomViewOnScrollBehavior) {
+                @SuppressWarnings("unchecked")
+                com.google.android.material.behavior.HideBottomViewOnScrollBehavior<android.view.View> hideBehavior =
+                        (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<android.view.View>) behavior;
+                hideBehavior.slideUp(bottomNav);
+            }
+        }
+    }
+
     @Override
     protected void onPostResume() {
         super.onPostResume();
-        bottomNav.post(() -> {
-            int height = bottomNav.getHeight();
-            fragmentContainer.setPadding(0, 0, 0, height);
-        });
     }
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        // Update padding immediately on orientation change
-        bottomNav.post(() -> {
-            int bottomNavHeight = bottomNav.getHeight();
-            fragmentContainer.setPadding(0, 0, 0, bottomNavHeight);
-        });
     }
     public void hideAppBar(){
         runOnUiThread(new Runnable() {

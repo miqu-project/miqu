@@ -2,11 +2,9 @@ package com.miqu.android.search.main;
 
 import android.os.Bundle;
 
-import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.Fragment;
-import androidx.preference.Preference;
-import androidx.preference.PreferenceFragmentCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.transition.MaterialSharedAxis;
@@ -14,10 +12,9 @@ import com.miqu.android.search.EdgeToEdgeHelper;
 import com.miqu.android.search.R;
 
 /**
- * Hosts {@link SettingsFragment} with multi-screen preference navigation.
+ * Hosts {@link SettingsFragment} with pure Material 3 multi-screen navigation.
  */
-public class SettingsActivity extends AppCompatActivity
-        implements PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
+public class SettingsActivity extends AppCompatActivity {
 
     public static final String EXTRA_SECTION = "settings_section";
     public static final String SECTION_SEARCH = "search";
@@ -51,13 +48,8 @@ public class SettingsActivity extends AppCompatActivity
         getSupportFragmentManager().addOnBackStackChangedListener(this::updateToolbarTitle);
 
         if (savedInstanceState == null) {
-            SettingsFragment fragment = new SettingsFragment();
-            String section = getIntent() != null ? getIntent().getStringExtra(EXTRA_SECTION) : null;
-            if (section != null) {
-                Bundle args = new Bundle();
-                args.putString(EXTRA_SECTION, section);
-                fragment.setArguments(args);
-            }
+            SettingsFragment fragment = createSectionFragment(
+                    getIntent() != null ? getIntent().getStringExtra(EXTRA_SECTION) : null);
             getSupportFragmentManager()
                     .beginTransaction()
                     .replace(R.id.settings_container, fragment)
@@ -66,33 +58,34 @@ public class SettingsActivity extends AppCompatActivity
         updateToolbarTitle();
     }
 
-    @Override
-    public boolean onPreferenceStartFragment(
-            @NonNull PreferenceFragmentCompat caller,
-            @NonNull Preference pref) {
-        Bundle args = pref.getExtras();
-        String fragmentName = pref.getFragment();
-        if (fragmentName == null) {
-            return false;
-        }
-        Fragment fragment = getSupportFragmentManager()
-                .getFragmentFactory()
-                .instantiate(getClassLoader(), fragmentName);
-        fragment.setArguments(args);
+    /**
+     * Navigates to a settings sub-screen using a Material shared-axis X transition.
+     */
+    public void openSection(@Nullable String section) {
+        SettingsFragment next = createSectionFragment(section);
         Fragment current = getSupportFragmentManager().findFragmentById(R.id.settings_container);
         if (current != null) {
             current.setExitTransition(new MaterialSharedAxis(MaterialSharedAxis.X, true));
             current.setReenterTransition(new MaterialSharedAxis(MaterialSharedAxis.X, false));
         }
-        fragment.setEnterTransition(new MaterialSharedAxis(MaterialSharedAxis.X, true));
-        fragment.setReturnTransition(new MaterialSharedAxis(MaterialSharedAxis.X, false));
+        next.setEnterTransition(new MaterialSharedAxis(MaterialSharedAxis.X, true));
+        next.setReturnTransition(new MaterialSharedAxis(MaterialSharedAxis.X, false));
         getSupportFragmentManager()
                 .beginTransaction()
                 .setReorderingAllowed(true)
-                .replace(R.id.settings_container, fragment)
+                .replace(R.id.settings_container, next)
                 .addToBackStack(null)
                 .commit();
-        return true;
+    }
+
+    private static SettingsFragment createSectionFragment(@Nullable String section) {
+        SettingsFragment fragment = new SettingsFragment();
+        if (section != null) {
+            Bundle args = new Bundle();
+            args.putString(EXTRA_SECTION, section);
+            fragment.setArguments(args);
+        }
+        return fragment;
     }
 
     private void updateToolbarTitle() {
@@ -109,7 +102,7 @@ public class SettingsActivity extends AppCompatActivity
         toolbar.setTitle(titleForSection(section));
     }
 
-    private static String titleForSection(String section) {
+    private static String titleForSection(@Nullable String section) {
         if (SECTION_SEARCH.equals(section)) return "Search & Indexing";
         if (SECTION_WEB_SEARCH.equals(section)) return "Web Search";
         if (SECTION_AI.equals(section)) return "AI Provider";
@@ -119,7 +112,7 @@ public class SettingsActivity extends AppCompatActivity
         if (SECTION_NEWS.equals(section)) return "News Settings";
         if (SECTION_ASSISTANT.equals(section)) return "Assistant & Headset";
         if (SECTION_PERMISSIONS.equals(section)) return "Permissions";
-        if (SECTION_LOCATION.equals(section)) return "Location relevant features";
+        if (SECTION_LOCATION.equals(section)) return "Location & Sun Times";
         return "Settings";
     }
 }

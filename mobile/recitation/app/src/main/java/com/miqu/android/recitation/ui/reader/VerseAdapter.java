@@ -1,19 +1,16 @@
 package com.miqu.android.recitation.ui.reader;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Color;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
-import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.ItemVerseBinding;
 import com.miqu.android.recitation.model.Verse;
@@ -100,7 +97,7 @@ public class VerseAdapter extends RecyclerView.Adapter<VerseAdapter.VerseViewHol
 
     @Override
     public void onBindViewHolder(@NonNull VerseViewHolder holder, int position) {
-        holder.bind(verses.get(position));
+        holder.bind(verses.get(position), position == verses.size() - 1);
     }
 
     @Override
@@ -116,36 +113,23 @@ public class VerseAdapter extends RecyclerView.Adapter<VerseAdapter.VerseViewHol
             this.binding = binding;
         }
 
-        public void bind(Verse verse) {
+        public void bind(Verse verse, boolean isLast) {
             boolean isCurrentPlaying = playingVerseNumber != null && verse.verseNumber == playingVerseNumber;
 
-            int primaryColor = MaterialColors.getColor(
-                    binding.getRoot(), androidx.appcompat.R.attr.colorPrimary);
-            int defaultStrokeColor = MaterialColors.getColor(
-                    binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant);
-            int defaultBgColor = MaterialColors.getColor(
-                    binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainerLow);
-            int activeBgColor = MaterialColors.getColor(
-                    binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainerHigh);
-
             if (isCurrentPlaying) {
-                binding.getRoot().setStrokeColor(primaryColor);
-                binding.getRoot().setStrokeWidth(2);
-                binding.getRoot().setCardBackgroundColor(activeBgColor);
+                int activeBgColor = MaterialColors.getColor(
+                        binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainerLow);
+                binding.verseRoot.setBackgroundColor(activeBgColor);
             } else {
-                binding.getRoot().setStrokeColor(defaultStrokeColor);
-                binding.getRoot().setStrokeWidth(1);
-                binding.getRoot().setCardBackgroundColor(defaultBgColor);
+                binding.verseRoot.setBackgroundColor(Color.TRANSPARENT);
             }
-
-            binding.textVerseKey.setText(verse.surahNumber + ":" + verse.verseNumber);
 
             boolean showArabic = forceShowArabic || userSettings.isShowArabic();
             boolean showTranslation = forceShowTranslation || userSettings.isShowTranslation();
 
             binding.textArabic.setVisibility(showArabic ? View.VISIBLE : View.GONE);
             binding.textTranslation.setVisibility(showTranslation ? View.VISIBLE : View.GONE);
-            binding.dividerVerse.setVisibility((showArabic && showTranslation) ? View.VISIBLE : View.GONE);
+            binding.dividerVerse.setVisibility(isLast ? View.GONE : View.VISIBLE);
 
             if (showArabic) {
                 binding.textArabic.setText(verse.arabic);
@@ -166,29 +150,6 @@ public class VerseAdapter extends RecyclerView.Adapter<VerseAdapter.VerseViewHol
                         FontHelper.getTranslationTypeface(context, activeTranslation, userSettings));
             }
 
-            if (isCurrentPlaying && isAudioPlaying) {
-                binding.btnPlayVerse.setIconResource(R.drawable.ic_pause);
-                binding.btnPlayVerse.setContentDescription(context.getString(R.string.nav_media));
-            } else {
-                binding.btnPlayVerse.setIconResource(R.drawable.ic_play_arrow);
-                binding.btnPlayVerse.setContentDescription(context.getString(R.string.play));
-            }
-
-            binding.btnPlayVerse.setOnClickListener(v -> onPlayClick.onVerseAction(verse));
-
-            binding.btnCopyVerse.setOnClickListener(v -> {
-                ClipboardManager clipboard =
-                        (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clip = ClipData.newPlainText(
-                        "Ayah " + verse.surahNumber + ":" + verse.verseNumber,
-                        verse.arabic + "\n\n" + translationText + "\n(" + verse.surahNumber + ":" + verse.verseNumber + ")"
-                );
-                clipboard.setPrimaryClip(clip);
-                Toast.makeText(context, context.getString(R.string.verse_copied), Toast.LENGTH_SHORT).show();
-            });
-
-            binding.btnMorphology.setOnClickListener(v -> onMorphologyClick.onVerseAction(verse));
-            binding.btnTafsir.setOnClickListener(v -> onTafsirClick.onVerseAction(verse));
             binding.btnMoreActions.setOnClickListener(v -> {
                 if (onMoreClick != null) onMoreClick.onVerseAction(verse);
             });
