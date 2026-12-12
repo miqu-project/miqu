@@ -1,22 +1,31 @@
 package com.miqu.android.recitation.ui.reader;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.BottomSheetReaderAppearanceBinding;
+import com.miqu.android.recitation.databinding.DialogSettingsPickerBinding;
+import com.miqu.android.recitation.databinding.ItemSettingsPickerBinding;
 import com.miqu.android.recitation.model.Reciter;
 import com.miqu.android.recitation.ui.settings.SettingsActivity;
 import com.miqu.android.recitation.util.FontHelper;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragment {
@@ -167,7 +176,8 @@ public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragme
     }
 
     private void updateAudioLabels() {
-        List<Reciter> arabicReciters = Reciter.ARABIC_RECITERS;
+        List<Reciter> arabicReciters = com.miqu.android.recitation.data.ReciterCatalogRepository
+                .getArabicReciters(requireContext());
         String reciterName = arabicReciters.isEmpty() ? "" : arabicReciters.get(0).name;
         for (Reciter r : arabicReciters) {
             if (r.identifier.equals(settings.getReciterIdentifier())) {
@@ -181,7 +191,8 @@ public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragme
         binding.layoutTranslationReciter.setVisibility(
                 (currentMode == 1 || currentMode == 2) ? View.VISIBLE : View.GONE);
 
-        List<Reciter> transReciters = Reciter.TRANSLATION_RECITERS;
+        List<Reciter> transReciters = com.miqu.android.recitation.data.ReciterCatalogRepository
+                .getTranslationReciters(requireContext());
         String transReciterName = transReciters.isEmpty() ? "" : transReciters.get(0).name;
         for (Reciter r : transReciters) {
             if (r.identifier.equals(settings.getTranslationReciterIdentifier())) {
@@ -239,49 +250,126 @@ public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragme
     }
 
     private void showReciterPicker() {
-        List<Reciter> arabicReciters = Reciter.ARABIC_RECITERS;
-        if (arabicReciters.isEmpty()) return;
-        String[] labels = new String[arabicReciters.size()];
-        int selected = 0;
-        for (int i = 0; i < arabicReciters.size(); i++) {
-            labels[i] = arabicReciters.get(i).name;
-            if (arabicReciters.get(i).identifier.equals(settings.getReciterIdentifier())) {
-                selected = i;
-            }
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Arabic Reciter (Qari)")
-                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    settings.setReciterIdentifier(arabicReciters.get(which).identifier);
-                    updateAudioLabels();
-                    notifyAppearanceChanged();
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        showReciterSyncSheet(false);
     }
 
     private void showTranslationReciterPicker() {
-        List<Reciter> transReciters = Reciter.TRANSLATION_RECITERS;
-        if (transReciters.isEmpty()) return;
-        String[] labels = new String[transReciters.size()];
-        int selected = 0;
-        for (int i = 0; i < transReciters.size(); i++) {
-            labels[i] = transReciters.get(i).name;
-            if (transReciters.get(i).identifier.equals(settings.getTranslationReciterIdentifier())) {
-                selected = i;
+        showReciterSyncSheet(true);
+    }
+
+    private void showReciterSyncSheet(boolean isTranslation) {
+        final List<Reciter> currentList = new ArrayList<>(isTranslation
+                ? ReciterCatalogRepository.getTranslationReciters(requireContext())
+                : ReciterCatalogRepository.getArabicReciters(requireContext()));
+        if (currentList.isEmpty()) return;
+
+        String currentId = isTranslation
+                ? settings.getTranslationReciterIdentifier()
+                : settings.getReciterIdentifier();
+        final int[] selectedHolder = {findReciterIndex(currentList, currentId)};
+
+        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        DialogSettingsPickerBinding sheetBinding = DialogSettingsPickerBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        sheetBinding.textPickerTitle.setText(isTranslation ? "Translation Reciter" : "Arabic Reciter (Qari)");
+        sheetBinding.layoutPickerSyncStatus.setVisibility(View.VISIBLE);
+        sheetBinding.textPickerSyncStatus.setText(
+                isTranslation ? "Refreshing available voices..." : "Refreshing available reciters...");
+
+        RecyclerView.Adapter<ReciterPickerHolder> adapter = new RecyclerView.Adapter<ReciterPickerHolder>() {
+            @NonNull
+            @Override
+            public ReciterPickerHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                ItemSettingsPickerBinding itemBinding = ItemSettingsPickerBinding.inflate(
+                        LayoutInflater.from(parent.getContext()), parent, false);
+                return new ReciterPickerHolder(itemBinding);
             }
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Translation Reciter")
-                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    settings.setTranslationReciterIdentifier(transReciters.get(which).identifier);
+
+            @Override
+            public void onBindViewHolder(@NonNull ReciterPickerHolder holder, int position) {
+                boolean isSelected = position == selectedHolder[0];
+                holder.itemBinding.textOptionLabel.setText(currentList.get(position).name);
+                holder.itemBinding.iconOptionSelected.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+
+                int bgColor = isSelected
+                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorPrimaryContainer)
+                        : Color.TRANSPARENT;
+                int textColor = isSelected
+                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer)
+                        : MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnSurface);
+
+                holder.itemBinding.cardOption.setCardBackgroundColor(bgColor);
+                holder.itemBinding.textOptionLabel.setTextColor(textColor);
+                holder.itemBinding.cardOption.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    Reciter chosen = currentList.get(position);
+                    if (isTranslation) {
+                        settings.setTranslationReciterIdentifier(chosen.identifier);
+                    } else {
+                        settings.setReciterIdentifier(chosen.identifier);
+                    }
                     updateAudioLabels();
                     notifyAppearanceChanged();
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                    ensureCompatibleBitrate(chosen, isTranslation);
+                });
+            }
+
+            @Override
+            public int getItemCount() {
+                return currentList.size();
+            }
+        };
+
+        sheetBinding.recyclerPickerOptions.setAdapter(adapter);
+        dialog.show();
+
+        ReciterCatalogRepository.syncCatalog(requireContext(), result -> {
+            if (!isAdded() || !dialog.isShowing()) return;
+            currentList.clear();
+            currentList.addAll(isTranslation ? result.translationReciters : result.arabicReciters);
+            String latestId = isTranslation
+                    ? settings.getTranslationReciterIdentifier()
+                    : settings.getReciterIdentifier();
+            selectedHolder[0] = findReciterIndex(currentList, latestId);
+            adapter.notifyDataSetChanged();
+            sheetBinding.layoutPickerSyncStatus.setVisibility(View.GONE);
+        });
+    }
+
+    private void ensureCompatibleBitrate(Reciter reciter, boolean isTranslation) {
+        final android.content.Context appCtx = requireContext().getApplicationContext();
+        ReciterCatalogRepository.probeAvailableBitrates(appCtx, reciter.identifier, available -> {
+            if (available.isEmpty()) return;
+            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            if (!available.contains(current)) {
+                int best = ReciterCatalogRepository.pickBestBitrate(available, current, reciter.bitrate);
+                if (isTranslation) {
+                    settings.setTranslationBitrate(best);
+                } else {
+                    settings.setArabicBitrate(best);
+                }
+                Toast.makeText(appCtx,
+                        "Adjusted quality to " + best + " kbps for " + reciter.name,
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static int findReciterIndex(List<Reciter> list, String id) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).identifier.equals(id)) return i;
+        }
+        return 0;
+    }
+
+    private static class ReciterPickerHolder extends RecyclerView.ViewHolder {
+        final ItemSettingsPickerBinding itemBinding;
+
+        ReciterPickerHolder(ItemSettingsPickerBinding itemBinding) {
+            super(itemBinding.getRoot());
+            this.itemBinding = itemBinding;
+        }
     }
 
     @Override

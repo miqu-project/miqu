@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -17,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
 import com.miqu.android.recitation.R;
+import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.TafsirRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.DialogSettingsPickerBinding;
@@ -25,6 +27,8 @@ import com.miqu.android.recitation.databinding.ItemSettingsPickerBinding;
 import com.miqu.android.recitation.model.Reciter;
 import com.miqu.android.recitation.util.FontHelper;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -246,57 +250,17 @@ public class SettingsFragment extends Fragment {
 
         // Arabic Reciter
         updateReciterSummary();
-        binding.rowReciter.setOnClickListener(v -> {
-            List<Reciter> arabicReciters = Reciter.ARABIC_RECITERS;
-            String[] labels = new String[arabicReciters.size()];
-            int currentIdx = 0;
-            for (int i = 0; i < arabicReciters.size(); i++) {
-                labels[i] = arabicReciters.get(i).name;
-                if (arabicReciters.get(i).identifier.equals(settings.getReciterIdentifier())) {
-                    currentIdx = i;
-                }
-            }
-            showPickerSheet("Arabic Reciter (Qari)", labels, currentIdx, pos -> {
-                settings.setReciterIdentifier(arabicReciters.get(pos).identifier);
-                updateReciterSummary();
-            });
-        });
+        binding.rowReciter.setOnClickListener(v -> openArabicReciterPicker());
 
         // Translation Voice
         updateTranslationReciterSummary();
-        binding.rowTranslationReciter.setOnClickListener(v -> {
-            List<Reciter> transReciters = Reciter.TRANSLATION_RECITERS;
-            String[] labels = new String[transReciters.size()];
-            int currentIdx = 0;
-            for (int i = 0; i < transReciters.size(); i++) {
-                labels[i] = transReciters.get(i).name;
-                if (transReciters.get(i).identifier.equals(settings.getTranslationReciterIdentifier())) {
-                    currentIdx = i;
-                }
-            }
-            showPickerSheet("Translation Voice", labels, currentIdx, pos -> {
-                settings.setTranslationReciterIdentifier(transReciters.get(pos).identifier);
-                updateTranslationReciterSummary();
-            });
-        });
+        binding.rowTranslationReciter.setOnClickListener(v -> openTranslationReciterPicker());
 
-        // Audio Quality (Bitrate)
-        final int[] bitrates = {32, 48, 64, 128, 192};
-        final String[] bitrateLabels = {"32 kbps", "48 kbps", "64 kbps", "128 kbps", "192 kbps"};
-        updateBitrateSummary(bitrates, bitrateLabels);
-        binding.rowBitrate.setOnClickListener(v -> {
-            int currentIdx = 3;
-            for (int i = 0; i < bitrates.length; i++) {
-                if (bitrates[i] == settings.getArabicBitrate()) {
-                    currentIdx = i;
-                    break;
-                }
-            }
-            showPickerSheet("Audio Quality (Bitrate)", bitrateLabels, currentIdx, pos -> {
-                settings.setArabicBitrate(bitrates[pos]);
-                updateBitrateSummary(bitrates, bitrateLabels);
-            });
-        });
+        // Audio Quality (Arabic & Translation Bitrates)
+        updateBitrateSummary();
+        updateTranslationBitrateSummary();
+        binding.rowBitrate.setOnClickListener(v -> openBitratePicker(false));
+        binding.rowTranslationBitrate.setOnClickListener(v -> openBitratePicker(true));
 
         // Auto-play next surah switch
         binding.switchSettingsAutoplayNext.setChecked(settings.isAutoplayNextSurah());
@@ -357,40 +321,175 @@ public class SettingsFragment extends Fragment {
     }
 
     private void updateReciterSummary() {
-        String current = settings.getReciterIdentifier();
-        for (Reciter reciter : Reciter.ARABIC_RECITERS) {
-            if (reciter.identifier.equals(current)) {
-                binding.textCurrentReciter.setText(reciter.name);
-                return;
-            }
-        }
-        if (!Reciter.ARABIC_RECITERS.isEmpty()) {
-            binding.textCurrentReciter.setText(Reciter.ARABIC_RECITERS.get(0).name);
-        }
+        Reciter current = ReciterCatalogRepository.findReciterById(
+                requireContext(), settings.getReciterIdentifier());
+        binding.textCurrentReciter.setText(current.name);
     }
 
     private void updateTranslationReciterSummary() {
-        String current = settings.getTranslationReciterIdentifier();
-        for (Reciter reciter : Reciter.TRANSLATION_RECITERS) {
-            if (reciter.identifier.equals(current)) {
-                binding.textCurrentTranslationReciter.setText(reciter.name);
-                return;
-            }
-        }
-        if (!Reciter.TRANSLATION_RECITERS.isEmpty()) {
-            binding.textCurrentTranslationReciter.setText(Reciter.TRANSLATION_RECITERS.get(0).name);
-        }
+        Reciter current = ReciterCatalogRepository.findReciterById(
+                requireContext(), settings.getTranslationReciterIdentifier());
+        binding.textCurrentTranslationReciter.setText(current.name);
     }
 
-    private void updateBitrateSummary(int[] bitrates, String[] labels) {
-        int current = settings.getArabicBitrate();
-        for (int i = 0; i < bitrates.length; i++) {
-            if (bitrates[i] == current) {
-                binding.textCurrentBitrate.setText(labels[i]);
-                return;
+    private void updateBitrateSummary() {
+        binding.textCurrentBitrate.setText(settings.getArabicBitrate() + " kbps");
+    }
+
+    private void updateTranslationBitrateSummary() {
+        binding.textCurrentTranslationBitrate.setText(settings.getTranslationBitrate() + " kbps");
+    }
+
+    private void openArabicReciterPicker() {
+        final List<Reciter> currentList = new ArrayList<>(
+                ReciterCatalogRepository.getArabicReciters(requireContext()));
+        DynamicPickerController controller = showDynamicPickerSheet(
+                "Arabic Reciter (Qari)",
+                extractReciterNames(currentList),
+                findReciterIndex(currentList, settings.getReciterIdentifier()),
+                "Refreshing available reciters...",
+                pos -> {
+                    if (pos < 0 || pos >= currentList.size()) return;
+                    Reciter chosen = currentList.get(pos);
+                    settings.setReciterIdentifier(chosen.identifier);
+                    updateReciterSummary();
+                    ensureCompatibleBitrate(chosen, false);
+                });
+
+        ReciterCatalogRepository.syncCatalog(requireContext(), result -> {
+            if (!isAdded() || !controller.isShowing()) return;
+            currentList.clear();
+            currentList.addAll(result.arabicReciters);
+            controller.updateOptions(
+                    extractReciterNames(currentList),
+                    findReciterIndex(currentList, settings.getReciterIdentifier()));
+            controller.hideSyncStatus();
+        });
+    }
+
+    private void openTranslationReciterPicker() {
+        final List<Reciter> currentList = new ArrayList<>(
+                ReciterCatalogRepository.getTranslationReciters(requireContext()));
+        DynamicPickerController controller = showDynamicPickerSheet(
+                "Translation Voice",
+                extractReciterNames(currentList),
+                findReciterIndex(currentList, settings.getTranslationReciterIdentifier()),
+                "Refreshing available voices...",
+                pos -> {
+                    if (pos < 0 || pos >= currentList.size()) return;
+                    Reciter chosen = currentList.get(pos);
+                    settings.setTranslationReciterIdentifier(chosen.identifier);
+                    updateTranslationReciterSummary();
+                    ensureCompatibleBitrate(chosen, true);
+                });
+
+        ReciterCatalogRepository.syncCatalog(requireContext(), result -> {
+            if (!isAdded() || !controller.isShowing()) return;
+            currentList.clear();
+            currentList.addAll(result.translationReciters);
+            controller.updateOptions(
+                    extractReciterNames(currentList),
+                    findReciterIndex(currentList, settings.getTranslationReciterIdentifier()));
+            controller.hideSyncStatus();
+        });
+    }
+
+    private void openBitratePicker(boolean isTranslation) {
+        String reciterId = isTranslation
+                ? settings.getTranslationReciterIdentifier()
+                : settings.getReciterIdentifier();
+        Reciter reciter = ReciterCatalogRepository.findReciterById(requireContext(), reciterId);
+        final List<Integer> bitrates = new ArrayList<>(
+                ReciterCatalogRepository.getCachedBitrates(requireContext(), reciterId));
+
+        int currentSaved = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+        DynamicPickerController controller = showDynamicPickerSheet(
+                (isTranslation ? "Translation Quality • " : "Arabic Quality • ") + reciter.name,
+                formatBitrateLabels(bitrates),
+                findBitrateIndex(bitrates, currentSaved),
+                "Checking supported bitrates...",
+                pos -> {
+                    if (pos < 0 || pos >= bitrates.size()) return;
+                    if (isTranslation) {
+                        settings.setTranslationBitrate(bitrates.get(pos));
+                        updateTranslationBitrateSummary();
+                    } else {
+                        settings.setArabicBitrate(bitrates.get(pos));
+                        updateBitrateSummary();
+                    }
+                });
+
+        ReciterCatalogRepository.probeAvailableBitrates(requireContext(), reciterId, available -> {
+            if (!isAdded() || !controller.isShowing()) return;
+            bitrates.clear();
+            bitrates.addAll(available);
+            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            if (!bitrates.isEmpty() && !bitrates.contains(current)) {
+                int best = ReciterCatalogRepository.pickBestBitrate(bitrates, current, reciter.bitrate);
+                if (isTranslation) {
+                    settings.setTranslationBitrate(best);
+                    updateTranslationBitrateSummary();
+                } else {
+                    settings.setArabicBitrate(best);
+                    updateBitrateSummary();
+                }
             }
+            int updatedCurrent = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            controller.updateOptions(
+                    formatBitrateLabels(bitrates),
+                    findBitrateIndex(bitrates, updatedCurrent));
+            controller.hideSyncStatus();
+        });
+    }
+
+    private void ensureCompatibleBitrate(Reciter reciter, boolean isTranslation) {
+        ReciterCatalogRepository.probeAvailableBitrates(requireContext(), reciter.identifier, available -> {
+            if (!isAdded() || binding == null || available.isEmpty()) return;
+            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            if (!available.contains(current)) {
+                int best = ReciterCatalogRepository.pickBestBitrate(available, current, reciter.bitrate);
+                if (isTranslation) {
+                    settings.setTranslationBitrate(best);
+                    updateTranslationBitrateSummary();
+                } else {
+                    settings.setArabicBitrate(best);
+                    updateBitrateSummary();
+                }
+                Toast.makeText(requireContext(),
+                        "Adjusted quality to " + best + " kbps for " + reciter.name,
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static String[] extractReciterNames(List<Reciter> list) {
+        String[] names = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            names[i] = list.get(i).name;
         }
-        binding.textCurrentBitrate.setText(labels[3]);
+        return names;
+    }
+
+    private static int findReciterIndex(List<Reciter> list, String id) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).identifier.equals(id)) return i;
+        }
+        return 0;
+    }
+
+    private static String[] formatBitrateLabels(List<Integer> bitrates) {
+        String[] labels = new String[bitrates.size()];
+        for (int i = 0; i < bitrates.size(); i++) {
+            labels[i] = bitrates.get(i) + " kbps";
+        }
+        return labels;
+    }
+
+    private static int findBitrateIndex(List<Integer> bitrates, int target) {
+        for (int i = 0; i < bitrates.size(); i++) {
+            if (bitrates.get(i) == target) return i;
+        }
+        return 0;
     }
 
     private void showPickerSheet(
@@ -398,12 +497,31 @@ public class SettingsFragment extends Fragment {
             String[] options,
             int selectedIndex,
             OnOptionSelected listener) {
+        showDynamicPickerSheet(title, options, selectedIndex, null, listener);
+    }
+
+    private DynamicPickerController showDynamicPickerSheet(
+            String title,
+            String[] initialOptions,
+            int initialSelectedIndex,
+            @Nullable String syncMessage,
+            OnOptionSelected listener) {
         BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
         DialogSettingsPickerBinding sheetBinding = DialogSettingsPickerBinding.inflate(getLayoutInflater());
         dialog.setContentView(sheetBinding.getRoot());
 
         sheetBinding.textPickerTitle.setText(title);
-        sheetBinding.recyclerPickerOptions.setAdapter(new RecyclerView.Adapter<PickerViewHolder>() {
+        if (syncMessage != null) {
+            sheetBinding.layoutPickerSyncStatus.setVisibility(View.VISIBLE);
+            sheetBinding.textPickerSyncStatus.setText(syncMessage);
+        } else {
+            sheetBinding.layoutPickerSyncStatus.setVisibility(View.GONE);
+        }
+
+        final List<String> optionList = new ArrayList<>(Arrays.asList(initialOptions));
+        final int[] selectedHolder = {initialSelectedIndex};
+
+        RecyclerView.Adapter<PickerViewHolder> adapter = new RecyclerView.Adapter<PickerViewHolder>() {
             @NonNull
             @Override
             public PickerViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -414,8 +532,8 @@ public class SettingsFragment extends Fragment {
 
             @Override
             public void onBindViewHolder(@NonNull PickerViewHolder holder, int position) {
-                boolean isSelected = position == selectedIndex;
-                holder.itemBinding.textOptionLabel.setText(options[position]);
+                boolean isSelected = position == selectedHolder[0];
+                holder.itemBinding.textOptionLabel.setText(optionList.get(position));
                 holder.itemBinding.iconOptionSelected.setVisibility(isSelected ? View.VISIBLE : View.GONE);
 
                 int bgColor = isSelected
@@ -435,11 +553,38 @@ public class SettingsFragment extends Fragment {
 
             @Override
             public int getItemCount() {
-                return options.length;
+                return optionList.size();
             }
-        });
+        };
 
+        sheetBinding.recyclerPickerOptions.setAdapter(adapter);
         dialog.show();
+
+        return new DynamicPickerController() {
+            @Override
+            public boolean isShowing() {
+                return dialog.isShowing();
+            }
+
+            @Override
+            public void updateOptions(String[] newOptions, int newSelectedIndex) {
+                optionList.clear();
+                optionList.addAll(Arrays.asList(newOptions));
+                selectedHolder[0] = newSelectedIndex;
+                adapter.notifyDataSetChanged();
+            }
+
+            @Override
+            public void hideSyncStatus() {
+                sheetBinding.layoutPickerSyncStatus.setVisibility(View.GONE);
+            }
+        };
+    }
+
+    private interface DynamicPickerController {
+        boolean isShowing();
+        void updateOptions(String[] newOptions, int newSelectedIndex);
+        void hideSyncStatus();
     }
 
     private static class PickerViewHolder extends RecyclerView.ViewHolder {

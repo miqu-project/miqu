@@ -150,12 +150,12 @@ public class VerseAdapter extends RecyclerView.Adapter<VerseAdapter.VerseViewHol
                         FontHelper.getTranslationTypeface(context, activeTranslation, userSettings));
             }
 
-            binding.btnMoreActions.setOnClickListener(v -> {
+            binding.getRoot().setOnClickListener(v -> {
                 if (onMoreClick != null) onMoreClick.onVerseAction(verse);
             });
             binding.getRoot().setOnLongClickListener(v -> {
-                if (onMoreClick != null) {
-                    onMoreClick.onVerseAction(verse);
+                if (onPlayClick != null) {
+                    onPlayClick.onVerseAction(verse);
                     return true;
                 }
                 return false;

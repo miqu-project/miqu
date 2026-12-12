@@ -20,6 +20,7 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.miqu.android.recitation.R;
+import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.model.Reciter;
@@ -64,8 +65,27 @@ public class PlaybackService extends Service {
     private AudioFocusRequest audioFocusRequest;
     private boolean continuousRequested = false;
     private boolean isForeground = false;
+    private boolean resumeOnAudioFocusGain = false;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean notifyPending = false;
+    private final Runnable notifyRunnable = () -> {
+        notifyPending = false;
+        updateMediaSessionState();
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null && isForeground && (sIsPlaying || sIsBuffering || sVerseNumber > 0)) {
+            nm.notify(NOTIFICATION_ID, buildNotification(sIsPlaying));
+        }
+
+        Intent intent = new Intent(ACTION_STATE_CHANGED);
+        intent.setPackage(getPackageName());
+        intent.putExtra(EXTRA_SURAH_ID, sSurahId);
+        intent.putExtra(EXTRA_VERSE_NUMBER, sVerseNumber);
+        intent.putExtra(EXTRA_SURAH_NAME, sSurahName);
+        intent.putExtra(EXTRA_IS_PLAYING, sIsPlaying);
+        intent.putExtra(EXTRA_IS_BUFFERING, sIsBuffering);
+        intent.putExtra(EXTRA_IS_TRANSLATION, sIsTranslation);
+        sendBroadcast(intent);
+    };
 
     @Nullable
     @Override
@@ -147,6 +167,7 @@ public class PlaybackService extends Service {
             }
         };
         audioPlayer.onError = msg -> {
+            cancelPendingNotificationUpdate();
             sIsPlaying = false;
             sIsBuffering = false;
             Intent intent = new Intent(ACTION_STATE_CHANGED);
@@ -192,20 +213,49 @@ public class PlaybackService extends Service {
                 break;
             }
             case ACTION_PAUSE:
-                ensureForeground(false);
-                handlePause();
+                if (!isForeground && sVerseNumber <= 0) {
+                    ensureForeground(false);
+                    handleStop();
+                } else {
+                    ensureForeground(false);
+                    handlePause();
+                }
                 break;
             case ACTION_RESUME:
-                ensureForeground(true);
-                handleResume();
+                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                    int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
+                    int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
+                    String name = intent.getStringExtra(EXTRA_SURAH_NAME);
+                    continuousRequested = true;
+                    startPlay(surah, verse, name, true);
+                } else {
+                    ensureForeground(true);
+                    handleResume();
+                }
                 break;
             case ACTION_NEXT:
-                ensureForeground(true);
-                audioPlayer.nextVerse();
+                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                    int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
+                    int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
+                    String name = intent.getStringExtra(EXTRA_SURAH_NAME);
+                    continuousRequested = true;
+                    startPlay(surah, verse, name, true);
+                } else {
+                    ensureForeground(true);
+                    if (requestAudioFocus()) audioPlayer.nextVerse();
+                }
                 break;
             case ACTION_PREV:
-                ensureForeground(true);
-                audioPlayer.previousVerse();
+                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                    int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
+                    int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
+                    String name = intent.getStringExtra(EXTRA_SURAH_NAME);
+                    continuousRequested = true;
+                    startPlay(surah, verse, name, true);
+                } else {
+                    ensureForeground(true);
+                    if (requestAudioFocus()) audioPlayer.previousVerse();
+                }
                 break;
             case ACTION_STOP:
                 ensureForeground(false);
@@ -216,6 +266,7 @@ public class PlaybackService extends Service {
     }
 
     private void startPlay(int surah, int verse, String name, boolean fullSurah) {
+        resumeOnAudioFocusGain = false;
         if (!requestAudioFocus()) {
             ensureForeground(false);
             handleStop();
@@ -223,6 +274,8 @@ public class PlaybackService extends Service {
         }
         sSurahId = surah;
         sVerseNumber = verse;
+        sIsPlaying = false;
+        sIsBuffering = true;
         if (name != null && !name.isEmpty()) {
             sSurahName = name;
         } else {
@@ -239,6 +292,11 @@ public class PlaybackService extends Service {
     }
 
     private void handlePause() {
+        resumeOnAudioFocusGain = false;
+        pausePlaybackOnly();
+    }
+
+    private void pausePlaybackOnly() {
         audioPlayer.pause();
         sIsPlaying = false;
         sIsBuffering = false;
@@ -246,11 +304,14 @@ public class PlaybackService extends Service {
     }
 
     private void handleResume() {
+        resumeOnAudioFocusGain = false;
         if (!requestAudioFocus()) return;
         audioPlayer.resume();
     }
 
     private void handleStop() {
+        resumeOnAudioFocusGain = false;
+        cancelPendingNotificationUpdate();
         continuousRequested = false;
         audioPlayer.stop();
         abandonAudioFocus();
@@ -272,18 +333,31 @@ public class PlaybackService extends Service {
 
     private boolean requestAudioFocus() {
         if (audioManager == null) return true;
-        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
-                .setOnAudioFocusChangeListener(focusChange -> {
-                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS
-                            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                        handlePause();
-                    }
-                })
-                .build();
+        if (audioFocusRequest == null) {
+            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build())
+                    .setOnAudioFocusChangeListener(focusChange -> {
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                            resumeOnAudioFocusGain = false;
+                            pausePlaybackOnly();
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            if (sIsPlaying || sIsBuffering) {
+                                resumeOnAudioFocusGain = true;
+                                pausePlaybackOnly();
+                            }
+                        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                            if (resumeOnAudioFocusGain) {
+                                resumeOnAudioFocusGain = false;
+                                ensureForeground(true);
+                                audioPlayer.resume();
+                            }
+                        }
+                    })
+                    .build();
+        }
         return audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
@@ -293,27 +367,15 @@ public class PlaybackService extends Service {
         }
     }
 
+    private void cancelPendingNotificationUpdate() {
+        notifyPending = false;
+        mainHandler.removeCallbacks(notifyRunnable);
+    }
+
     private void updateNotificationAndBroadcast() {
         if (notifyPending) return;
         notifyPending = true;
-        mainHandler.post(() -> {
-            notifyPending = false;
-            updateMediaSessionState();
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null && (sIsPlaying || sIsBuffering || sVerseNumber > 0)) {
-                nm.notify(NOTIFICATION_ID, buildNotification(sIsPlaying));
-            }
-
-            Intent intent = new Intent(ACTION_STATE_CHANGED);
-            intent.setPackage(getPackageName());
-            intent.putExtra(EXTRA_SURAH_ID, sSurahId);
-            intent.putExtra(EXTRA_VERSE_NUMBER, sVerseNumber);
-            intent.putExtra(EXTRA_SURAH_NAME, sSurahName);
-            intent.putExtra(EXTRA_IS_PLAYING, sIsPlaying);
-            intent.putExtra(EXTRA_IS_BUFFERING, sIsBuffering);
-            intent.putExtra(EXTRA_IS_TRANSLATION, sIsTranslation);
-            sendBroadcast(intent);
-        });
+        mainHandler.post(notifyRunnable);
     }
 
     private void updateMediaSessionState() {
@@ -330,8 +392,8 @@ public class PlaybackService extends Service {
                 .build());
 
         Reciter reciter = sIsTranslation
-                ? Reciter.getTranslationReciter(userSettings.getTranslationReciterIdentifier())
-                : Reciter.getArabicReciter(userSettings.getReciterIdentifier());
+                ? ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier())
+                : ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
         String title = (sSurahName.isEmpty() ? "Surah " + sSurahId : sSurahName)
                 + (sVerseNumber > 0 ? " • Ayah " + sVerseNumber : "");
         mediaSession.setMetadata(new MediaMetadataCompat.Builder()
@@ -356,8 +418,8 @@ public class PlaybackService extends Service {
         PendingIntent stopIntent = serviceActionIntent(ACTION_STOP, 4);
 
         Reciter reciter = sIsTranslation
-                ? Reciter.getTranslationReciter(userSettings.getTranslationReciterIdentifier())
-                : Reciter.getArabicReciter(userSettings.getReciterIdentifier());
+                ? ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier())
+                : ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
         String title = (sSurahName.isEmpty() ? "Surah " + sSurahId : sSurahName)
                 + (sVerseNumber > 0 ? " • Ayah " + sVerseNumber : "");
 
@@ -402,6 +464,7 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        mainHandler.removeCallbacksAndMessages(null);
         audioPlayer.release();
         mediaSession.release();
         abandonAudioFocus();

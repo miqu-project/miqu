@@ -33,7 +33,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
@@ -41,6 +44,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.audio.PlaybackService;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
+import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.ActivityPlayerBinding;
@@ -75,16 +79,29 @@ public class PlayerActivity extends AppCompatActivity {
     private String surahName = "Al-Fatihah";
     private Surah currentSurah;
     private List<Verse> verses = new ArrayList<>();
+    private int loadGeneration = 0;
+    private int pendingSwitchSurahId = -1;
+    private boolean deckVisible = true;
+    private BottomSheetDialog activeSurahSheet;
+    private androidx.appcompat.app.AlertDialog activeJumpDialog;
 
     private final BroadcastReceiver playbackReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (isFinishing() || isDestroyed() || intent == null) return;
             if (!PlaybackService.ACTION_STATE_CHANGED.equals(intent.getAction())) return;
             String err = intent.getStringExtra(PlaybackService.EXTRA_ERROR);
             if (err != null && !err.isEmpty()) {
                 Toast.makeText(PlayerActivity.this, err, Toast.LENGTH_SHORT).show();
             }
-            int serviceSurah = PlaybackService.sSurahId;
+            int serviceSurah = intent.getIntExtra(PlaybackService.EXTRA_SURAH_ID, PlaybackService.sSurahId);
+            if (pendingSwitchSurahId > 0) {
+                if (serviceSurah == pendingSwitchSurahId) {
+                    pendingSwitchSurahId = -1;
+                    syncPlaybackUi();
+                }
+                return;
+            }
             if (serviceSurah > 0 && serviceSurah != surahId) {
                 loadSurah(serviceSurah, Math.max(1, PlaybackService.sVerseNumber), false);
             } else {
@@ -167,8 +184,9 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void setupTransportControls() {
         binding.btnFullPlayPause.setOnClickListener(v -> {
+            pendingSwitchSurahId = -1;
             boolean sameSurah = PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0;
-            if (sameSurah && PlaybackService.sIsPlaying) {
+            if (sameSurah && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
                 sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, currentVerseNumber);
             } else if (sameSurah) {
                 sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, currentVerseNumber);
@@ -177,10 +195,24 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
 
-        binding.btnNextVerse.setOnClickListener(v ->
-                sendPlaybackAction(PlaybackService.ACTION_NEXT, surahId, currentVerseNumber));
-        binding.btnPrevVerse.setOnClickListener(v ->
-                sendPlaybackAction(PlaybackService.ACTION_PREV, surahId, currentVerseNumber));
+        binding.btnNextVerse.setOnClickListener(v -> {
+            if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
+                sendPlaybackAction(PlaybackService.ACTION_NEXT, surahId, currentVerseNumber);
+            } else if (!verses.isEmpty()) {
+                int next = Math.min(verses.size(), currentVerseNumber + 1);
+                currentVerseNumber = next;
+                sendPlaybackAction(PlaybackService.ACTION_PLAY_SURAH, surahId, next);
+            }
+        });
+        binding.btnPrevVerse.setOnClickListener(v -> {
+            if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
+                sendPlaybackAction(PlaybackService.ACTION_PREV, surahId, currentVerseNumber);
+            } else if (!verses.isEmpty()) {
+                int prev = Math.max(1, currentVerseNumber - 1);
+                currentVerseNumber = prev;
+                sendPlaybackAction(PlaybackService.ACTION_PLAY_SURAH, surahId, prev);
+            }
+        });
         binding.btnNextSurah.setOnClickListener(v -> {
             int next = surahId < 114 ? surahId + 1 : 1;
             loadSurah(next, 1, true);
@@ -203,85 +235,118 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void toggleDeckVisibility() {
         View deck = binding.playerControlDeck;
-        if (deck.getVisibility() == View.VISIBLE) {
+        deck.animate().cancel();
+        if (deckVisible) {
+            deckVisible = false;
+            float hideDist = deck.getHeight() > 0 ? deck.getHeight() : dpToPx(240);
             deck.animate()
-                    .translationY(deck.getHeight())
+                    .translationY(hideDist)
                     .alpha(0f)
                     .setInterpolator(new AccelerateInterpolator())
                     .setDuration(240)
-                    .setListener(new AnimatorListenerAdapter() {
-                        @Override
-                        public void onAnimationEnd(Animator animation) {
-                            deck.setVisibility(View.GONE);
-                            deck.setTranslationY(0f);
-                            deck.setAlpha(1f);
-                        }
-                    });
+                    .withEndAction(() -> {
+                        deck.setVisibility(View.GONE);
+                        deck.setTranslationY(0f);
+                        deck.setAlpha(1f);
+                    })
+                    .start();
         } else {
-            deck.setVisibility(View.VISIBLE);
-            deck.setAlpha(0f);
-            deck.setTranslationY(deck.getHeight());
+            deckVisible = true;
+            if (deck.getVisibility() != View.VISIBLE) {
+                deck.setVisibility(View.VISIBLE);
+                deck.setAlpha(0f);
+                deck.setTranslationY(deck.getHeight() > 0 ? deck.getHeight() : dpToPx(240));
+            }
             deck.animate()
                     .translationY(0f)
                     .alpha(1f)
                     .setInterpolator(new DecelerateInterpolator())
                     .setDuration(240)
-                    .setListener(null);
+                    .start();
         }
     }
 
     private void showSurahQueueSheet() {
+        if (isFinishing() || isDestroyed()) return;
+        if (activeSurahSheet != null && activeSurahSheet.isShowing()) return;
         BottomSheetDialog dialog = new BottomSheetDialog(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dpToPx(16);
-        root.setPadding(pad, pad, pad, pad);
+        activeSurahSheet = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeSurahSheet == dialog) activeSurahSheet = null;
+        });
+        View sheetView = getLayoutInflater().inflate(R.layout.bottom_sheet_surah_playlist, null);
 
-        TextView title = new TextView(this);
-        title.setText("Surah Playlist");
-        title.setTextSize(18f);
-        title.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0));
-        title.setTypeface(null, Typeface.BOLD);
-        root.addView(title);
+        TextView subtitleView = sheetView.findViewById(R.id.textPlaylistSubtitle);
+        MaterialButton btnJumpCurrent = sheetView.findViewById(R.id.btnJumpCurrentSurah);
+        TextInputEditText searchInput = sheetView.findViewById(R.id.editSearchSurah);
+        RecyclerView recycler = sheetView.findViewById(R.id.recyclerSurahPlaylist);
+        TextView emptyView = sheetView.findViewById(R.id.textEmptySurahSearch);
 
-        TextInputLayout searchLayout = new TextInputLayout(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dpToPx(12);
-        searchLayout.setLayoutParams(lp);
-        searchLayout.setHint("Search Surah...");
-        TextInputEditText searchInput = new TextInputEditText(searchLayout.getContext());
-        searchLayout.addView(searchInput);
-        root.addView(searchLayout);
-
-        RecyclerView recycler = new RecyclerView(this);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(420));
-        rlp.topMargin = dpToPx(8);
-        recycler.setLayoutParams(rlp);
-        recycler.setLayoutManager(new LinearLayoutManager(this));
+        LinearLayoutManager layoutManager = new LinearLayoutManager(this);
+        recycler.setLayoutManager(layoutManager);
 
         List<Surah> allSurahs = surahRepo.getSurahs();
         List<Surah> filtered = new ArrayList<>(allSurahs);
+        subtitleView.setText(allSurahs.size() + " Surahs • " + surahName);
+
+        int colorSurfaceLow = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerLow, 0);
+        int colorOutlineVariant = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant, 0);
+        int colorPrimaryContainer = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimaryContainer, 0);
+        int colorOnPrimaryContainer = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer, 0);
+        int colorPrimary = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, 0);
+        int colorOnPrimary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, 0);
+        int colorSecondaryContainer = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSecondaryContainer, 0);
+        int colorOnSecondaryContainer = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSecondaryContainer, 0);
+        int colorOnSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0);
+        int colorOnSurfaceVariant = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0);
+
         RecyclerView.Adapter<RecyclerView.ViewHolder> queueAdapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 View item = LayoutInflater.from(parent.getContext())
-                        .inflate(android.R.layout.simple_list_item_2, parent, false);
+                        .inflate(R.layout.item_surah_playlist, parent, false);
                 return new RecyclerView.ViewHolder(item) {};
             }
 
             @Override
             public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
                 Surah s = filtered.get(position);
-                TextView t1 = holder.itemView.findViewById(android.R.id.text1);
-                TextView t2 = holder.itemView.findViewById(android.R.id.text2);
+                MaterialCardView cardRow = holder.itemView.findViewById(R.id.cardSurahRow);
+                MaterialCardView cardNum = holder.itemView.findViewById(R.id.cardSurahNumber);
+                TextView textNum = holder.itemView.findViewById(R.id.textSurahNumber);
+                TextView textTranslit = holder.itemView.findViewById(R.id.textSurahTransliteration);
+                View badgePlaying = holder.itemView.findViewById(R.id.badgePlaying);
+                TextView textMeta = holder.itemView.findViewById(R.id.textSurahMeta);
+                TextView textArabic = holder.itemView.findViewById(R.id.textSurahArabic);
+
                 boolean active = s.id == surahId;
-                t1.setText(s.id + ". " + s.transliteration + (active ? "  •  Playing" : ""));
-                t1.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-                t2.setText(s.name + " • " + s.totalVerses + " Ayahs");
-                holder.itemView.setOnClickListener(v -> {
+                textNum.setText(String.valueOf(s.id));
+                textTranslit.setText(s.transliteration);
+                String meaning = (s.english != null && !s.english.isEmpty()) ? s.english : s.type;
+                textMeta.setText(meaning + " • " + s.totalVerses + " Ayahs");
+                textArabic.setText(s.name);
+                badgePlaying.setVisibility(active ? View.VISIBLE : View.GONE);
+
+                if (active) {
+                    cardRow.setCardBackgroundColor(colorPrimaryContainer);
+                    cardRow.setStrokeColor(colorPrimary);
+                    cardNum.setCardBackgroundColor(colorPrimary);
+                    textNum.setTextColor(colorOnPrimary);
+                    textTranslit.setTextColor(colorOnPrimaryContainer);
+                    textMeta.setTextColor(colorOnPrimaryContainer);
+                    textArabic.setTextColor(colorOnPrimaryContainer);
+                } else {
+                    cardRow.setCardBackgroundColor(colorSurfaceLow);
+                    cardRow.setStrokeColor(colorOutlineVariant);
+                    cardNum.setCardBackgroundColor(colorSecondaryContainer);
+                    textNum.setTextColor(colorOnSecondaryContainer);
+                    textTranslit.setTextColor(colorOnSurface);
+                    textMeta.setTextColor(colorOnSurfaceVariant);
+                    textArabic.setTextColor(colorOnSurface);
+                }
+
+                cardRow.setOnClickListener(v -> {
                     dialog.dismiss();
                     loadSurah(s.id, 1, true);
                 });
@@ -293,7 +358,21 @@ public class PlayerActivity extends AppCompatActivity {
             }
         };
         recycler.setAdapter(queueAdapter);
-        root.addView(recycler);
+
+        int activeIndex = findSurahIndex(filtered, surahId);
+        if (activeIndex >= 0) {
+            layoutManager.scrollToPositionWithOffset(activeIndex, dpToPx(80));
+        }
+
+        btnJumpCurrent.setOnClickListener(v -> {
+            if (searchInput.getText() != null && searchInput.getText().length() > 0) {
+                searchInput.setText("");
+            }
+            int idx = findSurahIndex(filtered, surahId);
+            if (idx >= 0) {
+                recycler.smoothScrollToPosition(idx);
+            }
+        });
 
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -307,29 +386,44 @@ public class PlayerActivity extends AppCompatActivity {
                     if (q.isEmpty()
                             || String.valueOf(item.id).contains(q)
                             || item.transliteration.toLowerCase(Locale.ROOT).contains(q)
+                            || (item.english != null && item.english.toLowerCase(Locale.ROOT).contains(q))
                             || item.name.contains(q)) {
                         filtered.add(item);
                     }
                 }
                 queueAdapter.notifyDataSetChanged();
+                emptyView.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
             }
 
             @Override
             public void afterTextChanged(Editable s) {}
         });
 
-        dialog.setContentView(root);
+        dialog.setContentView(sheetView);
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         dialog.show();
     }
 
+    private static int findSurahIndex(List<Surah> list, int targetSurahId) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id == targetSurahId) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void showJumpToAyahDialog() {
+        if (isFinishing() || isDestroyed() || verses.isEmpty()) return;
+        if (activeJumpDialog != null && activeJumpDialog.isShowing()) return;
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_text_input, null);
         TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
         TextInputEditText input = dialogView.findViewById(R.id.editText);
         inputLayout.setHint("1 - " + verses.size());
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-        new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.jump_to_ayah)
                 .setView(dialogView)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -347,21 +441,29 @@ public class PlayerActivity extends AppCompatActivity {
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .create();
+        activeJumpDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeJumpDialog == dialog) activeJumpDialog = null;
+        });
+        dialog.show();
     }
 
     private void loadSurah(int targetSurahId, int targetVerseNumber, boolean autoPlay) {
+        final int gen = ++loadGeneration;
         this.surahId = targetSurahId;
         this.currentVerseNumber = Math.max(1, targetVerseNumber);
+        this.pendingSwitchSurahId = autoPlay ? targetSurahId : -1;
         this.currentSurah = surahRepo.getSurahById(targetSurahId);
         this.surahName = currentSurah != null ? currentSurah.transliteration : ("Surah " + targetSurahId);
+        this.verses = new ArrayList<>();
 
         binding.textFullSurahName.setText(targetSurahId + ". " + surahName);
 
         executor.execute(() -> {
             List<Verse> loaded = quranDbHelper.getVersesForSurah(targetSurahId);
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGeneration) return;
                 verses = loaded;
                 syncPlaybackUi();
                 if (autoPlay) {
@@ -416,8 +518,8 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private String buildReciterLabel() {
-        Reciter arabicReciter = Reciter.getArabicReciter(userSettings.getReciterIdentifier());
-        Reciter transReciter = Reciter.getTranslationReciter(userSettings.getTranslationReciterIdentifier());
+        Reciter arabicReciter = ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
+        Reciter transReciter = ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier());
         int mode = userSettings.getAudioRecitationMode();
         if (mode == QuranAudioPlayer.MODE_TRANSLATION_ONLY) {
             return transReciter.name + " (Translation)";
@@ -435,7 +537,13 @@ public class PlayerActivity extends AppCompatActivity {
         intent.putExtra(PlaybackService.EXTRA_SURAH_ID, sId);
         intent.putExtra(PlaybackService.EXTRA_VERSE_NUMBER, vNum);
         intent.putExtra(PlaybackService.EXTRA_SURAH_NAME, surahName);
-        ContextCompat.startForegroundService(this, intent);
+        if (PlaybackService.ACTION_PLAY_SURAH.equals(action)
+                || PlaybackService.ACTION_PLAY_SINGLE.equals(action)
+                || PlaybackService.ACTION_RESUME.equals(action)) {
+            ContextCompat.startForegroundService(this, intent);
+        } else {
+            startService(intent);
+        }
     }
 
     @Override
@@ -491,6 +599,12 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (activeSurahSheet != null && activeSurahSheet.isShowing()) {
+            activeSurahSheet.dismiss();
+        }
+        if (activeJumpDialog != null && activeJumpDialog.isShowing()) {
+            activeJumpDialog.dismiss();
+        }
         executor.shutdownNow();
     }
 }
