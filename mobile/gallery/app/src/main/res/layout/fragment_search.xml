@@ -7,7 +7,7 @@
     <com.google.android.material.search.SearchBar
         android:layout_width="match_parent"
         android:id="@+id/search_bar"
-        android:hint="Search anything"
+        android:hint="Search gallery"
         android:layout_height="wrap_content"/>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

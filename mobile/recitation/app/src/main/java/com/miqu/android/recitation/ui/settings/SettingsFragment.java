@@ -1,18 +1,27 @@
 package com.miqu.android.recitation.ui.settings;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.color.MaterialColors;
+import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.TafsirRepository;
 import com.miqu.android.recitation.data.UserSettings;
+import com.miqu.android.recitation.databinding.DialogSettingsPickerBinding;
 import com.miqu.android.recitation.databinding.FragmentSettingsBinding;
+import com.miqu.android.recitation.databinding.ItemSettingsPickerBinding;
 import com.miqu.android.recitation.model.Reciter;
 import com.miqu.android.recitation.util.FontHelper;
 
@@ -21,6 +30,10 @@ import java.util.List;
 import java.util.Map;
 
 public class SettingsFragment extends Fragment {
+
+    private interface OnOptionSelected {
+        void onSelected(int position);
+    }
 
     private static class OptionPair<T> {
         final String label;
@@ -68,75 +81,64 @@ public class SettingsFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         settings = new UserSettings(requireContext());
 
-        // Arabic Font dropdown
-        List<FontHelper.FontOption> arabicFontList = FontHelper.ARABIC_FONTS;
-        String[] arabicDisplayList = new String[arabicFontList.size()];
-        int currentArabicIndex = 0;
-        for (int i = 0; i < arabicFontList.size(); i++) {
-            arabicDisplayList[i] = arabicFontList.get(i).label;
-            if (arabicFontList.get(i).key.equals(settings.getFontArabic())) currentArabicIndex = i;
-        }
-        binding.dropdownFontArabic.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, arabicDisplayList));
-        binding.dropdownFontArabic.setText(arabicDisplayList[currentArabicIndex], false);
-        binding.dropdownFontArabic.setOnItemClickListener((parent, v, position, id) -> {
-            settings.setFontArabic(arabicFontList.get(position).key);
-            updatePreview();
+        final int baseBottomPadding = binding.scrollSettings.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(binding.scrollSettings, (v, insets) -> {
+            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            v.setPadding(
+                    v.getPaddingLeft(),
+                    v.getPaddingTop(),
+                    v.getPaddingRight(),
+                    baseBottomPadding + navBars.bottom);
+            return insets;
         });
 
-        // Translation dropdown
-        String[] transDisplayList = new String[translationOptions.length];
-        int currentTransIndex = 0;
-        for (int i = 0; i < translationOptions.length; i++) {
-            transDisplayList[i] = translationOptions[i].label;
-            if (translationOptions[i].value.equals(settings.getTranslation())) currentTransIndex = i;
-        }
-        binding.dropdownTranslation.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, transDisplayList));
-        binding.dropdownTranslation.setText(transDisplayList[currentTransIndex], false);
-        binding.dropdownTranslation.setOnItemClickListener((parent, v, position, id) -> {
-            settings.setTranslation(translationOptions[position].value);
-            setupTranslationFontDropdown();
-            updatePreview();
+        setupReadingAndContent();
+        setupTypographyAndPreview();
+        setupAudioAndPlayback();
+        updatePreview();
+    }
+
+    private void setupReadingAndContent() {
+        // Primary Translation
+        updateTranslationSummary();
+        binding.rowTranslation.setOnClickListener(v -> {
+            String[] labels = new String[translationOptions.length];
+            int currentIdx = 0;
+            for (int i = 0; i < translationOptions.length; i++) {
+                labels[i] = translationOptions[i].label;
+                if (translationOptions[i].value.equals(settings.getTranslation())) {
+                    currentIdx = i;
+                }
+            }
+            showPickerSheet(getString(R.string.settings_translation_title), labels, currentIdx, pos -> {
+                settings.setTranslation(translationOptions[pos].value);
+                updateTranslationSummary();
+                updateTranslationFontSummary();
+                updatePreview();
+            });
         });
 
-        setupTranslationFontDropdown();
-
-        // Tafsir dropdown
-        List<TafsirRepository.TafsirBook> tafsirList = TafsirRepository.AVAILABLE_TAFSIRS;
-        String[] tafsirDisplayList = new String[tafsirList.size()];
-        int currentTafsirIndex = 0;
-        for (int i = 0; i < tafsirList.size(); i++) {
-            tafsirDisplayList[i] = tafsirList.get(i).displayName;
-            if (tafsirList.get(i).fileName.equals(settings.getTafsir())) currentTafsirIndex = i;
-        }
-        binding.dropdownTafsir.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, tafsirDisplayList));
-        binding.dropdownTafsir.setText(tafsirDisplayList[currentTafsirIndex], false);
-        binding.dropdownTafsir.setOnItemClickListener((parent, v, position, id) ->
-                settings.setTafsir(tafsirList.get(position).fileName));
-
-        // Arabic font size slider
-        binding.sliderArabicFontSize.setValue(settings.getArabicFontSize());
-        binding.textFontSizeLabel.setText("Arabic Font Size (" + (int) settings.getArabicFontSize() + "sp)");
-        binding.sliderArabicFontSize.addOnChangeListener((slider, value, fromUser) -> {
-            settings.setArabicFontSize(value);
-            binding.textFontSizeLabel.setText("Arabic Font Size (" + (int) value + "sp)");
-            updatePreview();
+        // Default Tafsir
+        updateTafsirSummary();
+        binding.rowTafsir.setOnClickListener(v -> {
+            List<TafsirRepository.TafsirBook> tafsirList = TafsirRepository.AVAILABLE_TAFSIRS;
+            String[] labels = new String[tafsirList.size()];
+            int currentIdx = 0;
+            for (int i = 0; i < tafsirList.size(); i++) {
+                labels[i] = tafsirList.get(i).displayName;
+                if (tafsirList.get(i).fileName.equals(settings.getTafsir())) {
+                    currentIdx = i;
+                }
+            }
+            showPickerSheet(getString(R.string.settings_tafsir_title), labels, currentIdx, pos -> {
+                settings.setTafsir(tafsirList.get(pos).fileName);
+                updateTafsirSummary();
+            });
         });
 
-        // Translation font size slider
-        binding.sliderTranslationFontSize.setValue(settings.getTranslationFontSize());
-        binding.textTranslationFontSizeLabel.setText(
-                "Translation Font Size (" + (int) settings.getTranslationFontSize() + "sp)");
-        binding.sliderTranslationFontSize.addOnChangeListener((slider, value, fromUser) -> {
-            settings.setTranslationFontSize(value);
-            binding.textTranslationFontSizeLabel.setText("Translation Font Size (" + (int) value + "sp)");
-            updatePreview();
-        });
-
-        // Text display switches
+        // Show Arabic Text switch
         binding.switchSettingsShowArabic.setChecked(settings.isShowArabic());
+        binding.rowShowArabic.setOnClickListener(v -> binding.switchSettingsShowArabic.toggle());
         binding.switchSettingsShowArabic.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (!isChecked && !settings.isShowTranslation()) {
                 binding.switchSettingsShowArabic.setChecked(true);
@@ -146,7 +148,9 @@ public class SettingsFragment extends Fragment {
             updatePreview();
         });
 
+        // Show Translation Text switch
         binding.switchSettingsShowTranslation.setChecked(settings.isShowTranslation());
+        binding.rowShowTranslation.setOnClickListener(v -> binding.switchSettingsShowTranslation.toggle());
         binding.switchSettingsShowTranslation.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (!isChecked && !settings.isShowArabic()) {
                 binding.switchSettingsShowTranslation.setChecked(true);
@@ -155,102 +159,300 @@ public class SettingsFragment extends Fragment {
             settings.setShowTranslation(isChecked);
             updatePreview();
         });
+    }
 
-        // Arabic Reciter dropdown
-        List<Reciter> arabicReciters = Reciter.ARABIC_RECITERS;
-        String[] reciterNames = new String[arabicReciters.size()];
-        int currentReciterIdx = 0;
-        for (int i = 0; i < arabicReciters.size(); i++) {
-            reciterNames[i] = arabicReciters.get(i).name;
-            if (arabicReciters.get(i).identifier.equals(settings.getReciterIdentifier())) currentReciterIdx = i;
-        }
-        binding.dropdownSettingsReciter.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, reciterNames));
-        binding.dropdownSettingsReciter.setText(reciterNames[currentReciterIdx], false);
-        binding.dropdownSettingsReciter.setOnItemClickListener((parent, v, position, id) ->
-                settings.setReciterIdentifier(arabicReciters.get(position).identifier));
+    private void setupTypographyAndPreview() {
+        // Arabic Font
+        updateArabicFontSummary();
+        binding.rowFontArabic.setOnClickListener(v -> {
+            List<FontHelper.FontOption> arabicFontList = FontHelper.ARABIC_FONTS;
+            String[] labels = new String[arabicFontList.size()];
+            int currentIdx = 0;
+            for (int i = 0; i < arabicFontList.size(); i++) {
+                labels[i] = arabicFontList.get(i).label;
+                if (arabicFontList.get(i).key.equals(settings.getFontArabic())) {
+                    currentIdx = i;
+                }
+            }
+            showPickerSheet(getString(R.string.settings_font_arabic_title), labels, currentIdx, pos -> {
+                settings.setFontArabic(arabicFontList.get(pos).key);
+                updateArabicFontSummary();
+                updatePreview();
+            });
+        });
 
-        // Audio Mode dropdown
-        OptionPair<Integer>[] audioModeOptions = new OptionPair[]{
-                new OptionPair<>("Arabic Only", 0),
-                new OptionPair<>("Translation Only", 1),
-                new OptionPair<>("Both (Arabic + Translation)", 2)
-        };
-        String[] modeNames = new String[audioModeOptions.length];
-        int currentModeIdx = 0;
-        for (int i = 0; i < audioModeOptions.length; i++) {
-            modeNames[i] = audioModeOptions[i].label;
-            if (audioModeOptions[i].value == settings.getAudioRecitationMode()) currentModeIdx = i;
-        }
-        binding.dropdownSettingsAudioMode.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, modeNames));
-        binding.dropdownSettingsAudioMode.setText(modeNames[currentModeIdx], false);
+        // Translation Font
+        updateTranslationFontSummary();
+        binding.rowFontTranslation.setOnClickListener(v -> {
+            List<FontHelper.FontOption> fontList = FontHelper.getFontsForLanguage(settings.getTranslation());
+            String[] labels = new String[fontList.size()];
+            String currentSelectedKey = FontHelper.getSelectedFontForLanguage(settings, settings.getTranslation());
+            int currentIdx = 0;
+            for (int i = 0; i < fontList.size(); i++) {
+                labels[i] = fontList.get(i).label;
+                if (fontList.get(i).key.equals(currentSelectedKey)) {
+                    currentIdx = i;
+                }
+            }
+            showPickerSheet(getString(R.string.settings_font_translation_title), labels, currentIdx, pos -> {
+                FontHelper.setSelectedFontForLanguage(settings, settings.getTranslation(), fontList.get(pos).key);
+                updateTranslationFontSummary();
+                updatePreview();
+            });
+        });
+
+        // Arabic font size slider
+        float arabicSize = settings.getArabicFontSize();
+        binding.sliderArabicFontSize.setValue(arabicSize);
+        binding.textArabicSizeValue.setText((int) arabicSize + " sp");
+        binding.sliderArabicFontSize.addOnChangeListener((slider, value, fromUser) -> {
+            settings.setArabicFontSize(value);
+            binding.textArabicSizeValue.setText((int) value + " sp");
+            updatePreview();
+        });
+
+        // Translation font size slider
+        float transSize = settings.getTranslationFontSize();
+        binding.sliderTranslationFontSize.setValue(transSize);
+        binding.textTranslationSizeValue.setText((int) transSize + " sp");
+        binding.sliderTranslationFontSize.addOnChangeListener((slider, value, fromUser) -> {
+            settings.setTranslationFontSize(value);
+            binding.textTranslationSizeValue.setText((int) value + " sp");
+            updatePreview();
+        });
+    }
+
+    private void setupAudioAndPlayback() {
+        // Audio Mode segmented toggle group
         int curMode = settings.getAudioRecitationMode();
+        if (curMode == 1) {
+            binding.toggleAudioMode.check(R.id.btnModeTranslation);
+        } else if (curMode == 2) {
+            binding.toggleAudioMode.check(R.id.btnModeBoth);
+        } else {
+            binding.toggleAudioMode.check(R.id.btnModeArabic);
+        }
         binding.layoutSettingsTranslationReciter.setVisibility(
                 (curMode == 1 || curMode == 2) ? View.VISIBLE : View.GONE);
-        binding.dropdownSettingsAudioMode.setOnItemClickListener((parent, v, position, id) -> {
-            int mode = audioModeOptions[position].value;
+
+        binding.toggleAudioMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int mode = 0;
+            if (checkedId == R.id.btnModeTranslation) {
+                mode = 1;
+            } else if (checkedId == R.id.btnModeBoth) {
+                mode = 2;
+            }
             settings.setAudioRecitationMode(mode);
             binding.layoutSettingsTranslationReciter.setVisibility(
                     (mode == 1 || mode == 2) ? View.VISIBLE : View.GONE);
         });
 
-        // Translation Reciter dropdown
-        List<Reciter> transReciters = Reciter.TRANSLATION_RECITERS;
-        String[] transReciterNames = new String[transReciters.size()];
-        int currentTransReciterIdx = 0;
-        for (int i = 0; i < transReciters.size(); i++) {
-            transReciterNames[i] = transReciters.get(i).name;
-            if (transReciters.get(i).identifier.equals(settings.getTranslationReciterIdentifier())) {
-                currentTransReciterIdx = i;
+        // Arabic Reciter
+        updateReciterSummary();
+        binding.rowReciter.setOnClickListener(v -> {
+            List<Reciter> arabicReciters = Reciter.ARABIC_RECITERS;
+            String[] labels = new String[arabicReciters.size()];
+            int currentIdx = 0;
+            for (int i = 0; i < arabicReciters.size(); i++) {
+                labels[i] = arabicReciters.get(i).name;
+                if (arabicReciters.get(i).identifier.equals(settings.getReciterIdentifier())) {
+                    currentIdx = i;
+                }
             }
-        }
-        binding.dropdownSettingsTranslationReciter.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, transReciterNames));
-        binding.dropdownSettingsTranslationReciter.setText(transReciterNames[currentTransReciterIdx], false);
-        binding.dropdownSettingsTranslationReciter.setOnItemClickListener((parent, v, position, id) ->
-                settings.setTranslationReciterIdentifier(transReciters.get(position).identifier));
+            showPickerSheet("Arabic Reciter (Qari)", labels, currentIdx, pos -> {
+                settings.setReciterIdentifier(arabicReciters.get(pos).identifier);
+                updateReciterSummary();
+            });
+        });
 
-        // Bitrate dropdown
-        int[] bitrates = {32, 48, 64, 128, 192};
-        String[] bitrateLabels = {"32 kbps", "48 kbps", "64 kbps", "128 kbps", "192 kbps"};
-        int currentBitrateIdx = 3; // 128 default
-        for (int i = 0; i < bitrates.length; i++) {
-            if (bitrates[i] == settings.getArabicBitrate()) {
-                currentBitrateIdx = i;
-                break;
+        // Translation Voice
+        updateTranslationReciterSummary();
+        binding.rowTranslationReciter.setOnClickListener(v -> {
+            List<Reciter> transReciters = Reciter.TRANSLATION_RECITERS;
+            String[] labels = new String[transReciters.size()];
+            int currentIdx = 0;
+            for (int i = 0; i < transReciters.size(); i++) {
+                labels[i] = transReciters.get(i).name;
+                if (transReciters.get(i).identifier.equals(settings.getTranslationReciterIdentifier())) {
+                    currentIdx = i;
+                }
             }
-        }
-        binding.dropdownSettingsBitrate.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, bitrateLabels));
-        binding.dropdownSettingsBitrate.setText(bitrateLabels[currentBitrateIdx], false);
-        binding.dropdownSettingsBitrate.setOnItemClickListener((parent, v, position, id) ->
-                settings.setArabicBitrate(bitrates[position]));
+            showPickerSheet("Translation Voice", labels, currentIdx, pos -> {
+                settings.setTranslationReciterIdentifier(transReciters.get(pos).identifier);
+                updateTranslationReciterSummary();
+            });
+        });
+
+        // Audio Quality (Bitrate)
+        final int[] bitrates = {32, 48, 64, 128, 192};
+        final String[] bitrateLabels = {"32 kbps", "48 kbps", "64 kbps", "128 kbps", "192 kbps"};
+        updateBitrateSummary(bitrates, bitrateLabels);
+        binding.rowBitrate.setOnClickListener(v -> {
+            int currentIdx = 3;
+            for (int i = 0; i < bitrates.length; i++) {
+                if (bitrates[i] == settings.getArabicBitrate()) {
+                    currentIdx = i;
+                    break;
+                }
+            }
+            showPickerSheet("Audio Quality (Bitrate)", bitrateLabels, currentIdx, pos -> {
+                settings.setArabicBitrate(bitrates[pos]);
+                updateBitrateSummary(bitrates, bitrateLabels);
+            });
+        });
 
         // Auto-play next surah switch
         binding.switchSettingsAutoplayNext.setChecked(settings.isAutoplayNextSurah());
+        binding.rowAutoplayNext.setOnClickListener(v -> binding.switchSettingsAutoplayNext.toggle());
         binding.switchSettingsAutoplayNext.setOnCheckedChangeListener((buttonView, isChecked) ->
                 settings.setAutoplayNextSurah(isChecked));
-
-        updatePreview();
     }
 
-    private void setupTranslationFontDropdown() {
-        List<FontHelper.FontOption> fontList = FontHelper.getFontsForLanguage(settings.getTranslation());
-        String[] displayList = new String[fontList.size()];
-        String currentSelectedKey = FontHelper.getSelectedFontForLanguage(settings, settings.getTranslation());
-        int selectedIndex = 0;
-        for (int i = 0; i < fontList.size(); i++) {
-            displayList[i] = fontList.get(i).label;
-            if (fontList.get(i).key.equals(currentSelectedKey)) selectedIndex = i;
+    private void updateTranslationSummary() {
+        String current = settings.getTranslation();
+        for (OptionPair<String> option : translationOptions) {
+            if (option.value.equals(current)) {
+                binding.textCurrentTranslation.setText(option.label);
+                return;
+            }
         }
-        binding.dropdownFontTranslation.setAdapter(new ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_dropdown_item_1line, displayList));
-        binding.dropdownFontTranslation.setText(displayList[selectedIndex], false);
-        binding.dropdownFontTranslation.setOnItemClickListener((parent, v, position, id) -> {
-            FontHelper.setSelectedFontForLanguage(settings, settings.getTranslation(), fontList.get(position).key);
-            updatePreview();
+        binding.textCurrentTranslation.setText(translationOptions[0].label);
+    }
+
+    private void updateTafsirSummary() {
+        String current = settings.getTafsir();
+        for (TafsirRepository.TafsirBook book : TafsirRepository.AVAILABLE_TAFSIRS) {
+            if (book.fileName.equals(current)) {
+                binding.textCurrentTafsir.setText(book.displayName);
+                return;
+            }
+        }
+        if (!TafsirRepository.AVAILABLE_TAFSIRS.isEmpty()) {
+            binding.textCurrentTafsir.setText(TafsirRepository.AVAILABLE_TAFSIRS.get(0).displayName);
+        }
+    }
+
+    private void updateArabicFontSummary() {
+        String current = settings.getFontArabic();
+        for (FontHelper.FontOption font : FontHelper.ARABIC_FONTS) {
+            if (font.key.equals(current)) {
+                binding.textCurrentFontArabic.setText(font.label);
+                return;
+            }
+        }
+        if (!FontHelper.ARABIC_FONTS.isEmpty()) {
+            binding.textCurrentFontArabic.setText(FontHelper.ARABIC_FONTS.get(0).label);
+        }
+    }
+
+    private void updateTranslationFontSummary() {
+        List<FontHelper.FontOption> fontList = FontHelper.getFontsForLanguage(settings.getTranslation());
+        String currentKey = FontHelper.getSelectedFontForLanguage(settings, settings.getTranslation());
+        for (FontHelper.FontOption font : fontList) {
+            if (font.key.equals(currentKey)) {
+                binding.textCurrentFontTranslation.setText(font.label);
+                return;
+            }
+        }
+        if (!fontList.isEmpty()) {
+            binding.textCurrentFontTranslation.setText(fontList.get(0).label);
+        }
+    }
+
+    private void updateReciterSummary() {
+        String current = settings.getReciterIdentifier();
+        for (Reciter reciter : Reciter.ARABIC_RECITERS) {
+            if (reciter.identifier.equals(current)) {
+                binding.textCurrentReciter.setText(reciter.name);
+                return;
+            }
+        }
+        if (!Reciter.ARABIC_RECITERS.isEmpty()) {
+            binding.textCurrentReciter.setText(Reciter.ARABIC_RECITERS.get(0).name);
+        }
+    }
+
+    private void updateTranslationReciterSummary() {
+        String current = settings.getTranslationReciterIdentifier();
+        for (Reciter reciter : Reciter.TRANSLATION_RECITERS) {
+            if (reciter.identifier.equals(current)) {
+                binding.textCurrentTranslationReciter.setText(reciter.name);
+                return;
+            }
+        }
+        if (!Reciter.TRANSLATION_RECITERS.isEmpty()) {
+            binding.textCurrentTranslationReciter.setText(Reciter.TRANSLATION_RECITERS.get(0).name);
+        }
+    }
+
+    private void updateBitrateSummary(int[] bitrates, String[] labels) {
+        int current = settings.getArabicBitrate();
+        for (int i = 0; i < bitrates.length; i++) {
+            if (bitrates[i] == current) {
+                binding.textCurrentBitrate.setText(labels[i]);
+                return;
+            }
+        }
+        binding.textCurrentBitrate.setText(labels[3]);
+    }
+
+    private void showPickerSheet(
+            String title,
+            String[] options,
+            int selectedIndex,
+            OnOptionSelected listener) {
+        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        DialogSettingsPickerBinding sheetBinding = DialogSettingsPickerBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        sheetBinding.textPickerTitle.setText(title);
+        sheetBinding.recyclerPickerOptions.setAdapter(new RecyclerView.Adapter<PickerViewHolder>() {
+            @NonNull
+            @Override
+            public PickerViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                ItemSettingsPickerBinding itemBinding = ItemSettingsPickerBinding.inflate(
+                        LayoutInflater.from(parent.getContext()), parent, false);
+                return new PickerViewHolder(itemBinding);
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull PickerViewHolder holder, int position) {
+                boolean isSelected = position == selectedIndex;
+                holder.itemBinding.textOptionLabel.setText(options[position]);
+                holder.itemBinding.iconOptionSelected.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+
+                int bgColor = isSelected
+                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorPrimaryContainer)
+                        : Color.TRANSPARENT;
+                int textColor = isSelected
+                        ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer)
+                        : MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorOnSurface);
+
+                holder.itemBinding.cardOption.setCardBackgroundColor(bgColor);
+                holder.itemBinding.textOptionLabel.setTextColor(textColor);
+                holder.itemBinding.cardOption.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    listener.onSelected(position);
+                });
+            }
+
+            @Override
+            public int getItemCount() {
+                return options.length;
+            }
         });
+
+        dialog.show();
+    }
+
+    private static class PickerViewHolder extends RecyclerView.ViewHolder {
+        final ItemSettingsPickerBinding itemBinding;
+
+        PickerViewHolder(ItemSettingsPickerBinding itemBinding) {
+            super(itemBinding.getRoot());
+            this.itemBinding = itemBinding;
+        }
     }
 
     private void updatePreview() {

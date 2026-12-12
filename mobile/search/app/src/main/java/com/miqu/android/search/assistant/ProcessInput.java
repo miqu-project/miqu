@@ -1,5 +1,7 @@
 package com.miqu.android.search.assistant;
 
+import com.miqu.android.search.main.LocationFeatureHelper;
+
 import android.app.PendingIntent;
 import android.app.Service;
 import android.app.UiModeManager;
@@ -280,6 +282,17 @@ public class ProcessInput extends Service {
     private boolean patternMatch(String query) {
         String lowerQuery = query.toLowerCase(Locale.ROOT).trim();
 
+        if (lowerQuery.contains("sunrise") || lowerQuery.contains("sunset")) {
+            boolean wantSunrise = lowerQuery.contains("sunrise");
+            boolean wantSunset = lowerQuery.contains("sunset");
+            String sunResult = LocationFeatureHelper.formatSunQueryResponse(
+                    getApplicationContext(), wantSunrise, wantSunset);
+            outputText = sunResult != null
+                    ? sunResult
+                    : "Location is not configured. Please set latitude and longitude or enable GPS in Settings under Location relevant features.";
+            processOutPutText(outputText);
+            return true;
+        }
         if (lowerQuery.contains("voice on")) {
             VoiceModePreferenceManager.setVoiceMode(getApplicationContext(), true);
             outputText = "Voice mode is turned on!";

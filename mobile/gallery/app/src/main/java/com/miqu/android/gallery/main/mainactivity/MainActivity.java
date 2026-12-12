@@ -33,6 +33,7 @@ import androidx.preference.PreferenceManager;
 import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.about.AboutActivity;
 import com.miqu.android.gallery.storage.StorageManagerActivity;
+import com.miqu.android.gallery.main.more.MoreFragment;
 import com.miqu.android.gallery.main.all.AllFragment;
 import com.miqu.android.gallery.main.foldersfragment.FoldersFragment;
 import com.miqu.android.gallery.searchactivity.SearchActivity;
@@ -52,7 +53,7 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
     private Fragment allFragment = new AllFragment();
     private Fragment foldersFragment = new FoldersFragment();
-    private DrawerLayout drawerLayout;
+    private Fragment moreFragment = new MoreFragment();
 
     private boolean isFragmentsAdded = false;
 
@@ -62,6 +63,7 @@ public class MainActivity extends AppCompatActivity {
 
     private AppBarLayout appBarLayout;
     private SearchBar searchBar;
+    private View searchBarContainer;
     private MaterialToolbar selectionToolbar;
     private View statusBarScrim;
     private SelectionToolbarCallbacks selectionCallbacks;
@@ -89,7 +91,6 @@ public class MainActivity extends AppCompatActivity {
 
         setupInsets();
 
-        drawerLayout = findViewById(R.id.drawerLayout);
         appBarLayout = findViewById(R.id.app_bar);
 
         bottomNav = findViewById(R.id.bottom_nav);
@@ -98,6 +99,7 @@ public class MainActivity extends AppCompatActivity {
         fragmentContainer = findViewById(R.id.fragment_container);
 
         searchBar = findViewById(R.id.search_bar);
+        searchBarContainer = findViewById(R.id.search_bar_container);
         selectionToolbar = findViewById(R.id.selection_toolbar);
         selectionToolbar.setNavigationOnClickListener(v -> finishSelectionMode());
         setSupportActionBar(searchBar);
@@ -107,7 +109,6 @@ public class MainActivity extends AppCompatActivity {
 
 
 
-        setupDrawer();
         setupBackHandling();
         checkPermission();
     }
@@ -140,9 +141,11 @@ public class MainActivity extends AppCompatActivity {
             // ✅ SAFE restore from saved state
             Fragment f1 = getSupportFragmentManager().findFragmentByTag("ALL");
             Fragment f2 = getSupportFragmentManager().findFragmentByTag("FOLDERS");
+            Fragment f3 = getSupportFragmentManager().findFragmentByTag("MORE");
 
             if (f1 != null) allFragment = f1;
             if (f2 != null) foldersFragment = f2;
+            if (f3 != null) moreFragment = f3;
 
             // Find currently visible fragment
             currentFragment = getVisibleFragment();
@@ -152,6 +155,8 @@ public class MainActivity extends AppCompatActivity {
                 bottomNav.setSelectedItemId(R.id.nav_all);
             } else if (currentFragment instanceof FoldersFragment) {
                 bottomNav.setSelectedItemId(R.id.nav_folders);
+            } else if (currentFragment instanceof MoreFragment) {
+                bottomNav.setSelectedItemId(R.id.nav_more);
             }
 
             isFragmentsAdded = true;
@@ -165,6 +170,9 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             } else if (id == R.id.nav_folders) {
                 switchFragment(foldersFragment);
+                return true;
+            } else if (id == R.id.nav_more) {
+                switchFragment(moreFragment);
                 return true;
             }
 
@@ -195,7 +203,7 @@ public class MainActivity extends AppCompatActivity {
 
         final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
         final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
-        View searchBarView = findViewById(R.id.search_bar);
+        View searchBarContainerView = findViewById(R.id.search_bar_container);
         View selectionToolbarView = findViewById(R.id.selection_toolbar);
         statusBarScrim = findViewById(R.id.status_bar_scrim);
         if (statusBarScrim != null) {
@@ -216,11 +224,11 @@ public class MainActivity extends AppCompatActivity {
                 scrimLp.height = systemBars.top + scrimFadePx;
                 statusBarScrim.setLayoutParams(scrimLp);
             }
-            if (searchBarView != null && searchBarView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+            if (searchBarContainerView != null && searchBarContainerView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
                 android.view.ViewGroup.MarginLayoutParams lp =
-                        (android.view.ViewGroup.MarginLayoutParams) searchBarView.getLayoutParams();
+                        (android.view.ViewGroup.MarginLayoutParams) searchBarContainerView.getLayoutParams();
                 lp.topMargin = baseSearchMargin + systemBars.top;
-                searchBarView.setLayoutParams(lp);
+                searchBarContainerView.setLayoutParams(lp);
             }
             if (selectionToolbarView != null) {
                 selectionToolbarView.setPadding(0, systemBars.top, 0, 0);
@@ -252,7 +260,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (!targetFragment.isAdded()) {
-            String tag = targetFragment == foldersFragment ? "FOLDERS" : "ALL";
+            String tag = targetFragment == foldersFragment ? "FOLDERS"
+                    : (targetFragment == moreFragment ? "MORE" : "ALL");
             transaction.add(R.id.fragment_container, targetFragment, tag);
         } else {
             transaction.show(targetFragment);
@@ -270,35 +279,6 @@ public class MainActivity extends AppCompatActivity {
         }
         return null;
     }
-
-
-    private void setupDrawer() {
-
-        findViewById(R.id.close_sheet).setOnClickListener(v ->
-                drawerLayout.closeDrawer(GravityCompat.END)
-        );
-
-        findViewById(R.id.settings).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-            }
-        });
-
-        findViewById(R.id.about).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                startActivity(new Intent(MainActivity.this, AboutActivity.class));
-            }
-        });
-
-        findViewById(R.id.clean_up).setOnClickListener(v ->
-                startActivity(new Intent(MainActivity.this, StorageManagerActivity.class))
-        );
-
-
-    }
-
 
 
     private void checkPermission() {
@@ -350,24 +330,6 @@ public class MainActivity extends AppCompatActivity {
 
     }
 
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.menu_main_activity_toolbar, menu);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-
-        int id = item.getItemId();
-        if (id == R.id.action_main_options_menu) {
-            drawerLayout.openDrawer(GravityCompat.END);
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
     private void setupBackHandling() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -391,10 +353,6 @@ public class MainActivity extends AppCompatActivity {
     private void handleBack() {
         if (isSelectionModeActive()) {
             finishSelectionMode();
-            return;
-        }
-        if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
-            drawerLayout.closeDrawer(GravityCompat.END);
             return;
         }
 
@@ -460,7 +418,7 @@ public class MainActivity extends AppCompatActivity {
 
     public void startSelectionMode(@NonNull String title, @NonNull SelectionToolbarCallbacks callbacks) {
         selectionCallbacks = callbacks;
-        searchBar.setVisibility(View.GONE);
+        searchBarContainer.setVisibility(View.GONE);
         if (statusBarScrim != null) statusBarScrim.setVisibility(View.GONE);
 
         selectionToolbar.setTitle(title);
@@ -477,7 +435,6 @@ public class MainActivity extends AppCompatActivity {
         );
         appBarLayout.setBackgroundColor(surfaceColor);
         appBarLayout.setExpanded(true, false);
-        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, GravityCompat.END);
     }
 
     public void updateSelectionTitle(@NonNull String title) {
@@ -492,10 +449,9 @@ public class MainActivity extends AppCompatActivity {
         selectionCallbacks = null;
 
         selectionToolbar.setVisibility(View.GONE);
-        searchBar.setVisibility(View.VISIBLE);
+        searchBarContainer.setVisibility(View.VISIBLE);
         if (statusBarScrim != null) statusBarScrim.setVisibility(View.VISIBLE);
         appBarLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.END);
         cb.onSelectionClosed();
     }
 }

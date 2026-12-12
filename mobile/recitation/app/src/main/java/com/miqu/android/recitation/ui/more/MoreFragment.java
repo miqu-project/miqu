@@ -11,10 +11,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.miqu.android.recitation.databinding.FragmentMoreBinding;
-import com.miqu.android.recitation.ui.learn.GrammarActivity;
-import com.miqu.android.recitation.ui.learn.WordsActivity;
-import com.miqu.android.recitation.ui.lexicon.RootsActivity;
-import com.miqu.android.recitation.ui.search.DeepSearchActivity;
 import com.miqu.android.recitation.ui.settings.SettingsActivity;
 
 public class MoreFragment extends Fragment {
@@ -35,26 +31,17 @@ public class MoreFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        binding.cardMoreDeepSearch.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), DeepSearchActivity.class)));
-
-        binding.cardLearnRoots.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), RootsActivity.class)));
-
-        binding.cardLearnWords.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), WordsActivity.class)));
-
-        binding.cardLearnGrammar.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), GrammarActivity.class)));
+        binding.cardMoreSettings.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), SettingsActivity.class)));
 
         binding.cardMoreTestActivity.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), TestActivty.class)));
 
-        binding.cardMoreSettings.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), SettingsActivity.class)));
-
         binding.cardMoreAbout.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), AboutActivity.class)));
+
+        binding.cardMoreExit.setOnClickListener(v ->
+                requireActivity().finishAffinity());
     }
 
     @Override

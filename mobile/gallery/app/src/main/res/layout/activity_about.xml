@@ -80,7 +80,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:gravity="center"
-                        android:text="Part of the Miqu Project • Fast, Private, Offline Media Gallery"
+                        android:text="Part of the Miqu Ecosystem • Fast, Private, Offline Media Gallery"
                         android:textColor="?attr/colorOnPrimaryContainer"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -177,7 +177,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Miqu Project"
+                        android:text="Miqu Ecosystem"
                         android:textColor="?attr/colorPrimary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -197,7 +197,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:text="Miqu Project on GitHub" />
+                        android:text="Miqu Ecosystem on GitHub" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

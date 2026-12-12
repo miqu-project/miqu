@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Sunrise &amp; Sunset Calculation">
+
+        <Preference
+            app:key="pref_location_explanation"
+            app:selectable="false"
+            app:summary="Sunrise and sunset times are calculated locally from your latitude, longitude, and time zone. Provide your coordinates below or enable GPS location with permission. There is no fallback location — if neither is available, sunrise and sunset cannot be calculated. If time zone is left blank, the device's current time zone is used automatically."
+            app:title="How sunrise and sunset work" />
+
+        <Preference
+            app:key="pref_location_status"
+            app:summary="Checking current configuration..."
+            app:title="Current status" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="GPS Location">
+
+        <SwitchPreferenceCompat
+            app:defaultValue="false"
+            app:key="use_gps_location"
+            app:summaryOff="Off — only manual latitude and longitude below are used"
+            app:summaryOn="On — uses device GPS/network location when permitted (falls back to manual coordinates if no GPS fix yet)"
+            app:title="Use device GPS location" />
+
+        <Preference
+            app:key="pref_location_gps_permission"
+            app:summary="Checking..."
+            app:title="Location permission" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Manual Coordinates &amp; Time Zone">
+
+        <EditTextPreference
+            app:dialogMessage="Decimal degrees between -90 and 90 (e.g. 26.33 for North, -33.86 for South). Leave blank if using GPS."
+            app:dialogTitle="Enter latitude"
+            app:key="manual_latitude"
+            app:title="Latitude" />
+
+        <EditTextPreference
+            app:dialogMessage="Decimal degrees between -180 and 180 (e.g. 90.88 for East, -74.00 for West). Leave blank if using GPS."
+            app:dialogTitle="Enter longitude"
+            app:key="manual_longitude"
+            app:title="Longitude" />
+
+        <EditTextPreference
+            app:dialogMessage="IANA time zone ID (e.g. Asia/Kolkata, America/New_York, UTC). Leave blank to use the device's current time zone automatically."
+            app:dialogTitle="Enter time zone ID"
+            app:key="manual_timezone"
+            app:title="Time zone (optional)" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

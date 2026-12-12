@@ -44,6 +44,7 @@ import java.util.Objects;
 
 public class VoicePlateActivity extends AppCompatActivity {
     public static final String EXTRA_ARGS = "AssistData";
+    public static final String EXTRA_SETUP_ONLY = "com.miqu.android.search.EXTRA_ASSISTANT_SETUP_ONLY";
     private static final int RECORD_AUDIO_PERMISSION_REQUEST_CODE = 700;
     private  Uri imageUri;
     private long currentSessionToken = -1L;
@@ -184,7 +185,11 @@ public class VoicePlateActivity extends AppCompatActivity {
         handleIntent();
     }
     private void handleIntent() {
-
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_SETUP_ONLY, false)) {
+            Toast.makeText(this, "Miqu launched for headset voice setup", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
 
         if (!powerManager.isInteractive()) {
             speakWelcomeMessageAndGetVoice(true);

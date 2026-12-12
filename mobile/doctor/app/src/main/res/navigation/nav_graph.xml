@@ -52,4 +52,10 @@
         android:label="OPD Patients"
         tools:layout="@layout/fragment_opd_list" />
 
+    <fragment
+        android:id="@+id/nav_more"
+        android:name="com.miqu.android.doctor.ui.more.MoreFragment"
+        android:label="More"
+        tools:layout="@layout/fragment_more" />
+
 </navigation>

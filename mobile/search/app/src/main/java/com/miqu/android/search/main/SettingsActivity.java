@@ -27,6 +27,9 @@ public class SettingsActivity extends AppCompatActivity
     public static final String SECTION_DEFINE = "define";
     public static final String SECTION_LENS = "lens";
     public static final String SECTION_NEWS = "news";
+    public static final String SECTION_ASSISTANT = "assistant";
+    public static final String SECTION_PERMISSIONS = "permissions";
+    public static final String SECTION_LOCATION = "location";
 
     private MaterialToolbar toolbar;
 
@@ -114,6 +117,9 @@ public class SettingsActivity extends AppCompatActivity
         if (SECTION_DEFINE.equals(section)) return "Definition Settings";
         if (SECTION_LENS.equals(section)) return "Lens Settings";
         if (SECTION_NEWS.equals(section)) return "News Settings";
+        if (SECTION_ASSISTANT.equals(section)) return "Assistant & Headset";
+        if (SECTION_PERMISSIONS.equals(section)) return "Permissions";
+        if (SECTION_LOCATION.equals(section)) return "Location relevant features";
         return "Settings";
     }
 }

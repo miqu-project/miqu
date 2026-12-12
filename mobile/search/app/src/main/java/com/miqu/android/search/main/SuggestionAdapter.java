@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.recyclerview.widget.RecyclerView;
 import com.miqu.android.search.R;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.imageview.ShapeableImageView;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textview.MaterialTextView;
@@ -136,8 +137,19 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
                     callNumber(suggestion.getAddress());
                     break;
                 case CUSTOM_PREDEFINED_SUGGESTION:
-                    String result = processPredefinedSuggestion(suggestion.getText());
-                    holder.suggestionText.setText(result);
+                    String text = suggestion.getText();
+                    if (text.equals("sunset time") || text.equals("sunrise time")) {
+                        String result = LocationFeatureHelper.formatSunQueryResponse(
+                                activity, text.equals("sunrise time"), text.equals("sunset time"));
+                        if (result == null) {
+                            promptConfigureLocation();
+                        } else {
+                            holder.suggestionText.setText(result);
+                        }
+                    } else {
+                        String result = processPredefinedSuggestion(text);
+                        holder.suggestionText.setText(result);
+                    }
                     break;
             }
 
@@ -145,26 +157,21 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
     }
 
 
+    private void promptConfigureLocation() {
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("Location not configured")
+                .setMessage("Sunrise and sunset require your latitude and longitude or GPS location permission. Open Location relevant features to configure them?")
+                .setPositiveButton("Open Settings", (d, w) -> {
+                    Intent intent = new Intent(activity, SettingsActivity.class);
+                    intent.putExtra(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_LOCATION);
+                    activity.startActivity(intent);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private String processPredefinedSuggestion(String text) {
-        String response = "";
-        if (text.equals("sunset time") || text.equals("sunrise time")) {
-            Calendar today = Calendar.getInstance();
-            int day = today.get(Calendar.DAY_OF_MONTH);
-            int month = today.get(Calendar.MONTH) + 1;
-            int year = today.get(Calendar.YEAR);
-            String timeZoneId = TimeZone.getDefault().getID();
-            double latitude = 26.33;
-            double longitude = 90.88;
-            Calendar sunrise = SunMotion.calculateSunrise(year, month, day, latitude, longitude, timeZoneId);
-            Calendar sunset = SunMotion.calculateSunset(year, month, day, latitude, longitude, timeZoneId);
-            SimpleDateFormat timeFormat = new SimpleDateFormat("hh:mm a", Locale.getDefault());
-            if (text.equals("sunrise time")) {
-                response = "Sunrises at " + timeFormat.format(sunrise.getTime());
-            } else {
-                response = "Sun sets at " + timeFormat.format(sunset.getTime());
-            }
-        }
-        return response;
+        return "";
     }
 
 

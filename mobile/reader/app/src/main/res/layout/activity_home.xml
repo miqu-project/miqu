@@ -9,8 +9,8 @@
     android:background="?attr/colorSurface"
     tools:context=".home.activity.HomeActivity">
 
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/viewPager"
+    <FrameLayout
+        android:id="@+id/fragment_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
@@ -27,31 +27,55 @@
         android:background="@android:color/transparent"
         app:elevation="0dp">
 
-        <com.google.android.material.search.SearchBar
-            android:id="@+id/search_bar"
+        <LinearLayout
+            android:id="@+id/search_bar_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginVertical="8dp"
-            android:hint="Search PDFs &amp; history..."
-            app:layout_scrollFlags="scroll|enterAlways" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_scrollFlags="scroll|enterAlways">
+
+            <com.google.android.material.search.SearchBar
+                android:id="@+id/search_bar"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_margin="0dp"
+                android:layout_weight="1"
+                android:hint="Search PDFs"
+                android:minHeight="44dp"
+                app:defaultMarginsEnabled="false" />
+
+            <ImageButton
+                android:id="@+id/btn_sort"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Sort"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sort"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+        </LinearLayout>
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/tab_layout"
-        style="@style/Widget.Material3.TabLayout.OnSurface"
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottom_nav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="?attr/colorSurfaceContainer"
-        app:tabPaddingTop="0dp" />
+        app:menu="@menu/bottom_nav_menu" />
 
     <com.google.android.material.search.SearchView
         android:id="@+id/search_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:hint="Search PDFs &amp; history..."
+        android:hint="Search PDFs"
         app:layout_anchor="@id/search_bar">
 
         <FrameLayout

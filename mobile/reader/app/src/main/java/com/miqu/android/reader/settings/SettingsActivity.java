@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.NonNull;
@@ -14,11 +15,11 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.miqu.android.reader.R;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textview.MaterialTextView;
+import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.miqu.android.reader.R;
 
 public class SettingsActivity extends AppCompatActivity {
 
@@ -27,74 +28,98 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String KEY_PAGE_THEME_MODE = "page_theme_mode";
     private static final String KEY_PAGE_RENDER_MODE = "page_render_mode";
 
-    private MaterialTextView tvThemeSummary, tvPageThemeSummary,tvPageRenderSummary;
-    private MaterialToolbar toolbar;
+    private TextView tvThemeSummary;
+    private TextView tvPageThemeSummary;
+    private TextView tvPageRenderSummary;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+
+        AppBarLayout appBarLayout = findViewById(R.id.appBarLayout);
+        ViewCompat.setOnApplyWindowInsetsListener(appBarLayout, (v, insets) -> {
+            Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
+            v.setPadding(v.getPaddingLeft(), statusBars.top, v.getPaddingRight(), v.getPaddingBottom());
             return insets;
         });
-        toolbar = findViewById(R.id.toolbar);
+
+        View scrollSettings = findViewById(R.id.scrollSettings);
+        final int baseBottom = scrollSettings.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(scrollSettings, (v, insets) -> {
+            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), baseBottom + navBars.bottom);
+            return insets;
+        });
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-        getSupportActionBar().setHomeButtonEnabled(true);
-        MaterialCardView itemTheme = findViewById(R.id.itemTheme);
-        MaterialCardView itemPageTheme = findViewById(R.id.itemPdfNightMode);
-        MaterialCardView itemPageRenderMode = findViewById(R.id.itemPageRenderMode);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setHomeButtonEnabled(true);
+        }
 
         tvThemeSummary = findViewById(R.id.tvThemeSummary);
         tvPageThemeSummary = findViewById(R.id.pageThemeSummary);
         tvPageRenderSummary = findViewById(R.id.pageRenderSummary);
 
-
-        // Load current theme choice
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+
+        // App Theme segmented toggle
+        MaterialButtonToggleGroup toggleAppTheme = findViewById(R.id.toggleAppTheme);
+        View btnSystem = findViewById(R.id.btnThemeSystem);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            btnSystem.setVisibility(View.GONE);
+        }
         int savedMode = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        boolean savedPageTheme = prefs.getBoolean(KEY_PAGE_THEME_MODE,false);
-        int savedPageRenderMode = prefs.getInt(KEY_PAGE_RENDER_MODE,0); //0 is continuous page and 1 is page by page.
         updateThemeSummary(savedMode);
+        if (savedMode == AppCompatDelegate.MODE_NIGHT_NO) {
+            toggleAppTheme.check(R.id.btnThemeLight);
+        } else if (savedMode == AppCompatDelegate.MODE_NIGHT_YES) {
+            toggleAppTheme.check(R.id.btnThemeDark);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            toggleAppTheme.check(R.id.btnThemeSystem);
+        } else {
+            toggleAppTheme.check(R.id.btnThemeLight);
+        }
+        toggleAppTheme.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int mode;
+            if (checkedId == R.id.btnThemeLight) {
+                mode = AppCompatDelegate.MODE_NIGHT_NO;
+            } else if (checkedId == R.id.btnThemeDark) {
+                mode = AppCompatDelegate.MODE_NIGHT_YES;
+            } else {
+                mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+            }
+            prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
+            AppCompatDelegate.setDefaultNightMode(mode);
+            updateThemeSummary(mode);
+        });
+
+        // Page Theme switch
+        boolean savedPageTheme = prefs.getBoolean(KEY_PAGE_THEME_MODE, false);
         updatePageThemeSummary(savedPageTheme);
+        MaterialSwitch switchPageTheme = findViewById(R.id.switchPageTheme);
+        switchPageTheme.setChecked(savedPageTheme);
+        findViewById(R.id.itemPdfNightMode).setOnClickListener(v -> switchPageTheme.toggle());
+        switchPageTheme.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.edit().putBoolean(KEY_PAGE_THEME_MODE, isChecked).apply();
+            updatePageThemeSummary(isChecked);
+        });
+
+        // Page Render Mode segmented toggle
+        int savedPageRenderMode = prefs.getInt(KEY_PAGE_RENDER_MODE, 0);
         updatePageRenderMode(savedPageRenderMode);
-
-        itemTheme.setOnClickListener(v -> showThemeDialog(prefs));
-
-        itemPageTheme.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPageThemeDialog(prefs);
-            }
+        MaterialButtonToggleGroup togglePageRenderMode = findViewById(R.id.togglePageRenderMode);
+        togglePageRenderMode.check(savedPageRenderMode == 1 ? R.id.btnRenderSingle : R.id.btnRenderContinuous);
+        togglePageRenderMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int mode = (checkedId == R.id.btnRenderSingle) ? 1 : 0;
+            prefs.edit().putInt(KEY_PAGE_RENDER_MODE, mode).apply();
+            updatePageRenderMode(mode);
         });
-        itemPageRenderMode.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPageRenderDialog(prefs);
-            }
-        });
-
-
-
-    }
-
-    private void showPageRenderDialog(SharedPreferences prefs) {
-        final String[] options = {"Continuous Scrolling", "Single Page"};
-        int savedMode = prefs.getInt(KEY_PAGE_RENDER_MODE, 0); // Default to 0 (Continuous)
-        int checkedItem = (savedMode == 1) ? 1 : 0;
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Page Render Mode")
-                .setSingleChoiceItems(options, checkedItem, (dialog, which) -> {
-                    prefs.edit().putInt(KEY_PAGE_RENDER_MODE, which).apply();
-                    updatePageRenderMode(which);
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void updatePageRenderMode(int mode) {
@@ -105,69 +130,12 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    private void updatePageThemeSummary(boolean mode) {
-        if(mode){
-            tvPageThemeSummary.setText("Dark Page.");
+    private void updatePageThemeSummary(boolean isDark) {
+        if (isDark) {
+            tvPageThemeSummary.setText("Dark Page (invert colors for night reading)");
         } else {
-            tvPageThemeSummary.setText("Light/Original Page.");
+            tvPageThemeSummary.setText("Light / Original Page");
         }
-    }
-    private void showPageThemeDialog(SharedPreferences prefs) {
-        final String[] options = {"Light/Original Page", "Dark Page"};
-        boolean savedMode = prefs.getBoolean(KEY_PAGE_THEME_MODE, false);
-        int checkedItem = savedMode ? 1 : 0;
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Page Theme (Default)")
-                .setSingleChoiceItems(options, checkedItem, (dialog, which) -> {
-                    boolean isDarkMode = (which == 1);
-                    prefs.edit().putBoolean(KEY_PAGE_THEME_MODE, isDarkMode).apply();
-                    updatePageThemeSummary(isDarkMode);
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void showThemeDialog(SharedPreferences prefs) {
-        String[] options;
-        int[] modes;
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            options = new String[]{"Light", "Dark", "Follow System"};
-            modes = new int[]{
-                    AppCompatDelegate.MODE_NIGHT_NO,
-                    AppCompatDelegate.MODE_NIGHT_YES,
-                    AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            };
-        } else {
-            options = new String[]{"Light", "Dark"};
-            modes = new int[]{
-                    AppCompatDelegate.MODE_NIGHT_NO,
-                    AppCompatDelegate.MODE_NIGHT_YES
-            };
-        }
-
-        int savedMode = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        int checkedItem = 0;
-        for (int i = 0; i < modes.length; i++) {
-            if (modes[i] == savedMode) {
-                checkedItem = i;
-                break;
-            }
-        }
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Choose Theme")
-                .setSingleChoiceItems(options, checkedItem, (dialog, which) -> {
-                    int mode = modes[which];
-                    prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
-                    AppCompatDelegate.setDefaultNightMode(mode);
-                    updateThemeSummary(mode);
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void updateThemeSummary(int mode) {
@@ -183,6 +151,7 @@ public class SettingsActivity extends AppCompatActivity {
                 break;
         }
     }
+
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == android.R.id.home) {

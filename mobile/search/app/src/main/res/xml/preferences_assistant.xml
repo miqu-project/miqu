@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <Preference
+        app:icon="@drawable/ic_assistant"
+        app:key="pref_assistant_intro"
+        app:selectable="false"
+        app:summary="Android uses separate defaults for corner swipe, lockscreen, and headset buttons. Configuring all 4 prevents hidden system pickers."
+        app:title="Assistant &amp; headset setup" />
+
+    <PreferenceCategory app:title="System Assistant">
+
+        <Preference
+            app:icon="@drawable/ic_assistant"
+            app:key="pref_assistant_default"
+            app:summary="Required for corner swipe and lockscreen assistant"
+            app:title="Default digital assistant" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Headset Button Long-Press">
+
+        <Preference
+            app:icon="@drawable/ic_mic"
+            app:key="pref_assistant_hands_free"
+            app:summary="Used when screen is off or locked"
+            app:title="Screen off / locked headset" />
+
+        <Preference
+            app:icon="@drawable/ic_widget_mic"
+            app:key="pref_assistant_web_search"
+            app:summary="Used when screen is on and unlocked"
+            app:title="Screen on / unlocked headset" />
+
+        <Preference
+            app:icon="@drawable/ic_mic"
+            app:key="pref_assistant_voice_command"
+            app:summary="Used by some Bluetooth headsets"
+            app:title="Bluetooth voice command" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <Preference
+        app:icon="@drawable/ic_settings"
+        app:key="pref_permissions_intro"
+        app:selectable="false"
+        app:summary="Miqu only requests permissions for features you use. Tap any permission below to grant or manage it."
+        app:title="App permissions" />
+
+    <PreferenceCategory app:title="Storage &amp; Indexing">
+
+        <Preference
+            app:key="pref_perm_all_files"
+            app:summary="Checking..."
+            app:title="All files access" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Voice, Camera &amp; Assistant">
+
+        <Preference
+            app:key="pref_perm_microphone"
+            app:summary="Checking..."
+            app:title="Microphone" />
+
+        <Preference
+            app:key="pref_perm_camera"
+            app:summary="Checking..."
+            app:title="Camera" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Contacts, Messages &amp; Calls">
+
+        <Preference
+            app:key="pref_perm_contacts"
+            app:summary="Checking..."
+            app:title="Contacts" />
+
+        <Preference
+            app:key="pref_perm_sms"
+            app:summary="Checking..."
+            app:title="SMS messages" />
+
+        <Preference
+            app:key="pref_perm_phone"
+            app:summary="Checking..."
+            app:title="Phone calls" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Location &amp; Notifications">
+
+        <Preference
+            app:key="pref_perm_location"
+            app:summary="Checking..."
+            app:title="Location" />
+
+        <Preference
+            app:key="pref_perm_notifications"
+            app:summary="Checking..."
+            app:title="Notifications" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Advanced">
+
+        <Preference
+            app:key="pref_perm_termux"
+            app:summary="Checking..."
+            app:title="Termux command execution" />
+
+        <Preference
+            app:key="pref_perm_app_info"
+            app:summary="Manage all app permissions and defaults in Android Settings"
+            app:title="Open system App Info" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

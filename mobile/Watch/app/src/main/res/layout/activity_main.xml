@@ -22,6 +22,27 @@
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/more_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp">
+
+            <include layout="@layout/header_options" />
+
+        </LinearLayout>
+
+    </androidx.core.widget.NestedScrollView>
+
     <View
         android:id="@+id/status_bar_scrim"
         android:layout_width="match_parent"
@@ -35,14 +56,27 @@
         android:background="@android:color/transparent"
         app:elevation="0dp">
 
-        <com.google.android.material.search.SearchBar
-            android:id="@+id/search_bar"
+        <LinearLayout
+            android:id="@+id/search_bar_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginVertical="8dp"
-            android:hint="Search video"
-            app:layout_scrollFlags="scroll|enterAlways" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_scrollFlags="scroll|enterAlways">
+
+            <com.google.android.material.search.SearchBar
+                android:id="@+id/search_bar"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_margin="0dp"
+                android:layout_weight="1"
+                android:hint="Search videos"
+                android:minHeight="44dp"
+                app:defaultMarginsEnabled="false" />
+
+        </LinearLayout>
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/progress_horizontal"
@@ -58,8 +92,16 @@
         android:id="@+id/search_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:hint="Search video"
+        android:hint="Search videos"
         app:layout_anchor="@id/search_bar" />
 
     <include layout="@layout/layout_bottom_sheet" />
+
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/bottom_nav_menu" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

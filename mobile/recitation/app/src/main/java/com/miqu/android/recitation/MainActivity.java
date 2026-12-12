@@ -19,8 +19,10 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -30,9 +32,12 @@ import com.miqu.android.recitation.databinding.ActivityMainBinding;
 import com.miqu.android.recitation.model.SearchSuggestion;
 import com.miqu.android.recitation.ui.favorites.FavoritesFragment;
 import com.miqu.android.recitation.ui.lexicon.RootDetailActivity;
+import com.miqu.android.recitation.ui.more.AboutActivity;
+import com.miqu.android.recitation.ui.learn.LearnFragment;
 import com.miqu.android.recitation.ui.more.MoreFragment;
 import com.miqu.android.recitation.ui.more.SpecialFragment;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
+import com.miqu.android.recitation.ui.settings.SettingsActivity;
 import com.miqu.android.recitation.ui.search.DeepSearchActivity;
 import com.miqu.android.recitation.ui.search.SearchSuggestionAdapter;
 import com.miqu.android.recitation.ui.surah.SurahListFragment;
@@ -51,6 +56,7 @@ public class MainActivity extends AppCompatActivity {
     private Fragment surahListFragment;
     private Fragment favoritesFragment;
     private Fragment specialFragment;
+    private Fragment learnFragment;
     private Fragment moreFragment;
     private Fragment activeFragment;
 
@@ -89,11 +95,11 @@ public class MainActivity extends AppCompatActivity {
             android.view.ViewGroup.LayoutParams scrimLp = binding.statusBarScrim.getLayoutParams();
             scrimLp.height = systemBars.top + scrimFadePx;
             binding.statusBarScrim.setLayoutParams(scrimLp);
-            if (binding.searchBar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+            if (binding.searchBarContainer.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
                 android.view.ViewGroup.MarginLayoutParams lp =
-                        (android.view.ViewGroup.MarginLayoutParams) binding.searchBar.getLayoutParams();
+                        (android.view.ViewGroup.MarginLayoutParams) binding.searchBarContainer.getLayoutParams();
                 lp.topMargin = baseSearchMargin + systemBars.top;
-                binding.searchBar.setLayoutParams(lp);
+                binding.searchBarContainer.setLayoutParams(lp);
             }
             return insets;
         });
@@ -122,12 +128,14 @@ public class MainActivity extends AppCompatActivity {
             surahListFragment = new SurahListFragment();
             favoritesFragment = new FavoritesFragment();
             specialFragment = new SpecialFragment();
+            learnFragment = new LearnFragment();
             moreFragment = new MoreFragment();
             switchFragment(surahListFragment, "SURAHS");
         } else {
             surahListFragment = getOrCreateFragment("SURAHS", SurahListFragment::new);
             favoritesFragment = getOrCreateFragment("FAVORITES", FavoritesFragment::new);
             specialFragment = getOrCreateFragment("SPECIAL", SpecialFragment::new);
+            learnFragment = getOrCreateFragment("LEARN", LearnFragment::new);
             moreFragment = getOrCreateFragment("MORE", MoreFragment::new);
             for (Fragment f : getSupportFragmentManager().getFragments()) {
                 if (f != null && !f.isHidden()) {
@@ -147,6 +155,9 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             } else if (id == R.id.nav_special) {
                 switchFragment(specialFragment, "SPECIAL");
+                return true;
+            } else if (id == R.id.nav_learn) {
+                switchFragment(learnFragment, "LEARN");
                 return true;
             } else if (id == R.id.nav_more) {
                 switchFragment(moreFragment, "MORE");

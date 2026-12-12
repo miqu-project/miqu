@@ -16,8 +16,10 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.navigation.ui.AppBarConfiguration;
@@ -77,11 +79,11 @@ public class MainActivity extends AppCompatActivity {
             scrimLp.height = systemBars.top + scrimFadePx;
             binding.statusBarScrim.setLayoutParams(scrimLp);
 
-            if (binding.searchBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            if (binding.searchBarContainer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams lp =
-                        (ViewGroup.MarginLayoutParams) binding.searchBar.getLayoutParams();
+                        (ViewGroup.MarginLayoutParams) binding.searchBarContainer.getLayoutParams();
                 lp.topMargin = baseSearchMargin + systemBars.top;
-                binding.searchBar.setLayoutParams(lp);
+                binding.searchBarContainer.setLayoutParams(lp);
             }
 
             binding.topToolbar.setPadding(
@@ -98,21 +100,12 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
 
-        binding.searchBar.inflateMenu(R.menu.menu_main);
-        binding.searchBar.setOnMenuItemClickListener(menuItem -> {
-            if (menuItem.getItemId() == R.id.action_about) {
-                showAboutDialog();
-                return true;
-            }
-            return false;
-        });
-
         NavHostFragment navHostFragment = (NavHostFragment)
                 getSupportFragmentManager().findFragmentById(R.id.navHostFragment);
         if (navHostFragment != null) {
             NavController navController = navHostFragment.getNavController();
             Set<Integer> topLevelDestinations = new HashSet<>(
-                    Arrays.asList(R.id.nav_calculators, R.id.nav_notes, R.id.nav_opd));
+                    Arrays.asList(R.id.nav_calculators, R.id.nav_notes, R.id.nav_opd, R.id.nav_more));
             AppBarConfiguration appBarConfiguration =
                     new AppBarConfiguration.Builder(topLevelDestinations).build();
 
@@ -122,7 +115,7 @@ public class MainActivity extends AppCompatActivity {
 
             navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
                 if (topLevelDestinations.contains(destination.getId())) {
-                    binding.searchBar.setVisibility(View.VISIBLE);
+                    binding.searchBarContainer.setVisibility(View.VISIBLE);
                     binding.topToolbar.setVisibility(View.GONE);
                     binding.appBarLayout.setBackgroundColor(Color.TRANSPARENT);
                     binding.statusBarScrim.setVisibility(View.VISIBLE);
@@ -133,7 +126,7 @@ public class MainActivity extends AppCompatActivity {
                         }
                     });
                 } else {
-                    binding.searchBar.setVisibility(View.GONE);
+                    binding.searchBarContainer.setVisibility(View.GONE);
                     binding.topToolbar.setVisibility(View.VISIBLE);
                     binding.appBarLayout.setBackgroundColor(surfaceColor);
                     binding.appBarLayout.setExpanded(true, false);
@@ -236,13 +229,5 @@ public class MainActivity extends AppCompatActivity {
                 binding.textNoResults.setVisibility(hits.isEmpty() ? View.VISIBLE : View.GONE);
             });
         }, "doctor-search").start();
-    }
-
-    private void showAboutDialog() {
-        View dialogView = getLayoutInflater().inflate(R.layout.dialog_about, null);
-        new MaterialAlertDialogBuilder(this)
-                .setView(dialogView)
-                .setPositiveButton("Close", null)
-                .show();
     }
 }

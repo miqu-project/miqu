@@ -4,6 +4,39 @@
 
     <Preference
         app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_assistant"
+        app:key="pref_screen_assistant"
+        app:summary="Default assistant and headset voice triggers"
+        app:title="Assistant &amp; Headset">
+        <extra
+            android:name="settings_section"
+            android:value="assistant" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_settings"
+        app:key="pref_screen_permissions"
+        app:summary="Manage storage, microphone, camera, contacts, and more"
+        app:title="Permissions">
+        <extra
+            android:name="settings_section"
+            android:value="permissions" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
+        app:icon="@drawable/ic_location"
+        app:key="pref_screen_location"
+        app:summary="Sunrise/sunset coordinates, GPS permission, time zone"
+        app:title="Location relevant features">
+        <extra
+            android:name="settings_section"
+            android:value="location" />
+    </Preference>
+
+    <Preference
+        app:fragment="com.miqu.android.search.main.SettingsFragment"
         app:icon="@drawable/ic_filter"
         app:key="pref_screen_search"
         app:summary="Direct focus, all files access, file index"

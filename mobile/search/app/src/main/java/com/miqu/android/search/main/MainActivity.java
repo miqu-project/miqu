@@ -40,6 +40,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.GravityCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -81,12 +83,15 @@ public class MainActivity extends AppCompatActivity {
     private static final int RECORD_AUDIO_PERMISSION_REQUEST_CODE = 200;
     private static final int MESSAGE_PERMISSION_REQUEST_CODE = 555;
     private static final int READ_CONTACTS_PERMISSION_REQUEST_CODE = 655;
+    private static final int STORAGE_PERMISSION_REQUEST_CODE = 656;
     private final int LOADING_DELAY_AFTER_TEXT_CHANGED=450;
     private List<Suggestion> suggestions;
     private SuggestionAdapter suggestionAdapter;
     private Handler debounceHandler;
     private Runnable debounceRunnable;
     private LinearProgressIndicator progressBar;
+    private com.google.android.material.bottomnavigation.BottomNavigationView bottomNav;
+    private View moreContainer;
     private SearchBar searchBar;
     private SearchView searchView;
     private EditText inputEditText;
@@ -114,6 +119,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String SETTINGS_PREFS_NAME = "SettingsPrefs";
     private static SharedPreferences settingsPreferences;
     private static final String KEY_DIRECT_SEARCH_FOCUS = "direct_search_focus";
+    private static final String KEY_WIDGET_DIRECT_SEARCH_FOCUS = "widget_direct_search_focus";
     private static final String KEY_OPEN_SEARCH_IN_DEFAULT_BROWSER = "open_search_in_default_browser";
     private static final String KEY_OPEN_SEARCH_IN_SELF_ACTIVITY = "open_search_in_self_activity";
     private static final String KEY_CREATE_CUSTOM_LINK_FOR_SEARCH = "create_custom_link_for_search";
@@ -139,13 +145,15 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         fileIndexer = new FileIndexer(this);
+        bottomNav = findViewById(R.id.bottom_nav);
+        moreContainer = findViewById(R.id.more_container);
         searchBar = findViewById(R.id.search_bar);
         searchView = findViewById(R.id.search_view);
         EdgeToEdgeHelper.applyFloatingSearchBarWithScrim(
                 this,
                 findViewById(R.id.main),
                 findViewById(R.id.status_bar_scrim),
-                searchBar,
+                findViewById(R.id.search_bar_container),
                 findViewById(R.id.home_recycler_view),
                 findViewById(R.id.suggestions_recycler_view)
         );
@@ -153,6 +161,7 @@ public class MainActivity extends AppCompatActivity {
         searchView.inflateMenu(R.menu.search_view_menu);
         inputEditText = searchView.getEditText();
         progressBar = findViewById(R.id.progress_bar);
+        setupBottomNavigation();
         setupHomeFeed();
         searchBar.setOnMenuItemClickListener(this::handleMenuAction);
         searchView.setOnMenuItemClickListener(this::handleMenuAction);
@@ -237,6 +246,8 @@ public class MainActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (searchView.isShowing()) {
                     searchView.hide();
+                } else if (bottomNav != null && bottomNav.getSelectedItemId() == R.id.nav_more) {
+                    bottomNav.setSelectedItemId(R.id.nav_home);
                 } else {
                     finish();
                 }
@@ -261,13 +272,23 @@ public class MainActivity extends AppCompatActivity {
         if (intent == null) {
             return;
         }
+        if (intent.getBooleanExtra(com.miqu.android.search.assistant.VoicePlateActivity.EXTRA_SETUP_ONLY, false)) {
+            Toast.makeText(this, "Miqu launched for headset search setup", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         if (intent.hasExtra("WIDGET_ACTION")) {
             String widgetAction = intent.getStringExtra("WIDGET_ACTION");
             if (Objects.equals(widgetAction, "WIDGET_ACTION_LENS")) {
                 Log.d("MainActivity", "Launching lens");
                 launchLensActivity();
             } else if (Objects.equals(widgetAction, "WIDGET_ACTION_SEARCH")) {
-                searchView.show();
+                if (settingsPreferences == null) {
+                    settingsPreferences = getSharedPreferences(SETTINGS_PREFS_NAME, MODE_PRIVATE);
+                }
+                if (settingsPreferences.getBoolean(KEY_WIDGET_DIRECT_SEARCH_FOCUS, true)) {
+                    searchView.show();
+                }
             } else if (Objects.equals(widgetAction, "WIDGET_ACTION_VOICE")) {
                 if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_AUDIO_PERMISSION_REQUEST_CODE);
@@ -362,6 +383,68 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void setupBottomNavigation() {
+        View swipeRefresh = findViewById(R.id.home_swipe_refresh);
+        if (bottomNav != null) {
+            bottomNav.post(() -> {
+                int h = bottomNav.getHeight();
+                if (swipeRefresh != null) {
+                    swipeRefresh.setPadding(0, 0, 0, h);
+                }
+                if (moreContainer != null) {
+                    moreContainer.setPadding(0, 0, 0, h);
+                }
+            });
+            bottomNav.setSelectedItemId(R.id.nav_home);
+            bottomNav.setOnItemSelectedListener(item -> {
+                int id = item.getItemId();
+                boolean showMore = id == R.id.nav_more;
+                if (swipeRefresh != null) {
+                    swipeRefresh.setVisibility(showMore ? View.GONE : View.VISIBLE);
+                }
+                if (moreContainer != null) {
+                    moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
+                }
+                return id == R.id.nav_home || id == R.id.nav_more;
+            });
+        }
+
+        TextView versionText = findViewById(R.id.drawer_app_version);
+        if (versionText != null) {
+            try {
+                String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (versionName != null && !versionName.isEmpty()) {
+                    versionText.setText("Version " + versionName);
+                }
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        }
+
+        View drawerSettings = findViewById(R.id.drawer_settings);
+        if (drawerSettings != null) {
+            drawerSettings.setOnClickListener(v -> launchAppSettingsActivity());
+        }
+
+        View drawerNewsSettings = findViewById(R.id.drawer_news_settings);
+        if (drawerNewsSettings != null) {
+            drawerNewsSettings.setOnClickListener(v -> {
+                Intent intent = new Intent(MainActivity.this, SettingsActivity.class);
+                intent.putExtra(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_NEWS);
+                startActivity(intent);
+            });
+        }
+
+        View drawerAbout = findViewById(R.id.drawer_about);
+        if (drawerAbout != null) {
+            drawerAbout.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, com.miqu.android.search.about.AboutActivity.class)));
+        }
+
+        View drawerExit = findViewById(R.id.drawer_exit);
+        if (drawerExit != null) {
+            drawerExit.setOnClickListener(v -> finishAffinity());
+        }
+    }
+
     private void launchAppSettingsActivity() {
         Intent launchSettings = new Intent(MainActivity.this, SettingsActivity.class);
         startActivity(launchSettings);
@@ -439,11 +522,9 @@ public class MainActivity extends AppCompatActivity {
             refreshCurrentQuery();
         });
         chipFiles.setOnCheckedChangeListener((btn, checked) -> {
-            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            if (checked && !fileIndexer.hasStoragePermission()) {
                 btn.setChecked(false);
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.fromParts("package", getPackageName(), null));
-                startActivity(intent);
+                promptAllFilesPermission();
                 return;
             }
             if (checked && fileIndexer.getFileCount() < 2) {
@@ -454,6 +535,32 @@ public class MainActivity extends AppCompatActivity {
             saveFilterPreferences();
             refreshCurrentQuery();
         });
+    }
+
+    private void promptAllFilesPermission() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("All files access required")
+                .setMessage("To search and index files on your device, grant All files access.")
+                .setPositiveButton("Grant", (dialog, which) -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                        intent.setData(Uri.fromParts("package", getPackageName(), null));
+                        startActivity(intent);
+                    } else {
+                        ActivityCompat.requestPermissions(
+                                this,
+                                new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},
+                                STORAGE_PERMISSION_REQUEST_CODE
+                        );
+                    }
+                })
+                .setNeutralButton("Permissions", (dialog, which) -> {
+                    Intent intent = new Intent(this, SettingsActivity.class);
+                    intent.putExtra(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_PERMISSIONS);
+                    startActivity(intent);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void syncFilterChips() {
@@ -486,11 +593,6 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onDefineClick() {
                 openDefineActivity(getCurrentQuery());
-            }
-
-            @Override
-            public void onSettingsClick() {
-                launchAppSettingsActivity();
             }
         });
         homeNewsAdapter = new NewsAdapter(new ArrayList<>());
@@ -631,12 +733,10 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         switchFiles.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            if (isChecked && !fileIndexer.hasStoragePermission()) {
                 buttonView.setChecked(false);
                 filterSheet.dismiss();
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.fromParts("package", getPackageName(), null));
-                startActivity(intent);
+                promptAllFilesPermission();
             } else {
                 if (isChecked && fileIndexer.getFileCount() < 2) {
                     Toast.makeText(MainActivity.this, "Indexing files.", Toast.LENGTH_SHORT).show();

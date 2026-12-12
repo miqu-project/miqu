@@ -11,4 +11,9 @@
         android:icon="@drawable/ic_photo"
         android:title="All" />
 
+    <item
+        android:id="@+id/nav_more"
+        android:icon="@drawable/ic_more_horiz"
+        android:title="More" />
+
 </menu>

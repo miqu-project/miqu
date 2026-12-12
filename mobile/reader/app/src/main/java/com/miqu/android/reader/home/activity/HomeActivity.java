@@ -27,24 +27,28 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentTransaction;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.viewpager2.widget.ViewPager2;
 
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.search.SearchBar;
 import com.google.android.material.search.SearchView;
-import com.google.android.material.tabs.TabLayout;
-import com.google.android.material.tabs.TabLayoutMediator;
 import com.miqu.android.reader.R;
 import com.miqu.android.reader.about.AboutActivity;
-import com.miqu.android.reader.home.adapters.HomePagerAdapter;
 import com.miqu.android.reader.home.adapters.PdfSearchAdapter;
+import com.miqu.android.reader.home.fragments.FilesFragment;
+import com.miqu.android.reader.home.fragments.HistoryFragment;
+import com.miqu.android.reader.home.fragments.MoreFragment;
 import com.miqu.android.reader.home.adapters.PdfSearchAdapter.SearchHit;
 import com.miqu.android.reader.home.dataclass.HistoryItem;
 import com.miqu.android.reader.home.interfaces.FilesFragmentController;
@@ -63,33 +67,34 @@ import java.util.Set;
 
 public class HomeActivity extends AppCompatActivity {
 
-    private ViewPager2 viewPager;
+    private View fragmentContainer;
+    private View searchBarContainer;
     private SearchBar searchBar;
     private SearchView searchView;
-    private TabLayout tabLayout;
-    private HomePagerAdapter adapter;
+    private BottomNavigationView bottomNav;
+    private HistoryFragment historyFragment;
+    private FilesFragment filesFragment;
+    private MoreFragment moreFragment;
     private PdfSearchAdapter searchAdapter;
     private TextView textNoResults;
-    private MenuItem actionSort, actionClearHistory;
+    private View btnSort;
     private int sorting = 2;
+    private int currentTabPosition = 0;
 
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
 
-    private final String[] titles = {"History", "All Pdfs"};
-    private final int[] tabIcons = {
-            R.drawable.ic_history,
-            R.drawable.ic_pdf
-    };
-
     private static final String KEY_SORTING = "sorting";
     private static final String KEY_TAB_POSITION = "tab_position";
+    private static final String TAG_HISTORY = "tab_history";
+    private static final String TAG_FILES = "tab_files";
+    private static final String TAG_MORE = "tab_more";
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(KEY_SORTING, sorting);
-        outState.putInt(KEY_TAB_POSITION, viewPager.getCurrentItem());
+        outState.putInt(KEY_TAB_POSITION, currentTabPosition);
     }
 
     @Override
@@ -102,25 +107,41 @@ public class HomeActivity extends AppCompatActivity {
         setupInsets();
         setupSearch();
 
-        adapter = new HomePagerAdapter(this);
-        viewPager.setAdapter(adapter);
         if (savedInstanceState != null) {
             sorting = savedInstanceState.getInt(KEY_SORTING, 2);
-            int tabPosition = savedInstanceState.getInt(KEY_TAB_POSITION, 0);
-            viewPager.setCurrentItem(tabPosition, false);
+            currentTabPosition = savedInstanceState.getInt(KEY_TAB_POSITION, 0);
+            historyFragment = (HistoryFragment) getSupportFragmentManager().findFragmentByTag(TAG_HISTORY);
+            filesFragment = (FilesFragment) getSupportFragmentManager().findFragmentByTag(TAG_FILES);
+            moreFragment = (MoreFragment) getSupportFragmentManager().findFragmentByTag(TAG_MORE);
+        }
+        if (historyFragment == null) {
+            historyFragment = new HistoryFragment();
+        }
+        if (filesFragment == null) {
+            filesFragment = new FilesFragment();
+        }
+        if (moreFragment == null) {
+            moreFragment = new MoreFragment();
         }
 
-        new TabLayoutMediator(tabLayout, viewPager, (tab, position) -> {
-            tab.setText(titles[position]);
-            tab.setIcon(tabIcons[position]);
-        }).attach();
+        int initialNavId = currentTabPosition == 1 ? R.id.nav_all_pdfs
+                : (currentTabPosition == 2 ? R.id.nav_more : R.id.nav_history);
+        bottomNav.setSelectedItemId(initialNavId);
+        switchToTab(currentTabPosition);
 
-        viewPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
-            @Override
-            public void onPageSelected(int position) {
-                super.onPageSelected(position);
-                updateMenuForTab(position);
+        bottomNav.setOnItemSelectedListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.nav_history) {
+                switchToTab(0);
+                return true;
+            } else if (id == R.id.nav_all_pdfs) {
+                switchToTab(1);
+                return true;
+            } else if (id == R.id.nav_more) {
+                switchToTab(2);
+                return true;
             }
+            return false;
         });
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -128,8 +149,8 @@ public class HomeActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (searchView.isShowing()) {
                     searchView.hide();
-                } else if (viewPager.getCurrentItem() > 0) {
-                    viewPager.setCurrentItem(0);
+                } else if (currentTabPosition > 0) {
+                    bottomNav.setSelectedItemId(R.id.nav_history);
                 } else {
                     finish();
                 }
@@ -137,13 +158,46 @@ public class HomeActivity extends AppCompatActivity {
         });
     }
 
+    private void switchToTab(int position) {
+        currentTabPosition = position;
+        Fragment target = position == 1 ? filesFragment : (position == 2 ? moreFragment : historyFragment);
+        String targetTag = position == 1 ? TAG_FILES : (position == 2 ? TAG_MORE : TAG_HISTORY);
+
+        FragmentTransaction tx = getSupportFragmentManager().beginTransaction();
+        if (!target.isAdded()) {
+            tx.add(R.id.fragment_container, target, targetTag);
+        } else {
+            tx.show(target);
+        }
+        Fragment[] all = {historyFragment, filesFragment, moreFragment};
+        for (Fragment f : all) {
+            if (f != target && f != null && f.isAdded()) {
+                tx.hide(f);
+            }
+        }
+        tx.commit();
+        updateMenuForTab(position);
+    }
+
     private void findViews() {
-        viewPager = findViewById(R.id.viewPager);
+        fragmentContainer = findViewById(R.id.fragment_container);
+        searchBarContainer = findViewById(R.id.search_bar_container);
         searchBar = findViewById(R.id.search_bar);
-        setSupportActionBar(searchBar);
+        btnSort = findViewById(R.id.btn_sort);
+        if (btnSort != null) {
+            btnSort.setOnClickListener(v -> {
+                if (currentTabPosition == 1 && filesFragment != null) {
+                    showSortDialog(filesFragment);
+                }
+            });
+        }
         searchView = findViewById(R.id.search_view);
-        tabLayout = findViewById(R.id.tab_layout);
+        bottomNav = findViewById(R.id.bottom_nav);
         textNoResults = findViewById(R.id.text_no_results);
+    }
+
+    public void requestClearHistory() {
+        showClearHistoryConfirmationDialog(findHistoryController());
     }
 
     private void setupInsets() {
@@ -172,14 +226,13 @@ public class HomeActivity extends AppCompatActivity {
                 statusBarScrim.setLayoutParams(scrimLp);
             }
 
-            if (searchBar != null && searchBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) searchBar.getLayoutParams();
+            if (searchBarContainer != null && searchBarContainer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) searchBarContainer.getLayoutParams();
                 lp.topMargin = baseSearchMargin + systemBars.top;
-                searchBar.setLayoutParams(lp);
+                searchBarContainer.setLayoutParams(lp);
             }
 
-            tabLayout.setPadding(0, 0, 0, systemBars.bottom);
-            tabLayout.post(() -> viewPager.setPadding(0, 0, 0, tabLayout.getHeight()));
+            bottomNav.post(() -> fragmentContainer.setPadding(0, 0, 0, bottomNav.getHeight()));
             return insets;
         });
     }
@@ -299,69 +352,43 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(intent);
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.main_menu, menu);
-        actionSort = menu.findItem(R.id.action_sort);
-        actionClearHistory = menu.findItem(R.id.action_clear_history);
-        updateMenuForTab(viewPager.getCurrentItem());
-        return true;
-    }
-
     private void updateMenuForTab(int position) {
-        if (adapter == null) return;
-        Fragment fragment = adapter.getFragment(position);
-        if (actionSort != null) {
-            actionSort.setVisible(fragment instanceof FilesFragmentController);
-        }
-        if (actionClearHistory != null) {
-            actionClearHistory.setVisible(fragment instanceof HistoryFragmentController);
+        if (btnSort != null) {
+            btnSort.setVisibility(position == 1 ? View.VISIBLE : View.GONE);
         }
     }
 
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == R.id.action_settings) {
-            startActivity(new Intent(this, SettingsActivity.class));
-            return true;
-        } else if (item.getItemId() == R.id.action_about) {
-            startActivity(new Intent(this, AboutActivity.class));
-            return true;
-        } else if (item.getItemId() == R.id.action_licenses) {
-            return true;
-        }
-        Fragment currentFragment = adapter.getFragment(viewPager.getCurrentItem());
-        if (currentFragment instanceof FilesFragmentController) {
-            FilesFragmentController controller = (FilesFragmentController) currentFragment;
-            if (item.getItemId() == R.id.action_sort) {
-                showSortDialog(controller);
-                return true;
+    private HistoryFragmentController findHistoryController() {
+        for (Fragment fragment : getSupportFragmentManager().getFragments()) {
+            if (fragment instanceof HistoryFragmentController) {
+                return (HistoryFragmentController) fragment;
             }
         }
-        if (currentFragment instanceof HistoryFragmentController) {
-            HistoryFragmentController controller = (HistoryFragmentController) currentFragment;
-            if (item.getItemId() == R.id.action_clear_history) {
-                showClearHistoryConfirmationDialog(controller);
-                return true;
-            }
-        }
-        return super.onOptionsItemSelected(item);
+        return null;
     }
 
     private void showClearHistoryConfirmationDialog(HistoryFragmentController controller) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Clear history")
                 .setMessage("Are you sure you want to clear the history?")
-                .setPositiveButton("Clear", (dialog, which) -> controller.onClearAllRequested())
+                .setPositiveButton("Clear", (dialog, which) -> {
+                    if (controller != null) {
+                        controller.onClearAllRequested();
+                    } else {
+                        HistoryManager.clearHistory(this);
+                    }
+                })
                 .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
                 .show();
     }
 
     private void showSortDialog(FilesFragmentController controller) {
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
+        BottomSheetDialog sortSheet = new BottomSheetDialog(this);
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_sort_by, null);
+        sortSheet.setContentView(view);
 
         RadioGroup radioGroup = view.findViewById(R.id.radioGroup);
+        MaterialButton btnCancel = view.findViewById(R.id.btnCancel);
         MaterialButton btnApply = view.findViewById(R.id.btnApply);
 
         switch (sorting) {
@@ -373,8 +400,9 @@ public class HomeActivity extends AppCompatActivity {
             case 5: radioGroup.check(R.id.rbSmallestLargest); break;
         }
 
-        builder.setView(view);
-        AlertDialog dialog = builder.create();
+        if (btnCancel != null) {
+            btnCancel.setOnClickListener(v -> sortSheet.dismiss());
+        }
 
         btnApply.setOnClickListener(v -> {
             int selectedId = radioGroup.getCheckedRadioButtonId();
@@ -391,17 +419,15 @@ public class HomeActivity extends AppCompatActivity {
                 sorting = newSorting;
                 controller.onSortRequested(sorting);
             }
-            dialog.dismiss();
+            sortSheet.dismiss();
         });
 
-        dialog.show();
+        sortSheet.show();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (viewPager != null) {
-            updateMenuForTab(viewPager.getCurrentItem());
-        }
+        updateMenuForTab(currentTabPosition);
     }
 }

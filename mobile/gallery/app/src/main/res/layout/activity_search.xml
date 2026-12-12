@@ -14,13 +14,14 @@
         <com.google.android.material.search.SearchBar
             android:layout_width="match_parent"
             android:id="@+id/search_bar"
+            android:hint="Search gallery"
             android:layout_height="wrap_content"/>
     </com.google.android.material.appbar.AppBarLayout>
 
     <com.google.android.material.search.SearchView
         android:layout_width="match_parent"
         android:id="@+id/search_view"
-        android:hint="Search anything"
+        android:hint="Search gallery"
         app:layout_anchor="@id/search_bar"
         android:layout_height="match_parent">
         <androidx.recyclerview.widget.RecyclerView

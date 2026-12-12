@@ -20,7 +20,6 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
         void onLensClick();
         void onTranslateClick();
         void onDefineClick();
-        void onSettingsClick();
     }
 
     private final Listener listener;
@@ -51,7 +50,6 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
         holder.lensCard.setOnClickListener(v -> listener.onLensClick());
         holder.translateCard.setOnClickListener(v -> listener.onTranslateClick());
         holder.defineCard.setOnClickListener(v -> listener.onDefineClick());
-        holder.settingsCard.setOnClickListener(v -> listener.onSettingsClick());
         holder.newsHeader.setVisibility(showNewsHeader ? View.VISIBLE : View.GONE);
     }
 
@@ -65,7 +63,6 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
         final View lensCard;
         final View translateCard;
         final View defineCard;
-        final View settingsCard;
         final View newsHeader;
 
         HeaderViewHolder(@NonNull View itemView) {
@@ -74,7 +71,6 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
             lensCard = itemView.findViewById(R.id.bookmark_lens);
             translateCard = itemView.findViewById(R.id.bookmark_translate);
             defineCard = itemView.findViewById(R.id.bookmark_define);
-            settingsCard = itemView.findViewById(R.id.bookmark_settings);
             newsHeader = itemView.findViewById(R.id.home_news_header);
         }
     }

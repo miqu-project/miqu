@@ -33,6 +33,8 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatSeekBar;
+import androidx.core.view.GravityCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -77,6 +79,9 @@ import java.util.Objects;
 
 public class MainActivity extends AppCompatActivity {
     private CustomWebView webView;
+    private com.google.android.material.bottomnavigation.BottomNavigationView bottomNav;
+    private View moreContainer;
+    private View searchBarContainer;
     private SearchBar searchBar;
     private SearchView materialSearchView;
     private FrameLayout bottomSheetLayout, webviewContainer;
@@ -167,6 +172,7 @@ public class MainActivity extends AppCompatActivity {
         }
         defaultPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         setupToolbar();
+        setupDrawer();
         viewFinding();
         setupPlayer();
         configureBottomSheet(savedInstanceState);
@@ -176,6 +182,8 @@ public class MainActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (materialSearchView != null && materialSearchView.isShowing()) {
                     materialSearchView.hide();
+                } else if (bottomNav != null && bottomNav.getSelectedItemId() == R.id.nav_more) {
+                    bottomNav.setSelectedItemId(R.id.nav_home);
                 } else if (bottomSheetBehavior != null
                         && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
                     bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
@@ -193,39 +201,6 @@ public class MainActivity extends AppCompatActivity {
         loadHomeFeedIfEnabled();
     }
 
-
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.menu_main, menu);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        int id = item.getItemId();
-
-        if (id == R.id.action_settings) {
-            startActivity(new Intent(this, SettingsActivity.class));
-            return true;
-
-        } else if (id == R.id.action_log) {
-            startActivity(new Intent(this, LogActivity.class));
-            return true;
-
-        } else if (id == R.id.action_exit) {
-            finish();
-            return true;
-
-        } else if (id == R.id.action_history) {
-            Intent intent = new Intent(this, HistoryActivity.class);
-            historyLauncher.launch(intent);
-            return true;
-
-        }
-
-        return super.onOptionsItemSelected(item);
-    }
 
 
     @Override
@@ -315,9 +290,11 @@ public class MainActivity extends AppCompatActivity {
 
 
     private void setupToolbar() {
+        bottomNav = findViewById(R.id.bottom_nav);
+        moreContainer = findViewById(R.id.more_container);
+        searchBarContainer = findViewById(R.id.search_bar_container);
         searchBar = findViewById(R.id.search_bar);
         materialSearchView = findViewById(R.id.search_view);
-        setSupportActionBar(searchBar);
         defaultSearchNavIcon = searchBar.getNavigationIcon();
         materialSearchView.getEditText().setOnEditorActionListener((v, actionId, event) -> {
             String query = materialSearchView.getText().toString().trim();
@@ -326,6 +303,69 @@ public class MainActivity extends AppCompatActivity {
             }
             return true;
         });
+    }
+
+    private void setupDrawer() {
+        View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
+        if (bottomNav != null) {
+            bottomNav.post(() -> {
+                int h = bottomNav.getHeight();
+                if (swipeRefresh != null) {
+                    swipeRefresh.setPadding(0, 0, 0, h);
+                }
+                if (moreContainer != null) {
+                    moreContainer.setPadding(0, 0, 0, h);
+                }
+            });
+            bottomNav.setSelectedItemId(R.id.nav_home);
+            bottomNav.setOnItemSelectedListener(item -> {
+                int id = item.getItemId();
+                boolean showMore = id == R.id.nav_more;
+                if (swipeRefresh != null) {
+                    swipeRefresh.setVisibility(showMore ? View.GONE : View.VISIBLE);
+                }
+                if (moreContainer != null) {
+                    moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
+                }
+                return id == R.id.nav_home || id == R.id.nav_more;
+            });
+        }
+
+        TextView versionText = findViewById(R.id.drawer_app_version);
+        if (versionText != null) {
+            try {
+                String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (versionName != null && !versionName.isEmpty()) {
+                    versionText.setText("Version " + versionName);
+                }
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            }
+        }
+
+        View drawerHistory = findViewById(R.id.drawer_history);
+        if (drawerHistory != null) {
+            drawerHistory.setOnClickListener(v -> historyLauncher.launch(new Intent(this, HistoryActivity.class)));
+        }
+
+        View drawerLog = findViewById(R.id.drawer_log);
+        if (drawerLog != null) {
+            drawerLog.setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
+        }
+
+        View drawerSettings = findViewById(R.id.drawer_settings);
+        if (drawerSettings != null) {
+            drawerSettings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        }
+
+        View drawerAbout = findViewById(R.id.drawer_about);
+        if (drawerAbout != null) {
+            drawerAbout.setOnClickListener(v -> startActivity(new Intent(this, com.anis.android.watch.about.AboutActivity.class)));
+        }
+
+        View drawerExit = findViewById(R.id.drawer_exit);
+        if (drawerExit != null) {
+            drawerExit.setOnClickListener(v -> finishAffinity());
+        }
     }
 
     private void snapshotPreSearchState() {
@@ -923,11 +963,11 @@ public class MainActivity extends AppCompatActivity {
                 scrimLp.height = systemBars.top + scrimFadePx;
                 statusBarScrim.setLayoutParams(scrimLp);
             }
-            if (searchBar != null) {
-                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) searchBar.getLayoutParams();
+            if (searchBarContainer != null) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) searchBarContainer.getLayoutParams();
                 int baseMargin = dpToPx(8);
                 lp.topMargin = baseMargin + systemBars.top;
-                searchBar.setLayoutParams(lp);
+                searchBarContainer.setLayoutParams(lp);
             }
             navBarBottomPx = systemBars.bottom;
             if (videoRecyclerView != null) {

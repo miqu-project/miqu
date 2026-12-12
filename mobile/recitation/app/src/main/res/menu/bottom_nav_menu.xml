@@ -13,6 +13,10 @@
         android:icon="@drawable/ic_video"
         android:title="Special" />
     <item
+        android:id="@+id/nav_learn"
+        android:icon="@drawable/ic_school"
+        android:title="Learn" />
+    <item
         android:id="@+id/nav_more"
         android:icon="@drawable/ic_more_horiz"
         android:title="@string/nav_more" />

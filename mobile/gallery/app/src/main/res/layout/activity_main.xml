@@ -1,20 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<androidx.drawerlayout.widget.DrawerLayout
+<androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/drawerLayout"
+    android:id="@+id/main"
+    android:background="?android:attr/colorBackground"
     android:layout_width="match_parent"
-
-
+    tools:context=".main.mainactivity.MainActivity"
     android:layout_height="match_parent">
-    <androidx.coordinatorlayout.widget.CoordinatorLayout
-        android:id="@+id/main"
-        android:background="?android:attr/colorBackground"
-        android:layout_width="match_parent"
-        tools:context=".main.mainactivity.MainActivity"
-        android:layout_height="match_parent">
 
 
 
@@ -45,14 +39,27 @@
             android:background="@android:color/transparent"
             app:elevation="0dp">
 
-            <com.google.android.material.search.SearchBar
-                android:id="@+id/search_bar"
+            <LinearLayout
+                android:id="@+id/search_bar_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginVertical="8dp"
-                android:hint="Search anything"
-                app:layout_scrollFlags="scroll|enterAlways" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                app:layout_scrollFlags="scroll|enterAlways">
+
+                <com.google.android.material.search.SearchBar
+                    android:id="@+id/search_bar"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_margin="0dp"
+                    android:layout_weight="1"
+                    android:hint="Search gallery"
+                    android:minHeight="44dp"
+                    app:defaultMarginsEnabled="false" />
+
+            </LinearLayout>
 
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/selection_toolbar"
@@ -66,43 +73,4 @@
         </com.google.android.material.appbar.AppBarLayout>
 
 
-    </androidx.coordinatorlayout.widget.CoordinatorLayout>
-    <LinearLayout
-        android:id="@+id/account_side_sheet"
-        android:layout_width="match_parent"
-        android:layout_gravity="end"
-        android:fitsSystemWindows="true"
-        android:clickable="true"
-        android:layout_marginStart="-64dp"
-        android:focusable="true"
-
-        android:background="?attr/colorSecondaryContainer"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
-
-
-
-        <!-- ================= Header with Close Icon ================= -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            android:orientation="horizontal"
-            android:gravity="end|center_vertical"
-            android:paddingHorizontal="16dp">
-
-            <ImageView
-                android:id="@+id/close_sheet"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-
-                app:tint="?attr/colorOnSecondaryContainer"
-                android:src="@drawable/ic_close"
-                android:contentDescription="Close"
-                />
-        </LinearLayout>
-        <include layout="@layout/header_side_bar"/>
-        <include layout="@layout/header_options"/>
-
-    </LinearLayout>
-
-</androidx.drawerlayout.widget.DrawerLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>
