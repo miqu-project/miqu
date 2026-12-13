@@ -39,7 +39,6 @@ public class AssistInteractionSession extends VoiceInteractionSession {
     private volatile long currentSessionToken = 0L;
     private final ExecutorService screenshotExecutor = Executors.newSingleThreadExecutor();
     private StringBuilder collectedTextBuilder = new StringBuilder(); // To store concatenated text
-//    private String onScreenUrl="";
 
     public static File getScreenshotFile(Context context, long sessionToken) {
         File cachePath = new File(context.getCacheDir(), SCREENSHOT_DIR);
@@ -140,12 +139,6 @@ public class AssistInteractionSession extends VoiceInteractionSession {
     public void onHandleAssist(@NonNull AssistState state) {
         super.onHandleAssist(state);
 
-        //check if the current view has url.
-//        Uri uri = Objects.requireNonNull(state.getAssistContent()).getWebUri();
-//        if (uri!=null) {
-//            onScreenUrl =  String.valueOf(state.getAssistContent().getWebUri());
-//        }
-
         Bundle args = new Bundle();
         long token = ensureSessionToken();
         args.putLong(EXTRA_SESSION_TOKEN, token);
@@ -178,35 +171,15 @@ public class AssistInteractionSession extends VoiceInteractionSession {
         Log.d("AISession", "Launching Voice Plate");
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(VoicePlateActivity.EXTRA_ARGS, args);
-        startVoiceActivity(intent);
-//The following is for Android 14
-//        int startX = 100;
-//        int startY = 100;
-//        int width = 300;
-//        int height = 300;
-//        ActivityOptions options = ActivityOptions.makeClipRevealAnimation(null, startX, startY, width, height);
-//        startAssistantActivity(intent, options.toBundle());
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startAssistantActivity(intent);
+        } else {
+            startVoiceActivity(intent);
+        }
     }
 
     private void logViewHierarchy(AssistStructure.ViewNode node, int depth) {
         if (node == null) return;
-//        ViewStructure.HtmlInfo htmlInfo = node.getHtmlInfo();
-//        if (htmlInfo != null) {
-//            List<Pair<String, String>> attributes = htmlInfo.getAttributes();
-//
-//
-//            // Iterate through the list of attributes
-//            for (Pair<String, String> attribute : attributes) {
-//                String name = attribute.first;  // Key of the attribute e.g. "type"
-//                String value = attribute.second; // Value of the attribute e.g. "password"
-//                if ("type".equalsIgnoreCase(name) && "password".equalsIgnoreCase(value)) {
-//                    Log.d("Need autofill for:",  onScreenUrl + " in " + name + " : " + value + "Depth is: " + depth);
-//                    break; // Optionally break if only one password field needs to be detected
-//                }
-//            }
-//        }
-//
-//
 
         if (node.getText() != null && !node.getText().toString().trim().isEmpty()) {
             String text = node.getText().toString().trim();
@@ -239,21 +212,8 @@ public class AssistInteractionSession extends VoiceInteractionSession {
 
     @Override
     public void onRequestCommand(CommandRequest request) {
-        //To implement these, use getVoiceInteractor from VoicePlateActivity. But problem is that, the voice recognition does not work
-        //if device screen is off because in that state getVoiceInteractor returns null. So, new request can't be sumitted.
-//        String command = request.getCommand();
-//        if (command.equals("hello")) {
-//            Bundle resultData = new Bundle();
-//            resultData.putString("RESPONSE", "Hello There. How Can I help you.");
-//            request.sendResult(resultData);
-//        } else {
-//            request.sendResult(null);
-//        }
-
-
-        //From VoicePlate, construct a VoiceInteractor.commandRequest
-        // by passing query string and null as args bundle. then get voiceInteractor and submit request.
-        //use the result inside the request constructor.
+        // Screen-off voice recognition cannot submit new VoiceInteractor commands because
+        // getVoiceInteractor() returns null in that state.
     }
 
 }

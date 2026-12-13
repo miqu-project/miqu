@@ -60,15 +60,12 @@ import android.os.Environment;
 import android.widget.Toast;
 
 import com.miqu.android.search.EdgeToEdgeHelper;
-import com.miqu.android.search.ai.AiChatActivity;
 import com.miqu.android.search.news.NewsAdapter;
 import com.miqu.android.search.news.NewsArticle;
 import com.miqu.android.search.news.NewsFetcher;
 import com.miqu.android.search.news.NewsLoadFooterAdapter;
 import com.miqu.android.search.R;
-import com.miqu.android.search.lens.LensActivity;
-import com.miqu.android.search.textprocessors.define.Define;
-import com.miqu.android.search.textprocessors.translate.Translate;
+import com.miqu.android.search.assistant.VoicePlateActivity;
 import com.miqu.android.search.websearch.SearchResultsActivity;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
@@ -319,27 +316,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void openDefineActivity(String string) {
-        Intent defineIntent = new Intent(MainActivity.this, Define.class);
-        defineIntent.putExtra(Intent.EXTRA_PROCESS_TEXT,string);
-        startActivity(defineIntent);
-    }
-
-    private void openAiChatActivity(String input) {
-        Intent intent = new Intent(MainActivity.this, AiChatActivity.class);
-        intent.putExtra("INPUT",input);
-        startActivity(intent);
-    }
-
-    private void launchTranslateActivity(String input) {
-        Intent translateIntent = new Intent(MainActivity.this, Translate.class);
-        translateIntent.setAction(Intent.ACTION_TRANSLATE);
-        translateIntent.putExtra(Intent.EXTRA_PROCESS_TEXT, input);
-        translateIntent.putExtra(Intent.EXTRA_TEXT, input);
-        startActivity(translateIntent);
-    }
-
-
     private void startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this) || speechRecognizer == null) {
             Toast.makeText(this, "Speech recognition is not available on this device.", Toast.LENGTH_SHORT).show();
@@ -451,6 +427,12 @@ public class MainActivity extends AppCompatActivity {
                 intent.putExtra(SettingsActivity.EXTRA_SECTION, SettingsActivity.SECTION_NEWS);
                 startActivity(intent);
             });
+        }
+
+        View drawerCommandsFeatures = findViewById(R.id.drawer_commands_features);
+        if (drawerCommandsFeatures != null) {
+            drawerCommandsFeatures.setOnClickListener(v -> startActivity(
+                    new Intent(MainActivity.this, com.miqu.android.search.about.CommandsFeaturesActivity.class)));
         }
 
         View drawerAbout = findViewById(R.id.drawer_about);
@@ -608,27 +590,7 @@ public class MainActivity extends AppCompatActivity {
         homeSwipeRefresh = findViewById(R.id.home_swipe_refresh);
         RecyclerView homeRecyclerView = findViewById(R.id.home_recycler_view);
 
-        homeHeaderAdapter = new HomeHeaderAdapter(new HomeHeaderAdapter.Listener() {
-            @Override
-            public void onAiChatClick() {
-                openAiChatActivity(getCurrentQuery());
-            }
-
-            @Override
-            public void onLensClick() {
-                launchLensActivity();
-            }
-
-            @Override
-            public void onTranslateClick() {
-                launchTranslateActivity(getCurrentQuery());
-            }
-
-            @Override
-            public void onDefineClick() {
-                openDefineActivity(getCurrentQuery());
-            }
-        });
+        homeHeaderAdapter = new HomeHeaderAdapter(() -> launchLensActivity());
         homeNewsAdapter = new NewsAdapter(new ArrayList<>());
         homeNewsFooterAdapter = new NewsLoadFooterAdapter();
 
@@ -870,14 +832,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            //Custom predefined suggestion
-            String[] custom_predefined_suggestions = getResources().getStringArray(R.array.custom_predefined_suggestions);
-            for (String suggestion : custom_predefined_suggestions) {
-                if (suggestion.toLowerCase().contains(query.toLowerCase())) {
-                    newSuggestions.add(new Suggestion(suggestion, AppCompatResources.getDrawable(this, R.drawable.ic_pen), null, null, SuggestionType.CUSTOM_PREDEFINED_SUGGESTION));
-                }
-            }
-
             if (includeApps) {
                 List<AppSuggestion> appSuggestions = getAppSuggestions(query);
                 for (AppSuggestion app : appSuggestions) {
@@ -1083,9 +1037,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void launchLensActivity() {
-        Intent lensIntent = new Intent(MainActivity.this, LensActivity.class);
-        lensIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(lensIntent);
+        Intent assistIntent = new Intent(MainActivity.this, VoicePlateActivity.class);
+        assistIntent.putExtra(VoicePlateActivity.EXTRA_OPEN_IMAGE_PICKER, true);
+        startActivity(assistIntent);
     }
 
 

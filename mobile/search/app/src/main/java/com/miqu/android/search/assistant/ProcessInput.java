@@ -24,9 +24,12 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.preference.PreferenceManager;
 
 import com.miqu.android.search.HttpClientProvider;
 import com.miqu.android.search.ai.AiApiClient;
+import com.miqu.android.search.textprocessors.define.DictionaryApiClient;
+import com.miqu.android.search.textprocessors.translate.SimplyTranslateClient;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -41,10 +44,13 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-
+import okhttp3.Call;
 
 public class ProcessInput extends Service {
+    public static final String ACTION_CANCEL_REQUEST = "com.miqu.android.search.assistant.ACTION_CANCEL_REQUEST";
     private static final String PREFS_NAME = "AssistantSavedData";
     private static final String KEY_REMAINING_TEXT_TO_SPEAK = "remaining_text_to_speak";
     private String outputText;
@@ -58,10 +64,32 @@ public class ProcessInput extends Service {
     private TextToSpeech textToSpeech;
     private boolean currentlySpeakingRemainingText =false;
     private int cutOffForFirstSpeak = 200;
+    private Call activeCall;
+    private volatile long activeRequestToken = 0L;
+
+    private void cancelActiveCall() {
+        activeRequestToken++;
+        if (activeCall != null) {
+            activeCall.cancel();
+            activeCall = null;
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (intent != null) {
+            if (ACTION_CANCEL_REQUEST.equals(intent.getAction())) {
+                cancelActiveCall();
+                if (textToSpeech != null) {
+                    try {
+                        textToSpeech.stop();
+                    } catch (Exception ignored) {
+                    }
+                }
+                sendBroadcastToVoicePlate("REQUEST_CANCELLED", "VOICE_PLATE_COMMAND");
+                return START_NOT_STICKY;
+            }
             Bundle extras = intent.getExtras();
             if (extras != null && extras.containsKey("result")) {
                 Bundle resultBundle = extras.getBundle("result");
@@ -108,6 +136,8 @@ public class ProcessInput extends Service {
 
 
     public void processQuery(String encodedQuery) {
+        cancelActiveCall();
+        final long requestToken = activeRequestToken;
         byte[] decodedBytes = Base64.decode(encodedQuery, Base64.DEFAULT);
         String query = new String(decodedBytes, StandardCharsets.UTF_8).trim();
         String lowerQuery = query.toLowerCase(Locale.ROOT);
@@ -115,9 +145,11 @@ public class ProcessInput extends Service {
         Log.d("ProcessInput:Query Received", query);
         try {
             if (queryResponse == null) {
+                sendBroadcastToVoicePlate("REQUEST_COMPLETED", "VOICE_PLATE_COMMAND");
                 return;
             }
             if (runLaunchApp(query)) {
+                sendBroadcastToVoicePlate("REQUEST_COMPLETED", "VOICE_PLATE_COMMAND");
                 return;
             }
             if (lowerQuery.contains("termux")) {
@@ -130,7 +162,7 @@ public class ProcessInput extends Service {
             }
             if (lowerQuery.contains("dolphin")) {
                 String ollamaQuery = query.replaceAll("(?i)dolphin", "").trim();
-                runOllama(ollamaQuery);
+                runOllama(ollamaQuery, requestToken);
                 return;
             }
 
@@ -144,15 +176,23 @@ public class ProcessInput extends Service {
                 } else {
 
                     AiApiClient apiClient = new AiApiClient(this);
-                    apiClient.askAI(query + ". Please answer briefly.", new AiApiClient.AiChatCallback() {
+                    activeCall = apiClient.askAI(query + ". Please answer briefly.", new AiApiClient.AiChatCallback() {
                         @Override
                         public void onSuccess(String response) {
+                            if (requestToken != activeRequestToken) {
+                                return;
+                            }
+                            activeCall = null;
                             processOutPutText("AI Assistant:\n" + response);
 
                         }
 
                         @Override
                         public void onError(String error) {
+                            if (requestToken != activeRequestToken) {
+                                return;
+                            }
+                            activeCall = null;
                             processOutPutText("AI Assistant:\n"  + error);
                         }
                     });
@@ -160,10 +200,11 @@ public class ProcessInput extends Service {
             }
         } catch (JSONException e) {
             e.printStackTrace();
+            sendBroadcastToVoicePlate("REQUEST_COMPLETED", "VOICE_PLATE_COMMAND");
         }
     }
 
-    private void runOllama(String aiQuery) {
+    private void runOllama(String aiQuery, long requestToken) {
         // Default model (if no override is specified)
         String modelName = "tinydolphin";
         String processedQuery = aiQuery; // Query without model prefix
@@ -181,12 +222,15 @@ public class ProcessInput extends Service {
 
         // Stream response with the detected model
         StringBuilder response = new StringBuilder();
-        OllamaStreamer.streamResponse(
+        activeCall = OllamaStreamer.streamResponse(
                 modelName,
                 processedQuery,
                 new OllamaStreamer.OllamaCallback() {
                     @Override
                     public void onChunkReceived(String chunk) {
+                        if (requestToken != activeRequestToken) {
+                            return;
+                        }
                         if (chunk != null) {
                             if (response.length() > 0) {
                                 response.append(" ");
@@ -200,11 +244,19 @@ public class ProcessInput extends Service {
 
                     @Override
                     public void onError(String error) {
+                        if (requestToken != activeRequestToken) {
+                            return;
+                        }
+                        activeCall = null;
                         processOutPutText("Error: " + error);
                     }
 
                     @Override
                     public void onDone() {
+                        if (requestToken != activeRequestToken) {
+                            return;
+                        }
+                        activeCall = null;
                         if (powerManager != null && powerManager.isInteractive()) {
                             sendBroadcastToVoicePlate("@stream_off", "VOICE_PLATE_RESPONSE");
                         }
@@ -352,7 +404,122 @@ public class ProcessInput extends Service {
             return true;
         }
 
+        Matcher callMatcher = Pattern.compile("(?i)^(?:please\\s+)?(?:make\\s+a\\s+)?call(?:\\s+to)?\\s+(.+)$")
+                .matcher(query.trim());
+        if (callMatcher.matches()) {
+            AssistantActionHelper.handleCall(getApplicationContext(), callMatcher.group(1), createActionCallback());
+            return true;
+        }
+
+        Matcher whatsappMatcher = Pattern.compile(
+                        "(?i)^(?:send\\s+(?:a\\s+)?)?whatsapp\\s+(?:message\\s+)?to\\s+(.+?)\\s+saying\\s+(.+)$")
+                .matcher(query.trim());
+        if (!whatsappMatcher.matches()) {
+            whatsappMatcher = Pattern.compile(
+                            "(?i)^message\\s+(.+?)\\s+on\\s+whatsapp\\s+saying\\s+(.+)$")
+                    .matcher(query.trim());
+        }
+        if (whatsappMatcher.matches()) {
+            AssistantActionHelper.handleWhatsApp(
+                    getApplicationContext(),
+                    whatsappMatcher.group(1),
+                    whatsappMatcher.group(2),
+                    createActionCallback());
+            return true;
+        }
+
+        Matcher torchMatcher = Pattern.compile(
+                        "(?i)^(?:turn\\s+)?(?:(on|off)\\s+(?:the\\s+)?(?:flashlight|torch)|(?:the\\s+)?(?:flashlight|torch)\\s+(on|off))$")
+                .matcher(query.trim());
+        if (torchMatcher.matches()) {
+            String state = torchMatcher.group(1) != null ? torchMatcher.group(1) : torchMatcher.group(2);
+            boolean enable = "on".equalsIgnoreCase(state);
+            AssistantActionHelper.setTorch(getApplicationContext(), enable, createActionCallback());
+            return true;
+        }
+
+        Matcher defineMatcher = Pattern.compile(
+                        "(?i)^(?:what\\s+is\\s+the\\s+meaning\\s+of|meaning\\s+of|define)\\s+([\\w-]+)\\??$")
+                .matcher(query.trim());
+        if (defineMatcher.matches()) {
+            String word = defineMatcher.group(1);
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+            boolean showPhonetics = prefs.getBoolean("define_show_phonetics", true);
+            boolean showExamples = prefs.getBoolean("define_show_examples", true);
+            boolean showSynonyms = prefs.getBoolean("define_show_synonyms", true);
+            new DictionaryApiClient().fetchFullData(
+                    word, showPhonetics, showExamples, showSynonyms, createDictionaryCallback());
+            return true;
+        }
+
+        Matcher synonymMatcher = Pattern.compile("(?i)^synonyms?\\s+(?:of|for)\\s+([\\w-]+)\\??$")
+                .matcher(query.trim());
+        if (synonymMatcher.matches()) {
+            String word = synonymMatcher.group(1);
+            new DictionaryApiClient().fetchSynonyms(word, createDictionaryCallback());
+            return true;
+        }
+
+        Matcher translateMatcher = Pattern.compile(
+                        "(?is)^translate\\s+(.+?)(?:\\s+to\\s+([a-z]{2}))?$")
+                .matcher(query.trim());
+        if (translateMatcher.matches()) {
+            String textToTranslate = translateMatcher.group(1) != null ? translateMatcher.group(1).trim() : "";
+            String explicitLang = translateMatcher.group(2);
+            SharedPreferences prefs = getSharedPreferences("SettingsPrefs", MODE_PRIVATE);
+            String targetLang = (explicitLang != null && !explicitLang.isEmpty())
+                    ? explicitLang.toLowerCase(Locale.ROOT)
+                    : prefs.getString("saved_translate_target_lang_code", "as");
+            String engine = prefs.getString("saved_translation_engine", "google");
+            new SimplyTranslateClient().translateText(
+                    textToTranslate,
+                    "auto",
+                    targetLang,
+                    engine,
+                    new SimplyTranslateClient.TranslateCallback() {
+                        @Override
+                        public void onSuccess(String translatedText) {
+                            processOutPutText(translatedText);
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            processOutPutText(message);
+                        }
+                    });
+            return true;
+        }
+
         return false;
+    }
+
+    private AssistantActionHelper.ActionCallback createActionCallback() {
+        return new AssistantActionHelper.ActionCallback() {
+            @Override
+            public void onLaunched(String feedback) {
+                sendBroadcastToVoicePlate("CLOSE_VOICE_PLATE", "VOICE_PLATE_COMMAND");
+                processOutPutText(feedback);
+            }
+
+            @Override
+            public void onMessage(String message) {
+                processOutPutText(message);
+            }
+        };
+    }
+
+    private DictionaryApiClient.DictionaryApiCallback createDictionaryCallback() {
+        return new DictionaryApiClient.DictionaryApiCallback() {
+            @Override
+            public void onSuccess(String result) {
+                processOutPutText(result);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                processOutPutText(errorMessage);
+            }
+        };
     }
 
     private void playInYoutube(String videoId) {
@@ -537,6 +704,7 @@ public class ProcessInput extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        cancelActiveCall();
         if (textToSpeech != null) {
             textToSpeech.stop();
             textToSpeech.shutdown();

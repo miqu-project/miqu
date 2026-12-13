@@ -9,7 +9,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.miqu.android.search.R;
 import com.miqu.android.search.ai.AiApiClient;
-import com.miqu.android.search.ai.AiChatActivity;
+import com.miqu.android.search.assistant.AssistantTextRouter;
 
 public class AiProcess extends AppCompatActivity {
 
@@ -19,29 +19,14 @@ public class AiProcess extends AppCompatActivity {
         setContentView(R.layout.activity_process_ai);
 
         Intent intent = getIntent();
-        CharSequence rawText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
-        if (rawText == null || rawText.length() == 0) {
-            rawText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        }
-        String text = rawText != null ? rawText.toString().trim() : "";
+        String text = AssistantTextRouter.extractText(intent);
         if (text.isEmpty()) {
             setResult(Activity.RESULT_CANCELED);
             finish();
             return;
         }
 
-        boolean isProcessText = Intent.ACTION_PROCESS_TEXT.equals(intent.getAction());
-        boolean isReadOnly = intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false);
-        if (!isProcessText || isReadOnly) {
-            Intent chatIntent = new Intent(this, AiChatActivity.class);
-            chatIntent.putExtra("INPUT", text);
-            startActivity(chatIntent);
-            setResult(Activity.RESULT_CANCELED);
-            finish();
-            return;
-        }
-
-        process(text);
+        AssistantTextRouter.forwardToAssistant(this, "", intent);
     }
 
     private void process(String text) {

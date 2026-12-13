@@ -3,7 +3,6 @@ package com.miqu.android.search.assistant;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -11,7 +10,6 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
-import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -62,6 +60,7 @@ public class GetVoice extends Service {
                 if (powerManager.isInteractive()) {
                     sendBroadcastToVoicePlate("GET_VOICE_ERROR","VOICE_PLATE_COMMAND");
                 }
+                stopSelf();
             }
             @Override
             public void onResults(Bundle results) {
@@ -74,6 +73,7 @@ public class GetVoice extends Service {
                         sendBroadcastToVoicePlate(recognizedText,"USER_VOICE_QUERY");
                     }
                 }
+                stopSelf();
             }
 
             @Override
@@ -107,15 +107,17 @@ public class GetVoice extends Service {
     public void onDestroy() {
         super.onDestroy();
         if (speechRecognizer != null) {
+            try {
+                speechRecognizer.cancel();
+            } catch (Exception ignored) {
+            }
             speechRecognizer.destroy();
+            speechRecognizer = null;
         }
     }
 
     private void sendBroadcastToVoicePlate(String text,String type) {
         Intent broadcastIntent = new Intent(broadcastName);
-        if(type.equals("VOICE_PLATE_RESPONSE")) {
-            broadcastIntent.putExtra("RESPONSE", text);
-        }
         if (type.equals("VOICE_PLATE_COMMAND")){
             broadcastIntent.putExtra("COMMAND", text);
         }

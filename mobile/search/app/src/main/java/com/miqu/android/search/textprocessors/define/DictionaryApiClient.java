@@ -40,6 +40,17 @@ public class DictionaryApiClient {
         fetchFullData(text, true, true, true, callback);
     }
 
+    public void fetchSynonyms(String text, DictionaryApiCallback callback) {
+        String word = text != null ? text.trim() : "";
+        if (word.isEmpty()) {
+            callback.onFailure("Please enter a word to look up synonyms for.");
+            return;
+        }
+        String cacheKey = "syn|" + word.toLowerCase();
+        enqueueEntryLookup(word, cacheKey, DictionaryApiClient::formatSynonyms,
+                "No synonyms found for \"" + word + "\".", callback);
+    }
+
     public void fetchFullData(
             String text,
             boolean showPhonetics,
@@ -53,6 +64,21 @@ public class DictionaryApiClient {
         }
 
         String cacheKey = word.toLowerCase() + "|" + showPhonetics + "|" + showExamples + "|" + showSynonyms;
+        enqueueEntryLookup(word, cacheKey,
+                body -> formatDefinitions(body, showPhonetics, showExamples, showSynonyms),
+                "No definition found for \"" + word + "\".", callback);
+    }
+
+    private interface ResponseFormatter {
+        String format(String responseBody) throws Exception;
+    }
+
+    private void enqueueEntryLookup(
+            String word,
+            String cacheKey,
+            ResponseFormatter formatter,
+            String emptyMessage,
+            DictionaryApiCallback callback) {
         String cached = CACHE.get(cacheKey);
         if (cached != null) {
             callback.onSuccess(cached);
@@ -94,9 +120,9 @@ public class DictionaryApiClient {
                         callback.onFailure("Lookup failed (HTTP " + response.code() + "). Please try again.");
                         return;
                     }
-                    String formatted = formatDefinitions(body.string(), showPhonetics, showExamples, showSynonyms);
+                    String formatted = formatter.format(body.string());
                     if (formatted.isEmpty()) {
-                        callback.onFailure("No definition found for \"" + word + "\".");
+                        callback.onFailure(emptyMessage);
                     } else {
                         CACHE.put(cacheKey, formatted);
                         callback.onSuccess(formatted);
@@ -176,6 +202,36 @@ public class DictionaryApiClient {
                 }
             }
             output.append("\n");
+        }
+        return output.toString().trim();
+    }
+
+    private static String formatSynonyms(String responseBody) throws Exception {
+        JSONArray jsonArray = new JSONArray(responseBody);
+        if (jsonArray.length() == 0) {
+            return "";
+        }
+        JSONObject firstEntry = jsonArray.getJSONObject(0);
+        JSONArray meanings = firstEntry.optJSONArray("meanings");
+        if (meanings == null) {
+            return "";
+        }
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < meanings.length(); i++) {
+            JSONObject meaning = meanings.getJSONObject(i);
+            JSONArray synonyms = meaning.optJSONArray("synonyms");
+            if (synonyms == null || synonyms.length() == 0) {
+                continue;
+            }
+            for (int k = 0; k < synonyms.length(); k++) {
+                String syn = synonyms.optString(k, "").trim();
+                if (!syn.isEmpty()) {
+                    if (output.length() > 0) {
+                        output.append(", ");
+                    }
+                    output.append(syn);
+                }
+            }
         }
         return output.toString().trim();
     }

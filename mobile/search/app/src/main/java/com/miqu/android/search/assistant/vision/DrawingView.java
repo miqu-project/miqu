@@ -1,4 +1,4 @@
-package com.miqu.android.search.lens;
+package com.miqu.android.search.assistant.vision;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -10,7 +10,6 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -30,6 +29,8 @@ public class DrawingView extends View {
     private Bitmap sourceBitmap;
     private final RectF displayRect = new RectF();
     private OnDrawingFinishedListener drawingFinishedListener;
+    @Nullable
+    private OnHintListener hintListener;
 
     private float minX = Float.MAX_VALUE;
     private float maxX = Float.MIN_VALUE;
@@ -39,6 +40,14 @@ public class DrawingView extends View {
 
     public interface OnDrawingFinishedListener {
         void onDrawingFinished(Bitmap extractedBitmap);
+    }
+
+    public interface OnHintListener {
+        void onHint(@NonNull String message);
+    }
+
+    public void setOnHintListener(@Nullable OnHintListener listener) {
+        this.hintListener = listener;
     }
 
     public DrawingView(Context context, Bitmap bitmap, OnDrawingFinishedListener listener) {
@@ -142,7 +151,9 @@ public class DrawingView extends View {
                     path.reset();
                     resetBounds();
                     invalidate();
-                    Toast.makeText(getContext(), "Drag around the text to select, or tap Full Image.", Toast.LENGTH_SHORT).show();
+                    if (hintListener != null) {
+                        hintListener.onHint("Drag around the area to select, or tap Full Image.");
+                    }
                     return true;
                 }
 

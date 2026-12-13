@@ -1,4 +1,4 @@
-package com.miqu.android.search.lens;
+package com.miqu.android.search.assistant.vision;
 
 import android.content.Context;
 import android.net.Uri;

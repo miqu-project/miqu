@@ -19,7 +19,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
@@ -47,6 +46,8 @@ import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.loadingindicator.LoadingIndicator;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.slider.Slider;
 
 import java.util.Locale;
@@ -78,10 +79,11 @@ public class VideoViewerFragment extends Fragment {
     // ======================== UI COMPONENTS ========================
     private FrameLayout playerContainer;
     private AspectRatioTextureView textureView;
-    private ProgressBar loadingIndicator;
-    private AppCompatImageButton playPauseButton;
+    private LoadingIndicator loadingIndicator;
+    private MaterialButton playPauseButton;
     private AppCompatImageView imageView;
     private LinearLayout controlsLayout;
+    private LinearProgressIndicator wavyProgressIndicator;
     private GestureFrameLayout gestureFrameLayout;
     private NestedScrollView scrollContainer;
     private View bottomDetailsPanel;
@@ -93,8 +95,8 @@ public class VideoViewerFragment extends Fragment {
     private TextView currentTimeText;
     private TextView totalTimeText;
     private TextView resolutionText;
-    private AppCompatImageButton muteButton;
-    private TextView speedButton;
+    private MaterialButton muteButton;
+    private MaterialButton speedButton;
     private TextView seekFeedbackText;
     private static final float[] SPEED_OPTIONS = {0.5f, 1.0f, 1.5f, 2.0f};
     private static final String[] SPEED_LABELS = {"0.5x", "1x", "1.5x", "2x"};
@@ -110,6 +112,11 @@ public class VideoViewerFragment extends Fragment {
     private boolean hasPreparedForExit = false;
     private boolean wasPlayingBeforeDrag = false;
     private boolean wasPlayingBeforeScroll = false;
+    private boolean isEnterTransitionRunning = false;
+    private boolean hasCompletedInitialEnter = false;
+    private boolean hasRenderedFirstFrame = false;
+    private float lastTransparencyAlpha = 1f;
+    private OnBackPressedCallback backPressCallback;
 
     // ======================== GESTURE STATES ========================
     private boolean isVerticalDragActive = false;
@@ -138,6 +145,7 @@ public class VideoViewerFragment extends Fragment {
                 float max = slider.getValueTo();
                 slider.setValue(Math.max(0f, Math.min(max, (float) pos)));
                 currentTimeText.setText(formatTime(pos));
+                updateWavyProgress(pos, duration, true);
             }
             uiHandler.postDelayed(this, 100);
         }
@@ -185,6 +193,10 @@ public class VideoViewerFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_video_viewer, container, false);
         extractArguments();
+        if (savedInstanceState == null && !hasCompletedInitialEnter && getActivity() != null) {
+            int clickedPos = getActivity().getIntent().getIntExtra("clicked_position", -1);
+            isEnterTransitionRunning = (clickedPos == currentPosition);
+        }
         bindViews(view);
         setupUI(view);
         setupGlide();
@@ -200,6 +212,17 @@ public class VideoViewerFragment extends Fragment {
         isExiting = false;
         hasPreparedForExit = false;
         wasPlayingBeforeDrag = false;
+        hasRenderedFirstFrame = false;
+        lastTransparencyAlpha = 1f;
+        if (imageView != null && textureView != null) {
+            imageView.setVisibility(View.VISIBLE);
+            imageView.setAlpha(1f);
+            imageView.setZ(1f);
+            textureView.setZ(0f);
+        }
+        if (backPressCallback != null) {
+            backPressCallback.setEnabled(true);
+        }
         shareSharedViewForTransition();
         initializePlayer();
         if (player != null) {
@@ -211,6 +234,16 @@ public class VideoViewerFragment extends Fragment {
     @Override
     public void onPause() {
         super.onPause();
+        if (backPressCallback != null) {
+            backPressCallback.setEnabled(false);
+        }
+        if (!isExiting && !hasPreparedForExit && imageView != null && textureView != null) {
+            captureCurrentFrameIntoImageView();
+            imageView.setVisibility(View.VISIBLE);
+            imageView.setAlpha(1f);
+            imageView.setZ(1f);
+            textureView.setZ(0f);
+        }
         cleanupPlayer();
     }
 
@@ -271,10 +304,15 @@ public class VideoViewerFragment extends Fragment {
         currentTimeText = view.findViewById(R.id.currentTimeText);
         totalTimeText = view.findViewById(R.id.totalTimeText);
         controlsLayout = view.findViewById(R.id.controlsLayout);
+        wavyProgressIndicator = view.findViewById(R.id.wavyProgressIndicator);
         controlsLayout.setVisibility(View.GONE);
         controlsLayout.setAlpha(0f);
         playPauseButton.setVisibility(View.GONE);
         playPauseButton.setAlpha(0f);
+        if (wavyProgressIndicator != null) {
+            wavyProgressIndicator.setVisibility(View.GONE);
+            wavyProgressIndicator.setAlpha(0f);
+        }
         isControlsVisible = false;
         gestureFrameLayout = view.findViewById(R.id.video_surface_frame);
         scrollContainer = view.findViewById(R.id.scroll_container);
@@ -285,6 +323,7 @@ public class VideoViewerFragment extends Fragment {
         extraBackBtn.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
         setupControls();
+        setupGestureListeners();
     }
 
     public View getSharedElementView() {
@@ -307,33 +346,40 @@ public class VideoViewerFragment extends Fragment {
     }
 
     private void setupBackPressHandler() {
-        requireActivity().getOnBackPressedDispatcher().addCallback(
-                getViewLifecycleOwner(), new OnBackPressedCallback(true) {
-                    @Override
-                    public void handleOnBackPressed() {
-                        // 1. Handle Scrolling first
-                        if (scrollContainer.getScrollY() > 0) {
-                            scrollContainer.smoothScrollTo(0, 0);
-                            return;
-                        }
+        backPressCallback = new OnBackPressedCallback(isResumed()) {
+            @Override
+            public void handleOnBackPressed() {
+                // 1. Handle Scrolling first
+                if (scrollContainer != null && scrollContainer.getScrollY() > 0) {
+                    scrollContainer.smoothScrollTo(0, 0);
+                    return;
+                }
 
-                        // 2. Capture current video frame & hide controls for seamless return transition
-                        prepareForExit();
-                        isExiting = true;
-                        if (interactionListener != null) {
-                            interactionListener.onShareSharedView(imageView);
-                        }
+                // 2. Capture current video frame & hide controls for seamless return transition
+                prepareForExit();
+                if (gestureFrameLayout != null && imageView != null
+                        && (isZoomed || gestureFrameLayout.getController().getState().getZoom() != 1f)) {
+                    applyTransformToImageView(gestureFrameLayout.getController().getState());
+                }
+                isExiting = true;
+                if (interactionListener != null) {
+                    interactionListener.onShareSharedView(imageView);
+                }
 
-                        setEnabled(false);
+                setEnabled(false);
 
-                        // 5. Trigger Activity exit
-                        requireActivity().getOnBackPressedDispatcher().onBackPressed();
-                    }
-                });
+                // 5. Trigger Activity exit
+                requireActivity().getOnBackPressedDispatcher().onBackPressed();
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backPressCallback);
     }
 
     private void setupGlide() {
-        if (currentUri == null) return;
+        if (currentUri == null) {
+            awaitEnterTransitionCompletion();
+            return;
+        }
         Glide.with(this)
                 .load(currentUri)
                 .fitCenter()
@@ -341,7 +387,9 @@ public class VideoViewerFragment extends Fragment {
                     @Override
                     public boolean onLoadFailed(@Nullable GlideException e, Object model,
                                                 Target<Drawable> target, boolean isFirstResource) {
-                        requireActivity().supportStartPostponedEnterTransition();
+                        if (!isAdded() || getActivity() == null) return false;
+                        getActivity().supportStartPostponedEnterTransition();
+                        awaitEnterTransitionCompletion();
                         return false;
                     }
 
@@ -349,14 +397,71 @@ public class VideoViewerFragment extends Fragment {
                     public boolean onResourceReady(Drawable resource, Object model,
                                                    Target<Drawable> target, DataSource dataSource,
                                                    boolean isFirstResource) {
+                        if (imageView == null) return false;
                         imageView.post(() -> {
-                            requireActivity().supportStartPostponedEnterTransition();
+                            if (!isAdded() || getActivity() == null) return;
+                            getActivity().supportStartPostponedEnterTransition();
+                            awaitEnterTransitionCompletion();
                             if (resource != null) alignPanelToTrueBottom(resource);
                         });
                         return false;
                     }
                 })
                 .into(imageView);
+    }
+
+    private void awaitEnterTransitionCompletion() {
+        if (!isEnterTransitionRunning || hasCompletedInitialEnter) {
+            isEnterTransitionRunning = false;
+            return;
+        }
+        android.app.Activity activity = getActivity();
+        if (activity == null || activity.getWindow() == null) {
+            completeEnterTransition();
+            return;
+        }
+        android.transition.Transition enterTransition = activity.getWindow().getSharedElementEnterTransition();
+        final Runnable fallbackRunnable = this::completeEnterTransition;
+        uiHandler.postDelayed(fallbackRunnable, 260L);
+        if (enterTransition != null) {
+            enterTransition.addListener(new android.transition.Transition.TransitionListener() {
+                @Override
+                public void onTransitionStart(android.transition.Transition transition) {}
+
+                @Override
+                public void onTransitionEnd(android.transition.Transition transition) {
+                    transition.removeListener(this);
+                    uiHandler.removeCallbacks(fallbackRunnable);
+                    completeEnterTransition();
+                }
+
+                @Override
+                public void onTransitionCancel(android.transition.Transition transition) {
+                    transition.removeListener(this);
+                    uiHandler.removeCallbacks(fallbackRunnable);
+                    completeEnterTransition();
+                }
+
+                @Override
+                public void onTransitionPause(android.transition.Transition transition) {}
+
+                @Override
+                public void onTransitionResume(android.transition.Transition transition) {}
+            });
+        }
+    }
+
+    private void completeEnterTransition() {
+        if (!isEnterTransitionRunning) return;
+        isEnterTransitionRunning = false;
+        hasCompletedInitialEnter = true;
+        if (!isAdded() || isExiting || hasPreparedForExit) return;
+        if (hasRenderedFirstFrame) {
+            promoteTextureViewAfterFirstFrame();
+        } else if (loadingIndicator != null && player != null
+                && player.getPlaybackState() == Player.STATE_BUFFERING) {
+            loadingIndicator.setVisibility(View.VISIBLE);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -390,6 +495,7 @@ public class VideoViewerFragment extends Fragment {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     userInteracting = true;
+                    playerContainer.animate().cancel();
                     initialX[0] = event.getRawX();
                     initialY[0] = event.getRawY();
                     directionDetermined[0] = false;
@@ -440,6 +546,7 @@ public class VideoViewerFragment extends Fragment {
                         playerContainer.setScaleY(dragScale);
 
                         float alpha = 1f - Math.min(1f, Math.abs(dy) / SWIPE_COMMIT_THRESHOLD);
+                        lastTransparencyAlpha = alpha;
                         if (interactionListener != null) {
                             interactionListener.onTransparencyRequested(alpha);
                         }
@@ -570,27 +677,36 @@ public class VideoViewerFragment extends Fragment {
     }
 
     private void cancelVerticalDrag() {
+        final float startAlpha = lastTransparencyAlpha;
         playerContainer.animate()
                 .translationX(0f)
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
                 .setDuration(200)
+                .setUpdateListener(animation -> {
+                    if (interactionListener != null && !isExiting) {
+                        float fraction = animation.getAnimatedFraction();
+                        float alpha = startAlpha + (1f - startAlpha) * fraction;
+                        lastTransparencyAlpha = alpha;
+                        interactionListener.onTransparencyRequested(alpha);
+                    }
+                })
                 .withEndAction(() -> {
+                    if (isExiting || isVerticalDragActive || isExitDanceActive || !isAdded()) return;
                     hasPreparedForExit = false;
+                    lastTransparencyAlpha = 1f;
+                    resetImageViewTransform();
                     if (wasPlayingBeforeDrag && player != null) play();
                     textureView.setVisibility(View.VISIBLE);
                     textureView.setZ(1f);
                     imageView.setZ(0f);
                     if (interactionListener != null) {
+                        interactionListener.onTransparencyRequested(1f);
                         interactionListener.onRequireViewPagerSwipeDisable(false);
                     }
                 })
                 .start();
-
-        if (interactionListener != null) {
-            interactionListener.onTransparencyRequested(1f);
-        }
     }
 
     private void resetToDefaultState() {
@@ -598,6 +714,8 @@ public class VideoViewerFragment extends Fragment {
         isZoomInActive = false;
         isZoomed = false;
         hasPreparedForExit = false;
+        lastTransparencyAlpha = 1f;
+        resetImageViewTransform();
 
         if (wasPlayingBeforeDrag && player != null) play();
         textureView.setVisibility(View.VISIBLE);
@@ -637,6 +755,10 @@ public class VideoViewerFragment extends Fragment {
         }
         if (loadingIndicator != null) loadingIndicator.setVisibility(View.GONE);
         if (seekFeedbackText != null) seekFeedbackText.setVisibility(View.GONE);
+        if (wavyProgressIndicator != null) {
+            wavyProgressIndicator.animate().cancel();
+            wavyProgressIndicator.setVisibility(View.GONE);
+        }
         isControlsVisible = false;
 
         captureCurrentFrameIntoImageView();
@@ -662,14 +784,18 @@ public class VideoViewerFragment extends Fragment {
         if (isExiting) return;
         isExiting = true;
         if (player != null) pause();
+        if (backPressCallback != null) backPressCallback.setEnabled(false);
 
         if (gestureFrameLayout != null && imageView != null && isAdded()) {
-            State state = gestureFrameLayout.getController().getState();
+            final State stateCopy = gestureFrameLayout.getController().getState().copy();
 
             imageView.post(() -> {
                 if (!isAdded()) return;
 
                 if (playerContainer.getTranslationY() != 0 || playerContainer.getTranslationX() != 0) {
+                    imageView.setPivotX(imageView.getWidth() / 2f);
+                    imageView.setPivotY(imageView.getHeight() / 2f);
+                    imageView.setRotation(0f);
                     imageView.setTranslationX(playerContainer.getTranslationX());
                     imageView.setTranslationY(playerContainer.getTranslationY());
                     imageView.setScaleX(playerContainer.getScaleX());
@@ -679,7 +805,7 @@ public class VideoViewerFragment extends Fragment {
                     playerContainer.setScaleX(1f);
                     playerContainer.setScaleY(1f);
                 } else {
-                    applyTransformToImageView(state);
+                    applyTransformToImageView(stateCopy);
                 }
 
                 if (interactionListener != null) {
@@ -694,25 +820,30 @@ public class VideoViewerFragment extends Fragment {
     }
 
     private void applyTransformToImageView(State state) {
+        if (imageView == null || state == null) return;
+        if (gestureFrameLayout != null) {
+            gestureFrameLayout.getController().getState().set(0f, 0f, 1f, 0f);
+            gestureFrameLayout.getController().updateState();
+        }
+
+        imageView.setPivotX(0f);
+        imageView.setPivotY(0f);
+        imageView.setScaleX(state.getZoom());
+        imageView.setScaleY(state.getZoom());
+        imageView.setTranslationX(state.getX());
+        imageView.setTranslationY(state.getY());
+        imageView.setRotation(state.getRotation());
+    }
+
+    private void resetImageViewTransform() {
+        if (imageView == null) return;
+        imageView.setPivotX(imageView.getWidth() / 2f);
+        imageView.setPivotY(imageView.getHeight() / 2f);
         imageView.setScaleX(1f);
         imageView.setScaleY(1f);
         imageView.setTranslationX(0f);
         imageView.setTranslationY(0f);
         imageView.setRotation(0f);
-
-        Matrix matrix = new Matrix();
-        state.get(matrix);
-        float[] values = new float[9];
-        matrix.getValues(values);
-
-        imageView.setPivotX(0f);
-        imageView.setPivotY(0f);
-
-        imageView.setScaleX(values[Matrix.MSCALE_X]);
-        imageView.setScaleY(values[Matrix.MSCALE_Y]);
-        imageView.setTranslationX(values[Matrix.MTRANS_X]);
-        imageView.setTranslationY(values[Matrix.MTRANS_Y]);
-        imageView.setRotation(state.getRotation());
     }
 
     // -------------------------------------------------------------------------
@@ -937,7 +1068,16 @@ public class VideoViewerFragment extends Fragment {
             player.setMediaItem(MediaItem.fromUri(currentUri));
             player.prepare();
             player.addListener(createPlayerListener());
-            setupGestureListeners();
+        }
+    }
+
+    private void promoteTextureViewAfterFirstFrame() {
+        if (!isExiting && !hasPreparedForExit && textureView != null && imageView != null) {
+            textureView.setVisibility(View.VISIBLE);
+            textureView.setZ(1f);
+            imageView.setZ(0f);
+            showControlsInternal();
+            resetControlsHideTimeout();
         }
     }
 
@@ -953,20 +1093,20 @@ public class VideoViewerFragment extends Fragment {
 
             @Override
             public void onRenderedFirstFrame() {
-                if (!isExiting && !hasPreparedForExit && textureView != null && imageView != null) {
-                    textureView.setVisibility(View.VISIBLE);
-                    textureView.setZ(1f);
-                    imageView.setZ(0f);
-                    showControlsInternal();
-                    resetControlsHideTimeout();
+                hasRenderedFirstFrame = true;
+                if (!isEnterTransitionRunning) {
+                    promoteTextureViewAfterFirstFrame();
                 }
             }
 
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (loadingIndicator != null) {
-                    loadingIndicator.setVisibility(
-                            state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+                    boolean showBuffering = state == Player.STATE_BUFFERING
+                            && !isEnterTransitionRunning
+                            && !isExiting
+                            && !hasPreparedForExit;
+                    loadingIndicator.setVisibility(showBuffering ? View.VISIBLE : View.GONE);
                 }
                 if (state == Player.STATE_READY) {
                     updateDuration();
@@ -980,8 +1120,25 @@ public class VideoViewerFragment extends Fragment {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 if (playPauseButton != null) {
-                    playPauseButton.setImageResource(
-                            isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+                    playPauseButton.setIconResource(
+                            isPlaying ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
+                    int radiusPx = Math.round((isPlaying ? 22f : 34f)
+                            * getResources().getDisplayMetrics().density);
+                    playPauseButton.setCornerRadius(radiusPx);
+                }
+                if (wavyProgressIndicator != null) {
+                    if (isPlaying && !isControlsVisible) {
+                        if (wavyProgressIndicator.getVisibility() != View.VISIBLE) {
+                            wavyProgressIndicator.setAlpha(0f);
+                            wavyProgressIndicator.setVisibility(View.VISIBLE);
+                        }
+                        wavyProgressIndicator.animate().alpha(1f).setDuration(180)
+                                .withEndAction(null).start();
+                    } else if (!isPlaying) {
+                        wavyProgressIndicator.animate().alpha(0f).setDuration(150)
+                                .withEndAction(() -> wavyProgressIndicator.setVisibility(View.GONE))
+                                .start();
+                    }
                 }
                 if (isPlaying) startProgressUpdates();
                 else stopProgressUpdates();
@@ -1018,7 +1175,7 @@ public class VideoViewerFragment extends Fragment {
             if (player == null) return;
             isMuted = !isMuted;
             player.setVolume(isMuted ? 0f : 1f);
-            muteButton.setImageResource(isMuted ? R.drawable.ic_volume_off : R.drawable.ic_volume_up);
+            muteButton.setIconResource(isMuted ? R.drawable.ic_volume_off : R.drawable.ic_volume_up);
             resetControlsHideTimeout();
         });
 
@@ -1064,6 +1221,7 @@ public class VideoViewerFragment extends Fragment {
         if (slider != null && duration > 0) {
             slider.setValue(Math.min(slider.getValueTo(), (float) target));
         }
+        updateWavyProgress(target, duration, true);
         currentTimeText.setText(formatTime(target));
 
         if (seekFeedbackText != null) {
@@ -1093,16 +1251,24 @@ public class VideoViewerFragment extends Fragment {
         if (controlsLayout == null || player == null) return;
         controlsLayout.animate().cancel();
         playPauseButton.animate().cancel();
+        if (wavyProgressIndicator != null) {
+            wavyProgressIndicator.animate().cancel();
+            wavyProgressIndicator.animate().alpha(0f).setDuration(140)
+                    .withEndAction(() -> wavyProgressIndicator.setVisibility(View.GONE)).start();
+        }
         if (controlsLayout.getVisibility() != View.VISIBLE) {
             controlsLayout.setAlpha(0f);
             controlsLayout.setVisibility(View.VISIBLE);
         }
         if (playPauseButton.getVisibility() != View.VISIBLE) {
             playPauseButton.setAlpha(0f);
+            playPauseButton.setScaleX(0.9f);
+            playPauseButton.setScaleY(0.9f);
             playPauseButton.setVisibility(View.VISIBLE);
         }
         controlsLayout.animate().alpha(1f).setDuration(180).withEndAction(null).start();
-        playPauseButton.animate().alpha(1f).setDuration(180).withEndAction(null).start();
+        playPauseButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+                .withEndAction(null).start();
         isControlsVisible = true;
         if (interactionListener != null) {
             interactionListener.onRequestFullScreen(false, true);
@@ -1116,8 +1282,16 @@ public class VideoViewerFragment extends Fragment {
         playPauseButton.animate().cancel();
         controlsLayout.animate().alpha(0f).setDuration(180)
                 .withEndAction(() -> controlsLayout.setVisibility(View.GONE)).start();
-        playPauseButton.animate().alpha(0f).setDuration(180)
+        playPauseButton.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(180)
                 .withEndAction(() -> playPauseButton.setVisibility(View.GONE)).start();
+        if (wavyProgressIndicator != null && player.isPlaying()) {
+            wavyProgressIndicator.animate().cancel();
+            if (wavyProgressIndicator.getVisibility() != View.VISIBLE) {
+                wavyProgressIndicator.setAlpha(0f);
+                wavyProgressIndicator.setVisibility(View.VISIBLE);
+            }
+            wavyProgressIndicator.animate().alpha(1f).setDuration(200).withEndAction(null).start();
+        }
         isControlsVisible = false;
         if (interactionListener != null) {
             interactionListener.onRequestFullScreen(true, true);
@@ -1171,7 +1345,14 @@ public class VideoViewerFragment extends Fragment {
         slider.setValueTo(Math.max(1f, (float) duration));
         long pos = Math.max(0L, Math.min(duration, player.getCurrentPosition()));
         slider.setValue((float) pos);
+        updateWavyProgress(pos, duration, false);
         totalTimeText.setText(formatTime(duration));
+    }
+
+    private void updateWavyProgress(long posMs, long durationMs, boolean animate) {
+        if (wavyProgressIndicator == null || durationMs <= 0) return;
+        int norm = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / durationMs));
+        wavyProgressIndicator.setProgress(norm, animate);
     }
 
     private void startProgressUpdates() {

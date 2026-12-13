@@ -1,16 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="start"
-    android:padding="8dp"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="6dp">
 
     <TextView
         android:id="@+id/text_message"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_message_received"
-        android:padding="10dp"
-        android:textColor="?attr/colorOnSurface"/>
+        android:lineSpacingMultiplier="1.25"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="11dp"
+        android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+        android:textColor="?attr/colorOnSurface"
+        android:textIsSelectable="true" />
+
+    <LinearLayout
+        android:id="@+id/response_actions_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_copy_response"
+            style="@style/VoicePlateIconButton"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="Copy"
+            app:icon="@drawable/ic_copy"
+            app:iconSize="17dp"
+            app:iconTint="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_send_response_back"
+            style="@style/VoicePlateTonalIconButton"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="Send response back"
+            android:visibility="gone"
+            app:backgroundTint="?attr/colorPrimaryContainer"
+            app:icon="@drawable/ic_send_back"
+            app:iconSize="17dp"
+            app:iconTint="?attr/colorOnPrimaryContainer" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_more_response"
+            style="@style/VoicePlateIconButton"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="More actions"
+            app:icon="@drawable/ic_more_vert"
+            app:iconSize="17dp"
+            app:iconTint="?attr/colorOnSurfaceVariant" />
+
+    </LinearLayout>
 </LinearLayout>

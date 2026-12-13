@@ -46,7 +46,7 @@ public class AiApiClient {
         this.context = context;
     }
 
-    public void askAI(String prompt, AiChatCallback callback) {
+    public Call askAI(String prompt, AiChatCallback callback) {
         SharedPreferences settingsPreferences = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
         selectedAiProvider = settingsPreferences.getString(KEY_SELECTED_AI_PROVIDER,null);
         savedApiKeyChatGpt = settingsPreferences.getString(KEY_API_KEY_CHAT_GPT,null);
@@ -55,7 +55,7 @@ public class AiApiClient {
             callback.onError("Select default AI response provider in settings");
             gotoAiSettings();
 
-            return;
+            return null;
         }
 
 
@@ -64,7 +64,7 @@ public class AiApiClient {
             preferredAPiUrl = MISTRAL_API_URL;
             if (savedApiKeyMistral == null || savedApiKeyMistral.trim().isEmpty()) {
                 callback.onError("Mistral API key is missing.");
-                return;
+                return null;
             }
             preferredApiKey = savedApiKeyMistral;
 
@@ -73,13 +73,13 @@ public class AiApiClient {
             preferredAPiUrl = OPENAI_API_URL;
             if (savedApiKeyChatGpt == null || savedApiKeyChatGpt.trim().isEmpty()) {
                 callback.onError("ChatGPT API key is missing.");
-                return;
+                return null;
             }
             preferredApiKey = savedApiKeyChatGpt;
 
         } else {
             callback.onError("Unsupported AI provider: " + selectedAiProvider);
-            return;
+            return null;
         }
 
 
@@ -97,7 +97,7 @@ public class AiApiClient {
         } catch (Exception e) {
             e.printStackTrace();
             callback.onError("Error creating request body: " + e.getMessage());
-            return;
+            return null;
         }
 
         Request request = new Request.Builder()
@@ -105,15 +105,22 @@ public class AiApiClient {
                 .addHeader("Authorization", "Bearer " + preferredApiKey)
                 .post(RequestBody.create(MediaType.get("application/json"), requestBody.toString()))
                 .build();
-        HttpClientProvider.getClient().newCall(request).enqueue(new Callback() {
+        Call call = HttpClientProvider.getClient().newCall(request);
+        call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
+                if (call.isCanceled()) {
+                    return;
+                }
                 Log.e("Ai Chat", "Request failed: " + e.getMessage());
                 callback.onError("Request failed: " + e.getMessage());
             }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
+                if (call.isCanceled()) {
+                    return;
+                }
                 try (ResponseBody body = response.body()) {
                     if (response.isSuccessful() && body != null) {
                         try {
@@ -137,6 +144,7 @@ public class AiApiClient {
                 }
             }
         });
+        return call;
     }
 
     private void gotoAiSettings() {

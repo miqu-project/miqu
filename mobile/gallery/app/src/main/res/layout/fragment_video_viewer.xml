@@ -60,25 +60,39 @@
                     </FrameLayout>
                 </com.alexvasilkov.gestures.views.GestureFrameLayout>
 
-                <!-- Buffering indicator -->
-                <ProgressBar
+                <!-- Buffering indicator (Material 3 Expressive morphing shapes) -->
+                <com.google.android.material.loadingindicator.LoadingIndicator
                     android:id="@+id/loadingIndicator"
-                    style="?android:attr/progressBarStyleLarge"
+                    style="@style/Widget.Material3.LoadingIndicator.Contained"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
+                    app:containerColor="#CC141619"
+                    app:indicatorColor="?attr/colorPrimary"
                     android:visibility="gone" />
 
-                <!-- Play / Pause FAB -->
-                <androidx.appcompat.widget.AppCompatImageButton
+                <!-- Play / Pause Expressive Squircle Button -->
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/playPauseButton"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    style="@style/Widget.Material3.Button.IconButton.Filled"
+                    android:layout_width="68dp"
+                    android:layout_height="68dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/bg_play"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_play_solid_black"
-                    android:tint="@color/white" />
+                    android:contentDescription="Play or Pause"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    app:backgroundTint="#B3141619"
+                    app:cornerRadius="24dp"
+                    app:icon="@drawable/ic_player_play"
+                    app:iconGravity="textStart"
+                    app:iconPadding="0dp"
+                    app:iconSize="32dp"
+                    app:iconTint="@android:color/white"
+                    app:rippleColor="#40FFFFFF"
+                    app:strokeColor="#33FFFFFF"
+                    app:strokeWidth="1dp" />
 
                 <!-- Double-tap seek feedback pill -->
                 <TextView
@@ -86,15 +100,37 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:background="@drawable/bg_play"
+                    android:background="@drawable/bg_seek_feedback_pill"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
                     android:fontFamily="sans-serif-medium"
-                    android:paddingHorizontal="18dp"
-                    android:paddingVertical="8dp"
+                    android:paddingHorizontal="20dp"
+                    android:paddingVertical="10dp"
                     android:textColor="@android:color/white"
-                    android:textSize="15sp"
                     android:visibility="gone" />
 
-                <!-- Seek bar + time + mute/speed controls -->
+                <!-- Ambient M3 Expressive wavy progress bar when controls are hidden -->
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/wavyProgressIndicator"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:layout_marginHorizontal="20dp"
+                    android:layout_marginBottom="92dp"
+                    android:indeterminate="false"
+                    android:max="1000"
+                    android:progress="0"
+                    android:visibility="gone"
+                    app:indicatorColor="?attr/colorPrimary"
+                    app:indicatorTrackGapSize="3dp"
+                    app:trackColor="#33FFFFFF"
+                    app:trackCornerRadius="4dp"
+                    app:trackStopIndicatorSize="3dp"
+                    app:trackThickness="3dp"
+                    app:waveAmplitude="2dp"
+                    app:waveSpeed="16dp"
+                    app:wavelengthDeterminate="24dp" />
+
+                <!-- Seek bar + time + mute/speed floating M3 Expressive dock -->
                 <LinearLayout
                     android:id="@+id/controlsLayout"
                     android:layout_width="match_parent"
@@ -106,77 +142,119 @@
                     android:paddingTop="24dp"
                     android:paddingBottom="104dp">
 
-                    <LinearLayout
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="8dp">
+                        app:cardBackgroundColor="#CC141619"
+                        app:cardCornerRadius="26dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="#29FFFFFF"
+                        app:strokeWidth="1dp">
 
-                        <TextView
-                            android:id="@+id/currentTimeText"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="00:00"
-                            android:textColor="@android:color/white"
-                            android:textSize="13sp" />
+                            android:orientation="vertical"
+                            android:paddingHorizontal="16dp"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="8dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text=" / "
-                            android:textColor="#B3FFFFFF"
-                            android:textSize="13sp" />
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="4dp">
 
-                        <TextView
-                            android:id="@+id/totalTimeText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="00:00"
-                            android:textColor="#B3FFFFFF"
-                            android:textSize="13sp" />
+                                <TextView
+                                    android:id="@+id/currentTimeText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:fontFeatureSettings="tnum"
+                                    android:text="00:00"
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                                    android:textColor="@android:color/white" />
 
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="0dp"
-                            android:layout_weight="1" />
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text=" / "
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                                    android:textColor="#99FFFFFF" />
 
-                        <TextView
-                            android:id="@+id/speedButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_marginEnd="6dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:fontFamily="sans-serif-medium"
-                            android:gravity="center"
-                            android:paddingHorizontal="10dp"
-                            android:text="1x"
-                            android:textColor="@android:color/white"
-                            android:textSize="13sp" />
+                                <TextView
+                                    android:id="@+id/totalTimeText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:fontFeatureSettings="tnum"
+                                    android:text="00:00"
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                                    android:textColor="#B3FFFFFF" />
 
-                        <androidx.appcompat.widget.AppCompatImageButton
-                            android:id="@+id/muteButton"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Mute"
-                            android:padding="6dp"
-                            android:src="@drawable/ic_volume_up" />
+                                <View
+                                    android:layout_width="0dp"
+                                    android:layout_height="0dp"
+                                    android:layout_weight="1" />
 
-                    </LinearLayout>
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/speedButton"
+                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="34dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:fontFamily="sans-serif-medium"
+                                    android:insetTop="0dp"
+                                    android:insetBottom="0dp"
+                                    android:minWidth="48dp"
+                                    android:minHeight="0dp"
+                                    android:paddingHorizontal="12dp"
+                                    android:text="1x"
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                                    android:textColor="@android:color/white"
+                                    app:backgroundTint="#24FFFFFF"
+                                    app:cornerRadius="17dp"
+                                    app:rippleColor="#40FFFFFF" />
 
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/slider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:labelBehavior="gone"
-                        app:thumbColor="@android:color/white"
-                        app:thumbRadius="6dp"
-                        app:trackColorActive="@android:color/white"
-                        app:trackColorInactive="#4DFFFFFF"
-                        app:trackHeight="3dp" />
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/muteButton"
+                                    style="@style/Widget.Material3.Button.IconButton"
+                                    android:layout_width="34dp"
+                                    android:layout_height="34dp"
+                                    android:contentDescription="Mute"
+                                    android:insetLeft="0dp"
+                                    android:insetTop="0dp"
+                                    android:insetRight="0dp"
+                                    android:insetBottom="0dp"
+                                    app:backgroundTint="#24FFFFFF"
+                                    app:cornerRadius="17dp"
+                                    app:icon="@drawable/ic_volume_up"
+                                    app:iconGravity="textStart"
+                                    app:iconPadding="0dp"
+                                    app:iconSize="18dp"
+                                    app:iconTint="@android:color/white"
+                                    app:rippleColor="#40FFFFFF" />
+
+                            </LinearLayout>
+
+                            <com.google.android.material.slider.Slider
+                                android:id="@+id/slider"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                app:labelBehavior="gone"
+                                app:thumbColor="@android:color/white"
+                                app:thumbHeight="24dp"
+                                app:thumbTrackGapSize="4dp"
+                                app:thumbWidth="4dp"
+                                app:trackColorActive="?attr/colorPrimary"
+                                app:trackColorInactive="#40FFFFFF"
+                                app:trackHeight="10dp"
+                                app:trackStopIndicatorSize="4dp" />
+
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
                 </LinearLayout>
 

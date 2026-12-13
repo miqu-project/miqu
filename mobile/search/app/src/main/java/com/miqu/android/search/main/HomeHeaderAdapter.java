@@ -16,10 +16,7 @@ import com.miqu.android.search.R;
 public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.HeaderViewHolder> {
 
     public interface Listener {
-        void onAiChatClick();
         void onLensClick();
-        void onTranslateClick();
-        void onDefineClick();
     }
 
     private final Listener listener;
@@ -46,10 +43,7 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
 
     @Override
     public void onBindViewHolder(@NonNull HeaderViewHolder holder, int position) {
-        holder.aiChatCard.setOnClickListener(v -> listener.onAiChatClick());
         holder.lensCard.setOnClickListener(v -> listener.onLensClick());
-        holder.translateCard.setOnClickListener(v -> listener.onTranslateClick());
-        holder.defineCard.setOnClickListener(v -> listener.onDefineClick());
         holder.newsHeader.setVisibility(showNewsHeader ? View.VISIBLE : View.GONE);
     }
 
@@ -59,18 +53,12 @@ public class HomeHeaderAdapter extends RecyclerView.Adapter<HomeHeaderAdapter.He
     }
 
     static final class HeaderViewHolder extends RecyclerView.ViewHolder {
-        final View aiChatCard;
         final View lensCard;
-        final View translateCard;
-        final View defineCard;
         final View newsHeader;
 
         HeaderViewHolder(@NonNull View itemView) {
             super(itemView);
-            aiChatCard = itemView.findViewById(R.id.bookmark_ai_chat);
             lensCard = itemView.findViewById(R.id.bookmark_lens);
-            translateCard = itemView.findViewById(R.id.bookmark_translate);
-            defineCard = itemView.findViewById(R.id.bookmark_define);
             newsHeader = itemView.findViewById(R.id.home_news_header);
         }
     }

@@ -2,7 +2,7 @@ package com.miqu.android.search.main;
 
 import com.miqu.android.search.R;
 import com.miqu.android.search.assistant.VoicePlateActivity;
-import com.miqu.android.search.lens.TessDataManager;
+import com.miqu.android.search.assistant.vision.TessDataManager;
 import com.miqu.android.search.news.NewsFetcher;
 import com.miqu.android.search.textprocessors.define.DictionaryApiClient;
 

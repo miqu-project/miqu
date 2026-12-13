@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -29,57 +30,73 @@ public class OllamaStreamer {
         void onDone();
     }
 
-    public static void streamResponse(String model, String prompt, OllamaCallback callback) {
+    public static Call streamResponse(String model, String prompt, OllamaCallback callback) {
+        JSONObject jsonBody = new JSONObject();
+        try {
+            jsonBody.put("model", model);
+            jsonBody.put("prompt", prompt);
+            jsonBody.put("stream", true);
+        } catch (JSONException e) {
+            Log.e(TAG, "Error: " + e.getMessage());
+            callback.onError("Failed to build Ollama request: " + e.getMessage());
+            return null;
+        }
+
+        RequestBody body = RequestBody.create(
+                MediaType.get("application/json; charset=utf-8"),
+                jsonBody.toString()
+        );
+        Request request = new Request.Builder()
+                .url(OLLAMA_URL)
+                .post(body)
+                .build();
+        Call call = HttpClientProvider.getLocalClient().newCall(request);
+
         new Thread(() -> {
-            try {
-                JSONObject jsonBody = new JSONObject();
-                jsonBody.put("model", model);
-                jsonBody.put("prompt", prompt);
-                jsonBody.put("stream", true);
-
-                RequestBody body = RequestBody.create(
-                        MediaType.get("application/json; charset=utf-8"),
-                        jsonBody.toString()
-                );
-                Request request = new Request.Builder()
-                        .url(OLLAMA_URL)
-                        .post(body)
-                        .build();
-
-                try (Response response = HttpClientProvider.getLocalClient().newCall(request).execute();
-                     ResponseBody responseBody = response.body()) {
-                    if (!response.isSuccessful() || responseBody == null) {
-                        callback.onError("Error: HTTP " + response.code());
-                        return;
-                    }
-                    try (BufferedReader reader = new BufferedReader(
-                            new InputStreamReader(responseBody.byteStream(), StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            String trimmed = line.trim();
-                            if (trimmed.isEmpty()) {
-                                continue;
+            try (Response response = call.execute();
+                 ResponseBody responseBody = response.body()) {
+                if (call.isCanceled()) {
+                    return;
+                }
+                if (!response.isSuccessful() || responseBody == null) {
+                    callback.onError("Error: HTTP " + response.code());
+                    return;
+                }
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(responseBody.byteStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!call.isCanceled() && (line = reader.readLine()) != null) {
+                        String trimmed = line.trim();
+                        if (trimmed.isEmpty()) {
+                            continue;
+                        }
+                        try {
+                            JSONObject jsonObject = new JSONObject(trimmed);
+                            if (jsonObject.has("response") && !call.isCanceled()) {
+                                callback.onChunkReceived(jsonObject.getString("response"));
                             }
-                            try {
-                                JSONObject jsonObject = new JSONObject(trimmed);
-                                if (jsonObject.has("response")) {
-                                    callback.onChunkReceived(jsonObject.getString("response"));
-                                }
-                                if (jsonObject.has("done") && jsonObject.getBoolean("done")) {
+                            if (jsonObject.has("done") && jsonObject.getBoolean("done")) {
+                                if (!call.isCanceled()) {
                                     callback.onDone();
-                                    break;
                                 }
-                            } catch (JSONException e) {
+                                break;
+                            }
+                        } catch (JSONException e) {
+                            if (!call.isCanceled()) {
                                 Log.e(TAG, "Failed to parse JSON: " + e.getMessage());
                                 callback.onError("Failed to parse server response.");
                             }
                         }
                     }
                 }
-            } catch (IOException | JSONException e) {
+            } catch (IOException e) {
+                if (call.isCanceled()) {
+                    return;
+                }
                 Log.e(TAG, "Error: " + e.getMessage());
                 callback.onError("Failed to connect to Ollama: " + e.getMessage());
             }
         }).start();
+        return call;
     }
 }

@@ -7,12 +7,13 @@
     android:orientation="vertical">
 
     <TextView
+        android:id="@+id/tv_crop_prompt"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:paddingHorizontal="16dp"
         android:paddingVertical="12dp"
-        android:text="Circle or drag around text to scan"
+        android:text="Circle around interested area"
         android:textAppearance="?attr/textAppearanceTitleSmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
