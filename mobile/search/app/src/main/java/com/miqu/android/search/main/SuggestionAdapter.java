@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -27,15 +28,20 @@ import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.MimeTypeMap;
 import android.widget.ArrayAdapter;
+import android.widget.ImageView;
 import android.widget.Toast;
 
+import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.ListPopupWindow;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.color.MaterialColors;
 import com.miqu.android.search.R;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.imageview.ShapeableImageView;
@@ -55,19 +61,36 @@ import java.util.TimeZone;
 public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.SuggestionViewHolder> {
 
 
+    public interface OnSuggestionExecutedListener {
+        void onSuggestionExecuted(@NonNull Suggestion suggestion);
+    }
+
     private final Activity activity;
     private final List<Suggestion> suggestions;
-    private final int DIRECT_CALL_PERMISSION_REQUEST_CODE =666;
+    @LayoutRes
+    private final int itemLayoutRes;
+    @Nullable
+    private final OnSuggestionExecutedListener executedListener;
+    private final int DIRECT_CALL_PERMISSION_REQUEST_CODE = 666;
 
     public SuggestionAdapter(Activity activity, List<Suggestion> suggestions) {
+        this(activity, suggestions, R.layout.item_suggestion, null);
+    }
+
+    public SuggestionAdapter(@NonNull Activity activity,
+                             @NonNull List<Suggestion> suggestions,
+                             @LayoutRes int itemLayoutRes,
+                             @Nullable OnSuggestionExecutedListener executedListener) {
         this.activity = activity;
         this.suggestions = suggestions;
+        this.itemLayoutRes = itemLayoutRes;
+        this.executedListener = executedListener;
     }
 
     @NonNull
     @Override
     public SuggestionViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = LayoutInflater.from(activity).inflate(R.layout.item_suggestion, parent, false);
+        View view = LayoutInflater.from(activity).inflate(itemLayoutRes, parent, false);
         return new SuggestionViewHolder(view);
     }
 
@@ -76,8 +99,9 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
         Suggestion suggestion = suggestions.get(position);
         holder.suggestionIcon.setImageDrawable(suggestion.getIconDrawable());
 
-        // Display message details if the suggestion is of type MESSAGE
-        if (suggestion.getType() == SuggestionType.MESSAGE) {
+        if (holder.suggestionSubtitle != null) {
+            bindModernRow(holder, suggestion);
+        } else if (suggestion.getType() == SuggestionType.MESSAGE) {
             String address = suggestion.getAddress();
             String messageBody = suggestion.getMessageBody();
 
@@ -136,6 +160,12 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
                 case PHONE_NUMBER:
                     callNumber(suggestion.getAddress());
                     break;
+                case MATH_RESULT:
+                    if (suggestion.getAddress() != null) {
+                        copyToClipboard(suggestion.getAddress());
+                        Toast.makeText(activity, "Copied " + suggestion.getAddress(), Toast.LENGTH_SHORT).show();
+                    }
+                    break;
                 case CUSTOM_PREDEFINED_SUGGESTION:
                     String text = suggestion.getText();
                     if (text.equals("sunset time") || text.equals("sunrise time")) {
@@ -152,8 +182,95 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
                     }
                     break;
             }
+            if (executedListener != null) {
+                executedListener.onSuggestionExecuted(suggestion);
+            }
 
         });
+    }
+
+    private void bindModernRow(@NonNull SuggestionViewHolder holder, @NonNull Suggestion suggestion) {
+        String title = suggestion.getText();
+        String subtitle = null;
+        int actionIconRes = R.drawable.ic_chevron_right;
+
+        switch (suggestion.getType()) {
+            case APP:
+                subtitle = "Open app";
+                break;
+            case CONTACT:
+                subtitle = "Contact";
+                break;
+            case FILE:
+                subtitle = suggestion.getAddress();
+                break;
+            case MESSAGE:
+                title = suggestion.getAddress() != null ? suggestion.getAddress() : "Message";
+                subtitle = suggestion.getMessageBody();
+                break;
+            case PHONE_NUMBER:
+                subtitle = "Tap to call";
+                actionIconRes = R.drawable.ic_phone;
+                break;
+            case MATH_RESULT:
+                subtitle = "Tap to copy result";
+                actionIconRes = R.drawable.ic_copy;
+                break;
+            case CUSTOM_PREDEFINED_SUGGESTION:
+                subtitle = null;
+                break;
+        }
+
+        holder.suggestionText.setText(title);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            holder.suggestionSubtitle.setText(subtitle);
+            holder.suggestionSubtitle.setVisibility(View.VISIBLE);
+        } else {
+            holder.suggestionSubtitle.setVisibility(View.GONE);
+        }
+        if (holder.suggestionActionIcon != null) {
+            holder.suggestionActionIcon.setImageResource(actionIconRes);
+        }
+        styleModernIcon(holder, suggestion);
+    }
+
+    private void styleModernIcon(@NonNull SuggestionViewHolder holder, @NonNull Suggestion suggestion) {
+        if (holder.suggestionIconContainer == null) {
+            return;
+        }
+        if (suggestion.isBadgeIcon()) {
+            int bgAttr;
+            int fgAttr;
+            switch (suggestion.getType()) {
+                case CONTACT:
+                    bgAttr = com.google.android.material.R.attr.colorPrimaryContainer;
+                    fgAttr = com.google.android.material.R.attr.colorOnPrimaryContainer;
+                    break;
+                case MESSAGE:
+                    bgAttr = com.google.android.material.R.attr.colorTertiaryContainer;
+                    fgAttr = com.google.android.material.R.attr.colorOnTertiaryContainer;
+                    break;
+                default:
+                    bgAttr = com.google.android.material.R.attr.colorSecondaryContainer;
+                    fgAttr = com.google.android.material.R.attr.colorOnSecondaryContainer;
+                    break;
+            }
+            int bgColor = MaterialColors.getColor(holder.itemView, bgAttr);
+            int fgColor = MaterialColors.getColor(holder.itemView, fgAttr);
+            int pad = Math.round(9 * holder.itemView.getResources().getDisplayMetrics().density);
+
+            holder.suggestionIconContainer.setBackgroundResource(R.drawable.bg_suggestion_icon_badge);
+            holder.suggestionIconContainer.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+            holder.suggestionIcon.setPadding(pad, pad, pad, pad);
+            holder.suggestionIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ImageViewCompat.setImageTintList(holder.suggestionIcon, ColorStateList.valueOf(fgColor));
+        } else {
+            holder.suggestionIconContainer.setBackground(null);
+            holder.suggestionIconContainer.setBackgroundTintList(null);
+            holder.suggestionIcon.setPadding(0, 0, 0, 0);
+            holder.suggestionIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            ImageViewCompat.setImageTintList(holder.suggestionIcon, null);
+        }
     }
 
 
@@ -183,11 +300,20 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
     static class SuggestionViewHolder extends RecyclerView.ViewHolder {
         final MaterialTextView suggestionText;
         final ShapeableImageView suggestionIcon;
+        @Nullable
+        final View suggestionIconContainer;
+        @Nullable
+        final MaterialTextView suggestionSubtitle;
+        @Nullable
+        final ImageView suggestionActionIcon;
 
         public SuggestionViewHolder(@NonNull View itemView) {
             super(itemView);
             suggestionText = itemView.findViewById(R.id.suggestion_text);
             suggestionIcon = itemView.findViewById(R.id.suggestion_icon);
+            suggestionIconContainer = itemView.findViewById(R.id.suggestion_icon_container);
+            suggestionSubtitle = itemView.findViewById(R.id.suggestion_subtitle);
+            suggestionActionIcon = itemView.findViewById(R.id.suggestion_action_icon);
         }
     }
 
@@ -312,6 +438,7 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
                 break;
             case FILE:
                 options.add("Share File");
+                options.add("File Info");
                 break;
             case PHONE_NUMBER:
                 options.add("Open Whatsapp Chat");
@@ -354,6 +481,9 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
                 case "Share File":
                     shareFile(suggestion.getAddress());
                     break;
+                case "File Info":
+                    showFileInfo(suggestion);
+                    break;
                 case "Open Whatsapp Chat":
                     sendWhatsappMessage(suggestion.getAddress());
                     break;
@@ -367,6 +497,47 @@ public class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Su
             listPopupWindow.dismiss();
         });
         listPopupWindow.show();
+    }
+
+    private void showFileInfo(Suggestion suggestion) {
+        String filePath = suggestion.getAddress();
+        if (filePath == null || filePath.trim().isEmpty()) {
+            android.widget.Toast.makeText(activity, "File path unavailable", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.io.File file = new java.io.File(filePath);
+        String name = suggestion.getText();
+        if (name == null || name.trim().isEmpty()) {
+            name = file.getName();
+        }
+        String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(android.net.Uri.fromFile(file).toString());
+        String mimeType = (extension != null && !extension.isEmpty())
+                ? android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase(java.util.Locale.ROOT))
+                : null;
+
+        StringBuilder info = new StringBuilder();
+        info.append("Name: ").append(name).append("\n\n");
+        info.append("Path: ").append(filePath);
+        if (file.exists()) {
+            info.append("\n\nSize: ").append(android.text.format.Formatter.formatFileSize(activity, file.length()));
+            info.append("\nModified: ").append(java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(file.lastModified())));
+        }
+        if (mimeType != null && !mimeType.isEmpty()) {
+            info.append("\nType: ").append(mimeType);
+        } else if (extension != null && !extension.isEmpty()) {
+            info.append("\nType: ").append(extension.toUpperCase(java.util.Locale.ROOT));
+        }
+
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle("File Info")
+                .setMessage(info.toString())
+                .setPositiveButton("Open", (dialog, which) -> openFile(filePath))
+                .setNeutralButton("Copy Path", (dialog, which) -> {
+                    copyToClipboard(filePath);
+                    android.widget.Toast.makeText(activity, "Path copied", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
 

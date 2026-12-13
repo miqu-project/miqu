@@ -107,7 +107,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean includeMessages;
     private boolean includeContacts;
     private boolean includeFiles;
-    private FileIndexer fileIndexer;
+    private MediaStoreFileSearch fileIndexer;
     private static final String FILTER_PREFS_NAME = "SearchFilterPreferences";
     private static final String KEY_INCLUDE_APPS = "include_apps";
     private static final String KEY_INCLUDE_MESSAGES = "include_messages";
@@ -153,7 +153,7 @@ public class MainActivity extends AppCompatActivity {
             activeNavTabId = savedInstanceState.getInt(KEY_ACTIVE_TAB, R.id.nav_home);
         }
         setContentView(R.layout.activity_main);
-        fileIndexer = new FileIndexer(this);
+        fileIndexer = new MediaStoreFileSearch(this);
         bottomNav = findViewById(R.id.bottom_nav);
         moreContainer = findViewById(R.id.more_container);
         searchBar = findViewById(R.id.search_bar);
@@ -994,8 +994,8 @@ public class MainActivity extends AppCompatActivity {
         String searchQuery = "%" + query.toLowerCase() + "%";
         try (Cursor cursor = fileIndexer.getSuggestions(searchQuery)) {
             if (cursor != null) {
-                int nameCol = cursor.getColumnIndex(FileIndexer.COLUMN_NAME);
-                int pathCol = cursor.getColumnIndex(FileIndexer.COLUMN_PATH);
+                int nameCol = cursor.getColumnIndex(MediaStoreFileSearch.COLUMN_NAME);
+                int pathCol = cursor.getColumnIndex(MediaStoreFileSearch.COLUMN_PATH);
                 if (nameCol >= 0 && pathCol >= 0) {
                     while (cursor.moveToNext()) {
                         String name = cursor.getString(nameCol);

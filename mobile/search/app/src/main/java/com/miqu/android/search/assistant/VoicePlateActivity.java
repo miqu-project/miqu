@@ -16,6 +16,8 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Menu;
@@ -37,6 +39,10 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.textfield.TextInputEditText;
 import com.miqu.android.search.R;
+import com.miqu.android.search.main.LocalSuggestionEngine;
+import com.miqu.android.search.main.Suggestion;
+import com.miqu.android.search.main.SuggestionAdapter;
+import com.miqu.android.search.main.SuggestionType;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -65,9 +71,22 @@ public class VoicePlateActivity extends AppCompatActivity {
     private PowerManager powerManager;
     private String TAG ="Voice Plate Activity";
     private TextToSpeech textToSpeech;
-    private RecyclerView recyclerView;
-    private View rootLayout, scrimView, sheetContainer, voiceModeSpacer, compactReplyActions;
+    private RecyclerView recyclerView, suggestionsRecyclerView;
+    private View rootLayout, scrimView, sheetContainer, contentFrame, suggestionsCard, voiceModeSpacer, compactReplyActions;
+    private final List<Suggestion> suggestionList = new ArrayList<>();
+    private SuggestionAdapter suggestionAdapter;
+    private LocalSuggestionEngine suggestionEngine;
+    private LocalSuggestionEngine.Category selectedSuggestionCategory = LocalSuggestionEngine.Category.ALL;
+    private boolean suggestionUnbounded = false;
+    private com.google.android.material.chip.ChipGroup suggestionChipGroup;
+    private com.google.android.material.chip.Chip chipSuggestAll, chipSuggestApps, chipSuggestContacts, chipSuggestFiles, chipSuggestMessages;
+    private TextView suggestionsEmptyView;
+    private View suggestionsSeeAllFooter;
+    private MaterialButton btnSuggestionsSeeAll;
     private MaterialButton btnCompactCopy, btnCompactSendBack, btnCompactMore;
+    private View assistUriChip;
+    private TextView assistUriChipText;
+    private String assistWebUri = null;
     private android.widget.ScrollView compactReplyScroll;
     private TextView compactReplyTv;
     private int streamingMessageIndex = -1;
@@ -327,6 +346,18 @@ public class VoicePlateActivity extends AppCompatActivity {
         rootLayout = rootView;
         scrimView = findViewById(R.id.voice_plate_scrim);
         sheetContainer = findViewById(R.id.assistant_sheet_container);
+        contentFrame = findViewById(R.id.assistant_content_frame);
+        suggestionsCard = findViewById(R.id.voice_plate_suggestions_card);
+        suggestionsRecyclerView = findViewById(R.id.voice_plate_suggestions_recycler);
+        suggestionsEmptyView = findViewById(R.id.voice_plate_suggestions_empty);
+        suggestionsSeeAllFooter = findViewById(R.id.voice_plate_suggestions_see_all_footer);
+        btnSuggestionsSeeAll = findViewById(R.id.voice_plate_suggestions_see_all);
+        suggestionChipGroup = findViewById(R.id.voice_plate_suggestion_chips);
+        chipSuggestAll = findViewById(R.id.chip_suggest_all);
+        chipSuggestApps = findViewById(R.id.chip_suggest_apps);
+        chipSuggestContacts = findViewById(R.id.chip_suggest_contacts);
+        chipSuggestFiles = findViewById(R.id.chip_suggest_files);
+        chipSuggestMessages = findViewById(R.id.chip_suggest_messages);
         voiceModeSpacer = findViewById(R.id.voice_mode_spacer);
         expandButton = findViewById(R.id.btn_expand_assistant);
         compactReplyScroll = findViewById(R.id.compact_reply_scroll);
@@ -335,6 +366,11 @@ public class VoicePlateActivity extends AppCompatActivity {
         btnCompactCopy = findViewById(R.id.btn_compact_copy);
         btnCompactSendBack = findViewById(R.id.btn_compact_send_back);
         btnCompactMore = findViewById(R.id.btn_compact_more);
+        assistUriChip = findViewById(R.id.assist_uri_chip);
+        assistUriChipText = findViewById(R.id.assist_uri_chip_text);
+        if (assistUriChip != null) {
+            assistUriChip.setOnClickListener(this::showAssistUriMenu);
+        }
 
         isProcessTextCall = getIntent() != null && getIntent().getBooleanExtra(EXTRA_IS_PROCESS_TEXT, false);
 
@@ -349,6 +385,8 @@ public class VoicePlateActivity extends AppCompatActivity {
         decompressSearchViewButton = findViewById(R.id.decompressSearchViewButton);
         voiceMode = VoiceModePreferenceManager.getVoiceMode(this);
         recyclerView = findViewById(R.id.recycler_view);
+        setupDragHandle();
+        setupSuggestions();
         setExpandedMode(false);
 
 
@@ -421,11 +459,16 @@ public class VoicePlateActivity extends AppCompatActivity {
         }
 
         imageUri = null;
+        assistWebUri = null;
         currentSessionToken = -1L;
         attachmentController.resetSessionFlags();
         Bundle args = intent != null ? intent.getBundleExtra(EXTRA_ARGS) : null;
         if (args != null) {
             currentSessionToken = args.getLong(AssistInteractionSession.EXTRA_SESSION_TOKEN, -1L);
+            String rawWebUri = args.getString(AssistInteractionSession.EXTRA_ASSIST_WEB_URI);
+            if (rawWebUri != null && !rawWebUri.trim().isEmpty()) {
+                assistWebUri = rawWebUri.trim();
+            }
             String imageUriString = args.getString("imageStringConvertedUri");
             if (imageUriString != null && !imageUriString.equals("null")) {
                 imageUri = Uri.parse(imageUriString);
@@ -436,6 +479,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                 }
             }
         }
+        updateAssistUriChip();
         if (imageUri != null) {
             attachmentController.attachAssistScreenshotIfAvailable(imageUri);
         }
@@ -504,6 +548,7 @@ public class VoicePlateActivity extends AppCompatActivity {
     }
 
     private void dispatchQuery(String query) {
+        clearSuggestions();
         VoicePlateAttachmentController.PendingAttachment pending =
                 attachmentController != null ? attachmentController.consumeForSend() : null;
         String trimmedQuery = query != null ? query.trim() : "";
@@ -588,6 +633,7 @@ public class VoicePlateActivity extends AppCompatActivity {
     }
 
     private void compressSearchView(TextInputEditText editText) {
+        clearSuggestions();
         if (decompressSearchViewButton != null) {
             decompressSearchViewButton.setVisibility(View.VISIBLE);
         }
@@ -759,6 +805,9 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (attachmentController != null) {
             attachmentController.release();
         }
+        if (suggestionEngine != null) {
+            suggestionEngine.shutdown();
+        }
         if (textToSpeech != null) {
             textToSpeech.stop();
             textToSpeech.shutdown();
@@ -855,16 +904,303 @@ public class VoicePlateActivity extends AppCompatActivity {
                 sheetContainer.setBackgroundResource(R.drawable.bg_assistant_sheet);
             }
         }
+        if (contentFrame != null) {
+            android.widget.LinearLayout.LayoutParams frameLp =
+                    (android.widget.LinearLayout.LayoutParams) contentFrame.getLayoutParams();
+            frameLp.height = expanded ? 0 : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            frameLp.weight = expanded ? 1f : 0f;
+            contentFrame.setLayoutParams(frameLp);
+        }
         if (recyclerView != null) {
             recyclerView.setVisibility(expanded ? View.VISIBLE : View.GONE);
             if (expanded && !messageList.isEmpty()) {
                 recyclerView.scrollToPosition(messageList.size() - 1);
             }
         }
+        updateSuggestionsVisibility();
+        if (expandButton != null) {
+            expandButton.setIconResource(expanded ? R.drawable.ic_collapse_sheet : R.drawable.ic_expand_full);
+            expandButton.setContentDescription(expanded ? "Collapse" : "Expand");
+        }
+        if (rootLayout != null) {
+            androidx.core.view.ViewCompat.requestApplyInsets(rootLayout);
+        }
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void setupDragHandle() {
+        View dragHandle = findViewById(R.id.voice_plate_drag_handle);
+        if (dragHandle == null) {
+            return;
+        }
+        final float density = getResources().getDisplayMetrics().density;
+        final float dragThresholdPx = 44f * density;
+        final float tapSlopPx = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        final float[] downRawY = new float[1];
+        final float[] lastDeltaY = new float[1];
+        final boolean[] moved = new boolean[1];
+
+        dragHandle.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downRawY[0] = event.getRawY();
+                    lastDeltaY[0] = 0f;
+                    moved[0] = false;
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    float dy = event.getRawY() - downRawY[0];
+                    lastDeltaY[0] = dy;
+                    if (Math.abs(dy) > tapSlopPx) {
+                        moved[0] = true;
+                    }
+                    if (sheetContainer != null) {
+                        if (!isExpanded && dy > 0f) {
+                            sheetContainer.setTranslationY(dy);
+                        } else if (!isExpanded && dy < 0f) {
+                            sheetContainer.setTranslationY(Math.max(dy * 0.25f, -36f * density));
+                        } else if (isExpanded && dy > 0f) {
+                            sheetContainer.setTranslationY(Math.min(dy * 0.35f, 72f * density));
+                        }
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    float totalDy = lastDeltaY[0];
+                    if (sheetContainer != null) {
+                        sheetContainer.animate().translationY(0f).setDuration(150).start();
+                    }
+                    if (!moved[0]) {
+                        setExpandedMode(!isExpanded);
+                    } else if (totalDy < -dragThresholdPx && !isExpanded) {
+                        setExpandedMode(true);
+                    } else if (totalDy > dragThresholdPx) {
+                        if (isExpanded) {
+                            setExpandedMode(false);
+                        } else {
+                            finish();
+                        }
+                    }
+                    return true;
+            }
+            return false;
+        });
+    }
+
+    private void setupSuggestions() {
+        suggestionEngine = new LocalSuggestionEngine(this);
+        suggestionAdapter = new SuggestionAdapter(
+                this,
+                suggestionList,
+                R.layout.item_voice_plate_suggestion,
+                suggestion -> {
+                    SuggestionType type = suggestion.getType();
+                    if (type == SuggestionType.APP || type == SuggestionType.PHONE_NUMBER) {
+                        finish();
+                    }
+                }
+        );
+        if (suggestionsRecyclerView != null) {
+            suggestionsRecyclerView.setLayoutManager(new LinearLayoutManager(this));
+            suggestionsRecyclerView.setAdapter(suggestionAdapter);
+        }
+        setupSuggestionChips();
+        if (contentFrame != null) {
+            contentFrame.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((bottom - top) != (oldBottom - oldTop)
+                        && suggestionsCard != null
+                        && suggestionsCard.getVisibility() == View.VISIBLE) {
+                    suggestionsCard.post(this::adjustSuggestionsCardHeight);
+                }
+            });
+        }
+        if (inputEditText != null) {
+            inputEditText.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    if (voiceMode || inputEditText.getVisibility() != View.VISIBLE) {
+                        clearSuggestions();
+                        return;
+                    }
+                    String text = s != null ? s.toString() : "";
+                    if (text.trim().isEmpty()) {
+                        clearSuggestions();
+                        return;
+                    }
+                    suggestionUnbounded = false;
+                    runSuggestionSearch(text, LocalSuggestionEngine.DEFAULT_DEBOUNCE_MS);
+                }
+            });
+        }
+    }
+
+    private void setupSuggestionChips() {
+        syncSuggestionChipVisibility();
+        if (btnSuggestionsSeeAll != null) {
+            btnSuggestionsSeeAll.setOnClickListener(v -> {
+                if (selectedSuggestionCategory == LocalSuggestionEngine.Category.ALL || voiceMode) {
+                    return;
+                }
+                String text = inputEditText != null && inputEditText.getText() != null
+                        ? inputEditText.getText().toString()
+                        : "";
+                if (text.trim().isEmpty()) {
+                    return;
+                }
+                suggestionUnbounded = true;
+                btnSuggestionsSeeAll.setEnabled(false);
+                btnSuggestionsSeeAll.setText("Loading...");
+                runSuggestionSearch(text, 0L);
+            });
+        }
+        if (suggestionChipGroup == null) {
+            return;
+        }
+        suggestionChipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            int checkedId = checkedIds.isEmpty() ? R.id.chip_suggest_all : checkedIds.get(0);
+            LocalSuggestionEngine.Category next = categoryForChipId(checkedId);
+            if (next == selectedSuggestionCategory) {
+                return;
+            }
+            selectedSuggestionCategory = next;
+            suggestionUnbounded = false;
+            if (suggestionsRecyclerView != null) {
+                suggestionsRecyclerView.scrollToPosition(0);
+            }
+            String text = inputEditText != null && inputEditText.getText() != null
+                    ? inputEditText.getText().toString()
+                    : "";
+            if (!text.trim().isEmpty() && !voiceMode) {
+                runSuggestionSearch(text, 0L);
+            }
+        });
+    }
+
+    private void syncSuggestionChipVisibility() {
+        android.content.SharedPreferences prefs = getSharedPreferences(LocalSuggestionEngine.SETTINGS_PREFS_NAME, MODE_PRIVATE);
+        if (chipSuggestApps != null) {
+            chipSuggestApps.setVisibility(prefs.getBoolean(LocalSuggestionEngine.KEY_INCLUDE_APPS, true) ? View.VISIBLE : View.GONE);
+        }
+        if (chipSuggestContacts != null) {
+            chipSuggestContacts.setVisibility(prefs.getBoolean(LocalSuggestionEngine.KEY_INCLUDE_CONTACTS, true) ? View.VISIBLE : View.GONE);
+        }
+        if (chipSuggestFiles != null) {
+            chipSuggestFiles.setVisibility(prefs.getBoolean(LocalSuggestionEngine.KEY_INCLUDE_FILES, true) ? View.VISIBLE : View.GONE);
+        }
+        if (chipSuggestMessages != null) {
+            chipSuggestMessages.setVisibility(prefs.getBoolean(LocalSuggestionEngine.KEY_INCLUDE_MESSAGES, true) ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private LocalSuggestionEngine.Category categoryForChipId(int checkedId) {
+        if (checkedId == R.id.chip_suggest_apps) {
+            return LocalSuggestionEngine.Category.APPS;
+        }
+        if (checkedId == R.id.chip_suggest_contacts) {
+            return LocalSuggestionEngine.Category.CONTACTS;
+        }
+        if (checkedId == R.id.chip_suggest_files) {
+            return LocalSuggestionEngine.Category.FILES;
+        }
+        if (checkedId == R.id.chip_suggest_messages) {
+            return LocalSuggestionEngine.Category.MESSAGES;
+        }
+        return LocalSuggestionEngine.Category.ALL;
+    }
+
+    private void runSuggestionSearch(String text, long delayMs) {
+        if (suggestionEngine == null) {
+            return;
+        }
+        syncSuggestionChipVisibility();
+        suggestionEngine.searchDebounced(text, selectedSuggestionCategory, suggestionUnbounded, delayMs, (query, results) -> {
+            if (isFinishing() || isDestroyed() || voiceMode) {
+                return;
+            }
+            suggestionList.clear();
+            suggestionList.addAll(results);
+            suggestionAdapter.notifyDataSetChanged();
+            updateSuggestionsVisibility();
+        });
+    }
+
+    private void clearSuggestions() {
+        if (suggestionEngine != null) {
+            suggestionEngine.cancel();
+        }
+        selectedSuggestionCategory = LocalSuggestionEngine.Category.ALL;
+        suggestionUnbounded = false;
+        if (chipSuggestAll != null && !chipSuggestAll.isChecked()) {
+            chipSuggestAll.setChecked(true);
+        }
+        if (!suggestionList.isEmpty()) {
+            suggestionList.clear();
+            if (suggestionAdapter != null) {
+                suggestionAdapter.notifyDataSetChanged();
+            }
+        }
+        updateSuggestionsVisibility();
+    }
+
+    private String seeAllLabelForCategory(LocalSuggestionEngine.Category category) {
+        switch (category) {
+            case APPS:
+                return "See all matching apps";
+            case CONTACTS:
+                return "See all matching contacts";
+            case FILES:
+                return "See all matching files";
+            case MESSAGES:
+                return "See all matching messages";
+            default:
+                return "See all matching results";
+        }
+    }
+
+    private void updateSuggestionsVisibility() {
+        boolean hasQuery = inputEditText != null
+                && inputEditText.getVisibility() == View.VISIBLE
+                && inputEditText.getText() != null
+                && !inputEditText.getText().toString().trim().isEmpty();
+        boolean hasResults = !suggestionList.isEmpty();
+        boolean showSuggestions = !voiceMode && hasQuery
+                && (hasResults || selectedSuggestionCategory != LocalSuggestionEngine.Category.ALL);
+        boolean showSeeAll = showSuggestions
+                && selectedSuggestionCategory != LocalSuggestionEngine.Category.ALL
+                && !suggestionUnbounded
+                && suggestionList.size() >= LocalSuggestionEngine.MAX_CATEGORY_RESULTS;
+
+        if (suggestionsCard != null) {
+            suggestionsCard.setVisibility(showSuggestions ? View.VISIBLE : View.GONE);
+            if (suggestionsRecyclerView != null) {
+                suggestionsRecyclerView.setVisibility(hasResults ? View.VISIBLE : View.GONE);
+            }
+            if (suggestionsEmptyView != null) {
+                suggestionsEmptyView.setVisibility(showSuggestions && !hasResults ? View.VISIBLE : View.GONE);
+            }
+            if (suggestionsSeeAllFooter != null) {
+                suggestionsSeeAllFooter.setVisibility(showSeeAll ? View.VISIBLE : View.GONE);
+            }
+            if (showSeeAll && btnSuggestionsSeeAll != null) {
+                btnSuggestionsSeeAll.setEnabled(true);
+                btnSuggestionsSeeAll.setText(seeAllLabelForCategory(selectedSuggestionCategory));
+            }
+            if (showSuggestions) {
+                suggestionsCard.post(this::adjustSuggestionsCardHeight);
+            }
+        }
+
         if (compactReplyScroll != null) {
             boolean hasCompactContent = compactReplyTv != null && compactReplyTv.getText() != null
                     && compactReplyTv.getText().length() > 0;
-            boolean showCompact = !expanded && hasCompactContent;
+            boolean showCompact = !isExpanded && !showSuggestions && hasCompactContent;
             compactReplyScroll.setVisibility(showCompact ? View.VISIBLE : View.GONE);
             if (compactReplyActions != null) {
                 compactReplyActions.setVisibility(showCompact ? View.VISIBLE : View.GONE);
@@ -873,12 +1209,38 @@ public class VoicePlateActivity extends AppCompatActivity {
                 btnCompactSendBack.setVisibility(isProcessTextCall ? View.VISIBLE : View.GONE);
             }
         }
-        if (expandButton != null) {
-            expandButton.setIconResource(expanded ? R.drawable.ic_collapse_sheet : R.drawable.ic_expand_full);
-            expandButton.setContentDescription(expanded ? "Collapse" : "Expand");
+    }
+
+    private void adjustSuggestionsCardHeight() {
+        if (suggestionsCard == null || suggestionsCard.getVisibility() != View.VISIBLE) {
+            return;
         }
-        if (rootLayout != null) {
-            androidx.core.view.ViewCompat.requestApplyInsets(rootLayout);
+        int parentWidth = ((View) suggestionsCard.getParent()).getWidth();
+        if (parentWidth <= 0) {
+            return;
+        }
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int marginPx = Math.round(12 * getResources().getDisplayMetrics().density);
+        int maxHeight;
+        if (isExpanded && contentFrame != null && contentFrame.getHeight() > marginPx) {
+            int available = contentFrame.getHeight() - marginPx;
+            maxHeight = messageList.isEmpty() ? available : Math.round(available * 0.70f);
+        } else {
+            maxHeight = Math.round(screenHeight * (isExpanded ? 0.55f : 0.30f));
+        }
+
+        suggestionsCard.measure(
+                View.MeasureSpec.makeMeasureSpec(parentWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(maxHeight + 1, View.MeasureSpec.AT_MOST)
+        );
+        int desiredHeight = suggestionsCard.getMeasuredHeight();
+        int targetHeight = desiredHeight > maxHeight
+                ? maxHeight
+                : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+        android.view.ViewGroup.LayoutParams lp = suggestionsCard.getLayoutParams();
+        if (lp.height != targetHeight) {
+            lp.height = targetHeight;
+            suggestionsCard.setLayoutParams(lp);
         }
     }
 
@@ -979,6 +1341,90 @@ public class VoicePlateActivity extends AppCompatActivity {
         return compactReplyTv != null && compactReplyTv.getText() != null
                 ? compactReplyTv.getText().toString()
                 : "";
+    }
+
+    private void updateAssistUriChip() {
+        if (assistUriChip == null || assistUriChipText == null) {
+            return;
+        }
+        if (assistWebUri == null || assistWebUri.isEmpty()) {
+            assistUriChip.setVisibility(View.GONE);
+            return;
+        }
+        assistUriChipText.setText(formatAssistUriLabel(assistWebUri));
+        assistUriChip.setVisibility(View.VISIBLE);
+    }
+
+    private static String formatAssistUriLabel(String uriString) {
+        try {
+            Uri uri = Uri.parse(uriString);
+            String host = uri.getHost();
+            if (host != null && !host.isEmpty()) {
+                return host.startsWith("www.") ? host.substring(4) : host;
+            }
+        } catch (Exception ignored) {
+        }
+        return uriString;
+    }
+
+    private void showAssistUriMenu(View anchor) {
+        if (assistWebUri == null || assistWebUri.isEmpty()) {
+            return;
+        }
+        androidx.appcompat.widget.PopupMenu popup = new androidx.appcompat.widget.PopupMenu(this, anchor);
+        final int menuAsk = 1;
+        final int menuCopy = 2;
+        final int menuShare = 3;
+        final int menuOpen = 4;
+        popup.getMenu().add(android.view.Menu.NONE, menuAsk, 0, "Ask Miqu about this link");
+        popup.getMenu().add(android.view.Menu.NONE, menuCopy, 1, "Copy link");
+        popup.getMenu().add(android.view.Menu.NONE, menuShare, 2, "Share link");
+        popup.getMenu().add(android.view.Menu.NONE, menuOpen, 3, "Open in browser");
+        popup.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == menuAsk) {
+                if (inputEditText != null) {
+                    String current = inputEditText.getText() != null ? inputEditText.getText().toString() : "";
+                    String next = current.isEmpty()
+                            ? assistWebUri + " "
+                            : (current.contains(assistWebUri) ? current : assistWebUri + " " + current);
+                    inputEditText.setText(next);
+                    inputEditText.setSelection(next.length());
+                    deCompressSearchView(inputEditText);
+                    inputEditText.requestFocus();
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(inputEditText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                }
+                return true;
+            } else if (id == menuCopy) {
+                android.content.ClipboardManager clipboard =
+                        (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Link", assistWebUri));
+                    Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            } else if (id == menuShare) {
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(Intent.EXTRA_TEXT, assistWebUri);
+                startActivity(Intent.createChooser(shareIntent, "Share link"));
+                return true;
+            } else if (id == menuOpen) {
+                try {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(assistWebUri));
+                    startActivity(viewIntent);
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(this, "No browser found to open link", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+            return false;
+        });
+        popup.show();
     }
 
     private ChatAdapter.MessageActionListener createMessageActionListener() {

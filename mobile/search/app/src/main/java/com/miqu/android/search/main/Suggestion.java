@@ -9,13 +9,19 @@ public class Suggestion {
     private final String messageBody;
 
     private final SuggestionType type; // New field for suggestion type
+    private final boolean badgeIcon;
 
     public Suggestion(String text, Drawable iconDrawable, String address, String messageBody,SuggestionType type) {
+        this(text, iconDrawable, address, messageBody, type, false);
+    }
+
+    public Suggestion(String text, Drawable iconDrawable, String address, String messageBody, SuggestionType type, boolean badgeIcon) {
         this.text = text;
         this.iconDrawable = iconDrawable;
         this.address = address;
         this.messageBody = messageBody;
         this.type = type; // Initialize type
+        this.badgeIcon = badgeIcon;
     }
 
     public String getText() {
@@ -37,6 +43,10 @@ public class Suggestion {
 
     public SuggestionType getType() {
         return type;
+    }
+
+    public boolean isBadgeIcon() {
+        return badgeIcon;
     }
 
 }

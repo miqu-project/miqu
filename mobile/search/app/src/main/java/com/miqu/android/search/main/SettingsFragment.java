@@ -75,7 +75,7 @@ public class SettingsFragment extends Fragment {
     private static final String KEY_DEFINE_SHOW_SYNONYMS = "define_show_synonyms";
     private static final String KEY_SHOW_HOME_NEWS_FEED = "show_home_news_feed";
 
-    private FileIndexer fileIndexer;
+    private MediaStoreFileSearch fileIndexer;
     private String currentSection;
     private ActivityResultLauncher<Intent> tesseractPickerLauncher;
     private ActivityResultLauncher<Intent> allFilesPermissionLauncher;
@@ -109,7 +109,7 @@ public class SettingsFragment extends Fragment {
         super.onCreate(savedInstanceState);
         Bundle args = getArguments();
         currentSection = args != null ? args.getString(SettingsActivity.EXTRA_SECTION) : null;
-        fileIndexer = new FileIndexer(requireContext());
+        fileIndexer = new MediaStoreFileSearch(requireContext());
 
         tesseractPickerLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),

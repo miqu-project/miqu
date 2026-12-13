@@ -1,7 +1,7 @@
 package com.miqu.android.search.assistant;
 
 import android.app.KeyguardManager;
-import android.app.assist.AssistStructure;
+import android.app.assist.AssistContent;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -24,6 +24,7 @@ public class AssistInteractionSession extends VoiceInteractionSession {
             "com.miqu.android.search.assistant.ASSIST_SCREENSHOT_READY";
     public static final String EXTRA_SCREENSHOT_URI = "EXTRA_SCREENSHOT_URI";
     public static final String EXTRA_SESSION_TOKEN = "EXTRA_SESSION_TOKEN";
+    public static final String EXTRA_ASSIST_WEB_URI = "EXTRA_ASSIST_WEB_URI";
 
     private static final String SCREENSHOT_DIR = "images";
     private static final String SCREENSHOT_PREFIX = "assist_capture_";
@@ -38,7 +39,6 @@ public class AssistInteractionSession extends VoiceInteractionSession {
     private volatile Uri screenShotUri = null;
     private volatile long currentSessionToken = 0L;
     private final ExecutorService screenshotExecutor = Executors.newSingleThreadExecutor();
-    private StringBuilder collectedTextBuilder = new StringBuilder(); // To store concatenated text
 
     public static File getScreenshotFile(Context context, long sessionToken) {
         File cachePath = new File(context.getCacheDir(), SCREENSHOT_DIR);
@@ -148,22 +148,13 @@ public class AssistInteractionSession extends VoiceInteractionSession {
             if (capturedUri != null) {
                 args.putString("imageStringConvertedUri", capturedUri.toString());
             }
-            android.app.assist.AssistStructure assistStructure =
+            AssistContent assistContent =
                     android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
-                            ? state.getAssistStructure()
+                            ? state.getAssistContent()
                             : null;
-            if (assistStructure != null) {
-                collectedTextBuilder.setLength(0);
-                String collectedText;
-                int windowNodeCount = assistStructure.getWindowNodeCount();
-                if (windowNodeCount > 0) {
-                    AssistStructure.WindowNode windowNode = assistStructure.getWindowNodeAt(0);
-                    logViewHierarchy(windowNode.getRootViewNode(), 0);
-                    collectedText = collectedTextBuilder.toString();
-                } else {
-                    collectedText = "No UI text obtained. Try after a few seconds.";
-                }
-                args.putString("collected_text", collectedText);
+            Uri assistUri = resolveAssistUri(assistContent);
+            if (assistUri != null) {
+                args.putString(EXTRA_ASSIST_WEB_URI, assistUri.toString());
             }
         }
 
@@ -178,16 +169,26 @@ public class AssistInteractionSession extends VoiceInteractionSession {
         }
     }
 
-    private void logViewHierarchy(AssistStructure.ViewNode node, int depth) {
-        if (node == null) return;
-
-        if (node.getText() != null && !node.getText().toString().trim().isEmpty()) {
-            String text = node.getText().toString().trim();
-            collectedTextBuilder.append(text).append("\n");
+    @Nullable
+    private static Uri resolveAssistUri(@Nullable AssistContent assistContent) {
+        if (assistContent == null) {
+            return null;
         }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            logViewHierarchy(node.getChildAt(i), depth + 1);
+        Uri webUri = assistContent.getWebUri();
+        if (webUri != null && !webUri.toString().trim().isEmpty()) {
+            return webUri;
         }
+        Intent contentIntent = assistContent.getIntent();
+        if (contentIntent != null) {
+            Uri dataUri = contentIntent.getData();
+            if (dataUri != null) {
+                String scheme = dataUri.getScheme();
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    return dataUri;
+                }
+            }
+        }
+        return null;
     }
 
     @Override
