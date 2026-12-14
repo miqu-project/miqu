@@ -65,14 +65,22 @@ public class VoicePlateActivity extends AppCompatActivity {
     private TextInputEditText inputEditText;
     private List<Message> messageList = new ArrayList<>();
     private ChatAdapter adapter;
+    private enum SheetState {
+        SUPER_COLLAPSED,
+        COLLAPSED,
+        EXPANDED
+    }
+
     private boolean voiceMode = false;
     private boolean isExpanded = false;
+    private SheetState sheetState = SheetState.SUPER_COLLAPSED;
     private boolean uiInitialized = false;
     private PowerManager powerManager;
     private String TAG ="Voice Plate Activity";
     private TextToSpeech textToSpeech;
     private RecyclerView recyclerView, suggestionsRecyclerView;
-    private View rootLayout, scrimView, sheetContainer, contentFrame, suggestionsCard, voiceModeSpacer, compactReplyActions;
+    private View rootLayout, scrimView, bottomHost, superCollapsedBar, sheetContainer, contentFrame, suggestionsCard, voiceModeSpacer, compactReplyActions;
+    private MaterialButton btnSuperSearch, btnSuperTranslate;
     private final List<Suggestion> suggestionList = new ArrayList<>();
     private SuggestionAdapter suggestionAdapter;
     private LocalSuggestionEngine suggestionEngine;
@@ -87,6 +95,10 @@ public class VoicePlateActivity extends AppCompatActivity {
     private View assistUriChip;
     private TextView assistUriChipText;
     private String assistWebUri = null;
+    private AssistTextTestOverlayView assistTextTestOverlay;
+    private boolean assistTextOverlayVisible = false;
+    private boolean assistTextTranslated = false;
+    private int assistTranslateGeneration = 0;
     private android.widget.ScrollView compactReplyScroll;
     private TextView compactReplyTv;
     private int streamingMessageIndex = -1;
@@ -132,6 +144,29 @@ public class VoicePlateActivity extends AppCompatActivity {
                         imageUri = Uri.parse(uriString);
                         if (attachmentController != null) {
                             attachmentController.attachAssistScreenshotIfAvailable(imageUri);
+                        }
+                    }
+                    return;
+                }
+                if (AssistInteractionSession.ACTION_ASSIST_TEXT_BOUNDS_READY.equals(intent.getAction())) {
+                    long token = intent.getLongExtra(AssistInteractionSession.EXTRA_SESSION_TOKEN, -1L);
+                    if (currentSessionToken > 0 && token == currentSessionToken && assistTextTestOverlay != null) {
+                        java.util.ArrayList<AssistTextNode> lateNodes;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            lateNodes = intent.getParcelableArrayListExtra(
+                                    AssistInteractionSession.EXTRA_ASSIST_TEXT_NODES, AssistTextNode.class);
+                        } else {
+                            lateNodes = intent.getParcelableArrayListExtra(
+                                    AssistInteractionSession.EXTRA_ASSIST_TEXT_NODES);
+                        }
+                        if (lateNodes != null && !lateNodes.isEmpty()) {
+                            assistTextTranslated = false;
+                            assistTranslateGeneration++;
+                            assistTextTestOverlay.setTextNodes(lateNodes);
+                            assistTextTestOverlay.setShowTestLabels(assistTextOverlayVisible && !isExpanded);
+                            if (assistTextOverlayVisible && !isExpanded) {
+                                translateScreenNodes();
+                            }
                         }
                     }
                     return;
@@ -200,6 +235,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         };
         IntentFilter intentFilter = new IntentFilter(broadcastName);
         intentFilter.addAction(AssistInteractionSession.ACTION_ASSIST_SCREENSHOT_READY);
+        intentFilter.addAction(AssistInteractionSession.ACTION_ASSIST_TEXT_BOUNDS_READY);
         ContextCompat.registerReceiver(this, broadcastReceiver, intentFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
 
 
@@ -268,6 +304,9 @@ public class VoicePlateActivity extends AppCompatActivity {
         android.view.View rootView = findViewById(R.id.frame_layout_voice_plate);
         android.view.View sheetView = findViewById(R.id.assistant_sheet_container);
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+            androidx.core.graphics.Insets systemBarsOnly = windowInsets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+            );
             androidx.core.graphics.Insets sysBars = windowInsets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.systemBars()
                             | androidx.core.view.WindowInsetsCompat.Type.ime()
@@ -278,6 +317,18 @@ public class VoicePlateActivity extends AppCompatActivity {
             v.setPadding(sysBars.left, isExpanded ? sysBars.top : 0, sysBars.right, 0);
             if (sheetView != null) {
                 sheetView.setPadding(0, topSheetPad, 0, bottomPad);
+            }
+            if (superCollapsedBar != null && superCollapsedBar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams mlp =
+                        (android.view.ViewGroup.MarginLayoutParams) superCollapsedBar.getLayoutParams();
+                if (mlp.bottomMargin != bottomPad) {
+                    mlp.bottomMargin = bottomPad;
+                    superCollapsedBar.setLayoutParams(mlp);
+                }
+            }
+            if (assistTextTestOverlay != null) {
+                assistTextTestOverlay.setSystemBarInsets(
+                        systemBarsOnly.left, systemBarsOnly.top, systemBarsOnly.right, systemBarsOnly.bottom);
             }
             return androidx.core.view.WindowInsetsCompat.CONSUMED;
         });
@@ -345,6 +396,11 @@ public class VoicePlateActivity extends AppCompatActivity {
         );
         rootLayout = rootView;
         scrimView = findViewById(R.id.voice_plate_scrim);
+        assistTextTestOverlay = findViewById(R.id.assist_text_test_overlay);
+        bottomHost = findViewById(R.id.assistant_bottom_host);
+        superCollapsedBar = findViewById(R.id.super_collapsed_bar);
+        btnSuperSearch = findViewById(R.id.btn_super_search);
+        btnSuperTranslate = findViewById(R.id.btn_super_translate);
         sheetContainer = findViewById(R.id.assistant_sheet_container);
         contentFrame = findViewById(R.id.assistant_content_frame);
         suggestionsCard = findViewById(R.id.voice_plate_suggestions_card);
@@ -377,8 +433,41 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (scrimView != null) {
             scrimView.setOnClickListener(v -> finish());
         }
+        if (assistTextTestOverlay != null) {
+            assistTextTestOverlay.setOnTapOutsideListener(this::finish);
+            assistTextTestOverlay.setOnCircleSelectedListener(selectedText -> {
+                if (selectedText.isEmpty()) {
+                    Toast.makeText(this, "No text found under circle", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (voiceMode) {
+                    VoiceModePreferenceManager.setVoiceMode(VoicePlateActivity.this, false);
+                    stopService(new Intent(VoicePlateActivity.this, GetVoice.class));
+                    voiceMode = false;
+                    deCompressSearchView(inputEditText);
+                }
+                setSheetState(SheetState.COLLAPSED);
+                addNewReceivedMessage(selectedText);
+            });
+        }
         if (expandButton != null) {
             expandButton.setOnClickListener(v -> setExpandedMode(!isExpanded));
+        }
+        if (btnSuperSearch != null) {
+            btnSuperSearch.setOnClickListener(v -> setSheetState(SheetState.COLLAPSED));
+        }
+        if (btnSuperTranslate != null) {
+            btnSuperTranslate.setOnClickListener(v -> {
+                if (assistTextTestOverlay != null && assistTextTestOverlay.hasTextBounds()) {
+                    assistTextOverlayVisible = !assistTextOverlayVisible;
+                    assistTextTestOverlay.setShowTestLabels(assistTextOverlayVisible);
+                    if (assistTextOverlayVisible && !assistTextTranslated) {
+                        translateScreenNodes();
+                    }
+                } else {
+                    Toast.makeText(this, "No screen text detected", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         voiceIconButton = findViewById(R.id.assist_speak_button);
@@ -387,7 +476,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         recyclerView = findViewById(R.id.recycler_view);
         setupDragHandle();
         setupSuggestions();
-        setExpandedMode(false);
+        setSheetState(SheetState.SUPER_COLLAPSED);
 
 
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
@@ -462,12 +551,20 @@ public class VoicePlateActivity extends AppCompatActivity {
         assistWebUri = null;
         currentSessionToken = -1L;
         attachmentController.resetSessionFlags();
+        java.util.ArrayList<AssistTextNode> assistTextNodes = null;
         Bundle args = intent != null ? intent.getBundleExtra(EXTRA_ARGS) : null;
         if (args != null) {
             currentSessionToken = args.getLong(AssistInteractionSession.EXTRA_SESSION_TOKEN, -1L);
             String rawWebUri = args.getString(AssistInteractionSession.EXTRA_ASSIST_WEB_URI);
             if (rawWebUri != null && !rawWebUri.trim().isEmpty()) {
                 assistWebUri = rawWebUri.trim();
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                assistTextNodes = args.getParcelableArrayList(
+                        AssistInteractionSession.EXTRA_ASSIST_TEXT_NODES, AssistTextNode.class);
+            } else {
+                assistTextNodes = args.getParcelableArrayList(
+                        AssistInteractionSession.EXTRA_ASSIST_TEXT_NODES);
             }
             String imageUriString = args.getString("imageStringConvertedUri");
             if (imageUriString != null && !imageUriString.equals("null")) {
@@ -480,6 +577,13 @@ public class VoicePlateActivity extends AppCompatActivity {
             }
         }
         updateAssistUriChip();
+        assistTextOverlayVisible = false;
+        assistTextTranslated = false;
+        assistTranslateGeneration++;
+        if (assistTextTestOverlay != null) {
+            assistTextTestOverlay.setShowTestLabels(false);
+            assistTextTestOverlay.setTextNodes(assistTextNodes);
+        }
         if (imageUri != null) {
             attachmentController.attachAssistScreenshotIfAvailable(imageUri);
         }
@@ -506,6 +610,12 @@ public class VoicePlateActivity extends AppCompatActivity {
 
         if (isShareIntent || openImagePicker || args != null) {
             clearCompactReply();
+        }
+
+        if (hasInitialQuery || openImagePicker || isShareIntent || isProcessTextCall || voiceMode) {
+            setSheetState(SheetState.COLLAPSED);
+        } else {
+            setSheetState(SheetState.SUPER_COLLAPSED);
         }
 
         if (hasInitialQuery) {
@@ -880,7 +990,97 @@ public class VoicePlateActivity extends AppCompatActivity {
     }
 
 
+    private void translateScreenNodes() {
+        if (assistTextTestOverlay == null || !assistTextTestOverlay.hasTextBounds()) {
+            return;
+        }
+        final List<String> rawValues = assistTextTestOverlay.getTextValues();
+        if (rawValues.isEmpty()) {
+            return;
+        }
+        final List<String> uniqueTexts = new ArrayList<>();
+        final java.util.Map<String, Integer> uniqueIndexByText = new java.util.HashMap<>();
+        final int[] nodeToUniqueIndex = new int[rawValues.size()];
+        for (int i = 0; i < rawValues.size(); i++) {
+            String normalized = rawValues.get(i).replaceAll("\\r?\\n+", " ").trim();
+            Integer idx = uniqueIndexByText.get(normalized);
+            if (idx == null) {
+                idx = uniqueTexts.size();
+                uniqueIndexByText.put(normalized, idx);
+                uniqueTexts.add(normalized);
+            }
+            nodeToUniqueIndex[i] = idx;
+        }
+
+        StringBuilder payload = new StringBuilder();
+        for (int i = 0; i < uniqueTexts.size(); i++) {
+            if (i > 0) {
+                payload.append('\n');
+            }
+            payload.append(uniqueTexts.get(i));
+        }
+
+        android.content.SharedPreferences prefs = getSharedPreferences("SettingsPrefs", MODE_PRIVATE);
+        String targetLang = prefs.getString("saved_translate_target_lang_code", "as");
+        String engine = prefs.getString("saved_translation_engine", "google");
+        final int generation = assistTranslateGeneration;
+
+        new com.miqu.android.search.textprocessors.translate.SimplyTranslateClient().translateText(
+                payload.toString(),
+                "auto",
+                targetLang,
+                engine,
+                new com.miqu.android.search.textprocessors.translate.SimplyTranslateClient.TranslateCallback() {
+                    @Override
+                    public void onSuccess(String translatedText) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()
+                                    || generation != assistTranslateGeneration
+                                    || assistTextTestOverlay == null) {
+                                return;
+                            }
+                            String[] lines = translatedText != null
+                                    ? translatedText.split("\\r?\\n", -1)
+                                    : new String[0];
+                            List<String> mapped = new ArrayList<>(rawValues.size());
+                            for (int i = 0; i < rawValues.size(); i++) {
+                                int uIdx = nodeToUniqueIndex[i];
+                                String translated = (uIdx >= 0 && uIdx < lines.length && !lines[uIdx].trim().isEmpty())
+                                        ? lines[uIdx].trim()
+                                        : rawValues.get(i);
+                                mapped.add(translated);
+                            }
+                            assistTextTranslated = true;
+                            assistTextTestOverlay.setDisplayLabels(mapped);
+                        });
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()
+                                    || generation != assistTranslateGeneration
+                                    || assistTextTestOverlay == null) {
+                                return;
+                            }
+                            assistTextOverlayVisible = false;
+                            assistTextTestOverlay.setShowTestLabels(false);
+                            Toast.makeText(VoicePlateActivity.this,
+                                    message != null ? message : "Translation failed",
+                                    Toast.LENGTH_SHORT).show();
+                        });
+                    }
+                });
+    }
+
     private void setExpandedMode(boolean expanded) {
+        setSheetState(expanded ? SheetState.EXPANDED : SheetState.COLLAPSED);
+    }
+
+    private void setSheetState(@NonNull SheetState targetState) {
+        sheetState = targetState;
+        boolean superCollapsed = (targetState == SheetState.SUPER_COLLAPSED);
+        boolean expanded = (targetState == SheetState.EXPANDED);
         isExpanded = expanded;
         if (rootLayout != null) {
             if (expanded) {
@@ -892,7 +1092,22 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (scrimView != null) {
             scrimView.setVisibility(expanded ? View.GONE : View.VISIBLE);
         }
+        if (assistTextTestOverlay != null) {
+            assistTextTestOverlay.setVisibility(expanded ? View.GONE : View.VISIBLE);
+            assistTextTestOverlay.setShowTestLabels(!expanded && assistTextOverlayVisible);
+        }
+        if (bottomHost != null) {
+            android.view.ViewGroup.LayoutParams hostLp = bottomHost.getLayoutParams();
+            hostLp.height = expanded
+                    ? android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            bottomHost.setLayoutParams(hostLp);
+        }
+        if (superCollapsedBar != null) {
+            superCollapsedBar.setVisibility(superCollapsed ? View.VISIBLE : View.GONE);
+        }
         if (sheetContainer != null) {
+            sheetContainer.setVisibility(superCollapsed ? View.GONE : View.VISIBLE);
             android.view.ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
             lp.height = expanded
                     ? android.view.ViewGroup.LayoutParams.MATCH_PARENT

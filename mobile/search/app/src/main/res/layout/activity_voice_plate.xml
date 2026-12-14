@@ -10,18 +10,75 @@
         android:id="@+id/voice_plate_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_above="@+id/assistant_sheet_container" />
+        android:layout_above="@+id/assistant_bottom_host" />
 
-    <LinearLayout
-        android:id="@+id/assistant_sheet_container"
+    <com.miqu.android.search.assistant.AssistTextTestOverlayView
+        android:id="@+id/assist_text_test_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="visible" />
+
+    <FrameLayout
+        android:id="@+id/assistant_bottom_host"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:background="@drawable/bg_assistant_sheet"
-        android:elevation="8dp"
-        android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp">
+        android:layout_alignParentBottom="true">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/super_collapsed_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="14dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="6dp"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="8dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_super_search"
+                    style="@style/VoicePlateTonalIconButton"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="Search"
+                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                    app:icon="@drawable/ic_widget_search"
+                    app:iconSize="22dp"
+                    app:iconTint="?attr/colorOnSurface" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_super_translate"
+                    style="@style/VoicePlateTonalIconButton"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Translate"
+                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                    app:icon="@drawable/ic_translate"
+                    app:iconSize="22dp"
+                    app:iconTint="?attr/colorOnSurface" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
+            android:id="@+id/assistant_sheet_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_assistant_sheet"
+            android:elevation="8dp"
+            android:orientation="vertical"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
 
         <FrameLayout
             android:id="@+id/voice_plate_drag_handle"
@@ -590,4 +647,5 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
+    </FrameLayout>
 </RelativeLayout>
