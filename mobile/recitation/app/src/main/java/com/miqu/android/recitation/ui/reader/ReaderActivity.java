@@ -39,6 +39,7 @@ import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.audio.PlaybackService;
 import com.miqu.android.recitation.data.FavoritesRepository;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
+import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.ActivityReaderBinding;
 import com.miqu.android.recitation.model.FavoriteVerse;
@@ -440,8 +441,10 @@ public class ReaderActivity extends AppCompatActivity {
                 binding.textPlaybackVerse.setText("Ayah " + labelSurah + ":" + verseNumber);
             }
         }
-        Reciter arabicReciter = Reciter.getArabicReciter(userSettings.getReciterIdentifier());
-        Reciter transReciter = Reciter.getTranslationReciter(userSettings.getTranslationReciterIdentifier());
+        Reciter arabicReciter = ReciterCatalogRepository.findReciterById(
+                this, userSettings.getReciterIdentifier());
+        Reciter transReciter = ReciterCatalogRepository.findReciterById(
+                this, userSettings.getTranslationReciterIdentifier());
         int mode = userSettings.getAudioRecitationMode();
 
         String label;

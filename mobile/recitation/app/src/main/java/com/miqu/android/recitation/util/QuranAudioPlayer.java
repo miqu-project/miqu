@@ -15,8 +15,10 @@ import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.model.Reciter;
 import com.miqu.android.recitation.model.Verse;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -67,17 +69,38 @@ public class QuranAudioPlayer {
         return sum + verseNumber;
     }
 
+    private static final class AudioSourceSpec {
+        final String reciterId;
+        final boolean useTranslation;
+        final int bitrate;
+        final int reciterDefaultBitrate;
+        final String url;
+
+        AudioSourceSpec(
+                String reciterId,
+                boolean useTranslation,
+                int bitrate,
+                int reciterDefaultBitrate,
+                String url) {
+            this.reciterId = reciterId;
+            this.useTranslation = useTranslation;
+            this.bitrate = bitrate;
+            this.reciterDefaultBitrate = reciterDefaultBitrate;
+            this.url = url;
+        }
+    }
+
     private static final class NextSegmentSpec {
         final int surah;
         final int verse;
         final boolean isTranslation;
-        final String url;
+        final AudioSourceSpec source;
 
-        NextSegmentSpec(int surah, int verse, boolean isTranslation, String url) {
+        NextSegmentSpec(int surah, int verse, boolean isTranslation, AudioSourceSpec source) {
             this.surah = surah;
             this.verse = verse;
             this.isTranslation = isTranslation;
-            this.url = url;
+            this.source = source;
         }
     }
 
@@ -108,6 +131,12 @@ public class QuranAudioPlayer {
     private boolean pauseRequested = false;
     private int playbackGeneration = 0;
     private Runnable prepareTimeoutRunnable;
+
+    private final Set<Integer> failedBitratesForAttempt = new HashSet<>();
+    private String activeAttemptReciterId = "";
+    private boolean activeAttemptIsTranslation = false;
+    private int activeAttemptBitrate = -1;
+    private int activeAttemptReciterDefault = 64;
 
     public OnVerseStartedListener onVerseStarted;
     public OnSegmentChangedListener onSegmentChanged;
@@ -396,7 +425,7 @@ public class QuranAudioPlayer {
         return resolveMatchingRecordedTranslationReciter(userSettings.getTranslation()) == null;
     }
 
-    private String buildAudioUrl(int surah, int verse, boolean isTranslation) {
+    private AudioSourceSpec resolveAudioSource(int surah, int verse, boolean isTranslation, int overrideBitrate) {
         int globalVerse = getGlobalVerseIndex(surah, verse);
         boolean useTranslation = isTranslationSegment(isTranslation);
         String reciterId;
@@ -411,11 +440,29 @@ public class QuranAudioPlayer {
             reciterId = userSettings.getReciterIdentifier();
         }
         Reciter reciter = ReciterCatalogRepository.findReciterById(context, reciterId);
-        int bitrate = useTranslation
+        String resolvedReciterId = reciter.identifier;
+        int preferred = useTranslation
                 ? userSettings.getTranslationBitrate()
                 : userSettings.getArabicBitrate();
-        if (bitrate <= 0) bitrate = reciter.bitrate;
-        return "https://cdn.islamic.network/quran/audio/" + bitrate + "/" + reciterId + "/" + globalVerse + ".mp3";
+        int bitrate = overrideBitrate > 0
+                ? overrideBitrate
+                : ReciterCatalogRepository.resolveBitrateForPlayback(context, resolvedReciterId, preferred, reciter.bitrate);
+        if (overrideBitrate <= 0 && bitrate != preferred) {
+            if (useTranslation) {
+                userSettings.setTranslationBitrate(bitrate);
+            } else {
+                userSettings.setArabicBitrate(bitrate);
+            }
+        }
+        String url = "https://cdn.islamic.network/quran/audio/" + bitrate + "/" + resolvedReciterId + "/" + globalVerse + ".mp3";
+        return new AudioSourceSpec(resolvedReciterId, useTranslation, bitrate, reciter.bitrate, url);
+    }
+
+    private void recordActiveAttempt(AudioSourceSpec source) {
+        activeAttemptReciterId = source.reciterId;
+        activeAttemptIsTranslation = source.useTranslation;
+        activeAttemptBitrate = source.bitrate;
+        activeAttemptReciterDefault = source.reciterDefaultBitrate;
     }
 
     private int getSurahTotalVerses(int surah) {
@@ -430,7 +477,7 @@ public class QuranAudioPlayer {
                     currentSurah,
                     currentVerse,
                     true,
-                    buildAudioUrl(currentSurah, currentVerse, true));
+                    resolveAudioSource(currentSurah, currentVerse, true, -1));
         }
 
         if (!isPlayingContinuous) {
@@ -445,7 +492,7 @@ public class QuranAudioPlayer {
                     currentSurah,
                     nextVerse,
                     nextIsTrans,
-                    buildAudioUrl(currentSurah, nextVerse, nextIsTrans));
+                    resolveAudioSource(currentSurah, nextVerse, nextIsTrans, -1));
         }
 
         if (userSettings.isAutoplayNextSurah() && currentSurah > 0 && currentSurah < 114) {
@@ -454,7 +501,7 @@ public class QuranAudioPlayer {
                     nextSurah,
                     1,
                     nextIsTrans,
-                    buildAudioUrl(nextSurah, 1, nextIsTrans));
+                    resolveAudioSource(nextSurah, 1, nextIsTrans, -1));
         }
         return null;
     }
@@ -501,14 +548,60 @@ public class QuranAudioPlayer {
         mp.setOnErrorListener((errorMp, what, extra) -> {
             if (gen != playbackGeneration) return true;
             cancelPrepareTimeout();
-            Log.e(TAG, "MediaPlayer error: what=" + what + " extra=" + extra);
-            safeReleasePlayer();
+            Log.e(TAG, "MediaPlayer error: what=" + what + " extra=" + extra
+                    + " reciter=" + activeAttemptReciterId + " bitrate=" + activeAttemptBitrate);
+            handlePlaybackErrorWithFallback(gen, what);
+            return true;
+        });
+    }
+
+    private void handlePlaybackErrorWithFallback(int gen, int what) {
+        if (activeAttemptBitrate > 0) {
+            failedBitratesForAttempt.add(activeAttemptBitrate);
+        }
+        safeReleasePlayer();
+        final String reciterId = activeAttemptReciterId;
+        final boolean isTrans = activeAttemptIsTranslation;
+        final int reciterDefault = activeAttemptReciterDefault;
+        final int verseAtStart = currentVerse;
+        final boolean segmentAtStart = isSubSegmentTranslation;
+
+        if (reciterId == null || reciterId.isEmpty()) {
             mainHandler.post(() -> {
                 if (gen != playbackGeneration) return;
                 if (onError != null) onError.onError("Audio stream unavailable (code " + what + ")");
                 if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
             });
-            return true;
+            return;
+        }
+
+        mainHandler.post(() -> {
+            if (gen != playbackGeneration) return;
+            if (onStateChanged != null) onStateChanged.onStateChanged(false, true);
+        });
+
+        ReciterCatalogRepository.probeBitratesStrict(context, reciterId, available -> {
+            if (gen != playbackGeneration || pauseRequested) return;
+            int preferred = isTrans
+                    ? userSettings.getTranslationBitrate()
+                    : userSettings.getArabicBitrate();
+            int nextBitrate = ReciterCatalogRepository.pickNextFallbackBitrate(
+                    preferred,
+                    reciterDefault,
+                    available,
+                    failedBitratesForAttempt);
+            if (nextBitrate > 0) {
+                Log.i(TAG, "Falling back to bitrate " + nextBitrate + " kbps for " + reciterId);
+                if (isTrans) {
+                    userSettings.setTranslationBitrate(nextBitrate);
+                } else {
+                    userSettings.setArabicBitrate(nextBitrate);
+                }
+                startStreamingVerse(gen, currentSurah, verseAtStart, segmentAtStart, nextBitrate);
+            } else {
+                if (onError != null) onError.onError("Audio stream unavailable (code " + what + ")");
+                if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+            }
         });
     }
 
@@ -519,14 +612,14 @@ public class QuranAudioPlayer {
         if (standbyPlayer != null
                 && standbySpec != null
                 && standbyGeneration == expectedGen
-                && spec.url.equals(standbySpec.url)) {
+                && spec.source.url.equals(standbySpec.source.url)) {
             return;
         }
 
         releaseStandbyPlayer();
         MediaPlayer nextMp = null;
         try {
-            nextMp = createConfiguredPlayer(spec.url);
+            nextMp = createConfiguredPlayer(spec.source.url);
             final MediaPlayer candidate = nextMp;
             nextMp.setOnPreparedListener(preparedMp -> {
                 if (expectedGen != playbackGeneration || candidate != standbyPlayer) {
@@ -534,11 +627,11 @@ public class QuranAudioPlayer {
                     return;
                 }
                 standbyPrepared = true;
-                Log.d(TAG, "Prewarmed next audio: " + spec.url);
+                Log.d(TAG, "Prewarmed next audio: " + spec.source.url);
             });
             nextMp.setOnErrorListener((errorMp, what, extra) -> {
                 if (candidate == standbyPlayer) {
-                    Log.w(TAG, "Standby prewarm error: what=" + what + " url=" + spec.url);
+                    Log.w(TAG, "Standby prewarm error: what=" + what + " url=" + spec.source.url);
                     releaseStandbyPlayer();
                 } else {
                     releaseMediaPlayerSafely(errorMp);
@@ -572,6 +665,8 @@ public class QuranAudioPlayer {
         currentSurah = spec.surah;
         currentVerse = spec.verse;
         isSubSegmentTranslation = spec.isTranslation;
+        failedBitratesForAttempt.clear();
+        recordActiveAttempt(spec.source);
         mediaPlayer = promoted;
 
         final int verseAtStart = currentVerse;
@@ -609,27 +704,38 @@ public class QuranAudioPlayer {
         final int gen = ++playbackGeneration;
         final int verseAtStart = currentVerse;
         final boolean segmentAtStart = isSubSegmentTranslation;
+        failedBitratesForAttempt.clear();
 
         if (shouldUseTtsForSegment(segmentAtStart)) {
             playTranslationViaTts(gen, currentSurah, verseAtStart, segmentAtStart);
             return;
         }
 
-        String url = buildAudioUrl(currentSurah, verseAtStart, segmentAtStart);
-        Log.d(TAG, "Streaming audio from: " + url);
+        mainHandler.post(() -> {
+            if (gen != playbackGeneration) return;
+            if (onVerseStarted != null) onVerseStarted.onVerseStarted(verseAtStart);
+            if (onSegmentChanged != null) onSegmentChanged.onSegmentChanged(segmentAtStart);
+            if (onStateChanged != null) onStateChanged.onStateChanged(false, true);
+        });
+
+        startStreamingVerse(gen, currentSurah, verseAtStart, segmentAtStart, -1);
+    }
+
+    private void startStreamingVerse(
+            int gen,
+            int surah,
+            int verseAtStart,
+            boolean segmentAtStart,
+            int overrideBitrate) {
+        if (gen != playbackGeneration) return;
+        AudioSourceSpec source = resolveAudioSource(surah, verseAtStart, segmentAtStart, overrideBitrate);
+        recordActiveAttempt(source);
+        Log.d(TAG, "Streaming audio from: " + source.url);
 
         MediaPlayer mp = null;
         try {
             safeReleasePlayer();
-
-            mainHandler.post(() -> {
-                if (gen != playbackGeneration) return;
-                if (onVerseStarted != null) onVerseStarted.onVerseStarted(verseAtStart);
-                if (onSegmentChanged != null) onSegmentChanged.onSegmentChanged(segmentAtStart);
-                if (onStateChanged != null) onStateChanged.onStateChanged(false, true);
-            });
-
-            mp = createConfiguredPlayer(url);
+            mp = createConfiguredPlayer(source.url);
             attachActiveListeners(mp, gen);
             schedulePrepareTimeout(gen);
             mp.prepareAsync();
@@ -662,7 +768,7 @@ public class QuranAudioPlayer {
         if (standbyPlayer != null
                 && standbySpec != null
                 && standbyGeneration == playbackGeneration
-                && spec.url.equals(standbySpec.url)) {
+                && spec.source.url.equals(standbySpec.source.url)) {
             promoteStandbyPlayer(spec);
             return;
         }

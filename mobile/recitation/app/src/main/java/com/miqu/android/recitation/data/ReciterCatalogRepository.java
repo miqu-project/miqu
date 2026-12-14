@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,7 +47,14 @@ public final class ReciterCatalogRepository {
     private static final int TIMEOUT_MS = 4500;
 
     private static final ExecutorService NETWORK_EXECUTOR = Executors.newCachedThreadPool();
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
+
+    private static void postToMain(Runnable runnable) {
+        if (mainHandler == null) {
+            mainHandler = new Handler(Looper.getMainLooper());
+        }
+        mainHandler.post(runnable);
+    }
 
     public static final class CatalogResult {
         public final List<Reciter> arabicReciters;
@@ -92,7 +100,11 @@ public final class ReciterCatalogRepository {
         return Reciter.getReciter(identifier);
     }
 
-    public static List<Integer> getCachedBitrates(Context context, String reciterId) {
+    /**
+     * Returns cached bitrates for {@code reciterId}, or an empty list if none have been probed yet.
+     */
+    public static List<Integer> getCachedBitratesIfPresent(Context context, String reciterId) {
+        if (reciterId == null || reciterId.isEmpty()) return Collections.emptyList();
         SharedPreferences prefs = context.getApplicationContext()
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String raw = prefs.getString(KEY_BITRATES_PREFIX + reciterId, null);
@@ -107,22 +119,66 @@ public final class ReciterCatalogRepository {
             }
             if (!parsed.isEmpty()) return parsed;
         }
+        return Collections.emptyList();
+    }
+
+    public static List<Integer> getCachedBitrates(Context context, String reciterId) {
+        List<Integer> cached = getCachedBitratesIfPresent(context, reciterId);
+        if (!cached.isEmpty()) return cached;
         return Arrays.asList(192, 128, 64, 48, 40, 32);
     }
 
     public static int pickBestBitrate(List<Integer> available, int preferred, int fallback) {
-        if (available == null || available.isEmpty()) return fallback > 0 ? fallback : 128;
-        if (available.contains(preferred)) return preferred;
+        int target = preferred > 0 ? preferred : (fallback > 0 ? fallback : 128);
+        if (available == null || available.isEmpty()) return target;
+        if (available.contains(target)) return target;
         int best = available.get(0);
-        int bestDiff = Math.abs(best - preferred);
+        int bestDiff = Math.abs(best - target);
         for (int br : available) {
-            int diff = Math.abs(br - preferred);
+            int diff = Math.abs(br - target);
             if (diff < bestDiff) {
                 best = br;
                 bestDiff = diff;
             }
         }
         return best;
+    }
+
+    /**
+     * Resolves the best known bitrate for immediate playback without blocking on network.
+     * Uses probed/cached bitrates if present, otherwise falls back to {@code preferred} or {@code reciterFallback}.
+     */
+    public static int resolveBitrateForPlayback(
+            Context context,
+            String reciterId,
+            int preferred,
+            int reciterFallback) {
+        List<Integer> cached = getCachedBitratesIfPresent(context, reciterId);
+        if (!cached.isEmpty()) {
+            return pickBestBitrate(cached, preferred, reciterFallback);
+        }
+        if (preferred > 0) return preferred;
+        return reciterFallback > 0 ? reciterFallback : 128;
+    }
+
+    /**
+     * Picks the next untried fallback bitrate from {@code available} after a playback failure,
+     * or {@code -1} if none remain.
+     */
+    public static int pickNextFallbackBitrate(
+            int preferred,
+            int reciterFallback,
+            List<Integer> available,
+            Set<Integer> tried) {
+        if (available == null || available.isEmpty()) return -1;
+        List<Integer> remaining = new ArrayList<>();
+        for (int br : available) {
+            if (tried == null || !tried.contains(br)) {
+                remaining.add(br);
+            }
+        }
+        if (remaining.isEmpty()) return -1;
+        return pickBestBitrate(remaining, preferred, reciterFallback);
     }
 
     public static void syncCatalog(Context context, Callback<CatalogResult> callback) {
@@ -136,7 +192,7 @@ public final class ReciterCatalogRepository {
                         false);
             }
             final CatalogResult finalResult = result;
-            MAIN_HANDLER.post(() -> callback.onResult(finalResult));
+            postToMain(() -> callback.onResult(finalResult));
         });
     }
 
@@ -153,7 +209,27 @@ public final class ReciterCatalogRepository {
                 available = getCachedBitrates(appCtx, reciterId);
             }
             final List<Integer> finalList = available;
-            MAIN_HANDLER.post(() -> callback.onResult(finalList));
+            postToMain(() -> callback.onResult(finalList));
+        });
+    }
+
+    /**
+     * Probes supported bitrates and returns only verified/cached bitrates (or empty if unavailable).
+     */
+    public static void probeBitratesStrict(
+            Context context,
+            String reciterId,
+            Callback<List<Integer>> callback) {
+        final Context appCtx = context.getApplicationContext();
+        NETWORK_EXECUTOR.execute(() -> {
+            List<Integer> available = probeBitratesSync(reciterId);
+            if (!available.isEmpty()) {
+                cacheBitrates(appCtx, reciterId, available);
+            } else {
+                available = getCachedBitratesIfPresent(appCtx, reciterId);
+            }
+            final List<Integer> finalList = available;
+            postToMain(() -> callback.onResult(finalList));
         });
     }
 
@@ -197,9 +273,12 @@ public final class ReciterCatalogRepository {
                 if (item == null) continue;
                 String id = item.optString("identifier", "").trim();
                 String lang = item.optString("language", "ar").trim();
+                String type = item.optString("type", "").trim();
                 String engName = item.optString("englishName", "").trim();
                 String nativeName = item.optString("name", "").trim();
                 if (id.isEmpty()) continue;
+                // Only verse-by-verse and translation audio editions have per-ayah CDN files.
+                if ("surahbysurah".equalsIgnoreCase(type)) continue;
 
                 String displayName = !engName.isEmpty() ? engName : (!nativeName.isEmpty() ? nativeName : id);
                 boolean isTranslation = !"ar".equalsIgnoreCase(lang);

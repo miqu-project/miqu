@@ -279,6 +279,24 @@ public class SettingsFragment extends Fragment {
                 settings.setAutoplayNextSurah(isChecked));
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (binding == null) return;
+        updateReciterSummary();
+        updateTranslationReciterSummary();
+        updateBitrateSummary();
+        updateTranslationBitrateSummary();
+        ensureCompatibleBitrate(
+                ReciterCatalogRepository.findReciterById(requireContext(), settings.getReciterIdentifier()),
+                false,
+                false);
+        ensureCompatibleBitrate(
+                ReciterCatalogRepository.findReciterById(requireContext(), settings.getTranslationReciterIdentifier()),
+                true,
+                false);
+    }
+
     private void updateTranslationSummary() {
         String current = settings.getTranslation();
         for (OptionPair<String> option : translationOptions) {
@@ -363,7 +381,7 @@ public class SettingsFragment extends Fragment {
                     Reciter chosen = currentList.get(pos);
                     settings.setReciterIdentifier(chosen.identifier);
                     updateReciterSummary();
-                    ensureCompatibleBitrate(chosen, false);
+                    ensureCompatibleBitrate(chosen, false, true);
                 });
 
         ReciterCatalogRepository.syncCatalog(requireContext(), result -> {
@@ -390,7 +408,7 @@ public class SettingsFragment extends Fragment {
                     Reciter chosen = currentList.get(pos);
                     settings.setTranslationReciterIdentifier(chosen.identifier);
                     updateTranslationReciterSummary();
-                    ensureCompatibleBitrate(chosen, true);
+                    ensureCompatibleBitrate(chosen, true, true);
                 });
 
         ReciterCatalogRepository.syncCatalog(requireContext(), result -> {
@@ -429,35 +447,58 @@ public class SettingsFragment extends Fragment {
                     }
                 });
 
-        ReciterCatalogRepository.probeAvailableBitrates(requireContext(), reciterId, available -> {
+        ReciterCatalogRepository.probeBitratesStrict(requireContext(), reciterId, available -> {
             if (!isAdded() || !controller.isShowing()) return;
-            bitrates.clear();
-            bitrates.addAll(available);
-            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
-            if (!bitrates.isEmpty() && !bitrates.contains(current)) {
-                int best = ReciterCatalogRepository.pickBestBitrate(bitrates, current, reciter.bitrate);
-                if (isTranslation) {
-                    settings.setTranslationBitrate(best);
-                    updateTranslationBitrateSummary();
-                } else {
-                    settings.setArabicBitrate(best);
-                    updateBitrateSummary();
+            if (!available.isEmpty()) {
+                bitrates.clear();
+                bitrates.addAll(available);
+                int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+                if (!bitrates.contains(current)) {
+                    int best = ReciterCatalogRepository.pickBestBitrate(bitrates, current, reciter.bitrate);
+                    if (isTranslation) {
+                        settings.setTranslationBitrate(best);
+                        updateTranslationBitrateSummary();
+                    } else {
+                        settings.setArabicBitrate(best);
+                        updateBitrateSummary();
+                    }
                 }
+                int updatedCurrent = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+                controller.updateOptions(
+                        formatBitrateLabels(bitrates),
+                        findBitrateIndex(bitrates, updatedCurrent));
             }
-            int updatedCurrent = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
-            controller.updateOptions(
-                    formatBitrateLabels(bitrates),
-                    findBitrateIndex(bitrates, updatedCurrent));
             controller.hideSyncStatus();
         });
     }
 
-    private void ensureCompatibleBitrate(Reciter reciter, boolean isTranslation) {
-        ReciterCatalogRepository.probeAvailableBitrates(requireContext(), reciter.identifier, available -> {
+    private void ensureCompatibleBitrate(Reciter reciter, boolean isTranslation, boolean showToast) {
+        int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+        int cachedBest = ReciterCatalogRepository.resolveBitrateForPlayback(
+                requireContext(), reciter.identifier, current, reciter.bitrate);
+        if (cachedBest != current) {
+            if (isTranslation) {
+                settings.setTranslationBitrate(cachedBest);
+                updateTranslationBitrateSummary();
+            } else {
+                settings.setArabicBitrate(cachedBest);
+                updateBitrateSummary();
+            }
+            if (showToast) {
+                Toast.makeText(requireContext(),
+                        "Adjusted quality to " + cachedBest + " kbps for " + reciter.name,
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
+        ReciterCatalogRepository.probeBitratesStrict(requireContext(), reciter.identifier, available -> {
             if (!isAdded() || binding == null || available.isEmpty()) return;
-            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
-            if (!available.contains(current)) {
-                int best = ReciterCatalogRepository.pickBestBitrate(available, current, reciter.bitrate);
+            String activeId = isTranslation
+                    ? settings.getTranslationReciterIdentifier()
+                    : settings.getReciterIdentifier();
+            if (!reciter.identifier.equals(activeId)) return;
+            int latest = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            if (!available.contains(latest)) {
+                int best = ReciterCatalogRepository.pickBestBitrate(available, latest, reciter.bitrate);
                 if (isTranslation) {
                     settings.setTranslationBitrate(best);
                     updateTranslationBitrateSummary();
@@ -465,9 +506,11 @@ public class SettingsFragment extends Fragment {
                     settings.setArabicBitrate(best);
                     updateBitrateSummary();
                 }
-                Toast.makeText(requireContext(),
-                        "Adjusted quality to " + best + " kbps for " + reciter.name,
-                        Toast.LENGTH_SHORT).show();
+                if (showToast) {
+                    Toast.makeText(requireContext(),
+                            "Adjusted quality to " + best + " kbps for " + reciter.name,
+                            Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }

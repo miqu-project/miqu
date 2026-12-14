@@ -341,11 +341,28 @@ public class ReaderAppearanceBottomSheetFragment extends BottomSheetDialogFragme
 
     private void ensureCompatibleBitrate(Reciter reciter, boolean isTranslation) {
         final android.content.Context appCtx = requireContext().getApplicationContext();
-        ReciterCatalogRepository.probeAvailableBitrates(appCtx, reciter.identifier, available -> {
+        int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+        int cachedBest = ReciterCatalogRepository.resolveBitrateForPlayback(
+                appCtx, reciter.identifier, current, reciter.bitrate);
+        if (cachedBest != current) {
+            if (isTranslation) {
+                settings.setTranslationBitrate(cachedBest);
+            } else {
+                settings.setArabicBitrate(cachedBest);
+            }
+            Toast.makeText(appCtx,
+                    "Adjusted quality to " + cachedBest + " kbps for " + reciter.name,
+                    Toast.LENGTH_SHORT).show();
+        }
+        ReciterCatalogRepository.probeBitratesStrict(appCtx, reciter.identifier, available -> {
             if (available.isEmpty()) return;
-            int current = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
-            if (!available.contains(current)) {
-                int best = ReciterCatalogRepository.pickBestBitrate(available, current, reciter.bitrate);
+            String activeId = isTranslation
+                    ? settings.getTranslationReciterIdentifier()
+                    : settings.getReciterIdentifier();
+            if (!reciter.identifier.equals(activeId)) return;
+            int latest = isTranslation ? settings.getTranslationBitrate() : settings.getArabicBitrate();
+            if (!available.contains(latest)) {
+                int best = ReciterCatalogRepository.pickBestBitrate(available, latest, reciter.bitrate);
                 if (isTranslation) {
                     settings.setTranslationBitrate(best);
                 } else {
