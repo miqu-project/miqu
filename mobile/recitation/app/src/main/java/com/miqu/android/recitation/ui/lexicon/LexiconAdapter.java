@@ -1,5 +1,10 @@
 package com.miqu.android.recitation.ui.lexicon;
 
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,8 +16,10 @@ import com.miqu.android.recitation.databinding.ItemRootBinding;
 import com.miqu.android.recitation.model.RootEntry;
 import com.miqu.android.recitation.util.FontHelper;
 
+import java.text.NumberFormat;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 public class LexiconAdapter extends RecyclerView.Adapter<LexiconAdapter.RootViewHolder> {
 
@@ -65,9 +72,9 @@ public class LexiconAdapter extends RecyclerView.Adapter<LexiconAdapter.RootView
     }
 
     public static void bindRootItem(@NonNull ItemRootBinding binding, @NonNull RootEntry entry) {
+        Context context = binding.getRoot().getContext();
         binding.textRootArabic.setText(entry.root);
-        binding.textRootArabic.setTypeface(
-                FontHelper.getArabicTypeface(binding.getRoot().getContext()));
+        binding.textRootArabic.setTypeface(FontHelper.getArabicTypeface(context));
         if (!entry.definition.trim().isEmpty()) {
             binding.textRootDefinition.setVisibility(View.VISIBLE);
             binding.textRootDefinition.setText(entry.definition);
@@ -76,7 +83,20 @@ public class LexiconAdapter extends RecyclerView.Adapter<LexiconAdapter.RootView
         }
         if (entry.occurrencesCount > 0) {
             binding.textRootOccurrences.setVisibility(View.VISIBLE);
-            binding.textRootOccurrences.setText(entry.occurrencesCount + " occurrences");
+            String formattedCount = NumberFormat.getIntegerInstance(Locale.US)
+                    .format(entry.occurrencesCount);
+            binding.textRootOccurrences.setText(
+                    formattedCount + (entry.occurrencesCount == 1 ? " occurrence" : " occurrences"));
+
+            boolean isNight = (context.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setColor(Color.parseColor(isNight ? "#1A3A2E" : "#DFF2E8"));
+            pillBg.setCornerRadius(TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, 100, context.getResources().getDisplayMetrics()));
+            binding.textRootOccurrences.setBackground(pillBg);
+            binding.textRootOccurrences.setTextColor(
+                    Color.parseColor(isNight ? "#8ED6B5" : "#1B5E3F"));
         } else {
             binding.textRootOccurrences.setVisibility(View.GONE);
         }
