@@ -14,7 +14,7 @@ import java.util.List;
 public final class DatabaseAssetManager {
     private static final String TAG = "DatabaseAssetManager";
     private static final String PREF_DB_VERSION = "installed_db_version";
-    private static final int CURRENT_DB_VERSION = 5;
+    private static final int CURRENT_DB_VERSION = 6;
 
     private static final List<String> DATABASES = Arrays.asList("quran.db", "roots.db");
 

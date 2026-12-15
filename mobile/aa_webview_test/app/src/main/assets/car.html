@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>YouCar</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: rgba(20, 29, 47, 0.85);
+    --surface-hover: rgba(30, 41, 66, 0.95);
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #ef4444;
+    --blue: #38bdf8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: radial-gradient(circle at 15% 15%, #172554 0%, #070b14 55%, #050811 100%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    padding: 18px 24px 24px;
+    gap: 18px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 10px 14px;
+    backdrop-filter: blur(14px);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.3px;
+    padding-right: 8px;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #ef4444, #dc2626);
+    display: grid; place-items: center;
+    font-size: 15px; font-weight: 900; color: #fff;
+    box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+  }
+  .url-form {
+    flex: 1;
+    display: flex;
+    gap: 10px;
+  }
+  .url-input {
+    flex: 1;
+    background: rgba(9, 14, 26, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    color: var(--text);
+    font-size: 16px;
+    padding: 12px 16px;
+    outline: none;
+  }
+  .url-input:focus { border-color: var(--blue); }
+  .btn {
+    border: 0;
+    border-radius: 14px;
+    padding: 12px 20px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    color: #fff;
+    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    transition: transform 0.12s ease, opacity 0.12s ease;
+    white-space: nowrap;
+  }
+  .btn:active { transform: scale(0.96); opacity: 0.9; }
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 4px;
+  }
+  .section-title {
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    min-height: 142px;
+    justify-content: space-between;
+  }
+  .card:active { transform: scale(0.97); background: var(--surface-hover); }
+  .card-icon {
+    width: 48px; height: 48px; border-radius: 14px;
+    display: grid; place-items: center;
+    font-weight: 800; font-size: 18px; color: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .card-title { font-size: 19px; font-weight: 700; }
+  .card-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .tip {
+    margin-top: auto;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 16px;
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #bae6fd;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-dot">&#9654;</div>
+      <span>YouCar</span>
+    </div>
+    <form class="url-form" id="urlForm">
+      <input class="url-input" id="urlInput" type="text" placeholder="Enter URL or search Google..." autocomplete="off" />
+      <button class="btn" type="submit">Go</button>
+    </form>
+    <button class="btn btn-ghost" id="btnHomeUrl" type="button">Quick Play</button>
+  </div>
+
+  <div class="section-head">
+    <div class="section-title">Car Apps &amp; Web</div>
+    <div class="section-title" id="modeBadge">Car Mode</div>
+  </div>
+
+  <div class="grid" id="bookmarkGrid"></div>
+
+  <div class="tip">
+    <span>Manage bookmarks, desktop mode, and Root Setup Guide from the <b>YouCar</b> app on your phone.</span>
+    <span id="pkgLabel" style="opacity:0.8">com.miqu.youcar</span>
+  </div>
+</div>
+
+<script>
+  function openUrl(url) {
+    if (window.YouCar) {
+      window.YouCar.navigate(url);
+    } else {
+      window.location.href = url;
+    }
+  }
+
+  function render() {
+    var state = { bookmarks: [], homeUrl: "https://m.youtube.com", desktopMode: false, packageName: "com.miqu.youcar" };
+    if (window.YouCar) {
+      try { state = JSON.parse(window.YouCar.getState()); } catch (e) {}
+    }
+
+    document.getElementById("modeBadge").textContent = state.desktopMode ? "Desktop UA" : "Mobile UA";
+    document.getElementById("pkgLabel").textContent = state.packageName || "com.miqu.youcar";
+    document.getElementById("btnHomeUrl").onclick = function () {
+      openUrl(state.homeUrl || "https://m.youtube.com");
+    };
+
+    var grid = document.getElementById("bookmarkGrid");
+    grid.innerHTML = "";
+    (state.bookmarks || []).forEach(function (item) {
+      var card = document.createElement("div");
+      card.className = "card";
+      card.onclick = function () { openUrl(item.url); };
+
+      var icon = document.createElement("div");
+      icon.className = "card-icon";
+      icon.style.background = item.accent || "#ef4444";
+      icon.textContent = item.icon || item.title.slice(0, 2).toUpperCase();
+
+      var textWrap = document.createElement("div");
+      var title = document.createElement("div");
+      title.className = "card-title";
+      title.textContent = item.title;
+      var sub = document.createElement("div");
+      sub.className = "card-sub";
+      sub.textContent = item.sub || item.url;
+
+      textWrap.appendChild(title);
+      textWrap.appendChild(sub);
+      card.appendChild(icon);
+      card.appendChild(textWrap);
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById("urlForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var val = document.getElementById("urlInput").value.trim();
+    if (val) openUrl(val);
+  });
+
+  render();
+</script>
+</body>
+</html>

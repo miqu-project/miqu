@@ -69,8 +69,8 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.PdfViewHolder>
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             context.startActivity(intent);
         });
-        holder.optionsButton.setOnClickListener(v -> {
-            PopupMenu popup = new PopupMenu(context, holder.optionsButton);
+        holder.itemView.setOnLongClickListener(v -> {
+            PopupMenu popup = new PopupMenu(context, holder.itemView);
             popup.getMenuInflater().inflate(R.menu.pdf_item_menu, popup.getMenu());
             popup.setOnMenuItemClickListener(item -> {
                 int id = item.getItemId();
@@ -91,6 +91,7 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.PdfViewHolder>
 
 
             popup.show();
+            return true;
         });
 
 
@@ -227,13 +228,11 @@ public class ListAdapter extends RecyclerView.Adapter<ListAdapter.PdfViewHolder>
     static class PdfViewHolder extends RecyclerView.ViewHolder {
       MaterialTextView pdfName;
         MaterialTextView pdfInfo;
-        AppCompatImageView optionsButton;
 
         public PdfViewHolder(@NonNull View itemView) {
             super(itemView);
             pdfName = itemView.findViewById(R.id.textPdfName);
             pdfInfo = itemView.findViewById(R.id.textPdfInfo);
-            optionsButton = itemView.findViewById(R.id.options_button);
         }
     }
 }

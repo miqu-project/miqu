@@ -9,13 +9,19 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.miqu.android.recitation.R;
+import com.miqu.android.recitation.databinding.ItemRootBinding;
 import com.miqu.android.recitation.databinding.ItemSearchSuggestionBinding;
-import com.miqu.android.recitation.model.RootEntry;
+import com.miqu.android.recitation.databinding.ItemSurahBinding;
 import com.miqu.android.recitation.model.SearchSuggestion;
-import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.Verse;
+import com.miqu.android.recitation.ui.lexicon.LexiconAdapter;
+import com.miqu.android.recitation.ui.surah.SurahAdapter;
 
-public class SearchSuggestionAdapter extends ListAdapter<SearchSuggestion, SearchSuggestionAdapter.SuggestionViewHolder> {
+public class SearchSuggestionAdapter extends ListAdapter<SearchSuggestion, RecyclerView.ViewHolder> {
+
+    private static final int VIEW_TYPE_SUGGESTION = 0;
+    private static final int VIEW_TYPE_SURAH = 1;
+    private static final int VIEW_TYPE_ROOT = 2;
 
     public interface OnItemClickListener {
         void onItemClick(SearchSuggestion item);
@@ -28,17 +34,72 @@ public class SearchSuggestionAdapter extends ListAdapter<SearchSuggestion, Searc
         this.onItemClick = onItemClick;
     }
 
+    @Override
+    public int getItemViewType(int position) {
+        SearchSuggestion item = getItem(position);
+        if (item instanceof SearchSuggestion.SurahItem) {
+            return VIEW_TYPE_SURAH;
+        }
+        if (item instanceof SearchSuggestion.RootItem) {
+            return VIEW_TYPE_ROOT;
+        }
+        return VIEW_TYPE_SUGGESTION;
+    }
+
     @NonNull
     @Override
-    public SuggestionViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        ItemSearchSuggestionBinding binding = ItemSearchSuggestionBinding.inflate(
-                LayoutInflater.from(parent.getContext()), parent, false);
+    public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+        if (viewType == VIEW_TYPE_SURAH) {
+            ItemSurahBinding surahBinding = ItemSurahBinding.inflate(inflater, parent, false);
+            return new SurahSuggestionViewHolder(surahBinding);
+        }
+        if (viewType == VIEW_TYPE_ROOT) {
+            ItemRootBinding rootBinding = ItemRootBinding.inflate(inflater, parent, false);
+            return new RootSuggestionViewHolder(rootBinding);
+        }
+        ItemSearchSuggestionBinding binding = ItemSearchSuggestionBinding.inflate(inflater, parent, false);
         return new SuggestionViewHolder(binding);
     }
 
     @Override
-    public void onBindViewHolder(@NonNull SuggestionViewHolder holder, int position) {
-        holder.bind(getItem(position));
+    public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+        SearchSuggestion item = getItem(position);
+        if (holder instanceof SurahSuggestionViewHolder) {
+            ((SurahSuggestionViewHolder) holder).bind((SearchSuggestion.SurahItem) item);
+        } else if (holder instanceof RootSuggestionViewHolder) {
+            ((RootSuggestionViewHolder) holder).bind((SearchSuggestion.RootItem) item);
+        } else if (holder instanceof SuggestionViewHolder) {
+            ((SuggestionViewHolder) holder).bind(item);
+        }
+    }
+
+    public class SurahSuggestionViewHolder extends RecyclerView.ViewHolder {
+        private final ItemSurahBinding binding;
+
+        public SurahSuggestionViewHolder(ItemSurahBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
+        }
+
+        public void bind(SearchSuggestion.SurahItem item) {
+            SurahAdapter.bindSurahItem(binding, item.surah);
+            binding.getRoot().setOnClickListener(v -> onItemClick.onItemClick(item));
+        }
+    }
+
+    public class RootSuggestionViewHolder extends RecyclerView.ViewHolder {
+        private final ItemRootBinding binding;
+
+        public RootSuggestionViewHolder(ItemRootBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
+        }
+
+        public void bind(SearchSuggestion.RootItem item) {
+            LexiconAdapter.bindRootItem(binding, item.rootEntry);
+            binding.getRoot().setOnClickListener(v -> onItemClick.onItemClick(item));
+        }
     }
 
     public class SuggestionViewHolder extends RecyclerView.ViewHolder {
@@ -52,17 +113,7 @@ public class SearchSuggestionAdapter extends ListAdapter<SearchSuggestion, Searc
         public void bind(SearchSuggestion item) {
             binding.getRoot().setOnClickListener(v -> onItemClick.onItemClick(item));
 
-            if (item instanceof SearchSuggestion.SurahItem) {
-                Surah s = ((SearchSuggestion.SurahItem) item).surah;
-                binding.imageSuggestionIcon.setImageResource(R.drawable.ic_quran);
-                binding.textSuggestionTitle.setText(s.id + ". " + s.transliteration + " (" + s.name + ")");
-                binding.textSuggestionBadge.setText("Surah");
-                String typeCap = s.type.isEmpty()
-                        ? ""
-                        : Character.toUpperCase(s.type.charAt(0)) + s.type.substring(1);
-                String meaning = !s.english.isEmpty() ? " • " + s.english : "";
-                binding.textSuggestionSubtitle.setText(typeCap + " • " + s.totalVerses + " Verses" + meaning);
-            } else if (item instanceof SearchSuggestion.AyahJumpItem) {
+            if (item instanceof SearchSuggestion.AyahJumpItem) {
                 SearchSuggestion.AyahJumpItem jump = (SearchSuggestion.AyahJumpItem) item;
                 binding.imageSuggestionIcon.setImageResource(R.drawable.ic_book);
                 binding.textSuggestionTitle.setText(jump.surahName + " : " + jump.ayahNumber);
@@ -86,12 +137,6 @@ public class SearchSuggestionAdapter extends ListAdapter<SearchSuggestion, Searc
                     else snippet = v.arabic;
                 }
                 binding.textSuggestionSubtitle.setText(markerPrefix + snippet);
-            } else if (item instanceof SearchSuggestion.RootItem) {
-                RootEntry r = ((SearchSuggestion.RootItem) item).rootEntry;
-                binding.imageSuggestionIcon.setImageResource(R.drawable.ic_tree);
-                binding.textSuggestionTitle.setText(r.root);
-                binding.textSuggestionBadge.setText("Root");
-                binding.textSuggestionSubtitle.setText(r.definition);
             }
         }
     }

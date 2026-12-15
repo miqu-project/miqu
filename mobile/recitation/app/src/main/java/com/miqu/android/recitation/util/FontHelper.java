@@ -7,6 +7,7 @@ import androidx.core.content.res.ResourcesCompat;
 
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.UserSettings;
+import com.miqu.android.recitation.model.TranslationEdition;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -88,40 +89,40 @@ public final class FontHelper {
     }
 
     public static Typeface getTranslationTypeface(Context context, String translationKey, UserSettings userSettings) {
-        if (UserSettings.TRANS_BENGALI.equals(translationKey)) {
+        String lang = TranslationEdition.findOrDefault(translationKey).languageCode;
+        if ("bn".equals(lang)) {
             return getBengaliTypeface(context, userSettings.getFontBengali());
-        } else if (UserSettings.TRANS_ENGLISH.equals(translationKey)
-                || UserSettings.TRANS_YUSUF_ALI.equals(translationKey)) {
+        } else if ("en".equals(lang)) {
             return getEnglishTypeface(context, userSettings.getFontEnglish());
         }
         return Typeface.DEFAULT;
     }
 
     public static List<FontOption> getFontsForLanguage(String translationLang) {
-        if (UserSettings.TRANS_ENGLISH.equals(translationLang)
-                || UserSettings.TRANS_YUSUF_ALI.equals(translationLang)) {
+        String lang = TranslationEdition.findOrDefault(translationLang).languageCode;
+        if ("en".equals(lang)) {
             return ENGLISH_FONTS;
-        } else if (UserSettings.TRANS_BENGALI.equals(translationLang)) {
+        } else if ("bn".equals(lang)) {
             return BENGALI_FONTS;
         }
         return Collections.singletonList(new FontOption(UserSettings.FONT_DEFAULT, "Default Mobile Font"));
     }
 
     public static String getSelectedFontForLanguage(UserSettings settings, String translationLang) {
-        if (UserSettings.TRANS_ENGLISH.equals(translationLang)
-                || UserSettings.TRANS_YUSUF_ALI.equals(translationLang)) {
+        String lang = TranslationEdition.findOrDefault(translationLang).languageCode;
+        if ("en".equals(lang)) {
             return settings.getFontEnglish();
-        } else if (UserSettings.TRANS_BENGALI.equals(translationLang)) {
+        } else if ("bn".equals(lang)) {
             return settings.getFontBengali();
         }
         return UserSettings.FONT_DEFAULT;
     }
 
     public static void setSelectedFontForLanguage(UserSettings settings, String translationLang, String fontKey) {
-        if (UserSettings.TRANS_ENGLISH.equals(translationLang)
-                || UserSettings.TRANS_YUSUF_ALI.equals(translationLang)) {
+        String lang = TranslationEdition.findOrDefault(translationLang).languageCode;
+        if ("en".equals(lang)) {
             settings.setFontEnglish(fontKey);
-        } else if (UserSettings.TRANS_BENGALI.equals(translationLang)) {
+        } else if ("bn".equals(lang)) {
             settings.setFontBengali(fontKey);
         }
     }

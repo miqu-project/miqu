@@ -168,6 +168,30 @@ public class RootsDatabaseHelper extends SQLiteOpenHelper {
         return 0;
     }
 
+    public Map<String, Integer> getOccurrenceCounts(List<String> roots) {
+        Map<String, Integer> counts = new HashMap<>();
+        if (roots == null || roots.isEmpty()) return counts;
+        StringBuilder placeholders = new StringBuilder();
+        String[] args = new String[roots.size()];
+        for (int i = 0; i < roots.size(); i++) {
+            if (i > 0) placeholders.append(",");
+            placeholders.append("?");
+            args[i] = roots.get(i).trim();
+        }
+        String sql = "SELECT " + COL_ROOT + ", COUNT(*) FROM " + TABLE_ROOTS
+                + " WHERE " + COL_ROOT + " IN (" + placeholders + ") GROUP BY " + COL_ROOT;
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor cursor = db.rawQuery(sql, args)) {
+            while (cursor.moveToNext()) {
+                String root = cursor.getString(0);
+                if (root != null) {
+                    counts.put(root.trim(), cursor.getInt(1));
+                }
+            }
+        }
+        return counts;
+    }
+
     public List<RootEntry> getRootsByFrequency(String query, int limit) {
         List<RootEntry> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();

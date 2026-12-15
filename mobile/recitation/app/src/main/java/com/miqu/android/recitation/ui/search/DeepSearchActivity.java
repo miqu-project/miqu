@@ -28,6 +28,7 @@ import com.miqu.android.recitation.databinding.ActivityDeepSearchBinding;
 import com.miqu.android.recitation.databinding.LayoutSearchFilterSheetBinding;
 import com.miqu.android.recitation.model.RootEntry;
 import com.miqu.android.recitation.model.Surah;
+import com.miqu.android.recitation.model.TranslationEdition;
 import com.miqu.android.recitation.model.Verse;
 import com.miqu.android.recitation.ui.lexicon.RootDetailActivity;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
@@ -61,6 +62,7 @@ public class DeepSearchActivity extends AppCompatActivity {
             UserSettings.TRANS_YUSUF_ALI,
             UserSettings.TRANS_BENGALI,
             UserSettings.TRANS_URDU,
+            UserSettings.TRANS_URDU_JALANDHRY,
             UserSettings.TRANS_INDONESIAN,
             UserSettings.TRANS_ASSAMESE
     };
@@ -611,10 +613,9 @@ public class DeepSearchActivity extends AppCompatActivity {
 
         Set<String> targetBins = new LinkedHashSet<>();
         for (String langKey : filterTranslations) {
-            String bin = UserSettings.TRANS_YUSUF_ALI.equals(langKey)
-                    ? "verses_english_y.bin"
-                    : "verses_" + langKey + ".bin";
-            if (availableSet.contains(bin)) targetBins.add(bin);
+            TranslationEdition edition = TranslationEdition.findByKey(langKey);
+            String bin = edition != null ? edition.embeddingBin : null;
+            if (bin != null && availableSet.contains(bin)) targetBins.add(bin);
         }
         if (filterArabic && availableSet.contains("verses_arabic.bin")) {
             targetBins.add("verses_arabic.bin");

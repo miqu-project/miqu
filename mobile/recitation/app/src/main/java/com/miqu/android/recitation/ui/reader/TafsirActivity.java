@@ -1,7 +1,6 @@
 package com.miqu.android.recitation.ui.reader;
 
 import android.os.Bundle;
-import android.widget.ArrayAdapter;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -11,6 +10,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.viewpager2.widget.ViewPager2;
 
+import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.TafsirRepository;
@@ -18,7 +18,10 @@ import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.ActivityTafsirBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.Verse;
+import com.miqu.android.recitation.ui.settings.SettingsPickerHelper;
+import com.miqu.android.recitation.ui.settings.SettingsPickerHelper.PickerItem;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -84,25 +87,8 @@ public class TafsirActivity extends AppCompatActivity {
         markwon = Markwon.create(this);
         selectedTafsirFile = userSettings.getTafsir();
 
-        List<TafsirRepository.TafsirBook> tafsirBooks = TafsirRepository.AVAILABLE_TAFSIRS;
-        String[] displayList = new String[tafsirBooks.size()];
-        int currentIndex = 0;
-        for (int i = 0; i < tafsirBooks.size(); i++) {
-            displayList[i] = tafsirBooks.get(i).displayName;
-            if (tafsirBooks.get(i).fileName.equals(selectedTafsirFile)) currentIndex = i;
-        }
-        binding.dropdownTafsirSelector.setAdapter(new ArrayAdapter<>(
-                this, android.R.layout.simple_dropdown_item_1line, displayList));
-        binding.dropdownTafsirSelector.setText(displayList[currentIndex], false);
-
-        binding.dropdownTafsirSelector.setOnItemClickListener((parent, v, position, id) -> {
-            selectedTafsirFile = tafsirBooks.get(position).fileName;
-            userSettings.setTafsir(selectedTafsirFile);
-            if (pagerAdapter != null) {
-                pagerAdapter.currentTafsirFile = selectedTafsirFile;
-                pagerAdapter.notifyDataSetChanged();
-            }
-        });
+        updateTafsirSummary();
+        binding.cardTafsirSelector.setOnClickListener(v -> openTafsirPicker());
 
         new Thread(() -> {
             verses = quranDbHelper.getVersesForSurah(surah);
@@ -143,5 +129,47 @@ public class TafsirActivity extends AppCompatActivity {
                 });
             });
         }, "tafsir-verses-loader").start();
+    }
+
+    private void openTafsirPicker() {
+        List<TafsirRepository.TafsirBook> tafsirs = TafsirRepository.AVAILABLE_TAFSIRS;
+        List<PickerItem> items = new ArrayList<>(tafsirs.size());
+        int currentIdx = 0;
+
+        for (int i = 0; i < tafsirs.size(); i++) {
+            TafsirRepository.TafsirBook book = tafsirs.get(i);
+            if (book.fileName.equals(selectedTafsirFile)) {
+                currentIdx = i;
+            }
+            items.add(new PickerItem(book.displayName, book.author, book.language, false));
+        }
+
+        SettingsPickerHelper.showPickerSheet(
+                this,
+                getLayoutInflater(),
+                getString(R.string.settings_tafsir_title),
+                items,
+                currentIdx,
+                pos -> {
+                    selectedTafsirFile = tafsirs.get(pos).fileName;
+                    userSettings.setTafsir(selectedTafsirFile);
+                    updateTafsirSummary();
+                    if (pagerAdapter != null) {
+                        pagerAdapter.currentTafsirFile = selectedTafsirFile;
+                        pagerAdapter.notifyDataSetChanged();
+                    }
+                });
+    }
+
+    private void updateTafsirSummary() {
+        TafsirRepository.TafsirBook selected = TafsirRepository.AVAILABLE_TAFSIRS.get(0);
+        for (TafsirRepository.TafsirBook book : TafsirRepository.AVAILABLE_TAFSIRS) {
+            if (book.fileName.equals(selectedTafsirFile)) {
+                selected = book;
+                break;
+            }
+        }
+        binding.textCurrentTafsir.setText(selected.displayName);
+        binding.textCurrentTafsirSubtitle.setText(selected.author + " • " + selected.language);
     }
 }

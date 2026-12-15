@@ -1,11 +1,18 @@
 package com.miqu.android.recitation.ui.surah;
 
+import android.content.res.ColorStateList;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.color.MaterialColors;
 import com.miqu.android.recitation.databinding.ItemSurahBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.util.FontHelper;
@@ -68,16 +75,7 @@ public class SurahAdapter extends RecyclerView.Adapter<SurahAdapter.SurahViewHol
         }
 
         public void bind(Surah surah) {
-            binding.textSurahNumber.setText(String.valueOf(surah.id));
-            binding.textSurahTransliteration.setText(surah.transliteration);
-            binding.textSurahMeaning.setText(surah.english);
-            String typeStr = surah.type.isEmpty()
-                    ? ""
-                    : Character.toUpperCase(surah.type.charAt(0)) + surah.type.substring(1);
-            binding.textSurahMeta.setText(typeStr + " • " + surah.totalVerses + " Verses");
-            binding.textSurahArabic.setText(surah.name);
-            binding.textSurahArabic.setTypeface(
-                    FontHelper.getArabicTypeface(binding.getRoot().getContext()));
+            bindSurahItem(binding, surah);
 
             binding.getRoot().setOnClickListener(v -> onSurahClick.onSurahClick(surah));
             binding.getRoot().setOnLongClickListener(v -> {
@@ -88,5 +86,36 @@ public class SurahAdapter extends RecyclerView.Adapter<SurahAdapter.SurahViewHol
                 return false;
             });
         }
+    }
+
+    public static void bindSurahItem(@NonNull ItemSurahBinding binding, @NonNull Surah surah) {
+        int primaryColor = MaterialColors.getColor(
+                binding.getRoot(), androidx.appcompat.R.attr.colorPrimary);
+        int tertiaryColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorTertiary, primaryColor);
+
+        String numberPrefix = surah.id + ".";
+        String fullTitle = numberPrefix + " " + surah.transliteration;
+        SpannableString titleSpan = new SpannableString(fullTitle);
+        titleSpan.setSpan(new ForegroundColorSpan(primaryColor),
+                0, numberPrefix.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        titleSpan.setSpan(new RelativeSizeSpan(0.90f),
+                0, numberPrefix.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        binding.textSurahTransliteration.setText(titleSpan);
+
+        boolean isMedinan = "medinan".equalsIgnoreCase(surah.type);
+        int accentBase = isMedinan ? tertiaryColor : primaryColor;
+        int accentAlpha = isMedinan ? 102 : 89;
+        binding.viewSurahAccent.setBackgroundTintList(
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accentBase, accentAlpha)));
+
+        String typeStr = surah.type.isEmpty()
+                ? ""
+                : Character.toUpperCase(surah.type.charAt(0)) + surah.type.substring(1);
+        binding.textSurahMeta.setText(typeStr + " • " + surah.totalVerses + " Verses");
+        binding.textSurahMeaning.setText(surah.english);
+        binding.textSurahArabic.setText(surah.name);
+        binding.textSurahArabic.setTypeface(
+                FontHelper.getArabicTypeface(binding.getRoot().getContext()));
     }
 }

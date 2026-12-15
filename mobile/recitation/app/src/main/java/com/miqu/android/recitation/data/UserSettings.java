@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.miqu.android.recitation.model.Reciter;
+import com.miqu.android.recitation.model.TranslationEdition;
 
 import java.util.Locale;
 
@@ -40,12 +41,13 @@ public class UserSettings {
     public static final String SCRIPT_UTHMANI = "uthmani";
     public static final String SCRIPT_INDOPAK = "indopak";
 
-    public static final String TRANS_ENGLISH = "english";
-    public static final String TRANS_BENGALI = "bengali";
-    public static final String TRANS_URDU = "urdu";
-    public static final String TRANS_INDONESIAN = "indonesian";
-    public static final String TRANS_ASSAMESE = "assamese";
-    public static final String TRANS_YUSUF_ALI = "yusufali";
+    public static final String TRANS_ENGLISH = TranslationEdition.KEY_EN_SAHIH;
+    public static final String TRANS_BENGALI = TranslationEdition.KEY_BN_MUHIUDDIN;
+    public static final String TRANS_URDU = TranslationEdition.KEY_UR_AHMAD_ALI;
+    public static final String TRANS_URDU_JALANDHRY = TranslationEdition.KEY_UR_JALANDHRY;
+    public static final String TRANS_INDONESIAN = TranslationEdition.KEY_ID_INDONESIAN;
+    public static final String TRANS_ASSAMESE = TranslationEdition.KEY_AS_ASSAMESE;
+    public static final String TRANS_YUSUF_ALI = TranslationEdition.KEY_EN_YUSUF_ALI;
 
     public static final String TAFSIR_EN_IBN_KATHIR = "tafsir_en_ibne_katheer.md";
     public static final String TAFSIR_BEN_IBN_KATHIR = "tafsir_ben_ibne_katheer.md";
@@ -62,23 +64,11 @@ public class UserSettings {
 
     public static String getTranslationDisplayName(String transKey) {
         if (transKey == null || transKey.isEmpty()) return "";
-        String lower = transKey.toLowerCase(Locale.ROOT);
-        switch (lower) {
-            case TRANS_ENGLISH:
-                return "Sahih Intl";
-            case TRANS_YUSUF_ALI:
-                return "Yusuf Ali";
-            case TRANS_BENGALI:
-                return "Bengali";
-            case TRANS_URDU:
-                return "Urdu";
-            case TRANS_INDONESIAN:
-                return "Indonesian";
-            case TRANS_ASSAMESE:
-                return "Assamese";
-            default:
-                return Character.toUpperCase(transKey.charAt(0)) + transKey.substring(1);
+        TranslationEdition edition = TranslationEdition.findByKey(transKey);
+        if (edition != null) {
+            return edition.shortName;
         }
+        return Character.toUpperCase(transKey.charAt(0)) + transKey.substring(1);
     }
 
     public String getScript() {
@@ -92,7 +82,7 @@ public class UserSettings {
 
     public String getTranslation() {
         String val = prefs.getString(PREF_TRANSLATION, TRANS_ENGLISH);
-        return val != null ? val : TRANS_ENGLISH;
+        return TranslationEdition.findOrDefault(val).key;
     }
 
     public void setTranslation(String value) {

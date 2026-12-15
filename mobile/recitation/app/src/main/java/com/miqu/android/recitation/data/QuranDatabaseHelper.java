@@ -24,6 +24,7 @@ public class QuranDatabaseHelper extends SQLiteOpenHelper {
     public static final String COL_ENGLISH_Y = "english_y";
     public static final String COL_INDONESIAN = "indonesian";
     public static final String COL_URDU = "urdu";
+    public static final String COL_URDU_JALANDHRY = "urdu_jalandhry";
     public static final String COL_ASSAMESE = "assamese";
     public static final String COL_BENGALI = "bengali";
 
@@ -127,9 +128,9 @@ public class QuranDatabaseHelper extends SQLiteOpenHelper {
                 TABLE_VERSES,
                 null,
                 COL_ARABIC + " LIKE ? OR " + COL_ENGLISH + " LIKE ? OR " + COL_ENGLISH_Y + " LIKE ? OR "
-                        + COL_BENGALI + " LIKE ? OR " + COL_URDU + " LIKE ? OR " + COL_INDONESIAN + " LIKE ? OR "
-                        + COL_ASSAMESE + " LIKE ?",
-                new String[]{wildcard, wildcard, wildcard, wildcard, wildcard, wildcard, wildcard},
+                        + COL_BENGALI + " LIKE ? OR " + COL_URDU + " LIKE ? OR " + COL_URDU_JALANDHRY + " LIKE ? OR "
+                        + COL_INDONESIAN + " LIKE ? OR " + COL_ASSAMESE + " LIKE ?",
+                new String[]{wildcard, wildcard, wildcard, wildcard, wildcard, wildcard, wildcard, wildcard},
                 null, null,
                 COL_SURAH_NUMBER + " ASC, " + COL_VERSE_NUMBER + " ASC",
                 String.valueOf(limit))) {
@@ -141,6 +142,8 @@ public class QuranDatabaseHelper extends SQLiteOpenHelper {
     }
 
     private Verse cursorToVerse(Cursor cursor) {
+        int jalandhryIdx = cursor.getColumnIndex(COL_URDU_JALANDHRY);
+        String urduJalandhry = jalandhryIdx >= 0 ? cursor.getString(jalandhryIdx) : "";
         return new Verse(
                 cursor.getInt(cursor.getColumnIndexOrThrow(COL_ID)),
                 cursor.getInt(cursor.getColumnIndexOrThrow(COL_SURAH_NUMBER)),
@@ -150,6 +153,7 @@ public class QuranDatabaseHelper extends SQLiteOpenHelper {
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_ENGLISH_Y)),
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_INDONESIAN)),
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_URDU)),
+                urduJalandhry,
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_ASSAMESE)),
                 cursor.getString(cursor.getColumnIndexOrThrow(COL_BENGALI))
         );

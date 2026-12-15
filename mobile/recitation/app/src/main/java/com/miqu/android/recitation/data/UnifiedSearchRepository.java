@@ -20,6 +20,7 @@ public class UnifiedSearchRepository {
     private final SurahRepository surahRepo;
     private final QuranDatabaseHelper quranDbHelper;
     private final LexiconRepository lexiconRepo;
+    private final RootsDatabaseHelper rootsDbHelper;
 
     private List<Surah> allSurahs;
     private Map<Integer, String> surahNameMap;
@@ -33,6 +34,7 @@ public class UnifiedSearchRepository {
         this.surahRepo = new SurahRepository(context);
         this.quranDbHelper = QuranDatabaseHelper.getInstance(context);
         this.lexiconRepo = new LexiconRepository(context);
+        this.rootsDbHelper = RootsDatabaseHelper.getInstance(context);
     }
 
     private List<Surah> getAllSurahs() {
@@ -111,8 +113,18 @@ public class UnifiedSearchRepository {
         if (hasArabic || (query.length() >= 2 && query.length() <= 5)) {
             List<RootEntry> matchedRoots = lexiconRepo.searchRoots(query);
             int rootLimit = Math.min(4, matchedRoots.size());
-            for (int i = 0; i < rootLimit; i++) {
-                results.add(new SearchSuggestion.RootItem(matchedRoots.get(i)));
+            if (rootLimit > 0) {
+                List<String> rootKeys = new ArrayList<>(rootLimit);
+                for (int i = 0; i < rootLimit; i++) {
+                    rootKeys.add(matchedRoots.get(i).root);
+                }
+                Map<String, Integer> counts = rootsDbHelper.getOccurrenceCounts(rootKeys);
+                for (int i = 0; i < rootLimit; i++) {
+                    RootEntry r = matchedRoots.get(i);
+                    int count = counts.getOrDefault(r.root.trim(), r.occurrencesCount);
+                    results.add(new SearchSuggestion.RootItem(
+                            new RootEntry(r.root, r.definition, count)));
+                }
             }
         }
 

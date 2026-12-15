@@ -81,7 +81,7 @@ public class MainActivity extends AppCompatActivity {
         final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
         final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
         int bgColor = com.google.android.material.color.MaterialColors.getColor(
-                binding.statusBarScrim, android.R.attr.colorBackground, android.graphics.Color.BLACK);
+                binding.statusBarScrim, com.google.android.material.R.attr.colorSurface, android.graphics.Color.BLACK);
         int topAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 220);
         int midAlpha = androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, 140);
         binding.statusBarScrim.setBackground(new android.graphics.drawable.GradientDrawable(

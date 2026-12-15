@@ -13,6 +13,7 @@ import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.model.Reciter;
+import com.miqu.android.recitation.model.TranslationEdition;
 import com.miqu.android.recitation.model.Verse;
 
 import java.util.HashSet;
@@ -378,42 +379,14 @@ public class QuranAudioPlayer {
      * Returns the matching reciter identifier, or null if device TTS should be used instead.
      */
     private String resolveMatchingRecordedTranslationReciter(String transKey) {
-        String key = transKey == null ? "" : transKey.toLowerCase(Locale.ROOT);
+        TranslationEdition edition = TranslationEdition.findByKey(transKey);
+        if (edition == null || edition.audioReciterId == null) {
+            return null;
+        }
         List<Reciter> reciters = ReciterCatalogRepository.getTranslationReciters(context);
         for (Reciter r : reciters) {
-            String id = r.identifier != null ? r.identifier.toLowerCase(Locale.ROOT) : "";
-            String name = r.name != null ? r.name.toLowerCase(Locale.ROOT) : "";
-            switch (key) {
-                case UserSettings.TRANS_ENGLISH:
-                    if (id.equals("en.walk") || (id.startsWith("en.") && (name.contains("saheeh") || name.contains("sahih")))) {
-                        return r.identifier;
-                    }
-                    break;
-                case UserSettings.TRANS_YUSUF_ALI:
-                    if (id.startsWith("en.") && name.contains("yusuf")) {
-                        return r.identifier;
-                    }
-                    break;
-                case UserSettings.TRANS_URDU:
-                    if (id.startsWith("ur.")) {
-                        return r.identifier;
-                    }
-                    break;
-                case UserSettings.TRANS_INDONESIAN:
-                    if (id.startsWith("id.")) {
-                        return r.identifier;
-                    }
-                    break;
-                case UserSettings.TRANS_BENGALI:
-                    if (id.startsWith("bn.")) {
-                        return r.identifier;
-                    }
-                    break;
-                case UserSettings.TRANS_ASSAMESE:
-                    if (id.startsWith("as.")) {
-                        return r.identifier;
-                    }
-                    break;
+            if (edition.audioReciterId.equalsIgnoreCase(r.identifier)) {
+                return r.identifier;
             }
         }
         return null;
@@ -795,21 +768,8 @@ public class QuranAudioPlayer {
     }
 
     private Locale resolveLocaleForTranslation(String transKey) {
-        if (transKey == null) return Locale.US;
-        switch (transKey.toLowerCase(Locale.ROOT)) {
-            case UserSettings.TRANS_BENGALI:
-                return new Locale("bn", "BD");
-            case UserSettings.TRANS_URDU:
-                return new Locale("ur", "PK");
-            case UserSettings.TRANS_INDONESIAN:
-                return new Locale("id", "ID");
-            case UserSettings.TRANS_ASSAMESE:
-                return new Locale("as", "IN");
-            case UserSettings.TRANS_YUSUF_ALI:
-            case UserSettings.TRANS_ENGLISH:
-            default:
-                return Locale.US;
-        }
+        TranslationEdition edition = TranslationEdition.findByKey(transKey);
+        return (edition != null && edition.ttsLocale != null) ? edition.ttsLocale : Locale.US;
     }
 
     private void playTranslationViaTts(int gen, int surah, int verseNumber, boolean segmentAtStart) {

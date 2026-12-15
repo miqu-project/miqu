@@ -40,7 +40,7 @@
     <string name="settings_font_arabic_desc">Select typeface for Quranic Arabic text</string>
     <string name="settings_font_translation_title">Translation Font</string>
     <string name="settings_font_translation_desc">Select typeface for translation text</string>
-    <string name="settings_translation_title">Primary Translation</string>
+    <string name="settings_translation_title">Translation</string>
     <string name="settings_translation_desc">Select translation language displayed under Arabic text</string>
     <string name="settings_arabic_size">Arabic Font Size</string>
     <string name="settings_translation_size">Translation Font Size</string>

@@ -49,14 +49,13 @@ public class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.HistoryV
 
    public class HistoryViewHolder extends RecyclerView.ViewHolder {
         MaterialTextView pdfName, pdfInfo;
-        AppCompatImageView icon, options;
+        AppCompatImageView icon;
 
         HistoryViewHolder(@NonNull View itemView) {
             super(itemView);
             pdfName = itemView.findViewById(R.id.textPdfName);
             pdfInfo = itemView.findViewById(R.id.textPdfInfo);
             icon = itemView.findViewById(R.id.imagePdfIcon);
-            options = itemView.findViewById(R.id.options_button);
         }
 
        void bind(HistoryItem history, int position) {
@@ -69,12 +68,9 @@ public class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.HistoryV
                listener.onItemClick(history);
            });
 
-
-           options.setOnClickListener(new View.OnClickListener() {
-               @Override
-               public void onClick(View v) {
-                   listener.onOptionsClick(history, position);
-               }
+           itemView.setOnLongClickListener(v -> {
+               listener.onOptionsClick(history, position);
+               return true;
            });
 
        }

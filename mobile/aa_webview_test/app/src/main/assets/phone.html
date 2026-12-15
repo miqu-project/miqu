@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>YouCar</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: #111827;
+    --card-2: #172033;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --red: #ef4444;
+    --blue: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100%;
+  }
+  .app {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 16px 16px 92px;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 22px; font-weight: 800; letter-spacing: -0.4px;
+  }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px;
+    background: linear-gradient(135deg, #ef4444, #b91c1c);
+    display: grid; place-items: center; font-weight: 900; color: #fff;
+    box-shadow: 0 4px 16px rgba(239, 68, 68, 0.35);
+  }
+  .pill {
+    font-size: 12px; font-weight: 700;
+    padding: 6px 10px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+  }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .hero {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.18), rgba(37, 99, 235, 0.18));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  h2 { margin: 0 0 6px; font-size: 18px; }
+  h3 { margin: 0 0 8px; font-size: 15px; }
+  p { margin: 0; font-size: 13.5px; line-height: 1.48; color: var(--muted); }
+
+  .row { display: flex; gap: 10px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .input {
+    width: 100%;
+    background: #090e1a;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    color: var(--text);
+    font-size: 14.5px;
+    outline: none;
+  }
+  .input:focus { border-color: var(--blue); }
+
+  .btn {
+    border: 0; border-radius: 12px;
+    padding: 11px 16px;
+    font-size: 14px; font-weight: 700;
+    color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    white-space: nowrap;
+  }
+  .btn:active { opacity: 0.85; transform: scale(0.98); }
+  .btn-red { background: linear-gradient(135deg, #ef4444, #dc2626); }
+  .btn-dark { background: var(--card-2); border: 1px solid var(--border); color: var(--text); }
+  .btn-sm { padding: 8px 12px; font-size: 12.5px; border-radius: 10px; }
+
+  .bm-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .bm-item {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .bm-top { display: flex; justify-content: space-between; align-items: center; }
+  .bm-badge {
+    width: 34px; height: 34px; border-radius: 10px;
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #fff;
+  }
+  .bm-del {
+    border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; padding: 2px 6px;
+  }
+  .bm-title { font-weight: 700; font-size: 15px; }
+  .bm-url { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .status-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .stat {
+    background: #0b1120;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+  }
+  .stat-k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .stat-v { font-size: 13px; font-weight: 700; margin-top: 3px; word-break: break-word; }
+
+  .progress-wrap {
+    background: #0b1120;
+    border-radius: 999px;
+    height: 8px;
+    overflow: hidden;
+    margin: 10px 0 4px;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #22c55e, #38bdf8);
+    transition: width 0.25s ease;
+  }
+
+  .step {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .step.done { border-color: rgba(34, 197, 94, 0.45); background: rgba(20, 40, 30, 0.35); }
+  .step-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .step-left { display: flex; align-items: center; gap: 10px; }
+  .step-num {
+    width: 28px; height: 28px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--blue);
+    display: grid; place-items: center;
+    font-size: 13px; font-weight: 800; flex-shrink: 0;
+  }
+  .step.done .step-num { background: var(--green); color: #052e16; }
+  .step-title { font-weight: 700; font-size: 15px; }
+  .step-check {
+    width: 22px; height: 22px; border-radius: 6px;
+    border: 2px solid var(--muted);
+    display: grid; place-items: center;
+    font-size: 13px; font-weight: 900; flex-shrink: 0;
+  }
+  .step.done .step-check { background: var(--green); border-color: var(--green); color: #052e16; }
+  .step-body { font-size: 13.5px; color: #cbd5e1; line-height: 1.5; }
+  .step-body ol, .step-body ul { margin: 6px 0 0; padding-left: 18px; }
+  .step-body li { margin-bottom: 4px; }
+  .code-pill {
+    display: inline-block;
+    background: #090e1a;
+    border: 1px solid var(--border);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-family: monospace;
+    font-size: 12.5px;
+    color: #7dd3fc;
+  }
+
+  .switch-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .switch-row:last-child { border-bottom: 0; }
+  .switch-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #38bdf8; }
+
+  .nav {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    background: rgba(11, 17, 32, 0.94);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-around;
+    padding: 8px 12px 12px;
+    z-index: 50;
+  }
+  .nav-btn {
+    border: 0; background: transparent; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-size: 12px; font-weight: 700; padding: 6px 16px; border-radius: 12px; cursor: pointer;
+  }
+  .nav-btn.active { color: var(--text); background: rgba(56, 189, 248, 0.14); }
+  .toast {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; border: 1px solid var(--blue); color: #fff;
+    padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    display: none; z-index: 100; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+
+<div class="app">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">&#9654;</div>
+      <span>YouCar</span>
+    </div>
+    <span class="pill" id="headerPkg">com.miqu.youcar</span>
+  </div>
+
+  <!-- HOME TAB -->
+  <div class="panel active" id="tab-home">
+    <div class="card hero col">
+      <div>
+        <h2>Car Web Launcher</h2>
+        <p>Launch YouTube or any website on your car screen. Preview pages here on your phone or customize your car tiles below.</p>
+      </div>
+      <form class="row" id="phoneUrlForm">
+        <input class="input" id="phoneUrlInput" type="text" placeholder="https://m.youtube.com or search..." />
+        <button class="btn btn-red" type="submit">Open</button>
+      </form>
+    </div>
+
+    <div class="card col">
+      <div class="row" style="justify-content:space-between;">
+        <h3 style="margin:0;">Car Bookmarks</h3>
+        <span style="font-size:12px;color:var(--muted);">Synced to Car Screen</span>
+      </div>
+      <div class="bm-grid" id="phoneBookmarks"></div>
+    </div>
+
+    <div class="card col">
+      <h3>Add Bookmark</h3>
+      <input class="input" id="bmTitle" type="text" placeholder="Title (e.g. IPTV / Maps / News)" />
+      <input class="input" id="bmUrl" type="text" placeholder="URL (e.g. https://tv.example.com)" />
+      <button class="btn" id="btnAddBm" type="button">Add to YouCar</button>
+    </div>
+  </div>
+
+  <!-- ROOT SETUP GUIDE TAB -->
+  <div class="panel" id="tab-root">
+    <div class="card col">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <h2>Rooted Phone Setup Guide</h2>
+          <p>Follow these 6 steps on your rooted car phone so Android Auto shows <b>YouCar</b> on the car screen.</p>
+        </div>
+      </div>
+
+      <div class="status-grid">
+        <div class="stat">
+          <div class="stat-k">Device &amp; Android</div>
+          <div class="stat-v" id="stDevice">-</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">Android Auto</div>
+          <div class="stat-v" id="stAA">-</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">YouCar Package</div>
+          <div class="stat-v" id="stPkg">com.miqu.youcar</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">Root Status</div>
+          <div class="stat-v" id="stRoot">Tap Check Root</div>
+        </div>
+      </div>
+
+      <div class="row" style="flex-wrap:wrap;">
+        <button class="btn btn-sm" id="btnCheckRoot" type="button">Check Root (su) Now</button>
+        <button class="btn btn-dark btn-sm" id="btnCopyPkg" type="button">Copy com.miqu.youcar</button>
+      </div>
+
+      <div class="progress-wrap"><div class="progress-bar" id="guideProgress"></div></div>
+      <div style="font-size:12px;color:var(--muted);" id="guideProgressText">0 of 6 steps completed</div>
+    </div>
+
+    <div id="stepsContainer" class="col"></div>
+
+    <div class="card col">
+      <h3>Troubleshooting</h3>
+      <p><b>YouCar disappeared after an Android Auto update:</b> Google updates can reset Phenotype flags. Open <b>AA AIO Tweaker</b>, re-patch <b>YouCar</b>, force-stop Android Auto, and reboot.</p>
+      <p style="margin-top:6px;"><b>Video won't go fullscreen:</b> Tap the fullscreen icon inside the video player; YouCar supports native HTML5 fullscreen.</p>
+    </div>
+  </div>
+
+  <!-- SETTINGS TAB -->
+  <div class="panel" id="tab-settings">
+    <div class="card col">
+      <h2>Car Behavior</h2>
+      <div class="switch-row">
+        <div>
+          <div style="font-weight:700;font-size:14px;">Launch Mode</div>
+          <div style="font-size:12px;color:var(--muted);">Dashboard grid or open Home URL directly</div>
+        </div>
+        <select class="input" id="setStartMode" style="width:auto;padding:8px 10px;">
+          <option value="dashboard">YouCar Dashboard</option>
+          <option value="direct">Direct Home URL</option>
+        </select>
+      </div>
+
+      <div class="col" style="padding:8px 0;border-bottom:1px solid var(--border);">
+        <div style="font-weight:700;font-size:14px;">Default Home / Quick-Play URL</div>
+        <input class="input" id="setHomeUrl" type="text" placeholder="https://m.youtube.com" />
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div style="font-weight:700;font-size:14px;">Floating Car Nav Bar</div>
+          <div style="font-size:12px;color:var(--muted);">Show Home / Back / Reload pill on websites</div>
+        </div>
+        <input id="setFloatingNav" type="checkbox" />
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div style="font-weight:700;font-size:14px;">Desktop User-Agent</div>
+          <div style="font-size:12px;color:var(--muted);">Request desktop site layout (e.g. desktop YouTube)</div>
+        </div>
+        <input id="setDesktopMode" type="checkbox" />
+      </div>
+
+      <div class="row" style="margin-top:6px;">
+        <button class="btn" id="btnSaveSettings" type="button" style="flex:1;">Save Settings</button>
+        <button class="btn btn-dark" id="btnClearCache" type="button">Clear Cache</button>
+      </div>
+    </div>
+
+    <div class="card col">
+      <h3>Need Root Configuration Help?</h3>
+      <p>Open the <b>Root Guide</b> tab for the step-by-step walkthrough with AA AIO Tweaker and Android Auto Developer Settings.</p>
+      <button class="btn btn-dark" id="btnGoGuide" type="button">Open Root Setup Guide</button>
+    </div>
+  </div>
+</div>
+
+<div class="nav">
+  <button class="nav-btn active" data-tab="home"><span>&#127968;</span><span>Home</span></button>
+  <button class="nav-btn" data-tab="root"><span>&#128295;</span><span>Root Guide</span></button>
+  <button class="nav-btn" data-tab="settings"><span>&#9881;&#65039;</span><span>Settings</span></button>
+</div>
+
+<script>
+  var state = {
+    packageName: "com.miqu.youcar",
+    androidVersion: "-",
+    deviceModel: "-",
+    aaInstalled: false,
+    aaVersion: "-",
+    suBinaryFound: false,
+    startMode: "dashboard",
+    homeUrl: "https://m.youtube.com",
+    desktopMode: false,
+    floatingNav: true,
+    bookmarks: [],
+    rootSteps: []
+  };
+
+  var GUIDE_STEPS = [
+    {
+      id: "step1",
+      title: "Verify Root Access (Magisk / KernelSU)",
+      body: "Ensure this phone is rooted with <b>Magisk</b> or <b>KernelSU</b>. Tap <b>Check Root (su) Now</b> above and press <b>Grant</b> if a Superuser popup appears.",
+      actionLabel: "Check Root Now",
+      action: function () { runRootCheck(); }
+    },
+    {
+      id: "step2",
+      title: "Enable Android Auto Developer Mode & Unknown Sources",
+      body: "<ol><li>Open <b>Android Auto</b> settings on this phone.</li><li>Scroll to the bottom and tap <b>Version</b> <b>10 times</b> until Developer Mode enables.</li><li>Tap the <b>3-dot menu (&vellip;)</b> &rarr; <b>Developer settings</b>.</li><li>Check <b>Unknown sources</b>.</li></ol>",
+      actionLabel: "Open Android Auto",
+      action: function () { if (window.YouCar) window.YouCar.openAndroidAutoSettings(); }
+    },
+    {
+      id: "step3",
+      title: "Install AA AIO Tweaker",
+      body: "Download and install <b>AA AIO Tweaker</b> (by shmykelsa) on this rooted phone. Open it once and tap <b>Grant</b> when Magisk/KernelSU asks for root permission.",
+      actionLabel: "Open AA AIO Tweaker Releases",
+      action: function () { if (window.YouCar) window.YouCar.openExternalUrl("https://github.com/shmykelsa/AA-Tweaker/releases"); }
+    },
+    {
+      id: "step4",
+      title: "Whitelist YouCar in AA AIO Tweaker",
+      body: "<ol><li>Open <b>AA AIO Tweaker</b> &rarr; go to <b>App Patcher / Custom Apps</b>.</li><li>Find <b>YouCar</b> (<span class='code-pill'>com.miqu.youcar</span>) and select/patch it.</li><li>Tap <b>Apply / Patch</b> so Android Auto's Phenotype database whitelists YouCar.</li></ol>",
+      actionLabel: "Copy com.miqu.youcar",
+      action: function () { if (window.YouCar) window.YouCar.copyText(state.packageName, "Package Name"); }
+    },
+    {
+      id: "step5",
+      title: "Force-Stop Android Auto & Reboot Phone",
+      body: "Android Auto caches its app allowlist in memory. Go to <b>Settings &rarr; Apps &rarr; Android Auto &rarr; Force stop</b>, then <b>reboot the phone</b> so the patched flags load cleanly."
+    },
+    {
+      id: "step6",
+      title: "Connect to Car & Verify Launcher",
+      body: "<ol><li>Plug the phone into your car (or connect Wireless AA).</li><li>In phone <b>Android Auto &rarr; Customize launcher</b>, confirm <b>YouCar</b> is enabled.</li><li>Open <b>YouCar</b> on your car display!</li></ol>"
+    }
+  ];
+
+  function toast(msg) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(function () { t.style.display = "none"; }, 2200);
+  }
+
+  function loadState() {
+    if (window.YouCar) {
+      try { state = JSON.parse(window.YouCar.getState()); } catch (e) {}
+    }
+    document.getElementById("headerPkg").textContent = state.packageName;
+    document.getElementById("stDevice").textContent = state.deviceModel + " (Android " + state.androidVersion + ")";
+    document.getElementById("stAA").textContent = state.aaInstalled ? state.aaVersion : "Not installed";
+    document.getElementById("stPkg").textContent = state.packageName;
+    document.getElementById("stRoot").textContent = state.suBinaryFound ? "su binary detected (tap Check)" : "No su binary detected";
+
+    document.getElementById("setStartMode").value = state.startMode || "dashboard";
+    document.getElementById("setHomeUrl").value = state.homeUrl || "https://m.youtube.com";
+    document.getElementById("setDesktopMode").checked = !!state.desktopMode;
+    document.getElementById("setFloatingNav").checked = state.floatingNav !== false;
+
+    renderBookmarks();
+    renderSteps();
+  }
+
+  function renderBookmarks() {
+    var wrap = document.getElementById("phoneBookmarks");
+    wrap.innerHTML = "";
+    (state.bookmarks || []).forEach(function (bm, idx) {
+      var card = document.createElement("div");
+      card.className = "bm-item";
+      card.onclick = function () {
+        if (window.YouCar) window.YouCar.navigate(bm.url);
+      };
+
+      var top = document.createElement("div");
+      top.className = "bm-top";
+
+      var badge = document.createElement("div");
+      badge.className = "bm-badge";
+      badge.style.background = bm.accent || "#ef4444";
+      badge.textContent = bm.icon || bm.title.slice(0, 2).toUpperCase();
+
+      var del = document.createElement("button");
+      del.className = "bm-del";
+      del.type = "button";
+      del.innerHTML = "&times;";
+      del.onclick = function (e) {
+        e.stopPropagation();
+        state.bookmarks.splice(idx, 1);
+        if (window.YouCar) window.YouCar.saveBookmarks(JSON.stringify(state.bookmarks));
+        renderBookmarks();
+        toast("Bookmark removed");
+      };
+
+      top.appendChild(badge);
+      top.appendChild(del);
+
+      var title = document.createElement("div");
+      title.className = "bm-title";
+      title.textContent = bm.title;
+
+      var url = document.createElement("div");
+      url.className = "bm-url";
+      url.textContent = bm.url;
+
+      card.appendChild(top);
+      card.appendChild(title);
+      card.appendChild(url);
+      wrap.appendChild(card);
+    });
+  }
+
+  function renderSteps() {
+    var container = document.getElementById("stepsContainer");
+    container.innerHTML = "";
+    var doneSet = new Set(state.rootSteps || []);
+    var doneCount = 0;
+
+    GUIDE_STEPS.forEach(function (s, idx) {
+      var isDone = doneSet.has(s.id);
+      if (isDone) doneCount++;
+
+      var el = document.createElement("div");
+      el.className = "step" + (isDone ? " done" : "");
+
+      var head = document.createElement("div");
+      head.className = "step-head";
+      head.onclick = function () {
+        if (doneSet.has(s.id)) doneSet.delete(s.id); else doneSet.add(s.id);
+        state.rootSteps = Array.from(doneSet);
+        if (window.YouCar) window.YouCar.saveRootSteps(JSON.stringify(state.rootSteps));
+        renderSteps();
+      };
+
+      head.innerHTML =
+        "<div class='step-left'>" +
+          "<div class='step-num'>" + (idx + 1) + "</div>" +
+          "<div class='step-title'>" + s.title + "</div>" +
+        "</div>" +
+        "<div class='step-check'>" + (isDone ? "&#10003;" : "") + "</div>";
+
+      var body = document.createElement("div");
+      body.className = "step-body";
+      body.innerHTML = s.body;
+
+      el.appendChild(head);
+      el.appendChild(body);
+
+      if (s.actionLabel && s.action) {
+        var btn = document.createElement("button");
+        btn.className = "btn btn-dark btn-sm";
+        btn.type = "button";
+        btn.style.alignSelf = "flex-start";
+        btn.textContent = s.actionLabel;
+        btn.onclick = s.action;
+        el.appendChild(btn);
+      }
+
+      container.appendChild(el);
+    });
+
+    var pct = Math.round((doneCount / GUIDE_STEPS.length) * 100);
+    document.getElementById("guideProgress").style.width = pct + "%";
+    document.getElementById("guideProgressText").textContent = doneCount + " of " + GUIDE_STEPS.length + " steps completed";
+  }
+
+  function runRootCheck() {
+    if (!window.YouCar) return;
+    document.getElementById("stRoot").textContent = "Checking su...";
+    setTimeout(function () {
+      try {
+        var res = JSON.parse(window.YouCar.checkRoot());
+        var el = document.getElementById("stRoot");
+        if (res.suGranted) {
+          el.textContent = "Root Granted (uid=0)";
+          el.style.color = "#4ade80";
+          toast("Root access verified!");
+        } else {
+          el.textContent = res.detail || "Not granted";
+          el.style.color = res.suBinaryFound ? "#fbbf24" : "#f87171";
+        }
+      } catch (e) {}
+    }, 50);
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll(".panel").forEach(function (p) { p.classList.remove("active"); });
+    document.querySelectorAll(".nav-btn").forEach(function (b) { b.classList.remove("active"); });
+    document.getElementById("tab-" + tab).classList.add("active");
+    document.querySelector(".nav-btn[data-tab='" + tab + "']").classList.add("active");
+  }
+
+  document.querySelectorAll(".nav-btn").forEach(function (btn) {
+    btn.onclick = function () { switchTab(btn.getAttribute("data-tab")); };
+  });
+
+  document.getElementById("phoneUrlForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = document.getElementById("phoneUrlInput").value.trim();
+    if (v && window.YouCar) window.YouCar.navigate(v);
+  });
+
+  document.getElementById("btnAddBm").onclick = function () {
+    var title = document.getElementById("bmTitle").value.trim();
+    var url = document.getElementById("bmUrl").value.trim();
+    if (!title || !url) { toast("Enter both title and URL"); return; }
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    var colors = ["#ef4444", "#38bdf8", "#8b5cf6", "#10b981", "#f59e0b"];
+    state.bookmarks.push({
+      title: title,
+      url: url,
+      sub: url.replace(/^https?:\/\//i, ""),
+      accent: colors[state.bookmarks.length % colors.length],
+      icon: title.slice(0, 2).toUpperCase()
+    });
+    if (window.YouCar) window.YouCar.saveBookmarks(JSON.stringify(state.bookmarks));
+    document.getElementById("bmTitle").value = "";
+    document.getElementById("bmUrl").value = "";
+    renderBookmarks();
+    toast("Added to Car Bookmarks");
+  };
+
+  document.getElementById("btnCheckRoot").onclick = runRootCheck;
+  document.getElementById("btnCopyPkg").onclick = function () {
+    if (window.YouCar) window.YouCar.copyText(state.packageName, "Package Name");
+  };
+  document.getElementById("btnGoGuide").onclick = function () { switchTab("root"); };
+
+  document.getElementById("btnSaveSettings").onclick = function () {
+    var startMode = document.getElementById("setStartMode").value;
+    var homeUrl = document.getElementById("setHomeUrl").value.trim() || "https://m.youtube.com";
+    var desktopMode = document.getElementById("setDesktopMode").checked;
+    var floatingNav = document.getElementById("setFloatingNav").checked;
+    if (window.YouCar) {
+      window.YouCar.saveSettings(startMode, homeUrl, desktopMode, floatingNav);
+    }
+    toast("Settings saved");
+  };
+
+  document.getElementById("btnClearCache").onclick = function () {
+    if (window.YouCar) window.YouCar.clearCache();
+  };
+
+  loadState();
+</script>
+</body>
+</html>

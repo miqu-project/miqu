@@ -1,7 +1,5 @@
 package com.miqu.android.recitation.model;
 
-import java.util.Locale;
-
 public class Verse {
     public final int id;
     public final int surahNumber;
@@ -11,6 +9,7 @@ public class Verse {
     public final String englishY;
     public final String indonesian;
     public final String urdu;
+    public final String urduJalandhry;
     public final String assamese;
     public final String bengali;
 
@@ -25,6 +24,22 @@ public class Verse {
             String urdu,
             String assamese,
             String bengali) {
+        this(id, surahNumber, verseNumber, arabic, english, englishY,
+                indonesian, urdu, "", assamese, bengali);
+    }
+
+    public Verse(
+            int id,
+            int surahNumber,
+            int verseNumber,
+            String arabic,
+            String english,
+            String englishY,
+            String indonesian,
+            String urdu,
+            String urduJalandhry,
+            String assamese,
+            String bengali) {
         this.id = id;
         this.surahNumber = surahNumber;
         this.verseNumber = verseNumber;
@@ -33,27 +48,25 @@ public class Verse {
         this.englishY = englishY;
         this.indonesian = indonesian;
         this.urdu = urdu;
+        this.urduJalandhry = urduJalandhry != null ? urduJalandhry : "";
         this.assamese = assamese;
         this.bengali = bengali;
     }
 
     public String getTranslation(String languageKey) {
-        String key = languageKey == null ? "" : languageKey.toLowerCase(Locale.ROOT);
-        switch (key) {
-            case "bengali":
-            case "bn":
+        TranslationEdition edition = TranslationEdition.findOrDefault(languageKey);
+        switch (edition.key) {
+            case TranslationEdition.KEY_BN_MUHIUDDIN:
                 return bengali.isEmpty() ? english : bengali;
-            case "urdu":
-            case "ur":
+            case TranslationEdition.KEY_UR_AHMAD_ALI:
                 return urdu.isEmpty() ? english : urdu;
-            case "indonesian":
-            case "id":
+            case TranslationEdition.KEY_UR_JALANDHRY:
+                return urduJalandhry.isEmpty() ? english : urduJalandhry;
+            case TranslationEdition.KEY_ID_INDONESIAN:
                 return indonesian.isEmpty() ? english : indonesian;
-            case "assamese":
-            case "as":
+            case TranslationEdition.KEY_AS_ASSAMESE:
                 return assamese.isEmpty() ? english : assamese;
-            case "english_y":
-            case "yusufali":
+            case TranslationEdition.KEY_EN_YUSUF_ALI:
                 return englishY.isEmpty() ? english : englishY;
             default:
                 return english;

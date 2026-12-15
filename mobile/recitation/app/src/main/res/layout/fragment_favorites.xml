@@ -16,7 +16,7 @@
             android:paddingStart="12dp"
             android:paddingTop="8dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="88dp" />
+            android:paddingBottom="96dp" />
 
         <LinearLayout
             android:id="@+id/emptyState"

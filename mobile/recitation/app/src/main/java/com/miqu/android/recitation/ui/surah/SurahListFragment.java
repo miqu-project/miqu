@@ -17,11 +17,12 @@ import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.audio.PlaybackService;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
+import com.miqu.android.recitation.databinding.BottomSheetSurahOptionsBinding;
 import com.miqu.android.recitation.databinding.FragmentSurahListBinding;
 import com.miqu.android.recitation.databinding.HeaderSurahListBinding;
 import com.miqu.android.recitation.model.Surah;
@@ -87,6 +88,7 @@ public class SurahListFragment extends Fragment {
 
         binding.recyclerViewSurahs.setAdapter(new ConcatAdapter(headerAdapter, adapter));
         adapter.submitList(allSurahs);
+        headerBinding.textSurahCount.setText(String.valueOf(allSurahs.size()));
 
         headerBinding.chipGroupFilter.setOnCheckedStateChangeListener((group, checkedIds) -> filterSurahs());
     }
@@ -101,31 +103,47 @@ public class SurahListFragment extends Fragment {
     }
 
     private void showSurahOptions(Surah surah) {
-        CharSequence[] options = {"Play Surah", "Open Tafsir", "Open Reader"};
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(surah.id + ". " + surah.transliteration)
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        Intent playIntent = new Intent(requireContext(), PlaybackService.class);
-                        playIntent.setAction(PlaybackService.ACTION_PLAY_SURAH);
-                        playIntent.putExtra(PlaybackService.EXTRA_SURAH_ID, surah.id);
-                        playIntent.putExtra(PlaybackService.EXTRA_VERSE_NUMBER, 1);
-                        playIntent.putExtra(PlaybackService.EXTRA_SURAH_NAME, surah.transliteration);
-                        ContextCompat.startForegroundService(requireContext(), playIntent);
-                        Intent playerIntent = new Intent(requireContext(), com.miqu.android.recitation.ui.player.PlayerActivity.class);
-                        playerIntent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_SURAH_ID, surah.id);
-                        playerIntent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_VERSE_NUMBER, 1);
-                        startActivity(playerIntent);
-                    } else if (which == 1) {
-                        Intent tafsirIntent = new Intent(requireContext(), TafsirActivity.class);
-                        tafsirIntent.putExtra(TafsirActivity.EXTRA_SURAH, surah.id);
-                        tafsirIntent.putExtra(TafsirActivity.EXTRA_VERSE, 1);
-                        startActivity(tafsirIntent);
-                    } else {
-                        openSurah(surah);
-                    }
-                })
-                .show();
+        BottomSheetDialog dialog = new BottomSheetDialog(requireContext());
+        BottomSheetSurahOptionsBinding sheetBinding =
+                BottomSheetSurahOptionsBinding.inflate(getLayoutInflater());
+        dialog.setContentView(sheetBinding.getRoot());
+
+        sheetBinding.textSheetSurahNumber.setText(String.valueOf(surah.id));
+        sheetBinding.textSheetSurahTitle.setText(surah.transliteration);
+        String typeLabel = "meccan".equalsIgnoreCase(surah.type) ? "Meccan" : "Medinan";
+        String subtitle = (surah.english != null && !surah.english.isEmpty() ? surah.english + " • " : "")
+                + typeLabel + " • " + surah.totalVerses + " Verses";
+        sheetBinding.textSheetSurahSubtitle.setText(subtitle);
+        sheetBinding.textSheetSurahArabic.setText(surah.name);
+
+        sheetBinding.actionPlaySurah.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent playIntent = new Intent(requireContext(), PlaybackService.class);
+            playIntent.setAction(PlaybackService.ACTION_PLAY_SURAH);
+            playIntent.putExtra(PlaybackService.EXTRA_SURAH_ID, surah.id);
+            playIntent.putExtra(PlaybackService.EXTRA_VERSE_NUMBER, 1);
+            playIntent.putExtra(PlaybackService.EXTRA_SURAH_NAME, surah.transliteration);
+            ContextCompat.startForegroundService(requireContext(), playIntent);
+            Intent playerIntent = new Intent(requireContext(), com.miqu.android.recitation.ui.player.PlayerActivity.class);
+            playerIntent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_SURAH_ID, surah.id);
+            playerIntent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_VERSE_NUMBER, 1);
+            startActivity(playerIntent);
+        });
+
+        sheetBinding.actionOpenReader.setOnClickListener(v -> {
+            dialog.dismiss();
+            openSurah(surah);
+        });
+
+        sheetBinding.actionOpenTafsir.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent tafsirIntent = new Intent(requireContext(), TafsirActivity.class);
+            tafsirIntent.putExtra(TafsirActivity.EXTRA_SURAH, surah.id);
+            tafsirIntent.putExtra(TafsirActivity.EXTRA_VERSE, 1);
+            startActivity(tafsirIntent);
+        });
+
+        dialog.show();
     }
 
     private final BroadcastReceiver playbackReceiver = new BroadcastReceiver() {
@@ -259,7 +277,8 @@ public class SurahListFragment extends Fragment {
             }
         }
         adapter.submitList(filtered);
-        binding.textEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+        headerBinding.textSurahCount.setText(String.valueOf(filtered.size()));
+        binding.textEmptyContainer.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     @Override

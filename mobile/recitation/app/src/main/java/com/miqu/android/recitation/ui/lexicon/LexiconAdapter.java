@@ -59,23 +59,26 @@ public class LexiconAdapter extends RecyclerView.Adapter<LexiconAdapter.RootView
         }
 
         public void bind(RootEntry entry) {
-            binding.textRootArabic.setText(entry.root);
-            binding.textRootArabic.setTypeface(
-                    FontHelper.getArabicTypeface(binding.getRoot().getContext()));
-            if (!entry.definition.trim().isEmpty()) {
-                binding.textRootDefinition.setVisibility(View.VISIBLE);
-                binding.textRootDefinition.setText(entry.definition);
-            } else {
-                binding.textRootDefinition.setVisibility(View.GONE);
-            }
-            if (entry.occurrencesCount > 0) {
-                binding.textRootOccurrences.setVisibility(View.VISIBLE);
-                binding.textRootOccurrences.setText(entry.occurrencesCount + " occurrences");
-            } else {
-                binding.textRootOccurrences.setVisibility(View.GONE);
-            }
-
+            bindRootItem(binding, entry);
             binding.getRoot().setOnClickListener(v -> onRootClick.onRootClick(entry));
+        }
+    }
+
+    public static void bindRootItem(@NonNull ItemRootBinding binding, @NonNull RootEntry entry) {
+        binding.textRootArabic.setText(entry.root);
+        binding.textRootArabic.setTypeface(
+                FontHelper.getArabicTypeface(binding.getRoot().getContext()));
+        if (!entry.definition.trim().isEmpty()) {
+            binding.textRootDefinition.setVisibility(View.VISIBLE);
+            binding.textRootDefinition.setText(entry.definition);
+        } else {
+            binding.textRootDefinition.setVisibility(View.GONE);
+        }
+        if (entry.occurrencesCount > 0) {
+            binding.textRootOccurrences.setVisibility(View.VISIBLE);
+            binding.textRootOccurrences.setText(entry.occurrencesCount + " occurrences");
+        } else {
+            binding.textRootOccurrences.setVisibility(View.GONE);
         }
     }
 }

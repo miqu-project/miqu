@@ -118,7 +118,7 @@ public class VerseAdapter extends RecyclerView.Adapter<VerseAdapter.VerseViewHol
 
             if (isCurrentPlaying) {
                 int activeBgColor = MaterialColors.getColor(
-                        binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainerLow);
+                        binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainer);
                 binding.verseRoot.setBackgroundColor(activeBgColor);
             } else {
                 binding.verseRoot.setBackgroundColor(Color.TRANSPARENT);
