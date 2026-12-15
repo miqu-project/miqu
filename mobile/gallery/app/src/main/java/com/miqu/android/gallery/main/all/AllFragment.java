@@ -51,8 +51,11 @@ import com.miqu.android.gallery.galleryview.GalleryViewAdapter;
 import com.miqu.android.gallery.galleryview.SelectionModeListener;
 import com.miqu.android.gallery.galleryview.SmartLayoutEngine;
 import com.miqu.android.gallery.medialoader.MediaLoader;
+import com.miqu.android.gallery.utils.BatchMediaHelper;
 import com.miqu.android.gallery.utils.MediaShareUtils;
+import com.miqu.android.gallery.utils.MediaTransferManager;
 import com.miqu.android.gallery.utils.SharedMediaPool;
+import com.miqu.android.gallery.vault.VaultItem;
 import com.miqu.android.gallery.viewers.ViewerActivity;
 import com.google.android.material.color.MaterialColors;
 
@@ -96,14 +99,36 @@ public class AllFragment extends Fragment {
         if (!isSelectionActive()) reloadMedia();
     };
     private List<Uri> pendingActionUris = new ArrayList<>();
+    private final List<VaultItem> pendingVaultItems = new ArrayList<>();
 
     private final ActivityResultLauncher<IntentSenderRequest> mediaActionLauncher =
             registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
-                if (result.getResultCode() == Activity.RESULT_OK && !pendingActionUris.isEmpty()) {
-                    removeItemsFromUI(new ArrayList<>(pendingActionUris));
-                    finishSelection();
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    if (!pendingVaultItems.isEmpty() && isAdded()) {
+                        List<VaultItem> itemsToInsert = new ArrayList<>(pendingVaultItems);
+                        pendingVaultItems.clear();
+                        BatchMediaHelper.commitVaultItems(requireActivity(), executorService, itemsToInsert);
+                    }
+                    if (!pendingActionUris.isEmpty()) {
+                        removeItemsFromUI(new ArrayList<>(pendingActionUris));
+                        finishSelection();
+                        SharedMediaPool.notifyMediaChanged();
+                    }
+                } else if (!pendingVaultItems.isEmpty()) {
+                    List<VaultItem> itemsToRollback = new ArrayList<>(pendingVaultItems);
+                    pendingVaultItems.clear();
+                    BatchMediaHelper.rollbackVaultItems(executorService, itemsToRollback);
                 }
                 pendingActionUris.clear();
+            });
+
+    private final ActivityResultLauncher<IntentSenderRequest> favoriteLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+                if (result.getResultCode() == Activity.RESULT_OK && isAdded()) {
+                    finishSelection();
+                    SharedMediaPool.notifyMediaChanged();
+                    Toast.makeText(requireContext(), "Added to favorites", Toast.LENGTH_SHORT).show();
+                }
             });
 
     @Override
@@ -444,14 +469,59 @@ public class AllFragment extends Fragment {
         }
     }
 
+    private void deleteOriginalsLegacy(List<Uri> urisToDelete) {
+        executorService.execute(() -> {
+            List<Uri> deleted = new ArrayList<>();
+            for (Uri uri : urisToDelete) {
+                try {
+                    if (requireContext().getContentResolver().delete(uri, null, null) > 0) {
+                        deleted.add(uri);
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (isAdded()) {
+                requireActivity().runOnUiThread(() -> {
+                    removeItemsFromUI(deleted);
+                    finishSelection();
+                    SharedMediaPool.notifyMediaChanged();
+                });
+            }
+        });
+    }
+
+    private void startMediaTransfer(List<GalleryMediaItem> items, boolean isMove) {
+        if (!isAdded()) return;
+        MediaTransferManager transferManager = new MediaTransferManager(requireActivity(), executorService);
+        transferManager.startTransfer(items, isMove, new MediaTransferManager.TransferCallback() {
+            @Override
+            public void onTransferComplete() {
+                finishSelection();
+                SharedMediaPool.notifyMediaChanged();
+            }
+
+            @Override
+            public void onTransferFailed(String error) {}
+
+            @Override
+            public void onRequiresDeletion(List<Uri> urisToDelete) {
+                if (!isAdded()) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingActionUris = new ArrayList<>(urisToDelete);
+                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(
+                            requireContext().getContentResolver(), urisToDelete);
+                    mediaActionLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                } else {
+                    deleteOriginalsLegacy(urisToDelete);
+                }
+            }
+        });
+    }
+
     private final MainActivity.SelectionToolbarCallbacks selectionToolbarCallbacks =
             new MainActivity.SelectionToolbarCallbacks() {
                 @Override
                 public void onConfigureMenu(Menu menu) {
-                    MenuItem copyItem = menu.findItem(R.id.action_copy_to_folder);
-                    MenuItem moveItem = menu.findItem(R.id.action_move_to_folder);
-                    if (copyItem != null) copyItem.setVisible(false);
-                    if (moveItem != null) moveItem.setVisible(false);
+                    // All batch actions in menu_gallery_activity_action_mode are supported in Recents.
                 }
 
                 @Override
@@ -465,9 +535,51 @@ public class AllFragment extends Fragment {
                     if (adapter.getSelectedItems().isEmpty()) return true;
 
                     List<Uri> selectedUris = new ArrayList<>(adapter.getSelectedItems());
+                    List<GalleryMediaItem> selectedItems = BatchMediaHelper.resolveSelectedMedia(selectedUris, cachedMedia);
                     if (itemId == R.id.action_share) {
                         MediaShareUtils.shareMedia(requireContext(), selectedUris);
                         finishSelection();
+                        return true;
+                    } else if (itemId == R.id.action_favourite) {
+                        BatchMediaHelper.applyBatchFavorites(
+                                requireActivity(),
+                                executorService,
+                                selectedItems,
+                                selectedUris,
+                                true,
+                                favoriteLauncher,
+                                () -> {
+                                    finishSelection();
+                                    SharedMediaPool.notifyMediaChanged();
+                                }
+                        );
+                        return true;
+                    } else if (itemId == R.id.action_move_to_vault) {
+                        BatchMediaHelper.prepareVaultBatch(
+                                requireActivity(),
+                                executorService,
+                                selectedItems,
+                                (copiedVaultItems, urisToDelete) -> {
+                                    if (!isAdded()) return;
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                        pendingVaultItems.clear();
+                                        pendingVaultItems.addAll(copiedVaultItems);
+                                        pendingActionUris = new ArrayList<>(urisToDelete);
+                                        PendingIntent deleteRequest = MediaStore.createDeleteRequest(
+                                                requireContext().getContentResolver(), urisToDelete);
+                                        mediaActionLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                                    } else {
+                                        BatchMediaHelper.commitVaultItems(requireActivity(), executorService, copiedVaultItems);
+                                        deleteOriginalsLegacy(urisToDelete);
+                                    }
+                                }
+                        );
+                        return true;
+                    } else if (itemId == R.id.action_copy_to_folder) {
+                        startMediaTransfer(selectedItems, false);
+                        return true;
+                    } else if (itemId == R.id.action_move_to_folder) {
+                        startMediaTransfer(selectedItems, true);
                         return true;
                     } else if (itemId == R.id.action_trash) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -484,22 +596,7 @@ public class AllFragment extends Fragment {
                             PendingIntent req = MediaStore.createDeleteRequest(requireContext().getContentResolver(), selectedUris);
                             mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
                         } else {
-                            executorService.execute(() -> {
-                                List<Uri> deleted = new ArrayList<>();
-                                for (Uri uri : selectedUris) {
-                                    try {
-                                        if (requireContext().getContentResolver().delete(uri, null, null) > 0) {
-                                            deleted.add(uri);
-                                        }
-                                    } catch (Exception ignored) {}
-                                }
-                                if (isAdded()) {
-                                    requireActivity().runOnUiThread(() -> {
-                                        removeItemsFromUI(deleted);
-                                        finishSelection();
-                                    });
-                                }
-                            });
+                            deleteOriginalsLegacy(selectedUris);
                         }
                         return true;
                     }

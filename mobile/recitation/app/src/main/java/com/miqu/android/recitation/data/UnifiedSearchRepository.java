@@ -25,10 +25,7 @@ public class UnifiedSearchRepository {
     private List<Surah> allSurahs;
     private Map<Integer, String> surahNameMap;
 
-    private final Pattern versePattern1 = Pattern.compile("^(\\d{1,3})\\s*[:\\.]\\s*(\\d{1,3})$");
-    private final Pattern versePattern2 = Pattern.compile(
-            "^(?:surah|s)?\\s*(\\d{1,3})\\s*(?:ayah|a|v|verse)?\\s*(\\d{1,3})$",
-            Pattern.CASE_INSENSITIVE);
+    private final Pattern versePattern = Pattern.compile("^(\\d{1,3})\\s*:\\s*(\\d{1,3})$");
 
     public UnifiedSearchRepository(Context context) {
         this.surahRepo = new SurahRepository(context);
@@ -69,10 +66,7 @@ public class UnifiedSearchRepository {
             return results;
         }
 
-        Matcher m = versePattern1.matcher(query);
-        if (!m.matches()) {
-            m = versePattern2.matcher(query);
-        }
+        Matcher m = versePattern.matcher(query);
         if (m.matches()) {
             try {
                 int sId = Integer.parseInt(m.group(1));
@@ -103,14 +97,17 @@ public class UnifiedSearchRepository {
         }
 
         boolean hasArabic = false;
+        boolean allDigits = true;
         for (int i = 0; i < query.length(); i++) {
             char ch = query.charAt(i);
             if (ch >= '\u0600' && ch <= '\u06FF') {
                 hasArabic = true;
-                break;
+            }
+            if (!Character.isDigit(ch)) {
+                allDigits = false;
             }
         }
-        if (hasArabic || (query.length() >= 2 && query.length() <= 5)) {
+        if (hasArabic || (query.length() >= 2 && !allDigits)) {
             List<RootEntry> matchedRoots = lexiconRepo.searchRoots(query);
             int rootLimit = Math.min(4, matchedRoots.size());
             if (rootLimit > 0) {
@@ -128,13 +125,6 @@ public class UnifiedSearchRepository {
             }
         }
 
-        boolean allDigits = true;
-        for (int i = 0; i < query.length(); i++) {
-            if (!Character.isDigit(query.charAt(i))) {
-                allDigits = false;
-                break;
-            }
-        }
         if (query.length() >= 2 && !allDigits) {
             List<Verse> verses = quranDbHelper.searchVerses(query, 12);
             Map<Integer, String> nameMap = getSurahNameMap();

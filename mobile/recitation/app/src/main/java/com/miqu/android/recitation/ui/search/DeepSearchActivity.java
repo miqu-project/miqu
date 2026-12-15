@@ -38,6 +38,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -47,6 +48,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class DeepSearchActivity extends AppCompatActivity {
 
@@ -56,6 +59,17 @@ public class DeepSearchActivity extends AppCompatActivity {
     public static final int MODE_SEMANTIC = 2;
 
     private static final int RRF_K = 60;
+    private static final int SEMANTIC_TOP_K = 50;
+    private static final float SEMANTIC_MIN_SCORE = 0.28f;
+
+    private static final Set<String> STOP_WORDS = new HashSet<>(Arrays.asList(
+            "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for", "of",
+            "with", "by", "from", "is", "are", "was", "were", "be", "been", "am", "do",
+            "does", "did", "has", "have", "had", "can", "could", "will", "would", "should",
+            "what", "which", "who", "whom", "how", "why", "when", "where", "this", "that",
+            "these", "those", "it", "its", "as", "if", "about", "into", "through", "during",
+            "say", "says", "said", "tell", "me", "my", "you", "your"
+    ));
 
     private static final String[] ALL_TRANSLATION_KEYS = {
             UserSettings.TRANS_ENGLISH,
@@ -76,10 +90,27 @@ public class DeepSearchActivity extends AppCompatActivity {
     private DeepSearchAdapter adapter;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger searchGeneration = new AtomicInteger(0);
+    private Future<?> activeSearchFuture;
     private final Map<String, VectorIndex> loadedIndexes = new HashMap<>();
     private final Map<Integer, String> surahNameMap = new HashMap<>();
     private final Map<Integer, Verse> verseMap = new HashMap<>();
+    private final Map<Integer, Integer> verseKeyToId = new HashMap<>();
     private final Map<String, Map<Integer, String>> tafsirCache = new HashMap<>();
+
+    private static final class FilterSnapshot {
+        final boolean arabic;
+        final boolean dictionary;
+        final Set<String> translations;
+        final Set<String> tafsirs;
+
+        FilterSnapshot(boolean arabic, boolean dictionary, Set<String> translations, Set<String> tafsirs) {
+            this.arabic = arabic;
+            this.dictionary = dictionary;
+            this.translations = Collections.unmodifiableSet(new LinkedHashSet<>(translations));
+            this.tafsirs = Collections.unmodifiableSet(new LinkedHashSet<>(tafsirs));
+        }
+    }
 
     private int searchMode = MODE_EXACT;
     private boolean filterArabic = true;
@@ -189,42 +220,67 @@ public class DeepSearchActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        executor.shutdownNow();
-        if (embedder != null) {
-            embedder.close();
-            embedder = null;
+        searchGeneration.incrementAndGet();
+        if (activeSearchFuture != null) {
+            activeSearchFuture.cancel(false);
         }
+        executor.execute(() -> {
+            if (embedder != null) {
+                embedder.close();
+                embedder = null;
+            }
+        });
+        executor.shutdown();
+    }
+
+    private boolean isSearchCancelled(int gen) {
+        return isDestroyed() || isFinishing() || gen != searchGeneration.get();
     }
 
     private void runSearch(String query) {
+        final int gen = searchGeneration.incrementAndGet();
+        if (activeSearchFuture != null) {
+            activeSearchFuture.cancel(false);
+        }
+        final int mode = searchMode;
+        final FilterSnapshot filters = new FilterSnapshot(
+                filterArabic, filterDictionary, filterTranslations, filterTafsirs);
+
         lastStatusNote = "";
-        showLoading(true, searchMode == MODE_SEMANTIC ? "Running EmbeddingGemma AI search..." : "Searching...");
-        executor.execute(() -> {
+        showLoading(true, mode == MODE_SEMANTIC ? "Running EmbeddingGemma AI search..." : "Searching...");
+        activeSearchFuture = executor.submit(() -> {
+            if (isSearchCancelled(gen)) return;
             try {
                 ensureVersesLoaded();
-                List<DeepSearchAdapter.ResultItem> results;
-                if (searchMode == MODE_SEMANTIC) {
-                    results = runSemanticSearch(query);
-                } else {
-                    results = runLexicalSearch(query, searchMode == MODE_TOKEN);
-                }
+                if (isSearchCancelled(gen)) return;
 
+                List<DeepSearchAdapter.ResultItem> results;
+                if (mode == MODE_SEMANTIC) {
+                    results = runSemanticSearch(query, filters, gen);
+                } else {
+                    results = runLexicalSearch(query, mode == MODE_TOKEN, filters, gen);
+                }
+                if (isSearchCancelled(gen)) return;
+
+                final String statusNote = lastStatusNote;
                 runOnUiThread(() -> {
+                    if (isSearchCancelled(gen)) return;
                     showLoading(false, "");
-                    adapter.submitList(results, searchMode == MODE_SEMANTIC ? "" : query);
+                    adapter.submitList(results, mode == MODE_SEMANTIC ? "" : query);
                     binding.textEmpty.setVisibility(results.isEmpty() ? View.VISIBLE : View.GONE);
                     binding.textEmpty.setText(results.isEmpty()
                             ? getString(R.string.no_search_results)
                             : getString(R.string.deep_search_empty));
                     String status = results.size() + " results";
-                    if (!lastStatusNote.isEmpty()) {
-                        status = status + " • " + lastStatusNote;
+                    if (!statusNote.isEmpty()) {
+                        status = status + " • " + statusNote;
                     }
                     binding.textStatus.setText(status);
                     binding.textStatus.setVisibility(View.VISIBLE);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (isSearchCancelled(gen)) return;
                     showLoading(false, "");
                     Toast.makeText(this, "Search error: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 });
@@ -237,6 +293,7 @@ public class DeepSearchActivity extends AppCompatActivity {
         for (int surahId = 1; surahId <= 114; surahId++) {
             for (Verse v : quranDb.getVersesForSurah(surahId)) {
                 verseMap.put(v.id, v);
+                verseKeyToId.put(v.surahNumber * 1000 + v.verseNumber, v.id);
             }
         }
     }
@@ -447,31 +504,84 @@ public class DeepSearchActivity extends AppCompatActivity {
         return prefix + clean.substring(start, end).trim() + suffix;
     }
 
-    private List<DeepSearchAdapter.ResultItem> runLexicalSearch(String query, boolean tokenMode) {
+    private static String normalizeArabic(String text) {
+        if (text == null) return "";
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            // Strip Arabic tashkeel / Quranic annotation marks
+            if ((c >= '\u064B' && c <= '\u065F') || c == '\u0670' || (c >= '\u06D6' && c <= '\u06ED')) {
+                continue;
+            }
+            if (c == '\u0623' || c == '\u0625' || c == '\u0622' || c == '\u0671') {
+                c = '\u0627';
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static String[] extractSearchTokens(String lowerQuery) {
+        String[] raw = lowerQuery.split("[\\s\\p{Punct}]+");
+        List<String> filtered = new ArrayList<>();
+        List<String> fallback = new ArrayList<>();
+        for (String tok : raw) {
+            if (tok.isEmpty()) continue;
+            fallback.add(tok);
+            if (!STOP_WORDS.contains(tok)) {
+                filtered.add(tok);
+            }
+        }
+        List<String> chosen = filtered.isEmpty() ? fallback : filtered;
+        return chosen.toArray(new String[0]);
+    }
+
+    private static boolean containsToken(String lowerText, String token) {
+        if (lowerText == null || token.isEmpty()) return false;
+        boolean asciiToken = token.charAt(0) < 128;
+        if (!asciiToken) {
+            return lowerText.contains(token);
+        }
+        int idx = lowerText.indexOf(token);
+        while (idx >= 0) {
+            boolean leftOk = idx == 0 || !Character.isLetterOrDigit(lowerText.charAt(idx - 1));
+            int end = idx + token.length();
+            boolean rightOk = end == lowerText.length() || !Character.isLetterOrDigit(lowerText.charAt(end));
+            if (leftOk && rightOk) return true;
+            idx = lowerText.indexOf(token, idx + 1);
+        }
+        return false;
+    }
+
+    private List<DeepSearchAdapter.ResultItem> runLexicalSearch(
+            String query, boolean tokenMode, FilterSnapshot filters, int gen) {
         List<DeepSearchAdapter.ResultItem> results = new ArrayList<>();
-        if (!filterArabic && !filterDictionary && filterTranslations.isEmpty() && filterTafsirs.isEmpty()) {
+        if (!filters.arabic && !filters.dictionary && filters.translations.isEmpty() && filters.tafsirs.isEmpty()) {
             lastStatusNote = "No sources selected";
             return results;
         }
 
         String lowerQuery = query.toLowerCase(Locale.ROOT).trim();
-        String[] tokens = lowerQuery.split("\\s+");
+        String normalizedArabicQuery = normalizeArabic(lowerQuery);
+        String[] tokens = extractSearchTokens(lowerQuery);
 
         // 1. Quran Verses (Selected Translations + Arabic)
-        if (filterArabic || !filterTranslations.isEmpty()) {
+        if (filters.arabic || !filters.translations.isEmpty()) {
             for (Verse v : verseMap.values()) {
+                if (isSearchCancelled(gen)) return Collections.emptyList();
                 String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
                 if (!tokenMode) {
                     List<String> matchedSrcs = new ArrayList<>();
                     String bestDisplay = null;
-                    for (String transKey : filterTranslations) {
+                    for (String transKey : filters.translations) {
                         String t = v.getTranslation(transKey);
                         if (t != null && t.toLowerCase(Locale.ROOT).contains(lowerQuery)) {
                             matchedSrcs.add(UserSettings.getTranslationDisplayName(transKey));
                             if (bestDisplay == null) bestDisplay = t;
                         }
                     }
-                    if (filterArabic && v.arabic != null && v.arabic.toLowerCase(Locale.ROOT).contains(lowerQuery)) {
+                    if (filters.arabic && v.arabic != null && !normalizedArabicQuery.isEmpty()
+                            && normalizeArabic(v.arabic).toLowerCase(Locale.ROOT).contains(normalizedArabicQuery)) {
                         matchedSrcs.add("Arabic");
                         if (bestDisplay == null) bestDisplay = v.arabic;
                     }
@@ -484,21 +594,27 @@ public class DeepSearchActivity extends AppCompatActivity {
                     int matchedTokens = 0;
                     Set<String> matchedSrcs = new LinkedHashSet<>();
                     String firstHitText = null;
+                    String normalizedArabic = filters.arabic && v.arabic != null
+                            ? normalizeArabic(v.arabic).toLowerCase(Locale.ROOT)
+                            : null;
                     for (String token : tokens) {
                         if (token.isEmpty()) continue;
                         boolean tokenHit = false;
-                        for (String transKey : filterTranslations) {
+                        for (String transKey : filters.translations) {
                             String t = v.getTranslation(transKey);
-                            if (t != null && t.toLowerCase(Locale.ROOT).contains(token)) {
+                            if (t != null && containsToken(t.toLowerCase(Locale.ROOT), token)) {
                                 tokenHit = true;
                                 matchedSrcs.add(UserSettings.getTranslationDisplayName(transKey));
                                 if (firstHitText == null) firstHitText = t;
                             }
                         }
-                        if (filterArabic && v.arabic != null && v.arabic.toLowerCase(Locale.ROOT).contains(token)) {
-                            tokenHit = true;
-                            matchedSrcs.add("Arabic");
-                            if (firstHitText == null) firstHitText = v.arabic;
+                        if (normalizedArabic != null) {
+                            String arTok = normalizeArabic(token);
+                            if (!arTok.isEmpty() && normalizedArabic.contains(arTok)) {
+                                tokenHit = true;
+                                matchedSrcs.add("Arabic");
+                                if (firstHitText == null) firstHitText = v.arabic;
+                            }
                         }
                         if (tokenHit) matchedTokens++;
                     }
@@ -513,10 +629,12 @@ public class DeepSearchActivity extends AppCompatActivity {
         }
 
         // 2. Selected Tafsir Books
-        for (String tafsirFile : filterTafsirs) {
+        for (String tafsirFile : filters.tafsirs) {
+            if (isSearchCancelled(gen)) return Collections.emptyList();
             Map<Integer, String> tMap = getTafsirMap(tafsirFile);
             String tafsirName = getTafsirDisplayName(tafsirFile);
             for (Map.Entry<Integer, String> entry : tMap.entrySet()) {
+                if (isSearchCancelled(gen)) return Collections.emptyList();
                 Verse v = verseMap.get(entry.getKey());
                 if (v == null) continue;
                 String rawTafsir = entry.getValue();
@@ -533,7 +651,7 @@ public class DeepSearchActivity extends AppCompatActivity {
                 } else {
                     int matches = 0;
                     for (String token : tokens) {
-                        if (!token.isEmpty() && lowerTafsir.contains(token)) {
+                        if (!token.isEmpty() && containsToken(lowerTafsir, token)) {
                             matches++;
                         }
                     }
@@ -548,7 +666,8 @@ public class DeepSearchActivity extends AppCompatActivity {
         }
 
         // 3. Dictionary / Roots
-        if (filterDictionary) {
+        if (filters.dictionary) {
+            if (isSearchCancelled(gen)) return Collections.emptyList();
             for (RootEntry root : lexiconRepo.getAllRoots()) {
                 String lowerRoot = root.root.toLowerCase(Locale.ROOT);
                 String lowerDef = root.definition.toLowerCase(Locale.ROOT);
@@ -563,7 +682,7 @@ public class DeepSearchActivity extends AppCompatActivity {
                 } else {
                     int matches = 0;
                     for (String token : tokens) {
-                        if (!token.isEmpty() && (lowerRoot.contains(token) || lowerDef.contains(token))) {
+                        if (!token.isEmpty() && (lowerRoot.contains(token) || containsToken(lowerDef, token))) {
                             matches++;
                         }
                     }
@@ -585,13 +704,14 @@ public class DeepSearchActivity extends AppCompatActivity {
         return results;
     }
 
-    private List<DeepSearchAdapter.ResultItem> runSemanticSearch(String query) throws Exception {
-        if (!filterArabic && !filterDictionary && filterTranslations.isEmpty() && filterTafsirs.isEmpty()) {
+    private List<DeepSearchAdapter.ResultItem> runSemanticSearch(
+            String query, FilterSnapshot filters, int gen) throws Exception {
+        if (!filters.arabic && !filters.dictionary && filters.translations.isEmpty() && filters.tafsirs.isEmpty()) {
             lastStatusNote = "No sources selected";
             return new ArrayList<>();
         }
-        if (!filterArabic && filterTranslations.isEmpty() && filterTafsirs.isEmpty() && filterDictionary) {
-            List<DeepSearchAdapter.ResultItem> dictOnly = runLexicalSearch(query, true);
+        if (!filters.arabic && filters.translations.isEmpty() && filters.tafsirs.isEmpty() && filters.dictionary) {
+            List<DeepSearchAdapter.ResultItem> dictOnly = runLexicalSearch(query, true, filters, gen);
             lastStatusNote = "Dictionary (Lexical)";
             return dictOnly;
         }
@@ -603,31 +723,34 @@ public class DeepSearchActivity extends AppCompatActivity {
 
         if (availableSet.isEmpty()) {
             lastStatusNote = "Precomputed indexes not found in assets/embeddings/ (showing lexical fallback)";
-            return runLexicalSearch(query, true);
+            return runLexicalSearch(query, true, filters, gen);
         }
 
+        if (isSearchCancelled(gen)) return Collections.emptyList();
         if (embedder == null) {
             embedder = new LiteRTEmbedder(this);
         }
+        if (isSearchCancelled(gen)) return Collections.emptyList();
         float[] queryVec = embedder.embedQuery(query);
+        if (isSearchCancelled(gen)) return Collections.emptyList();
 
         Set<String> targetBins = new LinkedHashSet<>();
-        for (String langKey : filterTranslations) {
+        for (String langKey : filters.translations) {
             TranslationEdition edition = TranslationEdition.findByKey(langKey);
             String bin = edition != null ? edition.embeddingBin : null;
             if (bin != null && availableSet.contains(bin)) targetBins.add(bin);
         }
-        if (filterArabic && availableSet.contains("verses_arabic.bin")) {
+        if (filters.arabic && availableSet.contains("verses_arabic.bin")) {
             targetBins.add("verses_arabic.bin");
         }
-        for (String tafsirFile : filterTafsirs) {
+        for (String tafsirFile : filters.tafsirs) {
             String bin = tafsirFile.replace(".md", ".bin");
             if (availableSet.contains(bin)) targetBins.add(bin);
         }
 
         if (targetBins.isEmpty()) {
             lastStatusNote = "No matching embedding index (lexical fallback)";
-            return runLexicalSearch(query, true);
+            return runLexicalSearch(query, true, filters, gen);
         }
 
         Map<Integer, Float> rrfScores = new HashMap<>();
@@ -637,12 +760,13 @@ public class DeepSearchActivity extends AppCompatActivity {
         Map<Integer, Set<String>> allSources = new HashMap<>();
 
         for (String binName : targetBins) {
+            if (isSearchCancelled(gen)) return Collections.emptyList();
             VectorIndex index = loadedIndexes.get(binName);
             if (index == null) {
                 index = VectorIndex.loadFromAsset(this, "embeddings/" + binName);
                 loadedIndexes.put(binName, index);
             }
-            List<VectorIndex.Match> matches = index.search(queryVec, 100, 0.20f);
+            List<VectorIndex.Match> matches = index.search(queryVec, SEMANTIC_TOP_K, SEMANTIC_MIN_SCORE);
             String sourceName = getSourceDisplayName(binName);
             float weight = binName.startsWith("tafsir_") ? 0.85f : 1.0f;
 
@@ -659,12 +783,11 @@ public class DeepSearchActivity extends AppCompatActivity {
             }
         }
 
+        if (isSearchCancelled(gen)) return Collections.emptyList();
+
         // Fuse lexical token matches via RRF for exact term boost + collect top Dictionary hits
-        List<DeepSearchAdapter.ResultItem> lexical = runLexicalSearch(query, true);
-        Map<Integer, Integer> verseKeyToId = new HashMap<>();
-        for (Verse v : verseMap.values()) {
-            verseKeyToId.put(v.surahNumber * 1000 + v.verseNumber, v.id);
-        }
+        List<DeepSearchAdapter.ResultItem> lexical = runLexicalSearch(query, true, filters, gen);
+        if (isSearchCancelled(gen)) return Collections.emptyList();
         Map<Integer, String> lexicalSources = new HashMap<>();
         List<DeepSearchAdapter.ResultItem> dictHits = new ArrayList<>();
         int lexVerseRank = 0;
@@ -690,9 +813,9 @@ public class DeepSearchActivity extends AppCompatActivity {
             }
         }
 
-        String defaultLangKey = filterTranslations.isEmpty()
+        String defaultLangKey = filters.translations.isEmpty()
                 ? userSettings.getTranslation()
-                : filterTranslations.iterator().next();
+                : filters.translations.iterator().next();
         String lowerQuery = query.toLowerCase(Locale.ROOT).trim();
         String[] queryTokens = lowerQuery.split("\\s+");
         List<DeepSearchAdapter.ResultItem> results = new ArrayList<>();

@@ -17,6 +17,14 @@
         android:title="Delete from device"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_favourite"
+        android:title="Add to favorites"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_move_to_vault"
+        android:title="Move to Vault"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_move_to_folder"
         android:title="Move to folder"
         app:showAsAction="never" />
