@@ -1,10 +1,9 @@
 package com.miqu.android.recitation.ui.learn;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,7 +12,7 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.color.MaterialColors;
+import com.google.android.material.button.MaterialButton;
 import com.miqu.android.recitation.databinding.ItemQuranWordBinding;
 import com.miqu.android.recitation.model.QuranWord;
 import com.miqu.android.recitation.util.FontHelper;
@@ -25,15 +24,16 @@ import java.util.Locale;
 
 public class WordsAdapter extends RecyclerView.Adapter<WordsAdapter.WordViewHolder> {
 
-    public interface OnWordClickListener {
-        void onWordClick(QuranWord word);
+    public interface OnWordActionListener {
+        void onOccurrencesClick(QuranWord word);
+        void onRootClick(String root);
     }
 
-    private final OnWordClickListener onWordClick;
+    private final OnWordActionListener listener;
     private List<QuranWord> words = Collections.emptyList();
 
-    public WordsAdapter(OnWordClickListener onWordClick) {
-        this.onWordClick = onWordClick;
+    public WordsAdapter(OnWordActionListener listener) {
+        this.listener = listener;
     }
 
     public void submitList(List<QuranWord> newList) {
@@ -83,49 +83,35 @@ public class WordsAdapter extends RecyclerView.Adapter<WordsAdapter.WordViewHold
                 binding.textWordEnglish.setVisibility(View.GONE);
             }
 
-            // Frequency pill (soft coral/amber tonal pill)
+            // Occurrences button (soft coral/amber tonal pill)
             String formattedCount = NumberFormat.getIntegerInstance(Locale.US).format(word.count);
-            binding.textWordCount.setText(
-                    formattedCount + (word.count == 1 ? " occurrence" : " occurrences"));
+            binding.btnWordOccurrences.setText(
+                    formattedCount + (word.count == 1 ? " exact match" : " exact matches"));
             applyPillStyle(
-                    context,
-                    binding.textWordCount,
+                    binding.btnWordOccurrences,
                     Color.parseColor(isNight ? "#3D231A" : "#FCE8DF"),
                     Color.parseColor(isNight ? "#F2A78E" : "#9A3B1E"));
+            binding.btnWordOccurrences.setOnClickListener(v -> listener.onOccurrencesClick(word));
 
-            // Root pill (soft emerald tonal pill)
-            if (word.root != null && !word.root.trim().isEmpty()) {
-                binding.textWordRootBadge.setVisibility(View.VISIBLE);
-                binding.textWordRootBadge.setText("Root: " + word.root.trim());
+            // Root button (soft emerald tonal pill)
+            String root = word.root != null ? word.root.trim() : "";
+            if (!root.isEmpty()) {
+                binding.btnWordRoot.setVisibility(View.VISIBLE);
+                binding.btnWordRoot.setText("Root: " + root);
                 applyPillStyle(
-                        context,
-                        binding.textWordRootBadge,
+                        binding.btnWordRoot,
                         Color.parseColor(isNight ? "#1A3A2E" : "#DFF2E8"),
                         Color.parseColor(isNight ? "#8ED6B5" : "#1B5E3F"));
+                binding.btnWordRoot.setOnClickListener(v -> listener.onRootClick(root));
             } else {
-                binding.textWordRootBadge.setVisibility(View.GONE);
+                binding.btnWordRoot.setVisibility(View.GONE);
+                binding.btnWordRoot.setOnClickListener(null);
             }
-
-            // Circular tonal chevron button
-            int chevronBgColor = MaterialColors.getColor(
-                    binding.getRoot(), com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            GradientDrawable chevronBg = new GradientDrawable();
-            chevronBg.setShape(GradientDrawable.OVAL);
-            chevronBg.setColor(chevronBgColor);
-            binding.iconWordChevron.setBackground(chevronBg);
-
-            binding.getRoot().setOnClickListener(v -> onWordClick.onWordClick(word));
         }
 
-        private void applyPillStyle(Context context, View view, @ColorInt int bgColor, @ColorInt int textColor) {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(bgColor);
-            bg.setCornerRadius(TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 100, context.getResources().getDisplayMetrics()));
-            view.setBackground(bg);
-            if (view instanceof android.widget.TextView) {
-                ((android.widget.TextView) view).setTextColor(textColor);
-            }
+        private void applyPillStyle(MaterialButton button, @ColorInt int bgColor, @ColorInt int textColor) {
+            button.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+            button.setTextColor(textColor);
         }
     }
 }

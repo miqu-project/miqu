@@ -46,7 +46,7 @@
                 android:layout_height="44dp"
                 android:layout_margin="0dp"
                 android:layout_weight="1"
-                android:hint="Search tools &amp; notes"
+                android:hint="Search tools, notes &amp; OPD patients"
                 android:minHeight="44dp"
                 app:defaultMarginsEnabled="false" />
 

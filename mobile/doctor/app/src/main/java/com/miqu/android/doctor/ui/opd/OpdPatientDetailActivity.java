@@ -118,21 +118,37 @@ public class OpdPatientDetailActivity extends AppCompatActivity {
     private void bindPatient(OpdPatientEntity p) {
         FragmentOpdPatientDetailBinding c = binding.content;
         binding.toolbar.setTitle(p.name);
-        c.tvDetailName.setText(p.name);
+
+        if (!p.regNo.trim().isEmpty()) {
+            c.tvParticularsLabel.setText("PATIENT PARTICULARS • REG: " + p.regNo.trim());
+        } else {
+            c.tvParticularsLabel.setText("PATIENT PARTICULARS");
+        }
 
         List<String> metaParts = new ArrayList<>();
-        if (!p.age.trim().isEmpty()) metaParts.add(p.age + " yrs");
-        if (!p.gender.trim().isEmpty()) metaParts.add(p.gender);
-        if (!p.regNo.trim().isEmpty()) metaParts.add("Reg: " + p.regNo);
-        if (!p.phone.trim().isEmpty()) metaParts.add(p.phone);
-        c.tvDetailMeta.setText(String.join(" • ", metaParts));
-        c.tvDetailMeta.setVisibility(metaParts.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!p.age.trim().isEmpty()) metaParts.add("Age: " + p.age.trim() + " yrs");
+        if (!p.gender.trim().isEmpty()) metaParts.add("Sex: " + p.gender.trim());
+        c.tvDetailMeta.setText(metaParts.isEmpty() ? "Age / Sex: Not recorded" : String.join(" • ", metaParts));
+
+        if (!p.phone.trim().isEmpty()) {
+            c.tvDetailPhone.setText("Phone: " + p.phone.trim());
+            c.tvDetailPhone.setVisibility(View.VISIBLE);
+        } else {
+            c.tvDetailPhone.setVisibility(View.GONE);
+        }
 
         if (!p.address.trim().isEmpty()) {
-            c.tvDetailAddress.setText("Address: " + p.address);
+            c.tvDetailAddress.setText("Address: " + p.address.trim());
             c.tvDetailAddress.setVisibility(View.VISIBLE);
         } else {
             c.tvDetailAddress.setVisibility(View.GONE);
+        }
+
+        if (!p.significantDisease.trim().isEmpty()) {
+            c.tvDetailSignificantDisease.setText("Significant Disease: " + p.significantDisease.trim());
+            c.cardSignificantDisease.setVisibility(View.VISIBLE);
+        } else {
+            c.cardSignificantDisease.setVisibility(View.GONE);
         }
 
         List<String> historyLines = new ArrayList<>();

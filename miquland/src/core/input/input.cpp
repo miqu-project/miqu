@@ -282,6 +282,21 @@ void InputManager::cancel_app_launch_cursor() {
     set_cursor_icon("default");
 }
 
+void InputManager::add_virtual_keyboard(struct wlr_virtual_keyboard_v1* vkb) {
+    if (!vkb) return;
+    struct wlr_input_device* device = &vkb->keyboard.base;
+    m_keyboards.emplace_back(std::make_unique<Keyboard>(m_server, device, true));
+
+    struct wlr_seat* seat = vkb->seat ? vkb->seat : m_seat;
+    if (seat) {
+        uint32_t caps = WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD;
+        if (!m_touch_devices.empty()) {
+            caps |= WL_SEAT_CAPABILITY_TOUCH;
+        }
+        wlr_seat_set_capabilities(seat, caps);
+    }
+}
+
 void InputManager::remove_keyboard(Keyboard* kb) {
     for (auto it = m_keyboards.begin(); it != m_keyboards.end(); ++it) {
         if (it->get() == kb) {
@@ -398,7 +413,7 @@ void InputManager::map_touch_device_to_output(struct wlr_input_device* device) {
 void InputManager::reapply_device_config() {
     reapply_cursor_config();
     for (auto& kb : m_keyboards) {
-        if (kb) kb->reapply_keymap();
+        if (kb && !kb->is_virtual()) kb->reapply_keymap();
     }
     for (auto* device : m_pointers) {
         configure_pointer_device(device);
@@ -1627,12 +1642,14 @@ void InputManager::handle_cursor_touch_frame(struct wl_listener* listener, void*
     }
 }
 
-Keyboard::Keyboard(Server* server, struct wlr_input_device* device)
-    : m_server(server), m_device(device)
+Keyboard::Keyboard(Server* server, struct wlr_input_device* device, bool is_virtual)
+    : m_server(server), m_device(device), m_is_virtual(is_virtual)
 {
     m_keyboard = wlr_keyboard_from_input_device(device);
 
-    reapply_keymap();
+    if (!m_is_virtual) {
+        reapply_keymap();
+    }
 
     m_modifiers_listener.notify = handle_modifiers;
     wl_signal_add(&m_keyboard->events.modifiers, &m_modifiers_listener);
@@ -1643,7 +1660,9 @@ Keyboard::Keyboard(Server* server, struct wlr_input_device* device)
     m_destroy_listener.notify = handle_destroy;
     wl_signal_add(&device->events.destroy, &m_destroy_listener);
 
-    wlr_seat_set_keyboard(server->get_input_manager()->get_seat(), m_keyboard);
+    if (!m_is_virtual) {
+        wlr_seat_set_keyboard(server->get_input_manager()->get_seat(), m_keyboard);
+    }
 }
 
 void Keyboard::reapply_keymap() {
@@ -1697,8 +1716,10 @@ void Keyboard::handle_key(struct wl_listener* listener, void* data) {
     }
 
     uint32_t keycode = event->keycode + 8;
-    const xkb_keysym_t* syms;
-    int nsyms = xkb_state_key_get_syms(kb->m_keyboard->xkb_state, keycode, &syms);
+    const xkb_keysym_t* syms = nullptr;
+    int nsyms = kb->m_keyboard->xkb_state
+        ? xkb_state_key_get_syms(kb->m_keyboard->xkb_state, keycode, &syms)
+        : 0;
 
     bool handled = false;
     uint32_t modifiers = wlr_keyboard_get_modifiers(kb->m_keyboard);

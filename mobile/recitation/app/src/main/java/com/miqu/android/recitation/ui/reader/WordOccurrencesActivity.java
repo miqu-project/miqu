@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.miqu.android.recitation.data.LexiconRepository;
 import com.miqu.android.recitation.data.RootsDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
-import com.miqu.android.recitation.databinding.ActivityWordDetailBinding;
+import com.miqu.android.recitation.databinding.ActivityWordOccurrencesBinding;
 import com.miqu.android.recitation.model.RootEntry;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.WordRoot;
@@ -26,14 +26,14 @@ import com.miqu.android.recitation.util.FontHelper;
 
 import java.util.List;
 
-public class WordDetailActivity extends AppCompatActivity {
+public class WordOccurrencesActivity extends AppCompatActivity {
 
     public static final String EXTRA_ARABIC_WORD = "extra_arabic_word";
     public static final String EXTRA_CURRENT_MEANING = "extra_current_meaning";
     public static final String EXTRA_ROOT = "extra_root";
     private static final int PAGE_SIZE = 40;
 
-    private ActivityWordDetailBinding binding;
+    private ActivityWordOccurrencesBinding binding;
     private ExactWordOccurrencesAdapter adapter;
     private RootsDatabaseHelper rootsDbHelper;
     private SurahRepository surahRepo;
@@ -48,7 +48,7 @@ public class WordDetailActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
-        binding = ActivityWordDetailBinding.inflate(getLayoutInflater());
+        binding = ActivityWordOccurrencesBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.appBarLayout, (v, insets) -> {
@@ -71,9 +71,9 @@ public class WordDetailActivity extends AppCompatActivity {
         String rootExtra = getIntent().getStringExtra(EXTRA_ROOT);
         wordRoot = rootExtra != null ? rootExtra.trim() : null;
 
-        binding.textExactWordLarge.setText(arabicWord);
-        binding.textExactWordLarge.setTypeface(FontHelper.getArabicTypeface(this));
-        binding.toolbar.setTitle("Word: " + arabicWord);
+        binding.textToolbarTitle.setText(arabicWord);
+        binding.textToolbarTitle.setTypeface(FontHelper.getArabicTypeface(this));
+        binding.textWordRootLabel.setTypeface(FontHelper.getArabicTypeface(this));
 
         rootsDbHelper = RootsDatabaseHelper.getInstance(this);
         surahRepo = new SurahRepository(this);
@@ -137,22 +137,25 @@ public class WordDetailActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
 
                 if (offsetSnapshot == 0) {
-                    binding.textExactWordCount.setText(totalCount + " Occurrences");
+                    binding.textExactWordSubtitle.setText(
+                            "This exact form appears " + totalCount + (totalCount == 1 ? " time" : " times")
+                                    + " with the following contextual "
+                                    + (totalCount == 1 ? "meaning:" : "meanings:"));
                     adapter.submitList(page);
 
                     if (wordRoot != null && !wordRoot.trim().isEmpty()) {
-                        binding.cardWordRootLink.setVisibility(View.VISIBLE);
-                        binding.textWordRootLabel.setText("Root: " + wordRoot + "  ›");
+                        binding.layoutWordRootRow.setVisibility(View.VISIBLE);
+                        binding.textWordRootLabel.setText(wordRoot + "  ›");
                         binding.cardWordRootLink.setOnClickListener(v -> {
                             Intent rootIntent = new Intent(this, RootDetailActivity.class);
                             rootIntent.putExtra(RootDetailActivity.EXTRA_ROOT, wordRoot);
-                            RootEntry entry = new LexiconRepository(WordDetailActivity.this).getRootEntry(wordRoot);
+                            RootEntry entry = new LexiconRepository(WordOccurrencesActivity.this).getRootEntry(wordRoot);
                             rootIntent.putExtra(RootDetailActivity.EXTRA_DEFINITION,
                                     entry != null ? entry.definition : "");
                             startActivity(rootIntent);
                         });
                     } else {
-                        binding.cardWordRootLink.setVisibility(View.GONE);
+                        binding.layoutWordRootRow.setVisibility(View.GONE);
                     }
                 } else {
                     adapter.appendList(page);

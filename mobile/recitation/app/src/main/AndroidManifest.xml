@@ -50,7 +50,7 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".ui.reader.WordDetailActivity"
+            android:name=".ui.reader.WordOccurrencesActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 

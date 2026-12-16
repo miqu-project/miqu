@@ -226,6 +226,7 @@ struct FirewallConfig {
 
     // Common predefined service switches
     bool allow_kdeconnect = true;
+    bool allow_miqusync = true;
     bool allow_ssh = false;
     bool allow_samba = false;
     bool allow_cups = true;

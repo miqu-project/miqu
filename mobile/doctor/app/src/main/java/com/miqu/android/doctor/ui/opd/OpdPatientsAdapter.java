@@ -75,12 +75,20 @@ public class OpdPatientsAdapter extends RecyclerView.Adapter<OpdPatientsAdapter.
             List<String> metaParts = new ArrayList<>();
             if (!p.age.trim().isEmpty()) metaParts.add(p.age + " yrs");
             if (!p.gender.trim().isEmpty()) metaParts.add(p.gender);
-            if (!p.regNo.trim().isEmpty()) metaParts.add("Reg: " + p.regNo);
-            if (!p.phone.trim().isEmpty()) metaParts.add(p.phone);
             binding.tvPatientMeta.setText(String.join(" • ", metaParts));
             binding.tvPatientMeta.setVisibility(metaParts.isEmpty() ? View.GONE : View.VISIBLE);
 
-            if (!p.chiefComplaints.trim().isEmpty()) {
+            if (!p.address.trim().isEmpty()) {
+                binding.tvPatientAddress.setText(p.address.trim());
+                binding.tvPatientAddress.setVisibility(View.VISIBLE);
+            } else {
+                binding.tvPatientAddress.setVisibility(View.GONE);
+            }
+
+            if (!p.significantDisease.trim().isEmpty()) {
+                binding.tvChiefComplaint.setText("Dx / History: " + p.significantDisease);
+                binding.tvChiefComplaint.setVisibility(View.VISIBLE);
+            } else if (!p.chiefComplaints.trim().isEmpty()) {
                 binding.tvChiefComplaint.setText("C/C: " + p.chiefComplaints);
                 binding.tvChiefComplaint.setVisibility(View.VISIBLE);
             } else {

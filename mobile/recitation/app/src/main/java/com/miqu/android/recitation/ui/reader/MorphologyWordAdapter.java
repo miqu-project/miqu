@@ -22,8 +22,8 @@ public class MorphologyWordAdapter extends RecyclerView.Adapter<MorphologyWordAd
         void onRootClick(String root);
     }
 
-    public interface OnWordClickListener {
-        void onWordClick(WordRoot word);
+    public interface OnOccurrencesClickListener {
+        void onOccurrencesClick(WordRoot word);
     }
 
     public static class WordWithGrammar {
@@ -37,12 +37,14 @@ public class MorphologyWordAdapter extends RecyclerView.Adapter<MorphologyWordAd
     }
 
     private final OnRootClickListener onRootClick;
-    private final OnWordClickListener onWordClick;
+    private final OnOccurrencesClickListener onOccurrencesClick;
     private List<WordWithGrammar> items = Collections.emptyList();
 
-    public MorphologyWordAdapter(OnRootClickListener onRootClick, OnWordClickListener onWordClick) {
+    public MorphologyWordAdapter(
+            OnRootClickListener onRootClick,
+            OnOccurrencesClickListener onOccurrencesClick) {
         this.onRootClick = onRootClick;
-        this.onWordClick = onWordClick;
+        this.onOccurrencesClick = onOccurrencesClick;
     }
 
     public void submitList(List<WordWithGrammar> newList) {
@@ -83,12 +85,16 @@ public class MorphologyWordAdapter extends RecyclerView.Adapter<MorphologyWordAd
                     FontHelper.getArabicTypeface(binding.getRoot().getContext()));
             binding.textWordEnglish.setText(word.english);
 
+            binding.btnViewOccurrences.setOnClickListener(
+                    v -> onOccurrencesClick.onOccurrencesClick(word));
+
             if (!word.root.trim().isEmpty()) {
                 binding.btnViewRoot.setVisibility(View.VISIBLE);
                 binding.btnViewRoot.setText("Root: " + word.root);
                 binding.btnViewRoot.setOnClickListener(v -> onRootClick.onRootClick(word.root));
             } else {
                 binding.btnViewRoot.setVisibility(View.GONE);
+                binding.btnViewRoot.setOnClickListener(null);
             }
 
             if (item.segments != null && !item.segments.isEmpty()) {
@@ -101,8 +107,6 @@ public class MorphologyWordAdapter extends RecyclerView.Adapter<MorphologyWordAd
             } else {
                 binding.textWordGrammar.setVisibility(View.GONE);
             }
-
-            binding.getRoot().setOnClickListener(v -> onWordClick.onWordClick(word));
         }
     }
 }

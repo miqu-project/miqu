@@ -980,6 +980,27 @@ void MillerView::render_firewall_preview(const std::shared_ptr<SettingItem>& ite
                          }).detach();
                      });
 
+        add_rule_row("MiquSync", "Allow LAN file transfer, clipboard sync & remote apps (UDP 53318, TCP 53319)",
+                     item->firewall_cfg.allow_miqusync, [this, item](bool c) {
+                         item->firewall_cfg.allow_miqusync = c;
+                         item->last_action_message = c ? "Allowing MiquSync (authenticating)..." : "Revoking MiquSync (authenticating)...";
+                         rebuild_preview_column();
+                         std::weak_ptr<bool> weak_alive = m_alive;
+                         std::thread([this, weak_alive, item, c]() {
+                             bool ok = FirewallBackend::toggle_service("miqusync", c);
+                             if (auto* eng = AppEngine::instance()) {
+                                 eng->post_delayed(800, [this, weak_alive, item, ok]() {
+                                     auto a = weak_alive.lock();
+                                     if (!a || !*a) return;
+                                     FirewallBackend::sync_item_state(item);
+                                     item->last_action_message = ok ? "" : "Authentication failed";
+                                     deferred_rebuild_preview();
+                                     notify_state_changed();
+                                 });
+                             }
+                         }).detach();
+                     });
+
         add_rule_row("SSH Server", "Allow secure shell remote access (TCP 22)",
                      item->firewall_cfg.allow_ssh, [this, item](bool c) {
                          item->firewall_cfg.allow_ssh = c;

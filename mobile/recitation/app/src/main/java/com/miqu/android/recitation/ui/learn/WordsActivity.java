@@ -14,10 +14,13 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.miqu.android.recitation.data.LexiconRepository;
 import com.miqu.android.recitation.data.RootsDatabaseHelper;
 import com.miqu.android.recitation.databinding.ActivityWordsBinding;
 import com.miqu.android.recitation.model.QuranWord;
-import com.miqu.android.recitation.ui.reader.WordDetailActivity;
+import com.miqu.android.recitation.model.RootEntry;
+import com.miqu.android.recitation.ui.lexicon.RootDetailActivity;
+import com.miqu.android.recitation.ui.reader.WordOccurrencesActivity;
 
 import java.util.Collections;
 import java.util.List;
@@ -60,11 +63,24 @@ public class WordsActivity extends AppCompatActivity {
         binding.toolbar.setNavigationOnClickListener(v -> finish());
 
         rootsDbHelper = RootsDatabaseHelper.getInstance(this);
-        adapter = new WordsAdapter(word -> {
-            Intent intent = new Intent(this, WordDetailActivity.class);
-            intent.putExtra(WordDetailActivity.EXTRA_ARABIC_WORD, word.arabic);
-            intent.putExtra(WordDetailActivity.EXTRA_ROOT, word.root);
-            startActivity(intent);
+        LexiconRepository lexiconRepo = new LexiconRepository(this);
+        adapter = new WordsAdapter(new WordsAdapter.OnWordActionListener() {
+            @Override
+            public void onOccurrencesClick(QuranWord word) {
+                Intent intent = new Intent(WordsActivity.this, WordOccurrencesActivity.class);
+                intent.putExtra(WordOccurrencesActivity.EXTRA_ARABIC_WORD, word.arabic);
+                intent.putExtra(WordOccurrencesActivity.EXTRA_ROOT, word.root);
+                startActivity(intent);
+            }
+
+            @Override
+            public void onRootClick(String root) {
+                RootEntry entry = lexiconRepo.getRootEntry(root);
+                Intent intent = new Intent(WordsActivity.this, RootDetailActivity.class);
+                intent.putExtra(RootDetailActivity.EXTRA_ROOT, root);
+                intent.putExtra(RootDetailActivity.EXTRA_DEFINITION, entry != null ? entry.definition : "");
+                startActivity(intent);
+            }
         });
 
         binding.recyclerViewWords.setLayoutManager(new LinearLayoutManager(this));

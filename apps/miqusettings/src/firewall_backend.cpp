@@ -302,6 +302,8 @@ bool FirewallBackend::is_service_allowed(const std::string& service_key) {
 
         if (service_key == "kdeconnect") {
             if (r.port == "1714:1764" || r.port == "1714") return true;
+        } else if (service_key == "miqusync") {
+            if (r.port == "53318" || r.port == "53319" || r.port == "53318:53319") return true;
         } else if (service_key == "ssh") {
             if (r.port == "22" || r.port == "ssh") return true;
         } else if (service_key == "samba") {
@@ -319,6 +321,7 @@ std::vector<FirewallCustomRule> FirewallBackend::get_custom_rules() {
 
     for (const auto& r : rules) {
         bool is_predefined = (r.port == "1714:1764" || r.port == "1714" ||
+                              r.port == "53318" || r.port == "53319" || r.port == "53318:53319" ||
                               r.port == "22" || r.port == "ssh" ||
                               r.port == "445" || r.port == "139" || r.port == "samba" ||
                               r.port == "631" || r.port == "cups" || r.port == "ipp" ||
@@ -454,6 +457,7 @@ void FirewallBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) 
     item->firewall_cfg.selected_preset = get_active_preset();
 
     item->firewall_cfg.allow_kdeconnect = is_service_allowed("kdeconnect");
+    item->firewall_cfg.allow_miqusync = is_service_allowed("miqusync");
     item->firewall_cfg.allow_ssh = is_service_allowed("ssh");
     item->firewall_cfg.allow_samba = is_service_allowed("samba");
     item->firewall_cfg.allow_cups = is_service_allowed("cups");
@@ -493,6 +497,13 @@ bool FirewallBackend::toggle_service(const std::string& service_key, bool allow)
             return run_pkexec("sh -c \"ufw allow 1714:1764/udp comment 'KDE Connect' && ufw allow 1714:1764/tcp comment 'KDE Connect'\"");
         } else {
             return run_pkexec("sh -c \"ufw --force delete allow 1714:1764/udp ; ufw --force delete allow 1714:1764/tcp\"");
+        }
+    }
+    if (service_key == "miqusync") {
+        if (allow) {
+            return run_pkexec("sh -c \"ufw allow 53318/udp comment 'MiquSync' && ufw allow 53319/tcp comment 'MiquSync'\"");
+        } else {
+            return run_pkexec("sh -c \"ufw --force delete allow 53318/udp ; ufw --force delete allow 53319/tcp\"");
         }
     }
     if (service_key == "ssh") {
@@ -566,6 +577,8 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
             "ufw --force enable && "
             "ufw allow 1714:1764/udp comment 'KDE Connect' && "
             "ufw allow 1714:1764/tcp comment 'KDE Connect' && "
+            "ufw allow 53318/udp comment 'MiquSync' && "
+            "ufw allow 53319/tcp comment 'MiquSync' && "
             "ufw allow 631/tcp comment 'CUPS' && "
             "ufw allow 631/udp comment 'CUPS'"
         }).ok();
@@ -590,6 +603,8 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
             "ufw --force enable ; "
             "ufw --force delete allow 1714:1764/udp ; "
             "ufw --force delete allow 1714:1764/tcp ; "
+            "ufw --force delete allow 53318/udp ; "
+            "ufw --force delete allow 53319/tcp ; "
             "ufw --force delete allow 22/tcp ; "
             "ufw --force delete allow 445/tcp ; "
             "ufw --force delete allow 139/tcp ; "

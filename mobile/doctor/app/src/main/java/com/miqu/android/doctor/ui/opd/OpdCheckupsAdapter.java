@@ -1,6 +1,7 @@
 package com.miqu.android.doctor.ui.opd;
 
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -69,18 +70,61 @@ public class OpdCheckupsAdapter extends RecyclerView.Adapter<OpdCheckupsAdapter.
         public void bind(OpdCheckupEntity c) {
             binding.tvCheckupNumber.setText("Checkup #" + c.checkupNumber);
             binding.tvCheckupDate.setText(dateTimeFormatter.format(new Date(c.checkupDate)));
-            binding.tvCheckupBody.setText(formatCheckupSummary(c));
+
+            boolean hasBp = !c.bp.trim().isEmpty();
+            boolean hasRbs = !c.rbs.trim().isEmpty();
+            if (hasBp || hasRbs) {
+                binding.layoutNcdMetrics.setVisibility(View.VISIBLE);
+                if (hasBp) {
+                    binding.cardBp.setVisibility(View.VISIBLE);
+                    binding.tvCheckupBp.setText("BP: " + c.bp.trim());
+                } else {
+                    binding.cardBp.setVisibility(View.GONE);
+                }
+                if (hasRbs) {
+                    binding.cardRbs.setVisibility(View.VISIBLE);
+                    binding.tvCheckupRbs.setText("RBS: " + c.rbs.trim());
+                } else {
+                    binding.cardRbs.setVisibility(View.GONE);
+                }
+            } else {
+                binding.layoutNcdMetrics.setVisibility(View.GONE);
+            }
+
+            if (!c.drugsGiven.trim().isEmpty()) {
+                binding.tvCheckupMedicine.setText("Medicine Suggested: " + c.drugsGiven.trim());
+                binding.tvCheckupMedicine.setVisibility(View.VISIBLE);
+            } else {
+                binding.tvCheckupMedicine.setVisibility(View.GONE);
+            }
+
+            if (!c.bloodReport.trim().isEmpty()) {
+                binding.tvCheckupBloodReport.setText("Blood Report: " + c.bloodReport.trim());
+                binding.tvCheckupBloodReport.setVisibility(View.VISIBLE);
+            } else {
+                binding.tvCheckupBloodReport.setVisibility(View.GONE);
+            }
+
+            String extraSummary = formatExtraSummary(c);
+            if (!extraSummary.isEmpty()) {
+                binding.tvCheckupBody.setText(extraSummary);
+                binding.tvCheckupBody.setVisibility(View.VISIBLE);
+            } else if (!hasBp && !hasRbs && c.drugsGiven.trim().isEmpty() && c.bloodReport.trim().isEmpty()) {
+                binding.tvCheckupBody.setText("No findings recorded");
+                binding.tvCheckupBody.setVisibility(View.VISIBLE);
+            } else {
+                binding.tvCheckupBody.setVisibility(View.GONE);
+            }
 
             binding.getRoot().setOnClickListener(v -> onEditClicked.onCheckupClick(c));
             binding.btnEditCheckup.setOnClickListener(v -> onEditClicked.onCheckupClick(c));
             binding.btnDeleteCheckup.setOnClickListener(v -> onDeleteClicked.onCheckupClick(c));
         }
 
-        private String formatCheckupSummary(OpdCheckupEntity c) {
+        private String formatExtraSummary(OpdCheckupEntity c) {
             List<String> lines = new ArrayList<>();
 
             List<String> genParts = new ArrayList<>();
-            if (!c.bp.trim().isEmpty()) genParts.add("BP: " + c.bp);
             if (!c.pr.trim().isEmpty()) genParts.add("PR: " + c.pr);
             if (!c.spo2.trim().isEmpty()) genParts.add("SpO2: " + c.spo2);
             if (!c.rr.trim().isEmpty()) genParts.add("RR: " + c.rr);
@@ -108,10 +152,9 @@ public class OpdCheckupsAdapter extends RecyclerView.Adapter<OpdCheckupsAdapter.
 
             if (!c.localExamination.trim().isEmpty()) lines.add("Local Exam: " + c.localExamination);
             if (!c.diagnosis.trim().isEmpty()) lines.add("Diagnosis: " + c.diagnosis);
-            if (!c.drugsGiven.trim().isEmpty()) lines.add("Drugs Given: " + c.drugsGiven);
             if (!c.specialRemarks.trim().isEmpty()) lines.add("Remarks: " + c.specialRemarks);
 
-            return lines.isEmpty() ? "No findings recorded" : String.join("\n", lines);
+            return String.join("\n", lines);
         }
     }
 }

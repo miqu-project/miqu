@@ -95,6 +95,7 @@ public class OpdPatientFormActivity extends AppCompatActivity {
         }
         c.etPhone.setText(p.phone);
         c.etAddress.setText(p.address);
+        c.etSignificantDisease.setText(p.significantDisease);
         c.etChiefComplaints.setText(p.chiefComplaints);
         c.etHpi.setText(p.hpi);
         c.etPastHistory.setText(p.pastHistory);
@@ -134,6 +135,7 @@ public class OpdPatientFormActivity extends AppCompatActivity {
                 selectedGender(),
                 trimmedText(c.etPhone),
                 trimmedText(c.etAddress),
+                trimmedText(c.etSignificantDisease),
                 trimmedText(c.etChiefComplaints),
                 trimmedText(c.etHpi),
                 trimmedText(c.etPastHistory),

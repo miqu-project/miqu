@@ -8,8 +8,9 @@ public class OpdCheckupEntity {
     public long patientId;
     public int checkupNumber;
     public long checkupDate;
-    // General Examination
+    // General Examination & NCD Vitals
     public String bp;
+    public String rbs;
     public String pr;
     public String spo2;
     public String rr;
@@ -29,11 +30,12 @@ public class OpdCheckupEntity {
     public String cvs;
     public String chest;
     public String perAbdomen;
-    // Local, Diagnosis, Remarks, Drugs
+    // Local, Diagnosis, Remarks, Drugs, Blood Report
     public String localExamination;
     public String diagnosis;
     public String specialRemarks;
     public String drugsGiven;
+    public String bloodReport;
     public long createdAt;
     public long updatedAt;
 
@@ -43,6 +45,7 @@ public class OpdCheckupEntity {
             int checkupNumber,
             long checkupDate,
             String bp,
+            String rbs,
             String pr,
             String spo2,
             String rr,
@@ -64,6 +67,7 @@ public class OpdCheckupEntity {
             String diagnosis,
             String specialRemarks,
             String drugsGiven,
+            String bloodReport,
             long createdAt,
             long updatedAt) {
         this.id = id;
@@ -71,6 +75,7 @@ public class OpdCheckupEntity {
         this.checkupNumber = checkupNumber;
         this.checkupDate = checkupDate;
         this.bp = bp;
+        this.rbs = rbs;
         this.pr = pr;
         this.spo2 = spo2;
         this.rr = rr;
@@ -92,6 +97,7 @@ public class OpdCheckupEntity {
         this.diagnosis = diagnosis;
         this.specialRemarks = specialRemarks;
         this.drugsGiven = drugsGiven;
+        this.bloodReport = bloodReport;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }

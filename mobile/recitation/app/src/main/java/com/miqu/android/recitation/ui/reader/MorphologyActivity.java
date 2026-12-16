@@ -95,10 +95,10 @@ public class MorphologyActivity extends AppCompatActivity {
                     startActivity(intent);
                 },
                 word -> {
-                    Intent intent = new Intent(this, WordDetailActivity.class);
-                    intent.putExtra(WordDetailActivity.EXTRA_ARABIC_WORD, word.arabic);
-                    intent.putExtra(WordDetailActivity.EXTRA_CURRENT_MEANING, word.english);
-                    intent.putExtra(WordDetailActivity.EXTRA_ROOT, word.root);
+                    Intent intent = new Intent(this, WordOccurrencesActivity.class);
+                    intent.putExtra(WordOccurrencesActivity.EXTRA_ARABIC_WORD, word.arabic);
+                    intent.putExtra(WordOccurrencesActivity.EXTRA_CURRENT_MEANING, word.english);
+                    intent.putExtra(WordOccurrencesActivity.EXTRA_ROOT, word.root);
                     startActivity(intent);
                 }
         );

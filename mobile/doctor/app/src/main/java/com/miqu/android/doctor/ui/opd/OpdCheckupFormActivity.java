@@ -111,6 +111,7 @@ public class OpdCheckupFormActivity extends AppCompatActivity {
     private void populateFields(OpdCheckupEntity ch) {
         FragmentOpdCheckupFormBinding c = binding.content;
         c.etBp.setText(ch.bp);
+        c.etRbs.setText(ch.rbs);
         c.etPr.setText(ch.pr);
         c.etSpo2.setText(ch.spo2);
         c.etRr.setText(ch.rr);
@@ -134,6 +135,7 @@ public class OpdCheckupFormActivity extends AppCompatActivity {
         c.etLocalExamination.setText(ch.localExamination);
         c.etDiagnosis.setText(ch.diagnosis);
         c.etDrugsGiven.setText(ch.drugsGiven);
+        c.etBloodReport.setText(ch.bloodReport);
         c.etSpecialRemarks.setText(ch.specialRemarks);
     }
 
@@ -181,6 +183,7 @@ public class OpdCheckupFormActivity extends AppCompatActivity {
                 checkupNumber,
                 checkupDateMillis,
                 trimmedText(c.etBp),
+                trimmedText(c.etRbs),
                 trimmedText(c.etPr),
                 trimmedText(c.etSpo2),
                 trimmedText(c.etRr),
@@ -202,6 +205,7 @@ public class OpdCheckupFormActivity extends AppCompatActivity {
                 trimmedText(c.etDiagnosis),
                 trimmedText(c.etSpecialRemarks),
                 trimmedText(c.etDrugsGiven),
+                trimmedText(c.etBloodReport),
                 existingCheckup != null ? existingCheckup.createdAt : now,
                 now
         );

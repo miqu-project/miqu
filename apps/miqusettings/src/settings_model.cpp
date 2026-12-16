@@ -119,6 +119,7 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         firewall->firewall_cfg.outgoing_policy = "Allow";
         firewall->firewall_cfg.selected_preset = "Home";
         firewall->firewall_cfg.allow_kdeconnect = true;
+        firewall->firewall_cfg.allow_miqusync = true;
         firewall->firewall_cfg.allow_ssh = false;
         firewall->firewall_cfg.allow_samba = false;
         firewall->firewall_cfg.allow_cups = true;

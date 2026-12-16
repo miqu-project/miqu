@@ -9,6 +9,9 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -48,6 +51,23 @@ public class OpdListFragment extends Fragment {
 
         binding.fabNewPatient.setOnClickListener(v ->
                 OpdPatientFormActivity.startNew(requireContext()));
+
+        final int baseFabBottomMargin = ((ViewGroup.MarginLayoutParams) binding.fabNewPatient.getLayoutParams()).bottomMargin;
+        final int baseRvBottomPadding = binding.rvOpdPatients.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (v, insets) -> {
+            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            ViewGroup.MarginLayoutParams fabLp =
+                    (ViewGroup.MarginLayoutParams) binding.fabNewPatient.getLayoutParams();
+            fabLp.bottomMargin = baseFabBottomMargin + navBars.bottom;
+            binding.fabNewPatient.setLayoutParams(fabLp);
+
+            binding.rvOpdPatients.setPadding(
+                    binding.rvOpdPatients.getPaddingLeft(),
+                    binding.rvOpdPatients.getPaddingTop(),
+                    binding.rvOpdPatients.getPaddingRight(),
+                    baseRvBottomPadding + navBars.bottom);
+            return insets;
+        });
 
         binding.etSearchOpd.addTextChangedListener(new TextWatcher() {
             @Override

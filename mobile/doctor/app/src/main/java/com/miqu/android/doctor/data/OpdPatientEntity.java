@@ -8,6 +8,7 @@ public class OpdPatientEntity {
     public String gender;
     public String phone;
     public String address;
+    public String significantDisease;
     public String chiefComplaints;
     public String hpi;
     public String pastHistory;
@@ -25,6 +26,7 @@ public class OpdPatientEntity {
             String gender,
             String phone,
             String address,
+            String significantDisease,
             String chiefComplaints,
             String hpi,
             String pastHistory,
@@ -40,6 +42,7 @@ public class OpdPatientEntity {
         this.gender = gender;
         this.phone = phone;
         this.address = address;
+        this.significantDisease = significantDisease;
         this.chiefComplaints = chiefComplaints;
         this.hpi = hpi;
         this.pastHistory = pastHistory;

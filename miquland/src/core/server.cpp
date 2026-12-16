@@ -140,6 +140,7 @@ Server::Server() {
     wl_list_init(&m_xdg_decorations);
     wl_list_init(&m_xdg_activation_request_activate_listener.link);
     wl_list_init(&m_cursor_shape_request_set_shape_listener.link);
+    wl_list_init(&m_new_virtual_keyboard_listener.link);
 }
 
 Server::~Server() {
@@ -193,6 +194,7 @@ Server::~Server() {
     if (!wl_list_empty(&m_output_power_set_mode_listener.link)) wl_list_remove(&m_output_power_set_mode_listener.link);
     if (!wl_list_empty(&m_new_idle_inhibitor_listener.link)) wl_list_remove(&m_new_idle_inhibitor_listener.link);
     if (!wl_list_empty(&m_new_xdg_decoration_listener.link)) wl_list_remove(&m_new_xdg_decoration_listener.link);
+    if (!wl_list_empty(&m_new_virtual_keyboard_listener.link)) wl_list_remove(&m_new_virtual_keyboard_listener.link);
     if (!wl_list_empty(&m_xdg_activation_request_activate_listener.link)) wl_list_remove(&m_xdg_activation_request_activate_listener.link);
     if (!wl_list_empty(&m_cursor_shape_request_set_shape_listener.link)) wl_list_remove(&m_cursor_shape_request_set_shape_listener.link);
     if (!wl_list_empty(&m_foreign_toplevel_capture_request_listener.link)) wl_list_remove(&m_foreign_toplevel_capture_request_listener.link);
@@ -381,6 +383,13 @@ bool Server::init() {
 
     m_relative_pointer_manager = wlr_relative_pointer_manager_v1_create(m_wl_display);
     m_pointer_constraints = wlr_pointer_constraints_v1_create(m_wl_display);
+
+    m_virtual_keyboard_manager = wlr_virtual_keyboard_manager_v1_create(m_wl_display);
+    if (m_virtual_keyboard_manager) {
+        m_new_virtual_keyboard_listener.notify = handle_new_virtual_keyboard;
+        wl_signal_add(&m_virtual_keyboard_manager->events.new_virtual_keyboard, &m_new_virtual_keyboard_listener);
+        log_info("Initialized virtual keyboard protocol manager v1");
+    }
 
     m_viewporter = wlr_viewporter_create(m_wl_display);
     m_fractional_scale_manager = wlr_fractional_scale_manager_v1_create(m_wl_display, 1);
@@ -1443,6 +1452,14 @@ void Server::handle_cursor_shape_request_set_shape(struct wl_listener* listener,
     if (focused_client == event->seat_client) {
         const char* name = wlr_cursor_shape_v1_name(event->shape);
         server->m_input_manager->set_cursor_icon(name);
+    }
+}
+
+void Server::handle_new_virtual_keyboard(struct wl_listener* listener, void* data) {
+    Server* server = wl_container_of(listener, server, m_new_virtual_keyboard_listener);
+    auto* vkb = static_cast<struct wlr_virtual_keyboard_v1*>(data);
+    if (server && server->m_input_manager && vkb) {
+        server->m_input_manager->add_virtual_keyboard(vkb);
     }
 }
 

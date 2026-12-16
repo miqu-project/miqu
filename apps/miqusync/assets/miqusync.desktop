@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MiquSync
+Comment=Peer-to-peer LAN File Transfer, Clipboard Sync & Remote App Launcher
+Exec=miqusync
+Icon=folder-remote
+Terminal=false
+Categories=Network;Utility;FileTransfer;
+Keywords=sync;transfer;clipboard;kdeconnect;localsend;miqu;
+StartupNotify=true
+StartupWMClass=miqusync

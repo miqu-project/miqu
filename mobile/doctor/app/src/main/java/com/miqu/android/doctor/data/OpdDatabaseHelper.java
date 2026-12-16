@@ -12,7 +12,7 @@ import java.util.List;
 public class OpdDatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DATABASE_NAME = "doctor_opd.db";
-    private static final int DATABASE_VERSION = 1;
+    private static final int DATABASE_VERSION = 2;
 
     public static final String TABLE_PATIENTS = "opd_patients";
     public static final String COL_P_ID = "id";
@@ -22,6 +22,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
     public static final String COL_P_GENDER = "gender";
     public static final String COL_P_PHONE = "phone";
     public static final String COL_P_ADDRESS = "address";
+    public static final String COL_P_SIGNIFICANT_DISEASE = "significant_disease";
     public static final String COL_P_CHIEF_COMPLAINTS = "chief_complaints";
     public static final String COL_P_HPI = "hpi";
     public static final String COL_P_PAST_HISTORY = "past_history";
@@ -37,6 +38,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
     public static final String COL_C_NUMBER = "checkup_number";
     public static final String COL_C_DATE = "checkup_date";
     public static final String COL_C_BP = "bp";
+    public static final String COL_C_RBS = "rbs";
     public static final String COL_C_PR = "pr";
     public static final String COL_C_SPO2 = "spo2";
     public static final String COL_C_RR = "rr";
@@ -58,6 +60,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
     public static final String COL_C_DIAGNOSIS = "diagnosis";
     public static final String COL_C_SPECIAL_REMARKS = "special_remarks";
     public static final String COL_C_DRUGS_GIVEN = "drugs_given";
+    public static final String COL_C_BLOOD_REPORT = "blood_report";
     public static final String COL_C_CREATED_AT = "created_at";
     public static final String COL_C_UPDATED_AT = "updated_at";
 
@@ -94,6 +97,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 + COL_P_GENDER + " TEXT NOT NULL DEFAULT '',"
                 + COL_P_PHONE + " TEXT NOT NULL DEFAULT '',"
                 + COL_P_ADDRESS + " TEXT NOT NULL DEFAULT '',"
+                + COL_P_SIGNIFICANT_DISEASE + " TEXT NOT NULL DEFAULT '',"
                 + COL_P_CHIEF_COMPLAINTS + " TEXT NOT NULL DEFAULT '',"
                 + COL_P_HPI + " TEXT NOT NULL DEFAULT '',"
                 + COL_P_PAST_HISTORY + " TEXT NOT NULL DEFAULT '',"
@@ -110,6 +114,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 + COL_C_NUMBER + " INTEGER NOT NULL,"
                 + COL_C_DATE + " INTEGER NOT NULL,"
                 + COL_C_BP + " TEXT NOT NULL DEFAULT '',"
+                + COL_C_RBS + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_PR + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_SPO2 + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_RR + " TEXT NOT NULL DEFAULT '',"
@@ -131,6 +136,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 + COL_C_DIAGNOSIS + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_SPECIAL_REMARKS + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_DRUGS_GIVEN + " TEXT NOT NULL DEFAULT '',"
+                + COL_C_BLOOD_REPORT + " TEXT NOT NULL DEFAULT '',"
                 + COL_C_CREATED_AT + " INTEGER NOT NULL,"
                 + COL_C_UPDATED_AT + " INTEGER NOT NULL,"
                 + "FOREIGN KEY (" + COL_C_PATIENT_ID + ") REFERENCES " + TABLE_PATIENTS + " (" + COL_P_ID + ") ON DELETE CASCADE"
@@ -143,6 +149,14 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + TABLE_PATIENTS
+                    + " ADD COLUMN " + COL_P_SIGNIFICANT_DISEASE + " TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE " + TABLE_CHECKUPS
+                    + " ADD COLUMN " + COL_C_RBS + " TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE " + TABLE_CHECKUPS
+                    + " ADD COLUMN " + COL_C_BLOOD_REPORT + " TEXT NOT NULL DEFAULT ''");
+        }
     }
 
     public long insertPatient(OpdPatientEntity patient) {
@@ -194,15 +208,54 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
         String sql;
         String[] args;
         if (searchQuery != null) {
-            String like = "%" + searchQuery + "%";
-            sql = baseSql + " WHERE p." + COL_P_NAME + " LIKE ? "
-                    + "OR p." + COL_P_REG_NO + " LIKE ? "
-                    + "OR p." + COL_P_PHONE + " LIKE ? "
-                    + "OR p." + COL_P_CHIEF_COMPLAINTS + " LIKE ? "
-                    + "OR EXISTS (SELECT 1 FROM " + TABLE_CHECKUPS + " c WHERE c." + COL_C_PATIENT_ID + " = p." + COL_P_ID
-                    + " AND (c." + COL_C_DIAGNOSIS + " LIKE ? OR c." + COL_C_DRUGS_GIVEN + " LIKE ?)) "
-                    + "ORDER BY p." + COL_P_UPDATED_AT + " DESC";
-            args = new String[]{like, like, like, like, like, like};
+            String[] tokens = searchQuery.split("\\s+");
+            StringBuilder whereClause = new StringBuilder(" WHERE ");
+            List<String> argList = new ArrayList<>();
+            String normalizedPhoneExpr = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p." + COL_P_PHONE
+                    + ", ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')";
+
+            for (int i = 0; i < tokens.length; i++) {
+                String token = tokens[i];
+                if (i > 0) {
+                    whereClause.append(" AND ");
+                }
+                String like = "%" + token + "%";
+                String digitsOnly = token.replaceAll("[\\s\\-+()]", "");
+                boolean hasDigits = !digitsOnly.isEmpty();
+
+                whereClause.append("(")
+                        .append("p.").append(COL_P_NAME).append(" LIKE ? ")
+                        .append("OR p.").append(COL_P_REG_NO).append(" LIKE ? ")
+                        .append("OR p.").append(COL_P_PHONE).append(" LIKE ? ");
+                argList.add(like);
+                argList.add(like);
+                argList.add(like);
+
+                if (hasDigits) {
+                    whereClause.append("OR ").append(normalizedPhoneExpr).append(" LIKE ? ");
+                    argList.add("%" + digitsOnly + "%");
+                }
+
+                whereClause.append("OR p.").append(COL_P_ADDRESS).append(" LIKE ? ")
+                        .append("OR p.").append(COL_P_SIGNIFICANT_DISEASE).append(" LIKE ? ")
+                        .append("OR p.").append(COL_P_CHIEF_COMPLAINTS).append(" LIKE ? ")
+                        .append("OR EXISTS (SELECT 1 FROM ").append(TABLE_CHECKUPS).append(" c WHERE c.")
+                        .append(COL_C_PATIENT_ID).append(" = p.").append(COL_P_ID)
+                        .append(" AND (c.").append(COL_C_DIAGNOSIS).append(" LIKE ? OR c.")
+                        .append(COL_C_DRUGS_GIVEN).append(" LIKE ? OR c.")
+                        .append(COL_C_BLOOD_REPORT).append(" LIKE ?))")
+                        .append(")");
+
+                argList.add(like);
+                argList.add(like);
+                argList.add(like);
+                argList.add(like);
+                argList.add(like);
+                argList.add(like);
+            }
+
+            sql = baseSql + whereClause + " ORDER BY p." + COL_P_UPDATED_AT + " DESC";
+            args = argList.toArray(new String[0]);
         } else {
             sql = baseSql + " ORDER BY p." + COL_P_UPDATED_AT + " DESC";
             args = null;
@@ -306,6 +359,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
         cv.put(COL_P_GENDER, p.gender);
         cv.put(COL_P_PHONE, p.phone);
         cv.put(COL_P_ADDRESS, p.address);
+        cv.put(COL_P_SIGNIFICANT_DISEASE, p.significantDisease);
         cv.put(COL_P_CHIEF_COMPLAINTS, p.chiefComplaints);
         cv.put(COL_P_HPI, p.hpi);
         cv.put(COL_P_PAST_HISTORY, p.pastHistory);
@@ -323,6 +377,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
         cv.put(COL_C_NUMBER, c.checkupNumber);
         cv.put(COL_C_DATE, c.checkupDate);
         cv.put(COL_C_BP, c.bp);
+        cv.put(COL_C_RBS, c.rbs);
         cv.put(COL_C_PR, c.pr);
         cv.put(COL_C_SPO2, c.spo2);
         cv.put(COL_C_RR, c.rr);
@@ -344,6 +399,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
         cv.put(COL_C_DIAGNOSIS, c.diagnosis);
         cv.put(COL_C_SPECIAL_REMARKS, c.specialRemarks);
         cv.put(COL_C_DRUGS_GIVEN, c.drugsGiven);
+        cv.put(COL_C_BLOOD_REPORT, c.bloodReport);
         cv.put(COL_C_CREATED_AT, createdAt);
         cv.put(COL_C_UPDATED_AT, updatedAt);
         return cv;
@@ -363,6 +419,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 safeString(cursor, COL_P_GENDER),
                 safeString(cursor, COL_P_PHONE),
                 safeString(cursor, COL_P_ADDRESS),
+                safeString(cursor, COL_P_SIGNIFICANT_DISEASE),
                 safeString(cursor, COL_P_CHIEF_COMPLAINTS),
                 safeString(cursor, COL_P_HPI),
                 safeString(cursor, COL_P_PAST_HISTORY),
@@ -381,6 +438,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 cursor.getInt(cursor.getColumnIndexOrThrow(COL_C_NUMBER)),
                 cursor.getLong(cursor.getColumnIndexOrThrow(COL_C_DATE)),
                 safeString(cursor, COL_C_BP),
+                safeString(cursor, COL_C_RBS),
                 safeString(cursor, COL_C_PR),
                 safeString(cursor, COL_C_SPO2),
                 safeString(cursor, COL_C_RR),
@@ -402,6 +460,7 @@ public class OpdDatabaseHelper extends SQLiteOpenHelper {
                 safeString(cursor, COL_C_DIAGNOSIS),
                 safeString(cursor, COL_C_SPECIAL_REMARKS),
                 safeString(cursor, COL_C_DRUGS_GIVEN),
+                safeString(cursor, COL_C_BLOOD_REPORT),
                 cursor.getLong(cursor.getColumnIndexOrThrow(COL_C_CREATED_AT)),
                 cursor.getLong(cursor.getColumnIndexOrThrow(COL_C_UPDATED_AT))
         );

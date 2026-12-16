@@ -32,6 +32,7 @@ import com.google.android.material.search.SearchView;
 import com.miqu.android.doctor.data.NoteEntity;
 import com.miqu.android.doctor.data.NotesDatabaseHelper;
 import com.miqu.android.doctor.data.OpdDatabaseHelper;
+import com.miqu.android.doctor.data.OpdPatientEntity;
 import com.miqu.android.doctor.data.OpdPatientSummary;
 import com.miqu.android.doctor.databinding.ActivityMainBinding;
 import com.miqu.android.doctor.ui.notes.NoteEditorActivity;
@@ -224,14 +225,24 @@ public class MainActivity extends AppCompatActivity {
                 List<OpdPatientSummary> patients =
                         OpdDatabaseHelper.getInstance(this).searchPatientSummaries(q);
                 for (OpdPatientSummary summary : patients) {
-                    long patientId = summary.patient.id;
-                    String subtitle = summary.patient.regNo != null && !summary.patient.regNo.isEmpty()
-                            ? "OPD • Reg " + summary.patient.regNo
-                            : "OPD Patient";
+                    OpdPatientEntity p = summary.patient;
+                    long patientId = p.id;
+                    List<String> subParts = new ArrayList<>();
+                    subParts.add("OPD");
+                    if (!p.age.trim().isEmpty()) subParts.add(p.age + " yrs");
+                    if (!p.gender.trim().isEmpty()) subParts.add(p.gender);
+                    if (!p.phone.trim().isEmpty()) subParts.add(p.phone);
+                    if (!p.address.trim().isEmpty()) subParts.add(p.address);
+                    if (subParts.size() == 1 && !p.regNo.trim().isEmpty()) {
+                        subParts.add("Reg " + p.regNo);
+                    }
                     hits.add(new SearchHit(
-                            summary.patient.name,
-                            subtitle,
-                            () -> OpdPatientDetailActivity.start(this, patientId)));
+                            p.name,
+                            String.join(" • ", subParts),
+                            () -> {
+                                binding.searchView.hide();
+                                OpdPatientDetailActivity.start(this, patientId);
+                            }));
                 }
             }
 

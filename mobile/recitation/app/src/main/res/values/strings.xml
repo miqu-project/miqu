@@ -19,7 +19,7 @@
     <string name="more_settings_desc">Reciters, translations, fonts, and appearance</string>
     <string name="more_special_recitations_title">Special Recitations</string>
     <string name="more_special_recitations_desc">Curated visual recitations with synchronized text</string>
-    <string name="word_details_title">Word Occurrences</string>
+    <string name="word_details_title">Exact Matches</string>
     <string name="nav_settings">Settings</string>
     <string name="search_surahs_hint">Search Surah by name, number, or meaning...</string>
     <string name="search_roots_hint">Search Arabic root (e.g. كتب, سلم, نور)...</string>

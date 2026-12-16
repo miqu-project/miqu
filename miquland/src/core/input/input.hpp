@@ -32,6 +32,7 @@ public:
     struct wlr_cursor* get_cursor() const { return m_cursor; }
 
     bool handle_keybinding(uint32_t modifiers, xkb_keysym_t keysym);
+    void add_virtual_keyboard(struct wlr_virtual_keyboard_v1* vkb);
     void remove_keyboard(Keyboard* kb);
     void remove_pointer(struct wlr_input_device* device);
     void remove_touch_device(struct wlr_input_device* device);
@@ -177,11 +178,12 @@ private:
 
 class Keyboard {
 public:
-    Keyboard(Server* server, struct wlr_input_device* device);
+    Keyboard(Server* server, struct wlr_input_device* device, bool is_virtual = false);
     ~Keyboard();
 
     struct wlr_keyboard* get_wlr_keyboard() const { return m_keyboard; }
     struct wlr_input_device* get_device() const { return m_device; }
+    bool is_virtual() const { return m_is_virtual; }
 
     void reapply_keymap();
 
@@ -193,6 +195,7 @@ private:
     Server* m_server = nullptr;
     struct wlr_input_device* m_device = nullptr;
     struct wlr_keyboard* m_keyboard = nullptr;
+    bool m_is_virtual = false;
 
     struct wl_listener m_modifiers_listener;
     struct wl_listener m_key_listener;

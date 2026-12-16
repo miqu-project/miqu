@@ -93,6 +93,7 @@ public:
     struct wlr_cursor_shape_manager_v1* get_cursor_shape_manager() const { return m_cursor_shape_manager; }
     struct wlr_relative_pointer_manager_v1* get_relative_pointer_manager() const { return m_relative_pointer_manager; }
     struct wlr_pointer_constraints_v1* get_pointer_constraints() const { return m_pointer_constraints; }
+    struct wlr_virtual_keyboard_manager_v1* get_virtual_keyboard_manager() const { return m_virtual_keyboard_manager; }
     struct wlr_ext_image_copy_capture_manager_v1* get_ext_image_copy_capture_manager() const { return m_ext_image_copy_capture_manager; }
     struct wlr_ext_foreign_toplevel_list_v1* get_ext_foreign_toplevel_list() const { return m_ext_foreign_toplevel_list; }
 
@@ -170,6 +171,7 @@ private:
     struct wlr_cursor_shape_manager_v1* m_cursor_shape_manager = nullptr;
     struct wlr_relative_pointer_manager_v1* m_relative_pointer_manager = nullptr;
     struct wlr_pointer_constraints_v1* m_pointer_constraints = nullptr;
+    struct wlr_virtual_keyboard_manager_v1* m_virtual_keyboard_manager = nullptr;
     struct wlr_viewporter* m_viewporter = nullptr;
     struct wlr_fractional_scale_manager_v1* m_fractional_scale_manager = nullptr;
     struct wlr_tearing_control_manager_v1* m_tearing_manager = nullptr;
@@ -221,6 +223,7 @@ private:
     static void handle_new_xdg_decoration(struct wl_listener* listener, void* data);
     static void handle_xdg_activation_request_activate(struct wl_listener* listener, void* data);
     static void handle_cursor_shape_request_set_shape(struct wl_listener* listener, void* data);
+    static void handle_new_virtual_keyboard(struct wl_listener* listener, void* data);
 
     struct wl_listener m_new_xdg_toplevel_listener;
     struct wl_listener m_new_layer_shell_surface_listener;
@@ -233,6 +236,7 @@ private:
     struct wl_listener m_new_idle_inhibitor_listener;
     struct wl_listener m_new_xdg_decoration_listener;
     struct wl_listener m_xdg_activation_request_activate_listener;
+    struct wl_listener m_new_virtual_keyboard_listener;
     struct wl_listener m_cursor_shape_request_set_shape_listener;
 };
 

@@ -10,7 +10,6 @@ import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.databinding.ItemExactWordOccurrenceBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.WordRoot;
-import com.miqu.android.recitation.util.FontHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -74,11 +73,8 @@ public class ExactWordOccurrencesAdapter extends RecyclerView.Adapter<ExactWordO
         public void bind(WordRoot item) {
             Surah surah = surahRepo.getSurahById(item.surah);
             String surahLabel = surah != null ? surah.transliteration : "Surah " + item.surah;
-            binding.textWordSurahVerse.setText("Ayah " + item.surah + ":" + item.verse + " • " + surahLabel);
-            binding.textWordArabicOccur.setText(item.arabic);
-            binding.textWordArabicOccur.setTypeface(
-                    FontHelper.getArabicTypeface(binding.getRoot().getContext()));
-            binding.textWordOccurMeaning.setText("Meaning in this context: “" + item.english + "”");
+            binding.textWordSurahVerse.setText(item.surah + ":" + item.verse + " • " + surahLabel);
+            binding.textWordOccurMeaning.setText(item.english);
 
             binding.getRoot().setOnClickListener(v -> onOccurrenceClick.onOccurrenceClick(item));
         }

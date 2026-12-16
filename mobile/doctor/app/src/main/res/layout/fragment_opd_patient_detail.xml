@@ -19,7 +19,7 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- Patient Demographics & History Card -->
+            <!-- Patient Particulars Quick Card -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -32,7 +32,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="18dp">
+                    android:padding="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -47,22 +47,23 @@
                             android:orientation="vertical">
 
                             <TextView
-                                android:id="@+id/tvDetailName"
+                                android:id="@+id/tvParticularsLabel"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textStyle="bold"
-                                tools:text="Md. Karim Uddin" />
+                                android:fontFamily="sans-serif-medium"
+                                android:letterSpacing="0.06"
+                                android:text="PATIENT PARTICULARS"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="12sp" />
 
                             <TextView
                                 android:id="@+id/tvDetailMeta"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                tools:text="45 yrs • Male • Reg: OPD-104 • 017XXXXXXXX" />
+                                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                                android:textColor="?attr/colorOnSurface"
+                                tools:text="45 yrs • Male" />
 
                         </LinearLayout>
 
@@ -87,21 +88,51 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/tvDetailPhone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        tools:text="Phone: 017XXXXXXXX" />
+
+                    <TextView
                         android:id="@+id/tvDetailAddress"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                        android:layout_marginTop="2dp"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="gone"
-                        tools:text="Address: Dhaka"
-                        tools:visibility="visible" />
+                        tools:text="Address: Mirpur, Dhaka" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardSignificantDisease"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        app:cardBackgroundColor="?attr/colorTertiaryContainer"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <TextView
+                            android:id="@+id/tvDetailSignificantDisease"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="8dp"
+                            android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                            android:textColor="?attr/colorOnTertiaryContainer"
+                            android:textStyle="bold"
+                            tools:text="Significant Disease: HTN, Type 2 DM" />
+
+                    </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.divider.MaterialDivider
                         android:id="@+id/dividerHistory"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginVertical="14dp"
+                        android:layout_marginVertical="12dp"
                         app:dividerColor="?attr/colorOutlineVariant" />
 
                     <TextView
@@ -135,7 +166,7 @@
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:letterSpacing="0.06"
-                    android:text="CLINICAL FINDINGS MONITOR"
+                    android:text="CHECKUP DETAILS"
                     android:textColor="?attr/colorPrimary"
                     android:textSize="12sp" />
 
