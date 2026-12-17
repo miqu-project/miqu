@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -29,14 +31,17 @@ import okhttp3.ResponseBody;
 
 /**
  * Fetches playable streamingData formats from InnerTube v1/player for native Media3 playback.
- * Queries candidate InnerTube clients concurrently, probes stream URLs beyond YouTube's
- * 1MB/2MB un-tokenized cutoff, ranks working sources, and preserves fallback candidates.
+ * Resolves streams with in-memory caching, in-flight request coalescing, bot-check cooldowns,
+ * and sequential short-circuiting to minimize network bursts.
  */
 public final class PlayerStreamFetcher {
 
     private static final String TAG = "PlayerStreamFetcher";
     private static final MediaType JSON_MEDIA_TYPE = MediaType.get("application/json; charset=utf-8");
     private static final long VISITOR_CACHE_TTL_MS = 30L * 60L * 1000L;
+    private static final long RESULT_CACHE_TTL_MS = 20L * 60L * 1000L;
+    private static final long VR_COOLDOWN_MS = 30L * 60L * 1000L;
+    private static final int MAX_RESULT_CACHE_SIZE = 32;
 
     private static final String IOS_USER_AGENT =
             "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
@@ -47,8 +52,28 @@ public final class PlayerStreamFetcher {
 
     private static final ExecutorService FETCH_EXECUTOR = Executors.newCachedThreadPool();
 
+    private static final class CachedStreamEntry {
+        final StreamFetchResult result;
+        final long fetchedAtMs;
+
+        CachedStreamEntry(StreamFetchResult result, long fetchedAtMs) {
+            this.result = result;
+            this.fetchedAtMs = fetchedAtMs;
+        }
+    }
+
+    private static final Map<String, CachedStreamEntry> RESULT_CACHE =
+            new LinkedHashMap<String, CachedStreamEntry>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedStreamEntry> eldest) {
+                    return size() > MAX_RESULT_CACHE_SIZE;
+                }
+            };
+    private static final Map<String, List<StreamFetchCallback>> IN_FLIGHT = new HashMap<>();
+
     private static volatile String cachedVrVisitorData = "";
     private static volatile long cachedVrVisitorFetchedAtMs = 0L;
+    private static volatile long vrCooldownUntilMs = 0L;
 
     public static final class StreamFetchResult {
         public final String clientName;
@@ -147,6 +172,31 @@ public final class PlayerStreamFetcher {
             return;
         }
 
+        StreamFetchResult cached = getCachedResult(videoId);
+        if (cached != null) {
+            Log.d(TAG, "fetchStreams CACHE_HIT videoId=" + videoId + " client=" + cached.clientName);
+            if (callback != null) {
+                callback.onSuccess(cached);
+            }
+            return;
+        }
+
+        synchronized (IN_FLIGHT) {
+            List<StreamFetchCallback> waiters = IN_FLIGHT.get(videoId);
+            if (waiters != null) {
+                if (callback != null) {
+                    waiters.add(callback);
+                }
+                Log.d(TAG, "fetchStreams COALESCED in-flight videoId=" + videoId);
+                return;
+            }
+            List<StreamFetchCallback> initialWaiters = new ArrayList<>();
+            if (callback != null) {
+                initialWaiters.add(callback);
+            }
+            IN_FLIGHT.put(videoId, initialWaiters);
+        }
+
         final Context appContext = context.getApplicationContext();
         final java.lang.ref.WeakReference<Context> callerContextRef = new java.lang.ref.WeakReference<>(context);
         final String sessionVisitorData = extractVisitorData(sessionContext);
@@ -154,16 +204,60 @@ public final class PlayerStreamFetcher {
                 + " apiKeyLen=" + apiKey.length()
                 + " hasSessionCtx=" + (sessionContext != null));
 
-        FETCH_EXECUTOR.execute(() -> {
-            try {
-                resolveAllCandidates(appContext, callerContextRef, apiKey, sessionContext, sessionVisitorData, videoId, callback);
-            } catch (Exception e) {
-                Log.e(TAG, "fetchStreams unexpected failure for " + videoId, e);
-                if (callback != null) {
-                    callback.onError(e);
+        StreamFetchCallback coalescingCallback = new StreamFetchCallback() {
+            @Override
+            public void onSuccess(StreamFetchResult result) {
+                putCachedResult(videoId, result);
+                List<StreamFetchCallback> listeners = drainWaiters(videoId);
+                for (StreamFetchCallback cb : listeners) {
+                    cb.onSuccess(result);
                 }
             }
+
+            @Override
+            public void onError(Exception error) {
+                List<StreamFetchCallback> listeners = drainWaiters(videoId);
+                for (StreamFetchCallback cb : listeners) {
+                    cb.onError(error);
+                }
+            }
+        };
+
+        FETCH_EXECUTOR.execute(() -> {
+            try {
+                resolveAllCandidates(appContext, callerContextRef, apiKey, sessionContext, sessionVisitorData, videoId, coalescingCallback);
+            } catch (Exception e) {
+                Log.e(TAG, "fetchStreams unexpected failure for " + videoId, e);
+                coalescingCallback.onError(e);
+            }
         });
+    }
+
+    private static StreamFetchResult getCachedResult(String videoId) {
+        long now = System.currentTimeMillis();
+        synchronized (RESULT_CACHE) {
+            CachedStreamEntry entry = RESULT_CACHE.get(videoId);
+            if (entry == null) return null;
+            if ((now - entry.fetchedAtMs) > RESULT_CACHE_TTL_MS) {
+                RESULT_CACHE.remove(videoId);
+                return null;
+            }
+            return entry.result;
+        }
+    }
+
+    private static void putCachedResult(String videoId, StreamFetchResult result) {
+        if (videoId == null || result == null) return;
+        synchronized (RESULT_CACHE) {
+            RESULT_CACHE.put(videoId, new CachedStreamEntry(result, System.currentTimeMillis()));
+        }
+    }
+
+    private static List<StreamFetchCallback> drainWaiters(String videoId) {
+        synchronized (IN_FLIGHT) {
+            List<StreamFetchCallback> removed = IN_FLIGHT.remove(videoId);
+            return removed != null ? removed : Collections.emptyList();
+        }
     }
 
     private static void resolveAllCandidates(
@@ -175,47 +269,38 @@ public final class PlayerStreamFetcher {
             String videoId,
             StreamFetchCallback callback
     ) {
-        String vrVisitor = getOrFetchVrVisitorData(appContext, apiKey);
-
-        List<Callable<ScoredCandidate>> tasks = new ArrayList<>();
-        // Higher priorityTieBreaker wins ties (ANDROID_VR > IOS > ANDROID)
-        tasks.add(() -> queryAndProbeAndroidVr(appContext, apiKey, vrVisitor, videoId, 30));
-        tasks.add(() -> queryAndProbeIos(appContext, apiKey, sessionVisitorData, videoId, 20));
-        tasks.add(() -> queryAndProbeAndroid(appContext, apiKey, sessionVisitorData, videoId, 10));
-
         List<ScoredCandidate> validCandidates = new ArrayList<>();
-        StringBuilder lastFailure = new StringBuilder();
 
-        try {
-            List<Future<ScoredCandidate>> futures = FETCH_EXECUTOR.invokeAll(tasks, 14, TimeUnit.SECONDS);
-            for (Future<ScoredCandidate> f : futures) {
-                if (f.isDone() && !f.isCancelled()) {
-                    try {
-                        ScoredCandidate sc = f.get();
-                        if (sc != null) {
-                            validCandidates.add(sc);
-                        }
-                    } catch (Exception e) {
-                        if (lastFailure.length() > 0) lastFailure.append("; ");
-                        lastFailure.append(e.getMessage());
-                    }
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        // 1. Query IOS first; if it passes deep-range or HLS (e.g., Shorts), stop immediately with 1 API call.
+        ScoredCandidate iosCandidate = queryAndProbeIos(appContext, apiKey, sessionVisitorData, videoId, 20);
+        if (iosCandidate != null) {
+            validCandidates.add(iosCandidate);
         }
 
-        // Check if any candidate already passed deep non-403 verification (score >= 80)
-        boolean hasDeepPlayable = false;
-        for (ScoredCandidate sc : validCandidates) {
-            if (sc.score >= 80) {
-                hasDeepPlayable = true;
-                break;
+        boolean hasDeepPlayable = hasDeepScore(validCandidates);
+
+        // 2. If IOS didn't give a deep-playable stream, try ANDROID_VR unless it is in bot-check cooldown.
+        if (!hasDeepPlayable && System.currentTimeMillis() >= vrCooldownUntilMs) {
+            String vrVisitor = getOrFetchVrVisitorData(appContext, apiKey);
+            ScoredCandidate vrCandidate = queryAndProbeAndroidVr(appContext, apiKey, vrVisitor, videoId, 30);
+            if (vrCandidate != null) {
+                validCandidates.add(vrCandidate);
+                hasDeepPlayable = hasDeepScore(validCandidates);
+            }
+        } else if (!hasDeepPlayable) {
+            Log.d(TAG, "Skipping ANDROID_VR (bot cooldown active) videoId=" + videoId);
+        }
+
+        // 3. Query ANDROID only if IOS returned no playable source at all (avoid duplicate un-tokenized burst).
+        if (!hasDeepPlayable && iosCandidate == null) {
+            ScoredCandidate androidCandidate = queryAndProbeAndroid(appContext, apiKey, sessionVisitorData, videoId, 10);
+            if (androidCandidate != null) {
+                validCandidates.add(androidCandidate);
+                hasDeepPlayable = hasDeepScore(validCandidates);
             }
         }
 
-        // If all unauthenticated clients hit the ~15%/1MB PO-token cutoff (or failed),
-        // use headless WebView BotGuard to mint a live poToken and try PO-token clients.
+        // 4. If unauthenticated clients hit the ~1MB/15% PO-token cutoff, capture live stream/poToken via WebView.
         if (!hasDeepPlayable) {
             Log.d(TAG, "No deep-playable stream without PO token for videoId=" + videoId
                     + "; invoking WebViewPoTokenProvider...");
@@ -223,39 +308,50 @@ public final class PlayerStreamFetcher {
                     ? callerContextRef.get() : appContext;
             WebViewPoTokenProvider.CapturedToken token = WebViewPoTokenProvider.captureForVideoSync(tokenCtx, videoId);
             if (token != null) {
-                List<Callable<ScoredCandidate>> potTasks = new ArrayList<>();
+                boolean webViewSucceeded = false;
                 if (!token.observedMediaUrl.isEmpty()) {
-                    potTasks.add(() -> probeObservedWebViewMedia(videoId, token, 50));
-                }
-                if (!token.poToken.isEmpty()) {
-                    potTasks.add(() -> queryAndProbeWebSafariWithPot(appContext, apiKey, token, videoId, 40));
-                    potTasks.add(() -> queryAndProbeMwebWithPot(appContext, apiKey, token, videoId, 35));
-                    potTasks.add(() -> queryAndProbeIosWithPot(appContext, apiKey, token, videoId, 25));
-                    potTasks.add(() -> queryAndProbeAndroidWithPot(appContext, apiKey, token, videoId, 15));
-                }
-                if (token.playerResponse != null) {
-                    potTasks.add(() -> probeCapturedEmbedResponse(videoId, token, 38));
-                }
-                try {
-                    List<Future<ScoredCandidate>> potFutures = FETCH_EXECUTOR.invokeAll(potTasks, 10, TimeUnit.SECONDS);
-                    for (Future<ScoredCandidate> f : potFutures) {
-                        if (f.isDone() && !f.isCancelled()) {
-                            try {
-                                ScoredCandidate sc = f.get();
-                                if (sc != null) {
-                                    validCandidates.add(sc);
-                                }
-                            } catch (Exception ignored) {
-                            }
+                    ScoredCandidate directCandidate = probeObservedWebViewMedia(videoId, token, 50);
+                    if (directCandidate != null) {
+                        validCandidates.add(directCandidate);
+                        if (directCandidate.score >= 80) {
+                            webViewSucceeded = true;
                         }
                     }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                }
+                if (!webViewSucceeded && token.playerResponse != null) {
+                    ScoredCandidate embedCandidate = probeCapturedEmbedResponse(videoId, token, 38);
+                    if (embedCandidate != null) {
+                        validCandidates.add(embedCandidate);
+                        if (embedCandidate.score >= 80) {
+                            webViewSucceeded = true;
+                        }
+                    }
+                }
+                if (!webViewSucceeded && !token.poToken.isEmpty()) {
+                    List<Callable<ScoredCandidate>> potTasks = new ArrayList<>();
+                    potTasks.add(() -> queryAndProbeMwebWithPot(appContext, apiKey, token, videoId, 35));
+                    potTasks.add(() -> queryAndProbeWebSafariWithPot(appContext, apiKey, token, videoId, 40));
+                    try {
+                        List<Future<ScoredCandidate>> potFutures = FETCH_EXECUTOR.invokeAll(potTasks, 10, TimeUnit.SECONDS);
+                        for (Future<ScoredCandidate> f : potFutures) {
+                            if (f.isDone() && !f.isCancelled()) {
+                                try {
+                                    ScoredCandidate sc = f.get();
+                                    if (sc != null) {
+                                        validCandidates.add(sc);
+                                    }
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                 }
             }
         }
 
-        // Last resort: try session MWEB context if all native clients returned nothing
+        // 5. Last resort: try session MWEB context only if everything else failed
         if (validCandidates.isEmpty() && sessionContext != null) {
             ScoredCandidate sessionCandidate = queryAndProbeSession(appContext, apiKey, sessionContext, videoId, 5);
             if (sessionCandidate != null) {
@@ -264,9 +360,7 @@ public final class PlayerStreamFetcher {
         }
 
         if (validCandidates.isEmpty()) {
-            String msg = lastFailure.length() > 0
-                    ? lastFailure.toString()
-                    : "No playable streamingData formats returned by v1/player";
+            String msg = "No playable streamingData formats returned by v1/player";
             Log.e(TAG, "fetchStreams FAILED videoId=" + videoId + " reason=" + msg);
             if (callback != null) {
                 callback.onError(new IOException(msg));
@@ -457,7 +551,7 @@ public final class PlayerStreamFetcher {
             }
 
             return executeAndProbeCandidate(
-                    context, "IOS", reqBuilder.build(), IOS_USER_AGENT, null, videoId, tieBreaker, true);
+                    context, "IOS", reqBuilder.build(), IOS_USER_AGENT, null, videoId, tieBreaker, false);
         } catch (Exception e) {
             Log.w(TAG, "IOS build error: " + e.getMessage());
             return null;
@@ -548,11 +642,21 @@ public final class PlayerStreamFetcher {
         try (Response response = callClient.newCall(playerRequest).execute()) {
             ResponseBody body = response.body();
             if (!response.isSuccessful() || body == null) {
-                Log.w(TAG, clientName + " v1/player HTTP " + response.code() + " videoId=" + videoId);
+                if ("ANDROID_VR".equals(clientName) && response.code() == 429) {
+                    vrCooldownUntilMs = System.currentTimeMillis() + VR_COOLDOWN_MS;
+                    Log.w(TAG, "ANDROID_VR HTTP 429; enabling 30m cooldown");
+                } else {
+                    Log.w(TAG, clientName + " v1/player HTTP " + response.code() + " videoId=" + videoId);
+                }
                 return null;
             }
             JSONObject json = new JSONObject(body.string());
             String playability = extractPlayabilityReason(json);
+            if ("ANDROID_VR".equals(clientName)
+                    && playability.toLowerCase(Locale.US).contains("not a bot")) {
+                vrCooldownUntilMs = System.currentTimeMillis() + VR_COOLDOWN_MS;
+                Log.w(TAG, "ANDROID_VR bot check detected; enabling 30m cooldown");
+            }
             StreamingManifest manifest = StreamingDataParser.parse(videoId, json);
             JSONObject details = ParserSingleVideo.extractDetails(json);
 
@@ -960,6 +1064,15 @@ public final class PlayerStreamFetcher {
         } catch (Exception e) {
             return -2;
         }
+    }
+
+    private static boolean hasDeepScore(List<ScoredCandidate> candidates) {
+        for (ScoredCandidate sc : candidates) {
+            if (sc.score >= 80) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String extractVisitorData(JSONObject sessionContext) {

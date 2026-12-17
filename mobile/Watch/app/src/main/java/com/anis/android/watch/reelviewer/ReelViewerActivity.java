@@ -74,7 +74,7 @@ public class ReelViewerActivity extends AppCompatActivity {
 
         viewPager = findViewById(R.id.viewPager);
         viewPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
-        viewPager.setOffscreenPageLimit(2);
+        viewPager.setOffscreenPageLimit(useExoPlayer ? 1 : 2);
 
         if (reelList != null && !reelList.isEmpty()) {
             setupViewPager();
@@ -128,9 +128,11 @@ public class ReelViewerActivity extends AppCompatActivity {
         ReelFragment currentFragment = getFragment(position);
         if (currentFragment != null) currentFragment.setVisibleToUser(true);
 
-        // Preload next 2 fragments
-        preloadFragment(position + 1);
-        preloadFragment(position + 2);
+        if (!useExoPlayer) {
+            // Preload next 2 fragments for IFrame pool only; ExoPlayer fetches lazily on active page
+            preloadFragment(position + 1);
+            preloadFragment(position + 2);
+        }
 
         previousPosition = position;
     }

@@ -79,6 +79,7 @@ public class ReelFragment extends Fragment {
 
     private NativeExoPlayerController nativeController;
     private boolean isNativeLoaded = false;
+    private boolean isNativeFetching = false;
     private boolean isSeeking = false;
     private boolean isTitleExpanded = false;
     private long currentDurationMs = 0L;
@@ -295,6 +296,21 @@ public class ReelFragment extends Fragment {
             }
         });
 
+        if (isVisibleToUser || isResumed()) {
+            ensureNativeStreamLoaded();
+        } else if (loadingSpinner != null) {
+            loadingSpinner.setVisibility(View.GONE);
+        }
+    }
+
+    private void ensureNativeStreamLoaded() {
+        if (!useExoPlayer || !isAdded() || nativeController == null || isNativeLoaded || isNativeFetching) {
+            return;
+        }
+        isNativeFetching = true;
+        if (loadingSpinner != null) {
+            loadingSpinner.setVisibility(View.VISIBLE);
+        }
         PlayerStreamFetcher.fetchStreams(
                 requireContext(),
                 apiKey,
@@ -305,6 +321,7 @@ public class ReelFragment extends Fragment {
                     public void onSuccess(PlayerStreamFetcher.StreamFetchResult result) {
                         if (!isAdded()) return;
                         requireActivity().runOnUiThread(() -> {
+                            isNativeFetching = false;
                             if (nativeController == null) return;
                             if (result.videoDetails != null) {
                                 String t = result.videoDetails.optString("title", "");
@@ -325,6 +342,7 @@ public class ReelFragment extends Fragment {
                     public void onError(Exception error) {
                         if (!isAdded()) return;
                         requireActivity().runOnUiThread(() -> {
+                            isNativeFetching = false;
                             if (loadingSpinner != null) loadingSpinner.setVisibility(View.GONE);
                             String msg = error != null && error.getMessage() != null
                                     ? error.getMessage()
@@ -563,6 +581,7 @@ public class ReelFragment extends Fragment {
             nativeController.release();
             nativeController = null;
             isNativeLoaded = false;
+            isNativeFetching = false;
         }
         if (webView != null && webViewPool != null) {
             webViewPool.release(webView);
@@ -574,7 +593,9 @@ public class ReelFragment extends Fragment {
     public void setVisibleToUser(boolean visible) {
         isVisibleToUser = visible;
         if (useExoPlayer) {
-            if (nativeController != null && isNativeLoaded) {
+            if (visible && !isNativeLoaded && !isNativeFetching) {
+                ensureNativeStreamLoaded();
+            } else if (nativeController != null && isNativeLoaded) {
                 if (visible) {
                     nativeController.play();
                 } else {
