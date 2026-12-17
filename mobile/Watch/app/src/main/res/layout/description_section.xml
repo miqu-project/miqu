@@ -4,115 +4,151 @@
     android:id="@+id/description_section"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="?attr/colorSurfaceContainerLowest"
     android:clickable="true"
     android:focusable="true"
-    android:background="?android:attr/colorBackground"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:paddingHorizontal="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="16dp">
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:orientation="vertical"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
         <TextView
             android:id="@+id/titleTextView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="12sp"
-
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:lineSpacingMultiplier="1.18"
             android:maxLines="2"
-            android:textColor= "?android:attr/textColorPrimary"
-            android:textStyle="bold"
-            android:ellipsize="end"/>
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="18sp" />
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:orientation="horizontal"
-            android:layout_height="wrap_content">
-            <TextView
-                android:id="@+id/channelViewAge"
-                android:textColor= "?android:attr/textColorPrimary"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="10sp"
-                android:gravity="center_vertical" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:text="...More"
-                android:id="@+id/more_button"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:layout_height="wrap_content"/>
-
-        </LinearLayout>
-
-
-        <LinearLayout
-            android:id="@+id/channel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
-            android:layout_marginBottom="10dp"
-            android:layout_marginTop="5dp"
             android:orientation="horizontal">
 
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/currentChannelImv"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="5dp"
-                android:scaleType="centerCrop"
-                android:background="@drawable/bg_channel_thumbnail"
-                android:contentDescription="channel_thumbnail" />
-
             <TextView
-                android:id="@+id/channelName"
-                android:layout_width="match_parent"
-                android:text=""
+                android:id="@+id/channelViewAge"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:textSize="12sp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
                 android:maxLines="2"
-                android:textStyle="bold"
-                android:ellipsize="end" />
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp" />
 
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="99dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <TextView
+                    android:id="@+id/more_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="More"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                    android:textColor="?attr/colorPrimary" />
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
+
+        <!-- Channel Pill Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="0dp"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:id="@+id/channel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/currentChannelImv"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/bg_channel_thumbnail"
+                    android:contentDescription="channel_thumbnail"
+                    android:scaleType="centerCrop" />
+
+                <TextView
+                    android:id="@+id/channelName"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <HorizontalScrollView
             android:layout_width="match_parent"
-            android:scrollbars="none"
-            android:layout_height="wrap_content">
-
-
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
 
             <LinearLayout
                 android:id="@+id/like_share"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
                 android:gravity="center_vertical"
-                android:layout_marginBottom="10dp"
-                android:layout_marginTop="5dp"
                 android:orientation="horizontal">
+
                 <com.google.android.material.button.MaterialButton
-                    android:layout_width="wrap_content"
-                    app:icon="@drawable/ic_like"
                     android:id="@+id/like_button"
-                    app:iconPadding="5dp"
-                    android:layout_marginEnd="5dp"
-                    style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-                    android:layout_height="wrap_content"/>
-
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:minHeight="42dp"
+                    app:cornerRadius="20dp"
+                    app:icon="@drawable/ic_like"
+                    app:iconPadding="8dp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:layout_width="wrap_content"
-                    style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-                    app:iconPadding="5dp"
-                    app:icon="@drawable/ic_share"
-                    android:layout_margin="5dp"
                     android:id="@+id/share_button"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="42dp"
                     android:text="Share"
-                    android:layout_height="wrap_content"/>
-
-
-
+                    app:cornerRadius="20dp"
+                    app:icon="@drawable/ic_share"
+                    app:iconPadding="8dp" />
             </LinearLayout>
 
         </HorizontalScrollView>

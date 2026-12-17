@@ -1,6 +1,23 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme using Material 3 DayNight -->
+    <!-- Base application theme using Material 3 DayNight with modern tonal surface tokens -->
     <style name="Theme.Watch" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/watch_light_primary</item>
+        <item name="colorOnPrimary">@color/watch_light_on_primary</item>
+        <item name="colorPrimaryContainer">@color/watch_light_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/watch_light_on_primary_container</item>
+        <item name="colorSecondary">@color/watch_light_secondary</item>
+        <item name="colorOnSecondary">@color/watch_light_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/watch_light_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/watch_light_on_secondary_container</item>
+        <item name="colorSurface">@color/watch_light_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/watch_light_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/watch_light_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/watch_light_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/watch_light_surface_container_high</item>
+        <item name="colorOnSurface">@color/watch_light_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/watch_light_on_surface_variant</item>
+        <item name="colorOutlineVariant">@color/watch_light_outline_variant</item>
+        <item name="android:colorBackground">@color/watch_light_surface_container_lowest</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>

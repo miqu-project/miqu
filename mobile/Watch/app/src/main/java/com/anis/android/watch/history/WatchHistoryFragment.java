@@ -27,6 +27,8 @@ public class WatchHistoryFragment extends Fragment {
 
     private HistoryManager historyManager;
     private WatchHistoryAdapter adapter;
+    private View emptyStateView;
+    private RecyclerView recyclerView;
 
 
     @Nullable
@@ -35,7 +37,8 @@ public class WatchHistoryFragment extends Fragment {
                              @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_watch_history, container, false);
-        RecyclerView recyclerView = view.findViewById(R.id.recycler_watch_history);
+        recyclerView = view.findViewById(R.id.recycler_watch_history);
+        emptyStateView = view.findViewById(R.id.empty_watch_history);
 
         historyManager = new HistoryManager(requireContext());
         adapter = new WatchHistoryAdapter();
@@ -76,5 +79,12 @@ public class WatchHistoryFragment extends Fragment {
         }
 
         adapter.setItems(list);
+        boolean isEmpty = list.isEmpty();
+        if (emptyStateView != null) {
+            emptyStateView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+        }
+        if (recyclerView != null) {
+            recyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        }
     }
 }

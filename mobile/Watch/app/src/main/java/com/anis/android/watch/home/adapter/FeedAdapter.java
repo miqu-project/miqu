@@ -104,22 +104,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
 
         void bind(MediaItem video) {
-            innerViewHolder.title.setText(video.title);
-            innerViewHolder.channel.setText(video.channelName);
-            innerViewHolder.views.setText(video.views);
-            innerViewHolder.duration.setText(video.duration);
-
-            innerViewHolder.reelBadge.setVisibility(video.isReel ? View.VISIBLE : View.GONE);
-
-            com.bumptech.glide.Glide.with(context).load(video.thumbnailUrl).into(innerViewHolder.thumbnail);
-            if (video.channelThumbnail != null && !video.channelThumbnail.isEmpty()) {
-                innerViewHolder.channelThumbnail.setVisibility(View.VISIBLE);
-                com.bumptech.glide.Glide.with(context).load(video.channelThumbnail).circleCrop().into(innerViewHolder.channelThumbnail);
-            } else {
-                innerViewHolder.channelThumbnail.setVisibility(View.GONE);
-            }
-
-            itemView.setOnClickListener(v -> {
+            VideoAdapter.bindCard(context, innerViewHolder, video, v -> {
                 if (listener != null) listener.onVideoClick(video);
             });
         }

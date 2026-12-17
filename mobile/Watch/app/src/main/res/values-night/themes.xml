@@ -1,6 +1,23 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Night application theme using Material 3 DayNight -->
+    <!-- Night application theme using Material 3 DayNight with deep OLED-friendly tonal hierarchy -->
     <style name="Theme.Watch" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/watch_dark_primary</item>
+        <item name="colorOnPrimary">@color/watch_dark_on_primary</item>
+        <item name="colorPrimaryContainer">@color/watch_dark_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/watch_dark_on_primary_container</item>
+        <item name="colorSecondary">@color/watch_dark_secondary</item>
+        <item name="colorOnSecondary">@color/watch_dark_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/watch_dark_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/watch_dark_on_secondary_container</item>
+        <item name="colorSurface">@color/watch_dark_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/watch_dark_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/watch_dark_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/watch_dark_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/watch_dark_surface_container_high</item>
+        <item name="colorOnSurface">@color/watch_dark_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/watch_dark_on_surface_variant</item>
+        <item name="colorOutlineVariant">@color/watch_dark_outline_variant</item>
+        <item name="android:colorBackground">@color/watch_dark_surface_container_lowest</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>

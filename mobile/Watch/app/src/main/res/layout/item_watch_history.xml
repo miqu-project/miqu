@@ -1,90 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:padding="8dp"
-    android:background="?attr/selectableItemBackground">
+    android:layout_marginBottom="10dp"
+    android:clickable="true"
+    android:focusable="true"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+    app:cardCornerRadius="18dp"
+    app:cardElevation="0dp"
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="1dp">
 
-    <!-- Thumbnail -->
-    <androidx.appcompat.widget.AppCompatImageView
-        android:id="@+id/thumbnail_image_view"
-        android:layout_width="80dp"
-        android:layout_height="45dp"
-        android:layout_centerVertical="true"
-        android:scaleType="centerCrop"
-        app:srcCompat="@drawable/ic_youtube" />
-
-    <!-- Info Container -->
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_toEndOf="@id/thumbnail_image_view"
-        android:layout_toRightOf="@id/thumbnail_image_view"
-        android:layout_marginStart="10dp"
-        android:paddingEnd="10dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="10dp">
 
-        <!-- Video Title -->
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@+id/title_text_view"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Kehdu Tumhe Ya Chup Rahoon"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:maxLines="1"
-            android:ellipsize="end" />
+        <!-- Rounded 16:9 Thumbnail -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="136dp"
+            android:layout_height="76dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
 
-        <!-- Channel Row -->
-        <LinearLayout
-            android:id="@+id/channel_info_row"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_below="@id/title_text_view"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginTop="4dp">
-
-            <!-- Channel Thumbnail -->
             <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/channel_thumb_image_view"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_marginEnd="6dp"
+                android:id="@+id/thumbnail_image_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
                 android:scaleType="centerCrop"
                 app:srcCompat="@drawable/ic_youtube" />
+        </com.google.android.material.card.MaterialCardView>
 
-            <!-- Channel Name -->
+        <!-- Info Column -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
             <androidx.appcompat.widget.AppCompatTextView
-                android:id="@+id/channel_name_text_view"
+                android:id="@+id/title_text_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:lineSpacingMultiplier="1.15"
+                android:maxLines="2"
+                android:text="Video Title"
+                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/channel_info_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/channel_thumb_image_view"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="6dp"
+                    android:scaleType="centerCrop"
+                    app:srcCompat="@drawable/ic_youtube" />
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/channel_name_text_view"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Channel Name"
+                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/duration_and_view_text_view"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Shemaroo Songs"
-                android:maxLines="1"
+                android:layout_marginTop="4dp"
                 android:ellipsize="end"
-                android:textAppearance="@style/TextAppearance.Material3.BodySmall.Emphasized"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:maxLines="1"
+                android:text="4:10 • 24K Views"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="11sp" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/timestamp_text_view"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:alpha="0.78"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Nov 8, 2025 • 8:10 PM"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="11sp" />
         </LinearLayout>
-
-        <!-- Duration -->
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@+id/duration_and_view_text_view"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_below="@id/channel_info_row"
-            android:layout_marginTop="4dp"
-            android:text="4:10  24K Views"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-
-
-        <!-- Timestamp -->
-        <androidx.appcompat.widget.AppCompatTextView
-            android:id="@+id/timestamp_text_view"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_below="@id/duration_and_view_text_view"
-            android:layout_marginTop="2dp"
-            android:text="Nov 8, 2025 • 8:10 PM"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="?android:attr/textColorSecondary" />
-    </RelativeLayout>
-</RelativeLayout>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

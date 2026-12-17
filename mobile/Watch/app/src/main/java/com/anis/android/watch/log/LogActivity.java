@@ -1,8 +1,13 @@
 package com.anis.android.watch.log;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.MenuItem;
+import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.NonNull;
@@ -32,15 +37,34 @@ public class LogActivity extends AppCompatActivity {
         });
 
         setupToolbar();
-        Logging.init(this); // ✅ Initialize SharedPreferences for logging
+        Logging.init(this);
         logTextView = findViewById(R.id.logTextView);
         updateLog();
+
+        View btnCopy = findViewById(R.id.btnCopyLog);
+        if (btnCopy != null) {
+            btnCopy.setOnClickListener(v -> {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Watch Logs", logTextView.getText()));
+                    Toast.makeText(this, "Logs copied", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        View btnClear = findViewById(R.id.btnClearLog);
+        if (btnClear != null) {
+            btnClear.setOnClickListener(v -> {
+                Logging.clearLogs();
+                updateLog();
+                Toast.makeText(this, "Logs cleared", Toast.LENGTH_SHORT).show();
+            });
+        }
     }
 
     private void updateLog() {
         logTextView.setText(Logging.getLogHistory());
     }
-
 
     private void setupToolbar() {
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
@@ -49,8 +73,8 @@ public class LogActivity extends AppCompatActivity {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
             getSupportActionBar().setHomeButtonEnabled(true);
         }
-
     }
+
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == android.R.id.home) {

@@ -1269,7 +1269,7 @@ public class MainActivity extends AppCompatActivity {
         View mainView = findViewById(R.id.main);
         View statusBarScrim = findViewById(R.id.status_bar_scrim);
         View descSection = findViewById(R.id.description_section);
-        final int descPad = dpToPx(10);
+        final int descPad = dpToPx(16);
         final int scrimFadePx = dpToPx(14);
         if (statusBarScrim != null) {
             int bgColor = resolveThemeBackgroundColor();
