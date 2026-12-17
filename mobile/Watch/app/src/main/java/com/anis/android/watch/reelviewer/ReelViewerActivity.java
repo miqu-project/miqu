@@ -17,14 +17,13 @@ import androidx.viewpager2.widget.ViewPager2;
 import com.anis.android.watch.R;
 import com.anis.android.watch.home.homeutils.HomeFeedCache;
 import com.anis.android.watch.home.model.MediaItem;
+import com.anis.android.watch.pipes.PipeRegistry;
 
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 
 public class ReelViewerActivity extends AppCompatActivity {
-
-    private static final String PIPE_EXOPLAYER = "manual_scrap_exoplayer";
 
     private ArrayList<MediaItem> reelList;
     private int clickedPosition;
@@ -51,7 +50,7 @@ public class ReelViewerActivity extends AppCompatActivity {
         controller.hide(WindowInsetsCompat.Type.systemBars());
 
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        useExoPlayer = PIPE_EXOPLAYER.equals(prefs.getString("pref_pipe_algorithm", "manual_scrap_iframe"));
+        useExoPlayer = PipeRegistry.resolveMode(prefs).usesNativePlayer();
 
         apiKey = getIntent().getStringExtra("api_key");
         if (apiKey == null || apiKey.isEmpty()) {

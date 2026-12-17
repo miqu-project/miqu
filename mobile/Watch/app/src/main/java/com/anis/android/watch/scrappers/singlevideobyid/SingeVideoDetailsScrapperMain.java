@@ -21,20 +21,51 @@ public class SingeVideoDetailsScrapperMain {
     }
 
     public void StartScrapping(Context context, JSONObject innerTubeContext, String apikey, String videoId) {
-        if (videoId != null && !videoId.isEmpty()) {
-            JSONObject cached = DETAILS_CACHE.get(videoId);
-            if (cached != null) {
-                if (listener != null) listener.onScrapSuccess(cached);
-                return;
-            }
+        String cacheKey = buildCacheKey("FULL", videoId);
+        if (deliverFromCache(cacheKey)) {
+            return;
         }
+        HttpPostSingleVideo.fetchVideoDetails(context, apikey, videoId, innerTubeContext,
+                buildDetailsCallback(cacheKey, videoId));
+    }
 
-        HttpPostSingleVideo.fetchVideoDetails(context, apikey, videoId, innerTubeContext, new HttpPostSingleVideo.SingleVideoDetailsCallback() {
+    /**
+     * Fetches single-video metadata via {@code youtubei/v1/next} only (no {@code v1/player} calls).
+     */
+    public void StartNextOnly(Context context, JSONObject innerTubeContext, String apikey, String videoId) {
+        String fullKey = buildCacheKey("FULL", videoId);
+        if (deliverFromCache(fullKey)) {
+            return;
+        }
+        String nextKey = buildCacheKey("NEXT", videoId);
+        if (deliverFromCache(nextKey)) {
+            return;
+        }
+        HttpPostSingleVideo.fetchVideoDetailsNextOnly(context, apikey, videoId, innerTubeContext,
+                buildDetailsCallback(nextKey, videoId));
+    }
+
+    private String buildCacheKey(String prefix, String videoId) {
+        return (videoId != null && !videoId.isEmpty()) ? prefix + ":" + videoId : null;
+    }
+
+    private boolean deliverFromCache(String cacheKey) {
+        if (cacheKey == null) return false;
+        JSONObject cached = DETAILS_CACHE.get(cacheKey);
+        if (cached != null) {
+            if (listener != null) listener.onScrapSuccess(cached);
+            return true;
+        }
+        return false;
+    }
+
+    private HttpPostSingleVideo.SingleVideoDetailsCallback buildDetailsCallback(String cacheKey, String videoId) {
+        return new HttpPostSingleVideo.SingleVideoDetailsCallback() {
             @Override
             public void onSuccess(JSONObject videoDetails) {
                 JSONObject result = ParserSingleVideo.extractDetails(videoDetails);
-                if (videoId != null && !videoId.isEmpty() && result.length() > 0 && !result.optString("title", "").isEmpty()) {
-                    DETAILS_CACHE.put(videoId, result);
+                if (cacheKey != null && result.length() > 0 && !result.optString("title", "").isEmpty()) {
+                    DETAILS_CACHE.put(cacheKey, result);
                 }
                 if (listener != null) listener.onScrapSuccess(result);
             }
@@ -43,6 +74,6 @@ public class SingeVideoDetailsScrapperMain {
             public void onError(Exception error) {
                 if (listener != null) listener.onScrapError(error);
             }
-        });
+        };
     }
 }

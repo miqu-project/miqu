@@ -27,8 +27,11 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
     private static final int SWIPE_VELOCITY_THRESHOLD = 100;
 
     private View touchTargetView;
+    private View fullscreenSwipeTargetView;
     private OnSwipeUpListener onSwipeUpListener;
     private GestureDetector swipeUpDetector;
+    private boolean swipeUpEnabled = true;
+    private boolean gestureStartedInFullscreenTarget = false;
     private final Rect hitRect = new Rect();
     private final int[] targetLoc = new int[2];
     private final int[] parentLoc = new int[2];
@@ -66,16 +69,27 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
         this.touchTargetView = touchTargetView;
     }
 
+    public void setFullscreenSwipeTargetView(@Nullable View fullscreenSwipeTargetView) {
+        this.fullscreenSwipeTargetView = fullscreenSwipeTargetView;
+    }
+
+    public void setSwipeUpEnabled(boolean swipeUpEnabled) {
+        this.swipeUpEnabled = swipeUpEnabled;
+    }
+
     public void setOnSwipeUpListener(@Nullable OnSwipeUpListener onSwipeUpListener) {
         this.onSwipeUpListener = onSwipeUpListener;
     }
 
     @Override
     public boolean onInterceptTouchEvent(@NonNull CoordinatorLayout parent, @NonNull V child, @NonNull MotionEvent event) {
-        if (getState() == STATE_COLLAPSED && !isEventInsideTarget(parent, event)) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            gestureStartedInFullscreenTarget = isEventInsideView(parent, fullscreenSwipeTargetView, event);
+        }
+        if (getState() == STATE_COLLAPSED && !isEventInsideView(parent, touchTargetView, event)) {
             return false;
         }
-        if (getState() == STATE_EXPANDED && swipeUpDetector != null && swipeUpDetector.onTouchEvent(event)) {
+        if (shouldForwardToSwipeUpDetector() && swipeUpDetector.onTouchEvent(event)) {
             return true;
         }
         return super.onInterceptTouchEvent(parent, child, event);
@@ -83,25 +97,39 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
 
     @Override
     public boolean onTouchEvent(@NonNull CoordinatorLayout parent, @NonNull V child, @NonNull MotionEvent event) {
-        if (getState() == STATE_COLLAPSED && !isEventInsideTarget(parent, event)) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            gestureStartedInFullscreenTarget = isEventInsideView(parent, fullscreenSwipeTargetView, event);
+        }
+        if (getState() == STATE_COLLAPSED && !isEventInsideView(parent, touchTargetView, event)) {
             return false;
         }
-        if (getState() == STATE_EXPANDED && swipeUpDetector != null && swipeUpDetector.onTouchEvent(event)) {
+        if (shouldForwardToSwipeUpDetector() && swipeUpDetector.onTouchEvent(event)) {
             return true;
         }
         return super.onTouchEvent(parent, child, event);
     }
 
-    private boolean isEventInsideTarget(@NonNull CoordinatorLayout parent, @NonNull MotionEvent event) {
-        if (touchTargetView == null || touchTargetView.getVisibility() != View.VISIBLE) {
-            return true;
+    private boolean shouldForwardToSwipeUpDetector() {
+        return getState() == STATE_EXPANDED
+                && swipeUpEnabled
+                && swipeUpDetector != null
+                && gestureStartedInFullscreenTarget;
+    }
+
+    private boolean isEventInsideView(
+            @NonNull CoordinatorLayout parent,
+            @Nullable View target,
+            @NonNull MotionEvent event
+    ) {
+        if (target == null || target.getVisibility() != View.VISIBLE) {
+            return target == touchTargetView;
         }
-        touchTargetView.getLocationInWindow(targetLoc);
+        target.getLocationInWindow(targetLoc);
         parent.getLocationInWindow(parentLoc);
         int left = targetLoc[0] - parentLoc[0];
         int top = targetLoc[1] - parentLoc[1];
-        int width = Math.round(touchTargetView.getWidth() * touchTargetView.getScaleX());
-        int height = Math.round(touchTargetView.getHeight() * touchTargetView.getScaleY());
+        int width = Math.round(target.getWidth() * target.getScaleX());
+        int height = Math.round(target.getHeight() * target.getScaleY());
         hitRect.set(left, top, left + width, top + height);
         return hitRect.contains((int) event.getX(), (int) event.getY());
     }

@@ -73,6 +73,7 @@
 
     <!-- Bottom scrubber bar with dark gradient scrim -->
     <LinearLayout
+        android:id="@+id/controls_bottom_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
@@ -116,6 +117,31 @@
             android:text="00:00"
             android:textColor="@android:color/white"
             android:textSize="12sp" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/resize_mode_button"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_player_pill_button"
+            android:contentDescription="Zoom to fill"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_zoom_fill"
+            android:visibility="gone"
+            app:tint="@android:color/white" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/fullscreen_button"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_player_pill_button"
+            android:contentDescription="Enter fullscreen"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_fullscreen"
+            app:tint="@android:color/white" />
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/lock_button"

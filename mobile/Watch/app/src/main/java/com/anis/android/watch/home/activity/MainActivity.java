@@ -30,11 +30,14 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatSeekBar;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -61,11 +64,15 @@ import com.anis.android.watch.nativeplayer.NativeExoPlayerController;
 import com.anis.android.watch.nativeplayer.PlayerStreamFetcher;
 import com.anis.android.watch.nativeplayer.StreamFormat;
 import com.anis.android.watch.nativeplayer.StreamingManifest;
+import com.anis.android.watch.pipes.PipeHost;
+import com.anis.android.watch.pipes.PipePlayRequest;
+import com.anis.android.watch.pipes.PipeRegistry;
+import com.anis.android.watch.pipes.PipesActivity;
+import com.anis.android.watch.pipes.PlaybackPipe;
 import com.anis.android.watch.reelviewer.ReelViewerActivity;
 
 import com.anis.android.watch.scrappers.initialpage.InitialPageScrapperMain;
 import com.anis.android.watch.scrappers.nextpage.NextPageScrapperMain;
-import com.anis.android.watch.scrappers.singlevideobyid.SingeVideoDetailsScrapperMain;
 import com.anis.android.watch.settings.SettingsActivity;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -82,8 +89,6 @@ import java.util.List;
 import java.util.Objects;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String PIPE_IFRAME = "manual_scrap_iframe";
-    private static final String PIPE_EXOPLAYER = "manual_scrap_exoplayer";
 
     private CustomWebView webView;
     private androidx.media3.ui.PlayerView exoPlayerView;
@@ -91,6 +96,10 @@ public class MainActivity extends AppCompatActivity {
     private NativeExoPlayerController nativePlayerController;
     private boolean isNativeModeActive = false;
     private String currentVideoId = "";
+    private JSONObject currentVideoDetails;
+    private boolean currentVideoDetailsComplete = false;
+    private PlaybackPipe activePlaybackPipe;
+    private PipePlayRequest activePipeRequest;
     private com.google.android.material.bottomnavigation.BottomNavigationView bottomNav;
     private View moreContainer;
     private View searchBarContainer;
@@ -99,14 +108,22 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout bottomSheetLayout, webviewContainer;
     private int statusBarTopPx = 0;
     private int navBarBottomPx = 0;
+    private int cutoutLeftPx = 0;
+    private int cutoutTopPx = 0;
+    private int cutoutRightPx = 0;
+    private int cutoutBottomPx = 0;
+    private View playerActionBar, controlsBottomBar;
     private BottomSheetBehavior<FrameLayout> bottomSheetBehavior;
     private boolean collapsingFromLandscape = false;
+    private android.view.OrientationEventListener orientationResetListener;
+    private int pendingOrientationReleaseTarget = Configuration.ORIENTATION_UNDEFINED;
 
     private RecyclerView videoRecyclerView;
     private RelativeLayout controls;
     private boolean isPlaying = false;
     private  boolean isMute = false;
     private static final int AUTO_HIDE_DELAY_MILLIS = 3000; // 3 seconds
+    private static final int UNLOCK_PILL_DELAY_MILLIS = 2500;
     private static final int MINI_PLAYER_BAR_HEIGHT_DP = 68;
     private static final int MINI_PLAYER_VIDEO_WIDTH_DP = 104;
     private static final int MINI_PLAYER_BOTTOM_GAP_DP = 10;
@@ -118,7 +135,15 @@ public class MainActivity extends AppCompatActivity {
     private String currentChannelName = "";
     private final Handler autoHideHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideControlsRunnable = this::hideControls;
-    private AppCompatImageButton settingsBtn,playPauseBtn, closePlayerBtn,muteBtn,lockUiBtn;
+    private final Runnable hideUnlockPillRunnable = this::hideUnlockPill;
+    private boolean isPlayerControlsLocked = false;
+    private View unlockPill;
+    private TextView portraitDeckStatus;
+    private com.google.android.material.button.MaterialButton portraitRewindBtn, portraitPlayPauseBtn,
+            portraitForwardBtn, portraitSpeedBtn, portraitQualityBtn, portraitMuteBtn,
+            portraitFullscreenBtn, portraitLockBtn, portraitPipBtn;
+    private AppCompatImageButton settingsBtn,playPauseBtn, closePlayerBtn,muteBtn,lockUiBtn,resizeModeBtn,fullscreenBtn;
+    private int nativeResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
     private View rightControlZone, leftControlZone;
     private long lastBufferUpdate = 0;
     private TextView currentTimeText, totalTimeText;
@@ -203,6 +228,10 @@ public class MainActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (materialSearchView != null && materialSearchView.isShowing()) {
                     materialSearchView.hide();
+                } else if (bottomSheetLayout != null
+                        && bottomSheetLayout.getVisibility() == View.VISIBLE
+                        && isLandscapeMode()) {
+                    exitLandscapeFullscreen();
                 } else if (bottomNav != null && bottomNav.getSelectedItemId() == R.id.nav_more) {
                     bottomNav.setSelectedItemId(R.id.nav_home);
                 } else if (bottomSheetBehavior != null
@@ -264,21 +293,33 @@ public class MainActivity extends AppCompatActivity {
         }
         if (autoHideHandler != null) {
             autoHideHandler.removeCallbacks(hideControlsRunnable);
+            autoHideHandler.removeCallbacks(hideUnlockPillRunnable);
+        }
+        if (orientationResetListener != null) {
+            orientationResetListener.disable();
         }
     }
 
-
+    private void enterPictureInPictureSafe() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        if (!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            return;
+        }
+        if (bottomSheetLayout == null || bottomSheetLayout.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        PictureInPictureParams.Builder pipBuilder = new PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(16, 9));
+        enterPictureInPictureMode(pipBuilder.build());
+    }
 
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && webviewContainer.getVisibility() == View.VISIBLE
+        if (webviewContainer.getVisibility() == View.VISIBLE
                 && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
-
-            PictureInPictureParams.Builder pipBuilder = new PictureInPictureParams.Builder();
-            enterPictureInPictureMode(pipBuilder.build());
+            enterPictureInPictureSafe();
         }
     }
 
@@ -287,12 +328,26 @@ public class MainActivity extends AppCompatActivity {
                                               @NonNull Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
 
+        View descSection = findViewById(R.id.description_section);
         if (isInPictureInPictureMode) {
             if (getSupportActionBar() != null) getSupportActionBar().hide();
-            videoRecyclerView.setVisibility(View.GONE);
+            hideControls();
+            hideUnlockPill();
+            if (videoRecyclerView != null) videoRecyclerView.setVisibility(View.GONE);
+            if (bottomNav != null) bottomNav.setVisibility(View.GONE);
+            if (searchBarContainer != null) searchBarContainer.setVisibility(View.GONE);
+            if (miniPlayerCard != null) miniPlayerCard.setVisibility(View.GONE);
+            if (descSection != null) descSection.setVisibility(View.GONE);
         } else {
             if (getSupportActionBar() != null) getSupportActionBar().show();
-            videoRecyclerView.setVisibility(View.VISIBLE);
+            if (videoRecyclerView != null) videoRecyclerView.setVisibility(View.VISIBLE);
+            if (bottomNav != null) bottomNav.setVisibility(View.VISIBLE);
+            if (searchBarContainer != null) searchBarContainer.setVisibility(View.VISIBLE);
+            if (bottomSheetBehavior != null) {
+                adjustWebViewContainerLayout(bottomSheetBehavior.getState());
+            }
+            SystemUiUtils.setSystemBarsVisible(this, !isLandscapeMode());
+            applyPlayerControlsSafeInsets();
         }
     }
 
@@ -316,7 +371,20 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         adjustWebViewContainerLayout(currentState);
-        bottomSheetLayout.post(() -> adjustWebViewContainerLayout(bottomSheetBehavior.getState()));
+        applyNativeResizeMode();
+        updateFullscreenButton();
+        applyPlayerControlsSafeInsets();
+        bottomSheetLayout.post(() -> {
+            SystemUiUtils.setSystemBarsVisible(this, !isLandscapeMode());
+            View mainView = findViewById(R.id.main);
+            if (mainView != null) {
+                androidx.core.view.ViewCompat.requestApplyInsets(mainView);
+            }
+            adjustWebViewContainerLayout(bottomSheetBehavior.getState());
+            applyNativeResizeMode();
+            updateFullscreenButton();
+            applyPlayerControlsSafeInsets();
+        });
     }
 
 
@@ -394,6 +462,11 @@ public class MainActivity extends AppCompatActivity {
         View drawerAbout = findViewById(R.id.drawer_about);
         if (drawerAbout != null) {
             drawerAbout.setOnClickListener(v -> startActivity(new Intent(this, com.anis.android.watch.about.AboutActivity.class)));
+        }
+
+        View drawerPipes = findViewById(R.id.drawer_pipes);
+        if (drawerPipes != null) {
+            drawerPipes.setOnClickListener(v -> startActivity(new Intent(this, PipesActivity.class)));
         }
 
         View drawerExit = findViewById(R.id.drawer_exit);
@@ -567,11 +640,26 @@ public class MainActivity extends AppCompatActivity {
         miniPlayerCloseBtn = findViewById(R.id.mini_player_close);
         miniPlayerProgress = findViewById(R.id.mini_player_progress);
         controls = findViewById(R.id.controls);
+        unlockPill = findViewById(R.id.unlock_pill);
+        playerActionBar = findViewById(R.id.player_action_bar);
+        controlsBottomBar = findViewById(R.id.controls_bottom_bar);
         settingsBtn = findViewById(R.id.player_settings);
         closePlayerBtn = findViewById(R.id.close_player);
         muteBtn = findViewById(R.id.mute_button);
+        resizeModeBtn = findViewById(R.id.resize_mode_button);
+        fullscreenBtn = findViewById(R.id.fullscreen_button);
         lockUiBtn = findViewById(R.id.lock_button);
         playPauseBtn = findViewById(R.id.play_pause_button);
+        portraitDeckStatus = findViewById(R.id.portrait_deck_status);
+        portraitRewindBtn = findViewById(R.id.portrait_rewind_button);
+        portraitPlayPauseBtn = findViewById(R.id.portrait_play_pause_button);
+        portraitForwardBtn = findViewById(R.id.portrait_forward_button);
+        portraitSpeedBtn = findViewById(R.id.portrait_speed_button);
+        portraitQualityBtn = findViewById(R.id.portrait_quality_button);
+        portraitMuteBtn = findViewById(R.id.portrait_mute_button);
+        portraitFullscreenBtn = findViewById(R.id.portrait_fullscreen_button);
+        portraitLockBtn = findViewById(R.id.portrait_lock_button);
+        portraitPipBtn = findViewById(R.id.portrait_pip_button);
         rightControlZone = findViewById(R.id.right_tap_zone);
         leftControlZone = findViewById(R.id.left_tap_zone);
         seekBar = findViewById(R.id.seek_bar);
@@ -592,18 +680,10 @@ public class MainActivity extends AppCompatActivity {
                     public void onStateChange(String newState) {
                         switch (newState) {
                             case "PLAYING":
-                                isPlaying = true;
-                                playPauseBtn.setImageResource(R.drawable.ic_pause);
-                                if (miniPlayerPlayPauseBtn != null) {
-                                    miniPlayerPlayPauseBtn.setImageResource(R.drawable.ic_pause);
-                                }
+                                updatePlayPauseUi(true);
                                 if (defaultPreferences.getBoolean("show_custom_controls",true)){
                                     runOnUiThread(() -> showControls());
                                 }
-
-
-
-
                                 break;
 
                             case "PAUSED":
@@ -611,11 +691,7 @@ public class MainActivity extends AppCompatActivity {
                             case "BUFFERING":
                             case "UNSTARTED":
                             case "CUED":
-                                isPlaying = false;
-                                playPauseBtn.setImageResource(R.drawable.ic_play);
-                                if (miniPlayerPlayPauseBtn != null) {
-                                    miniPlayerPlayPauseBtn.setImageResource(R.drawable.ic_play);
-                                }
+                                updatePlayPauseUi(false);
                                 break;
                         }
 
@@ -623,10 +699,11 @@ public class MainActivity extends AppCompatActivity {
 
                     @Override public void onPlaybackQualityChange(String quality) {
                         currentQuality = quality;
-
+                        runOnUiThread(() -> updatePortraitDeckStatus());
                     }
                     @Override public void onPlaybackRateChange(float rate) {
                         currentPlaybackRate = rate;
+                        runOnUiThread(() -> updatePortraitDeckStatus());
                     }
                     @Override public void onError(int errorCode) {
                         String message = formatYouTubeError(errorCode);
@@ -766,11 +843,7 @@ public class MainActivity extends AppCompatActivity {
                                 + " playerViewVis=" + (exoPlayerView != null ? exoPlayerView.getVisibility() : -1)
                                 + " playerViewSize=" + (exoPlayerView != null ? (exoPlayerView.getWidth() + "x" + exoPlayerView.getHeight()) : "null"));
                         runOnUiThread(() -> {
-                            isPlaying = playing;
-                            playPauseBtn.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-                            if (miniPlayerPlayPauseBtn != null) {
-                                miniPlayerPlayPauseBtn.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-                            }
+                            updatePlayPauseUi(playing);
                             if (nativeLoadingIndicator != null) {
                                 nativeLoadingIndicator.setVisibility(buffering ? View.VISIBLE : View.GONE);
                             }
@@ -810,7 +883,10 @@ public class MainActivity extends AppCompatActivity {
                         if (audioFormat != null) {
                             Log.d("MainActivity", "Native audio format: " + audioFormat.getAudioDisplayLabel());
                         }
-                        runOnUiThread(() -> updateMiniPlayerMetadata());
+                        runOnUiThread(() -> {
+                            updateMiniPlayerMetadata();
+                            updatePortraitDeckStatus();
+                        });
                     }
 
                     @Override
@@ -850,33 +926,33 @@ public class MainActivity extends AppCompatActivity {
 
 
         settingsBtn.setOnClickListener(v -> showPlayerSettingsDialog());
+        if (resizeModeBtn != null) {
+            resizeModeBtn.setOnClickListener(v -> toggleNativeResizeMode());
+        }
+        if (fullscreenBtn != null) {
+            fullscreenBtn.setOnClickListener(v -> toggleFullscreenOrientation());
+        }
+        if (lockUiBtn != null) {
+            lockUiBtn.setOnClickListener(v -> setPlayerControlsLocked(true));
+        }
+        if (unlockPill != null) {
+            unlockPill.setOnClickListener(v -> {
+                setPlayerControlsLocked(false);
+                showControls();
+            });
+        }
+        setupPortraitDeckControls();
+        updateFullscreenButton();
+        applyNativeResizeMode();
 
-        muteBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (isMute) {
-                    muteBtn.setImageResource(R.drawable.ic_speaker);
-                    if (isNativeModeActive && nativePlayerController != null) {
-                        nativePlayerController.setMuted(false);
-                    } else {
-                        webView.unMute();
-                    }
-                    isMute = false;
-
-                } else {
-                    muteBtn.setImageResource(R.drawable.ic_speaker_muted);
-                    if (isNativeModeActive && nativePlayerController != null) {
-                        nativePlayerController.setMuted(true);
-                    } else {
-                        webView.mute();
-                    }
-                    isMute = true;
-                }
-            }
-        });
+        muteBtn.setOnClickListener(v -> toggleMute());
         webviewContainer.setOnClickListener(v -> {
             if (bottomSheetBehavior != null && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_COLLAPSED) {
                 expandMiniPlayer();
+                return;
+            }
+            if (isPlayerControlsLocked) {
+                showUnlockPill();
                 return;
             }
             if (controls.getVisibility() == View.VISIBLE) {
@@ -888,25 +964,25 @@ public class MainActivity extends AppCompatActivity {
         GestureDetector leftDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDoubleTap(MotionEvent e) {
-                if (isNativeModeActive && nativePlayerController != null) {
-                    nativePlayerController.seekBy(-10_000L);
-                } else {
-                    webView.seekTo((int)(currentSecond - 10));
+                if (isPlayerControlsLocked) {
+                    showUnlockPill();
+                    return true;
                 }
-
-
+                seekBySeconds(-10);
                 return true;
             }
 
             @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
-
+                if (isPlayerControlsLocked) {
+                    showUnlockPill();
+                    return true;
+                }
                 if (controls.getVisibility() == View.VISIBLE) {
                     hideControls();
                 } else {
                     showControls();
                 }
-
                 return true;
             }
         });
@@ -914,23 +990,25 @@ public class MainActivity extends AppCompatActivity {
         GestureDetector rightDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDoubleTap(MotionEvent e) {
-                if (isNativeModeActive && nativePlayerController != null) {
-                    nativePlayerController.seekBy(10_000L);
-                } else {
-                    webView.seekTo((int)(currentSecond + 10));
+                if (isPlayerControlsLocked) {
+                    showUnlockPill();
+                    return true;
                 }
+                seekBySeconds(10);
                 return true;
             }
 
             @Override
             public boolean onSingleTapConfirmed(MotionEvent e) {
-
+                if (isPlayerControlsLocked) {
+                    showUnlockPill();
+                    return true;
+                }
                 if (controls.getVisibility() == View.VISIBLE) {
                     hideControls();
                 } else {
                     showControls();
                 }
-
                 return true;
             }
         });
@@ -1205,6 +1283,7 @@ public class MainActivity extends AppCompatActivity {
                     } else {
                         webView.setPlaybackRate(rate);
                     }
+                    updatePortraitDeckStatus();
                     dialog.dismiss();
                 })
                 .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
@@ -1283,6 +1362,12 @@ public class MainActivity extends AppCompatActivity {
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainView, (v, insets) -> {
             androidx.core.graphics.Insets systemBars = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            androidx.core.graphics.Insets cutout = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            cutoutLeftPx = cutout.left;
+            cutoutTopPx = cutout.top;
+            cutoutRightPx = cutout.right;
+            cutoutBottomPx = cutout.bottom;
             v.setPadding(systemBars.left, 0, systemBars.right, 0);
             statusBarTopPx = systemBars.top;
             if (statusBarScrim != null) {
@@ -1308,6 +1393,7 @@ public class MainActivity extends AppCompatActivity {
                 bottomSheetBehavior.setPeekHeight(computeMiniPlayerPeekHeight());
                 adjustWebViewContainerLayout(bottomSheetBehavior.getState());
             }
+            applyPlayerControlsSafeInsets();
             return insets;
         });
     }
@@ -1359,10 +1445,15 @@ public class MainActivity extends AppCompatActivity {
         } else if (webView != null) {
             webView.pauseVideo();
         }
-        isPlaying = false;
-        if (playPauseBtn != null) playPauseBtn.setImageResource(R.drawable.ic_play);
-        if (miniPlayerPlayPauseBtn != null) miniPlayerPlayPauseBtn.setImageResource(R.drawable.ic_play);
+        setPlayerControlsLocked(false);
+        updatePlayPauseUi(false);
         bottomSheetLayout.setVisibility(View.GONE);
+        if (isLandscapeMode()) {
+            exitLandscapeFullscreen();
+        } else {
+            clearOrientationOverride();
+        }
+        SystemUiUtils.setSystemBarsVisible(this, true);
     }
 
     private void updateMiniPlayerMetadata() {
@@ -1395,11 +1486,8 @@ public class MainActivity extends AppCompatActivity {
             com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?> miniBehavior =
                     (com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?>) bottomSheetBehavior;
             miniBehavior.setTouchTargetView(miniPlayerCard != null ? miniPlayerCard : webviewContainer);
-            miniBehavior.setOnSwipeUpListener(() -> {
-                if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
-                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                }
-            });
+            miniBehavior.setFullscreenSwipeTargetView(findViewById(R.id.player_stage_container));
+            miniBehavior.setOnSwipeUpListener(this::enterLandscapeFullscreen);
         }
         bottomSheetBehavior.setPeekHeight(computeMiniPlayerPeekHeight());
         if (bottomNav != null) {
@@ -1414,9 +1502,12 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onStateChanged(@NonNull View bottomSheet, int newState) {
                 if (newState == BottomSheetBehavior.STATE_COLLAPSED) {
-                    if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    if (isPlayerControlsLocked) {
+                        setPlayerControlsLocked(false);
+                    }
+                    if (isLandscapeMode()) {
                         collapsingFromLandscape = true;
-                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                        exitLandscapeFullscreen();
                     }
                     applySlideState(0f);
                     addFligToDismiss();
@@ -1591,10 +1682,10 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (bottomSheetLl != null) {
-            bottomSheetLl.setTranslationY(statusBarTopPx * t);
+            bottomSheetLl.setTranslationY(isLandscape ? 0f : statusBarTopPx * t);
         }
 
-        int bgColor = resolveThemeBackgroundColor();
+        int bgColor = isLandscape ? android.graphics.Color.BLACK : resolveThemeBackgroundColor();
         bottomSheetLayout.setBackgroundColor(t <= 0f
                 ? android.graphics.Color.TRANSPARENT
                 : androidx.core.graphics.ColorUtils.setAlphaComponent(bgColor, Math.round(255 * t)));
@@ -1612,15 +1703,175 @@ public class MainActivity extends AppCompatActivity {
         }
     }
     private void hideControls() {
-        controls.setVisibility(View.GONE);
+        autoHideHandler.removeCallbacks(hideControlsRunnable);
+        if (controls != null) {
+            controls.setVisibility(View.GONE);
+        }
     }
     private void showControls() {
-        controls.setVisibility(View.VISIBLE);
+        if (isPlayerControlsLocked) {
+            showUnlockPill();
+            return;
+        }
+        if (controls != null) {
+            controls.setVisibility(View.VISIBLE);
+        }
         restartAutoHideTimer();
     }
     private void restartAutoHideTimer() {
         autoHideHandler.removeCallbacks(hideControlsRunnable);
         autoHideHandler.postDelayed(hideControlsRunnable, AUTO_HIDE_DELAY_MILLIS);
+    }
+
+    private void setupPortraitDeckControls() {
+        if (portraitRewindBtn != null) {
+            portraitRewindBtn.setOnClickListener(v -> seekBySeconds(-10));
+        }
+        if (portraitPlayPauseBtn != null) {
+            portraitPlayPauseBtn.setOnClickListener(v -> togglePlayPause());
+        }
+        if (portraitForwardBtn != null) {
+            portraitForwardBtn.setOnClickListener(v -> seekBySeconds(10));
+        }
+        if (portraitSpeedBtn != null) {
+            portraitSpeedBtn.setOnClickListener(v -> showSpeedDialog());
+        }
+        if (portraitQualityBtn != null) {
+            portraitQualityBtn.setOnClickListener(v -> {
+                if (isNativeModeActive && nativePlayerController != null) {
+                    showNativePlayerSettingsDialog();
+                } else if (webView != null) {
+                    webView.requestAvailableQualities();
+                }
+            });
+        }
+        if (portraitMuteBtn != null) {
+            portraitMuteBtn.setOnClickListener(v -> toggleMute());
+        }
+        if (portraitFullscreenBtn != null) {
+            portraitFullscreenBtn.setOnClickListener(v -> enterLandscapeFullscreen());
+        }
+        if (portraitLockBtn != null) {
+            portraitLockBtn.setOnClickListener(v -> setPlayerControlsLocked(!isPlayerControlsLocked));
+        }
+        if (portraitPipBtn != null) {
+            boolean supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+            portraitPipBtn.setVisibility(supportsPip ? View.VISIBLE : View.GONE);
+            portraitPipBtn.setOnClickListener(v -> enterPictureInPictureSafe());
+        }
+        updateMuteUi(isMute);
+        updatePlayPauseUi(isPlaying);
+        updatePortraitDeckStatus();
+    }
+
+    private void seekBySeconds(int deltaSeconds) {
+        if (isNativeModeActive && nativePlayerController != null) {
+            nativePlayerController.seekBy(deltaSeconds * 1000L);
+        } else if (webView != null) {
+            double target = Math.max(0.0, currentSecond + deltaSeconds);
+            if (totalDuration > 0) {
+                target = Math.min(totalDuration, target);
+            }
+            webView.seekTo((int) target);
+        }
+    }
+
+    private void toggleMute() {
+        boolean targetMuted = !isMute;
+        if (isNativeModeActive && nativePlayerController != null) {
+            nativePlayerController.setMuted(targetMuted);
+        } else if (webView != null) {
+            if (targetMuted) {
+                webView.mute();
+            } else {
+                webView.unMute();
+            }
+        }
+        updateMuteUi(targetMuted);
+    }
+
+    private void updateMuteUi(boolean muted) {
+        isMute = muted;
+        int iconRes = muted ? R.drawable.ic_speaker_muted : R.drawable.ic_speaker;
+        if (muteBtn != null) {
+            muteBtn.setImageResource(iconRes);
+        }
+        if (portraitMuteBtn != null) {
+            portraitMuteBtn.setIconResource(iconRes);
+            portraitMuteBtn.setText(muted ? "Unmute" : "Mute");
+        }
+    }
+
+    private void updatePlayPauseUi(boolean playing) {
+        isPlaying = playing;
+        int iconRes = playing ? R.drawable.ic_pause : R.drawable.ic_play;
+        if (playPauseBtn != null) {
+            playPauseBtn.setImageResource(iconRes);
+        }
+        if (miniPlayerPlayPauseBtn != null) {
+            miniPlayerPlayPauseBtn.setImageResource(iconRes);
+        }
+        if (portraitPlayPauseBtn != null) {
+            portraitPlayPauseBtn.setIconResource(iconRes);
+            portraitPlayPauseBtn.setText(playing ? "Pause" : "Play");
+        }
+    }
+
+    private void updatePortraitDeckStatus() {
+        String speedLabel = currentPlaybackRate == 1.0f ? "1.0x" : currentPlaybackRate + "x";
+        String qualityLabel;
+        if (isNativeModeActive && nativePlayerController != null) {
+            String q = nativePlayerController.getActiveQualitySummary();
+            qualityLabel = (q != null && !q.isEmpty()) ? q : "Auto";
+        } else {
+            qualityLabel = formatQualityLabel(currentQuality);
+        }
+        if (portraitSpeedBtn != null) {
+            portraitSpeedBtn.setText(speedLabel);
+        }
+        if (portraitQualityBtn != null) {
+            portraitQualityBtn.setText(qualityLabel);
+        }
+        if (portraitDeckStatus != null) {
+            String pipeTag = isNativeModeActive ? "ExoPlayer" : "IFrame";
+            portraitDeckStatus.setText(pipeTag + " • " + qualityLabel + " • " + speedLabel);
+        }
+    }
+
+    private void setPlayerControlsLocked(boolean locked) {
+        isPlayerControlsLocked = locked;
+        if (bottomSheetBehavior != null) {
+            bottomSheetBehavior.setDraggable(!locked);
+            if (bottomSheetBehavior instanceof com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior) {
+                ((com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?>) bottomSheetBehavior)
+                        .setSwipeUpEnabled(!locked);
+            }
+        }
+        if (portraitLockBtn != null) {
+            portraitLockBtn.setIconResource(locked ? R.drawable.ic_lock_open : R.drawable.ic_lock);
+            portraitLockBtn.setText(locked ? "Unlock" : "Lock");
+        }
+        if (locked) {
+            hideControls();
+            showUnlockPill();
+        } else {
+            hideUnlockPill();
+        }
+    }
+
+    private void showUnlockPill() {
+        if (unlockPill == null) return;
+        unlockPill.setVisibility(View.VISIBLE);
+        autoHideHandler.removeCallbacks(hideUnlockPillRunnable);
+        autoHideHandler.postDelayed(hideUnlockPillRunnable, UNLOCK_PILL_DELAY_MILLIS);
+    }
+
+    private void hideUnlockPill() {
+        autoHideHandler.removeCallbacks(hideUnlockPillRunnable);
+        if (unlockPill != null) {
+            unlockPill.setVisibility(View.GONE);
+        }
     }
     private void togglePlayPause() {
         if (isNativeModeActive && nativePlayerController != null) {
@@ -1667,17 +1918,25 @@ public class MainActivity extends AppCompatActivity {
                 historyManager.saveWatchHistory(videoId, video.title, video.thumbnailUrl, video.channelName, video.channelThumbnail, video.duration, video.views);
             }
         }
+        setPlayerControlsLocked(false);
         currentVideoId = videoId;
+        currentVideoDetails = null;
+        currentVideoDetailsComplete = false;
         if (miniPlayerProgress != null) {
             miniPlayerProgress.setProgressCompat(0, false);
         }
         updateMiniPlayerMetadata();
-        String pipe = defaultPreferences.getString("pref_pipe_algorithm", PIPE_IFRAME);
-        if (PIPE_EXOPLAYER.equals(pipe)) {
-            playInExoPlayer(videoId, channelThumbnail);
-        } else {
-            playInIframe(videoId, channelThumbnail);
-        }
+        updatePortraitDeckStatus();
+        activePlaybackPipe = PipeRegistry.getPipe(defaultPreferences);
+        activePipeRequest = new PipePlayRequest(
+                MainActivity.this,
+                videoId,
+                channelThumbnail,
+                video,
+                innerTubeContext,
+                innerTubeApiKey
+        );
+        activePlaybackPipe.startPlayback(activePipeRequest, pipeHost);
     }
     private void setupRecyclerView() {
         recyclerView = findViewById(R.id.recycler_view_video_items);
@@ -1781,8 +2040,301 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void playInIframe(String videoId, String channelThumb){
+    private final PipeHost pipeHost = new PipeHost() {
+        @Override
+        public boolean isCurrentVideo(@NonNull String videoId) {
+            return videoId.equals(currentVideoId);
+        }
+
+        @Override
+        public @Nullable JSONObject getLoadedDetails(@NonNull String videoId) {
+            return videoId.equals(currentVideoId) ? currentVideoDetails : null;
+        }
+
+        @Override
+        public boolean hasCompleteDetails(@NonNull String videoId) {
+            return videoId.equals(currentVideoId) && currentVideoDetailsComplete;
+        }
+
+        @Override
+        public void showIframePlayer(@NonNull String videoId) {
+            showIframeSurface(videoId);
+        }
+
+        @Override
+        public void showNativePlayerLoading(@NonNull String videoId) {
+            prepareExoPlayerSurface(videoId);
+        }
+
+        @Override
+        public void onNativeStreamReady(@NonNull String videoId, @NonNull PlayerStreamFetcher.StreamFetchResult result) {
+            Log.d("MainActivity", "fetchStreams onSuccess videoId=" + videoId
+                    + " client=" + result.clientName
+                    + " probe=" + result.diagnosticSummary);
+            runOnUiThread(() -> {
+                if (!isNativeModeActive || !videoId.equals(currentVideoId)) {
+                    Log.w("MainActivity", "Ignoring stale native stream result videoId=" + videoId + " current=" + currentVideoId);
+                    return;
+                }
+                if (nativePlayerController != null) {
+                    nativePlayerController.loadStream(result);
+                }
+            });
+        }
+
+        @Override
+        public void onNativeStreamError(@NonNull String videoId, @NonNull String message) {
+            Log.e("MainActivity", "fetchStreams onError videoId=" + videoId + " msg=" + message);
+            runOnUiThread(() -> {
+                if (!isNativeModeActive || !videoId.equals(currentVideoId)) {
+                    return;
+                }
+                if (nativeLoadingIndicator != null) {
+                    nativeLoadingIndicator.setVisibility(View.GONE);
+                }
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+            });
+        }
+
+        @Override
+        public void renderMetadata(
+                @NonNull String videoId,
+                @NonNull JSONObject details,
+                @NonNull String channelThumb,
+                boolean showLikeButton,
+                boolean isComplete
+        ) {
+            runOnUiThread(() -> {
+                if (!videoId.equals(currentVideoId)) {
+                    return;
+                }
+                currentVideoDetails = details;
+                currentVideoDetailsComplete = currentVideoDetailsComplete || isComplete;
+                String scrapedTitle = details.optString("title", "");
+                String scrapedChannel = details.optString("ownerChannelName", "");
+                if (!scrapedTitle.isEmpty()) currentVideoTitle = scrapedTitle;
+                if (!scrapedChannel.isEmpty()) currentChannelName = scrapedChannel;
+                updateMiniPlayerMetadata();
+                View descSection = findViewById(R.id.description_section);
+                DescriptionUtils descriptionUtils = new DescriptionUtils(MainActivity.this, getLayoutInflater());
+                descriptionUtils.updateSingleDescription(
+                        descSection,
+                        details,
+                        channelThumb,
+                        showLikeButton,
+                        v -> {
+                            if (activePlaybackPipe != null && activePipeRequest != null
+                                    && videoId.equals(currentVideoId)) {
+                                activePlaybackPipe.onMoreClicked(activePipeRequest, pipeHost);
+                            }
+                        }
+                );
+            });
+        }
+
+        @Override
+        public void setMoreButtonLoading(boolean loading) {
+            runOnUiThread(() -> {
+                TextView moreBtn = findViewById(R.id.more_button);
+                if (moreBtn != null) {
+                    moreBtn.setEnabled(!loading);
+                    moreBtn.setText(loading ? "Loading..." : "More");
+                }
+            });
+        }
+
+        @Override
+        public void openDescriptionSheet(
+                @NonNull String videoId,
+                @NonNull JSONObject details,
+                @NonNull String channelThumb
+        ) {
+            runOnUiThread(() -> {
+                if (!videoId.equals(currentVideoId)) {
+                    return;
+                }
+                DescriptionUtils descriptionUtils = new DescriptionUtils(MainActivity.this, getLayoutInflater());
+                descriptionUtils.showMoreDescription(MainActivity.this, details, channelThumb);
+            });
+        }
+
+        @Override
+        public void showPipeError(@NonNull String videoId, @NonNull String message) {
+            runOnUiThread(() -> {
+                if (!videoId.equals(currentVideoId)) {
+                    return;
+                }
+                if (currentVideoDetails == null) {
+                    TextView titleTv = findViewById(R.id.titleTextView);
+                    if (titleTv != null && titleTv.getText().length() == 0) {
+                        titleTv.setText(message);
+                    }
+                }
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+            });
+        }
+    };
+
+    private void configureControlsAndExpandSheet(boolean useCustomControls) {
+        webviewContainer.setFocusable(useCustomControls);
+        webviewContainer.setClickable(useCustomControls);
+        leftControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
+        rightControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
+        if (useCustomControls) {
+            showControls();
+        } else {
+            hideControls();
+        }
+
+        bottomSheetLayout.setBackgroundColor(resolveThemeBackgroundColor());
+        adjustWebViewContainerLayout(BottomSheetBehavior.STATE_EXPANDED);
+        bottomSheetLayout.setVisibility(View.VISIBLE);
+        bottomSheetLayout.post(() -> bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED));
+    }
+
+    private boolean isLandscapeMode() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private void toggleFullscreenOrientation() {
+        if (isLandscapeMode()) {
+            exitLandscapeFullscreen();
+        } else {
+            enterLandscapeFullscreen();
+        }
+        restartAutoHideTimer();
+    }
+
+    private void enterLandscapeFullscreen() {
+        if (isLandscapeMode()) return;
+        if (bottomSheetBehavior != null
+                && bottomSheetLayout != null
+                && bottomSheetLayout.getVisibility() == View.VISIBLE
+                && bottomSheetBehavior.getState() != BottomSheetBehavior.STATE_EXPANDED) {
+            bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        }
+        requestOrientationWithAutoRelease(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    private void exitLandscapeFullscreen() {
+        setPlayerControlsLocked(false);
+        requestOrientationWithAutoRelease(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    }
+
+    private void clearOrientationOverride() {
+        pendingOrientationReleaseTarget = Configuration.ORIENTATION_UNDEFINED;
+        if (orientationResetListener != null) {
+            orientationResetListener.disable();
+        }
+        if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        }
+    }
+
+    /**
+     * Applies an explicit portrait/landscape request and automatically releases back to
+     * SCREEN_ORIENTATION_UNSPECIFIED once the physical device aligns with that target,
+     * preserving system auto-rotate without bouncing immediately back.
+     */
+    private void requestOrientationWithAutoRelease(int requestedOrientation) {
+        setRequestedOrientation(requestedOrientation);
+        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            pendingOrientationReleaseTarget = Configuration.ORIENTATION_LANDSCAPE;
+        } else if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+            pendingOrientationReleaseTarget = Configuration.ORIENTATION_PORTRAIT;
+        } else {
+            clearOrientationOverride();
+            return;
+        }
+        if (orientationResetListener == null) {
+            orientationResetListener = new android.view.OrientationEventListener(this) {
+                @Override
+                public void onOrientationChanged(int orientation) {
+                    if (orientation == ORIENTATION_UNKNOWN
+                            || pendingOrientationReleaseTarget == Configuration.ORIENTATION_UNDEFINED) {
+                        return;
+                    }
+                    boolean physicalPortrait = orientation <= 25 || orientation >= 335;
+                    boolean physicalLandscape = (orientation >= 65 && orientation <= 115)
+                            || (orientation >= 245 && orientation <= 295);
+                    if ((pendingOrientationReleaseTarget == Configuration.ORIENTATION_PORTRAIT && physicalPortrait)
+                            || (pendingOrientationReleaseTarget == Configuration.ORIENTATION_LANDSCAPE && physicalLandscape)) {
+                        clearOrientationOverride();
+                    }
+                }
+            };
+        }
+        if (orientationResetListener.canDetectOrientation()) {
+            orientationResetListener.enable();
+        }
+    }
+
+    private void updateFullscreenButton() {
+        if (fullscreenBtn == null) return;
+        boolean isLandscape = isLandscapeMode();
+        fullscreenBtn.setImageResource(isLandscape ? R.drawable.ic_fit_screen : R.drawable.ic_fullscreen);
+        fullscreenBtn.setContentDescription(isLandscape ? "Exit fullscreen" : "Enter fullscreen");
+    }
+
+    private void applyPlayerControlsSafeInsets() {
+        boolean isLandscape = isLandscapeMode();
+        int baseH = dpToPx(12);
+        int leftPad = isLandscape
+                ? (cutoutLeftPx > 0 ? cutoutLeftPx + baseH : dpToPx(24))
+                : baseH;
+        int rightPad = isLandscape
+                ? (cutoutRightPx > 0 ? cutoutRightPx + baseH : dpToPx(24))
+                : baseH;
+        int topPad = isLandscape
+                ? (cutoutTopPx > 0 ? cutoutTopPx + dpToPx(10) : dpToPx(14))
+                : dpToPx(10);
+        int bottomPad = isLandscape
+                ? (cutoutBottomPx > 0 ? cutoutBottomPx + dpToPx(10) : dpToPx(14))
+                : dpToPx(10);
+
+        if (playerActionBar != null) {
+            playerActionBar.setPadding(leftPad, topPad, rightPad, dpToPx(18));
+        }
+        if (controlsBottomBar != null) {
+            controlsBottomBar.setPadding(leftPad, dpToPx(18), rightPad, bottomPad);
+        }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void toggleNativeResizeMode() {
+        if (!isNativeModeActive || exoPlayerView == null || !isLandscapeMode()) return;
+        nativeResizeMode = (nativeResizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        applyNativeResizeMode();
+        restartAutoHideTimer();
+        Toast.makeText(
+                this,
+                nativeResizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        ? "Zoomed to fill"
+                        : "Fit to screen",
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void applyNativeResizeMode() {
+        boolean isLandscape = isLandscapeMode();
+        if (exoPlayerView != null) {
+            exoPlayerView.setResizeMode(isLandscape ? nativeResizeMode : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        }
+        if (resizeModeBtn != null) {
+            resizeModeBtn.setVisibility(isNativeModeActive && isLandscape ? View.VISIBLE : View.GONE);
+            boolean isZoomed = nativeResizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+            resizeModeBtn.setImageResource(isZoomed ? R.drawable.ic_zoom_fit : R.drawable.ic_zoom_fill);
+            resizeModeBtn.setContentDescription(isZoomed ? "Fit to screen" : "Zoom to fill");
+        }
+    }
+
+    private void showIframeSurface(String videoId) {
         isNativeModeActive = false;
+        applyNativeResizeMode();
+        updatePortraitDeckStatus();
         if (nativePlayerController != null) {
             nativePlayerController.stopAndClear();
         }
@@ -1797,25 +2349,13 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean useCustomControls = defaultPreferences.getBoolean("show_custom_controls", true);
         webView.setWebviewInteraction(!useCustomControls);
-        webviewContainer.setFocusable(useCustomControls);
-        webviewContainer.setClickable(useCustomControls);
-        leftControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
-        rightControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
-        if (!useCustomControls) {
-            hideControls();
-        }
-
         webView.loadVideo(videoId, 0);
-        bottomSheetLayout.setBackgroundColor(resolveThemeBackgroundColor());
-        adjustWebViewContainerLayout(BottomSheetBehavior.STATE_EXPANDED);
-        bottomSheetLayout.setVisibility(View.VISIBLE);
-        bottomSheetLayout.post(() -> bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED));
-        loadVideoDetailsById(videoId, channelThumb);
+        configureControlsAndExpandSheet(useCustomControls);
     }
 
-    private void playInExoPlayer(String videoId, String channelThumb) {
+    private void prepareExoPlayerSurface(String videoId) {
         isNativeModeActive = true;
-        Log.d("MainActivity", "playInExoPlayer videoId=" + videoId
+        Log.d("MainActivity", "prepareExoPlayerSurface videoId=" + videoId
                 + " apiKeyLen=" + (innerTubeApiKey != null ? innerTubeApiKey.length() : 0)
                 + " hasCtx=" + (innerTubeContext != null));
         if (webView != null) {
@@ -1825,6 +2365,7 @@ public class MainActivity extends AppCompatActivity {
         if (exoPlayerView != null) {
             exoPlayerView.setVisibility(View.VISIBLE);
         }
+        applyNativeResizeMode();
         if (nativeLoadingIndicator != null) {
             nativeLoadingIndicator.setVisibility(View.VISIBLE);
         }
@@ -1833,15 +2374,6 @@ public class MainActivity extends AppCompatActivity {
         if (exoPlayerView != null) {
             exoPlayerView.setUseController(!useCustomControls);
         }
-        webviewContainer.setFocusable(useCustomControls);
-        webviewContainer.setClickable(useCustomControls);
-        leftControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
-        rightControlZone.setVisibility(useCustomControls ? View.VISIBLE : View.GONE);
-        if (useCustomControls) {
-            showControls();
-        } else {
-            hideControls();
-        }
 
         currentSecond = 0;
         totalDuration = 0;
@@ -1849,55 +2381,10 @@ public class MainActivity extends AppCompatActivity {
         seekBar.setSecondaryProgress(0);
         currentTimeText.setText("00:00");
         totalTimeText.setText("00:00");
-        playPauseBtn.setImageResource(R.drawable.ic_play);
+        updatePlayPauseUi(false);
+        updatePortraitDeckStatus();
 
-        bottomSheetLayout.setBackgroundColor(resolveThemeBackgroundColor());
-        adjustWebViewContainerLayout(BottomSheetBehavior.STATE_EXPANDED);
-        bottomSheetLayout.setVisibility(View.VISIBLE);
-        bottomSheetLayout.post(() -> bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED));
-
-        loadVideoDetailsById(videoId, channelThumb);
-
-        PlayerStreamFetcher.fetchStreams(
-                MainActivity.this,
-                innerTubeApiKey,
-                innerTubeContext,
-                videoId,
-                new PlayerStreamFetcher.StreamFetchCallback() {
-                    @Override
-                    public void onSuccess(PlayerStreamFetcher.StreamFetchResult result) {
-                        Log.d("MainActivity", "fetchStreams onSuccess videoId=" + videoId
-                                + " client=" + result.clientName
-                                + " probe=" + result.diagnosticSummary);
-                        runOnUiThread(() -> {
-                            if (!isNativeModeActive || !videoId.equals(currentVideoId)) {
-                                Log.w("MainActivity", "Ignoring stale native stream result videoId=" + videoId + " current=" + currentVideoId);
-                                return;
-                            }
-                            if (nativePlayerController != null) {
-                                nativePlayerController.loadStream(result);
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onError(Exception error) {
-                        Log.e("MainActivity", "fetchStreams onError videoId=" + videoId, error);
-                        runOnUiThread(() -> {
-                            if (!isNativeModeActive || !videoId.equals(currentVideoId)) {
-                                return;
-                            }
-                            if (nativeLoadingIndicator != null) {
-                                nativeLoadingIndicator.setVisibility(View.GONE);
-                            }
-                            String msg = error != null && error.getMessage() != null
-                                    ? error.getMessage()
-                                    : "Failed to load native stream";
-                            Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
-                        });
-                    }
-                }
-        );
+        configureControlsAndExpandSheet(useCustomControls);
     }
     private void handleVideoAndReelObjects(JSONObject result, boolean isFirstPage) {
         try {
@@ -2012,44 +2499,4 @@ public class MainActivity extends AppCompatActivity {
         item.isReel = false;
         return item;
     }
-
-    private void loadVideoDetailsById(String videoId, String channelThumb) {
-        SingeVideoDetailsScrapperMain singeVideoDetailsScrapperMain = new SingeVideoDetailsScrapperMain(new SingeVideoDetailsScrapperMain.OnSingleScrapCompleteListener() {
-            @Override
-            public void onScrapSuccess(JSONObject result) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        String scrapedTitle = result.optString("title", "");
-                        String scrapedChannel = result.optString("ownerChannelName", "");
-                        if (!scrapedTitle.isEmpty()) currentVideoTitle = scrapedTitle;
-                        if (!scrapedChannel.isEmpty()) currentChannelName = scrapedChannel;
-                        updateMiniPlayerMetadata();
-                        DescriptionUtils descriptionUtils = new DescriptionUtils(MainActivity.this, getLayoutInflater());
-                        descriptionUtils.updateSingleDescription( findViewById(R.id.description_section), result, channelThumb);
-                    }
-                });
-
-
-
-            }
-
-            @Override
-            public void onScrapError(Exception e) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        TextView titleTv = findViewById(R.id.titleTextView);
-                        titleTv.setText(e.getMessage());
-                    }
-                });
-
-
-            }
-        });
-
-        singeVideoDetailsScrapperMain.StartScrapping(MainActivity.this,innerTubeContext,innerTubeApiKey,videoId);
-
-    }
-
 }

@@ -44,22 +44,11 @@ public class SixteenByNineLayout extends FrameLayout {
             finalHeight = calculatedHeight;
         }
 
-        // Now set the measured dimensions
+        // Delegate child measurement to FrameLayout using the clamped 16:9 bounds
+        // so wrap_content / fixed-size overlays (spinner, unlock pill) keep their size.
         super.onMeasure(
                 MeasureSpec.makeMeasureSpec(originalWidth, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(finalHeight, MeasureSpec.EXACTLY)
         );
-
-        // Also measure children accordingly
-        int childWidthSpec = MeasureSpec.makeMeasureSpec(originalWidth, MeasureSpec.EXACTLY);
-        int childHeightSpec = MeasureSpec.makeMeasureSpec(finalHeight, MeasureSpec.EXACTLY);
-
-        final int count = getChildCount();
-        for (int i = 0; i < count; i++) {
-            View child = getChildAt(i);
-            if (child.getVisibility() != GONE) {
-                child.measure(childWidthSpec, childHeightSpec);
-            }
-        }
     }
 }

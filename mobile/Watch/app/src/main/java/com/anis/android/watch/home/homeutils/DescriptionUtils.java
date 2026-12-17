@@ -13,6 +13,7 @@ import android.widget.Toast;
 import androidx.appcompat.widget.AppCompatImageView;
 
 import com.anis.android.watch.R;
+import com.anis.android.watch.pipes.PipeMetadataHelper;
 import com.bumptech.glide.Glide;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -37,6 +38,16 @@ public class DescriptionUtils {
     }
 
     public void updateSingleDescription(View rootView, JSONObject result, String channelThumb) {
+        updateSingleDescription(rootView, result, channelThumb, true, null);
+    }
+
+    public void updateSingleDescription(
+            View rootView,
+            JSONObject result,
+            String channelThumb,
+            boolean showLikeButton,
+            View.OnClickListener moreClickOverride
+    ) {
         if (rootView == null || result == null) return;
 
         // --- Title ---
@@ -45,7 +56,7 @@ public class DescriptionUtils {
 
         // --- Channel + Views + Date + Quality/Status ---
         TextView channelViewAge = rootView.findViewById(R.id.channelViewAge);
-        String viewCountRaw = result.optString("viewCount", "0");
+        String viewCountRaw = PipeMetadataHelper.normalizeViewCountText(result.optString("viewCount", ""));
         String publishDateRaw = result.optString("publishDate", "");
         String formattedViews = formatCount(viewCountRaw);
         String formattedDate = formatTimeAgo(publishDateRaw);
@@ -97,7 +108,12 @@ public class DescriptionUtils {
 
         // --- Like Button ---
         MaterialButton likeButton = rootView.findViewById(R.id.like_button);
-        likeButton.setText(formatCount(result.optString("likeCount", "0")));
+        if (showLikeButton && PipeMetadataHelper.hasUsableLikes(result)) {
+            likeButton.setVisibility(View.VISIBLE);
+            likeButton.setText(formatCount(result.optString("likeCount", "")));
+        } else {
+            likeButton.setVisibility(View.GONE);
+        }
 
         // --- Channel Name ---
         TextView channelName = rootView.findViewById(R.id.channelName);
@@ -130,10 +146,14 @@ public class DescriptionUtils {
 
         // --- More Button ---
         TextView moreButton = rootView.findViewById(R.id.more_button);
-        moreButton.setOnClickListener(v -> showMoreDescription(context, result, channelThumb));
+        moreButton.setText("More");
+        moreButton.setEnabled(true);
+        moreButton.setOnClickListener(moreClickOverride != null
+                ? moreClickOverride
+                : v -> showMoreDescription(context, result, channelThumb));
     }
 
-    private void showMoreDescription(Context context, JSONObject result, String channelThumb) {
+    public void showMoreDescription(Context context, JSONObject result, String channelThumb) {
         BottomSheetDialog bottomSheetDialog = new BottomSheetDialog(context);
         View view = layoutInflater.inflate(R.layout.dialog_description_bottom, null);
 
@@ -162,15 +182,28 @@ public class DescriptionUtils {
         // --- Safe setting ---
         bsTitleTV.setText(result.optString("title", ""));
         bsChannelName.setText(result.optString("ownerChannelName", ""));
-        bsLikeCount.setText(formatCount(result.optString("likeCount", "0")));
+
+        View likesCard = view.findViewById(R.id.likes_card);
+        if (PipeMetadataHelper.hasUsableLikes(result)) {
+            if (likesCard != null) likesCard.setVisibility(View.VISIBLE);
+            bsLikeCount.setText(formatCount(result.optString("likeCount", "")));
+        } else if (likesCard != null) {
+            likesCard.setVisibility(View.GONE);
+        }
 
         // View count formatting
-        String viewCountStr = result.optString("viewCount", "0");
-        try {
-            long viewCount = Long.parseLong(viewCountStr);
-            bsViewCount.setText(String.format(Locale.US, "%,d", viewCount));
-        } catch (NumberFormatException e) {
-            bsViewCount.setText(viewCountStr);
+        View viewsCard = view.findViewById(R.id.views_card);
+        String viewCountStr = PipeMetadataHelper.normalizeViewCountText(result.optString("viewCount", ""));
+        if (TextUtils.isEmpty(viewCountStr)) {
+            if (viewsCard != null) viewsCard.setVisibility(View.GONE);
+        } else {
+            if (viewsCard != null) viewsCard.setVisibility(View.VISIBLE);
+            try {
+                long viewCount = Long.parseLong(viewCountStr);
+                bsViewCount.setText(String.format(Locale.US, "%,d", viewCount));
+            } catch (NumberFormatException e) {
+                bsViewCount.setText(viewCountStr);
+            }
         }
 
         // Description + hide container if empty
@@ -202,6 +235,9 @@ public class DescriptionUtils {
 
         // --- Duration ---
         String formattedDuration = formatDurationSeconds(result.optString("lengthSeconds", ""));
+        if (TextUtils.isEmpty(formattedDuration)) {
+            formattedDuration = result.optString("displayDuration", "").trim();
+        }
         if (TextUtils.isEmpty(formattedDuration)) {
             durationCard.setVisibility(View.GONE);
         } else {

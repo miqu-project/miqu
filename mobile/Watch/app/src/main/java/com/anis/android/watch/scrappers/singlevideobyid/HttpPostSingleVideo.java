@@ -22,39 +22,93 @@ public class HttpPostSingleVideo {
             JSONObject innertubeContext,
             SingleVideoDetailsCallback callback
     ) {
-        if (context == null || innertubeContext == null
-                || apiKey == null || apiKey.isEmpty()
-                || videoId == null || videoId.isEmpty()) {
-            if (callback != null) {
-                callback.onError(new IllegalArgumentException("Missing required InnerTube player parameters"));
-            }
+        if (!hasValidParams(context, apiKey, videoId, innertubeContext, callback)) {
             return;
         }
 
         String playerUrl = "https://m.youtube.com/youtubei/v1/player?key=" + apiKey;
+        enqueueInnerTubePost(context, playerUrl, "PLAYER:", videoId, innertubeContext, new ScrapperHttpClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                if (hasUsablePlayerMetadata(json)) {
+                    if (callback != null) callback.onSuccess(json);
+                } else {
+                    fetchVideoDetailsNextOnly(context, apiKey, videoId, innertubeContext, callback);
+                }
+            }
+
+            @Override
+            public void onError(Exception error) {
+                fetchVideoDetailsNextOnly(context, apiKey, videoId, innertubeContext, callback);
+            }
+        }, callback);
+    }
+
+    /**
+     * Fetches lightweight watch-next metadata solely via {@code youtubei/v1/next},
+     * never touching {@code youtubei/v1/player}.
+     */
+    public static void fetchVideoDetailsNextOnly(
+            Context context,
+            String apiKey,
+            String videoId,
+            JSONObject innertubeContext,
+            SingleVideoDetailsCallback callback
+    ) {
+        if (!hasValidParams(context, apiKey, videoId, innertubeContext, callback)) {
+            return;
+        }
+
+        String nextUrl = "https://m.youtube.com/youtubei/v1/next?key=" + apiKey;
+        enqueueInnerTubePost(context, nextUrl, "NEXT:", videoId, innertubeContext, new ScrapperHttpClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                if (callback != null) callback.onSuccess(json);
+            }
+
+            @Override
+            public void onError(Exception error) {
+                if (callback != null) callback.onError(error);
+            }
+        }, callback);
+    }
+
+    private static boolean hasValidParams(
+            Context context,
+            String apiKey,
+            String videoId,
+            JSONObject innertubeContext,
+            SingleVideoDetailsCallback callback
+    ) {
+        if (context == null || innertubeContext == null
+                || apiKey == null || apiKey.isEmpty()
+                || videoId == null || videoId.isEmpty()) {
+            if (callback != null) {
+                callback.onError(new IllegalArgumentException("Missing required InnerTube parameters"));
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static void enqueueInnerTubePost(
+            Context context,
+            String url,
+            String dedupPrefix,
+            String videoId,
+            JSONObject innertubeContext,
+            ScrapperHttpClient.JsonCallback jsonCallback,
+            SingleVideoDetailsCallback errorFallback
+    ) {
         try {
             JSONObject postData = new JSONObject();
             postData.put("context", innertubeContext);
             postData.put("videoId", videoId);
 
-            Request request = ScrapperHttpClient.buildInnerTubePostRequest(context, playerUrl, postData);
-            ScrapperHttpClient.enqueueJsonDedup(context, "PLAYER:" + videoId, request, new ScrapperHttpClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject json) {
-                    if (hasUsablePlayerMetadata(json)) {
-                        if (callback != null) callback.onSuccess(json);
-                    } else {
-                        fetchFromNextFallback(context, apiKey, videoId, innertubeContext, callback);
-                    }
-                }
-
-                @Override
-                public void onError(Exception error) {
-                    fetchFromNextFallback(context, apiKey, videoId, innertubeContext, callback);
-                }
-            });
+            Request request = ScrapperHttpClient.buildInnerTubePostRequest(context, url, postData);
+            ScrapperHttpClient.enqueueJsonDedup(context, dedupPrefix + videoId, request, jsonCallback);
         } catch (Exception e) {
-            if (callback != null) callback.onError(e);
+            if (errorFallback != null) errorFallback.onError(e);
         }
     }
 
@@ -71,35 +125,5 @@ public class HttpPostSingleVideo {
             }
         }
         return false;
-    }
-
-    private static void fetchFromNextFallback(
-            Context context,
-            String apiKey,
-            String videoId,
-            JSONObject innertubeContext,
-            SingleVideoDetailsCallback callback
-    ) {
-        String nextUrl = "https://m.youtube.com/youtubei/v1/next?key=" + apiKey;
-        try {
-            JSONObject postData = new JSONObject();
-            postData.put("context", innertubeContext);
-            postData.put("videoId", videoId);
-
-            Request request = ScrapperHttpClient.buildInnerTubePostRequest(context, nextUrl, postData);
-            ScrapperHttpClient.enqueueJsonDedup(context, "NEXT:" + videoId, request, new ScrapperHttpClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject json) {
-                    if (callback != null) callback.onSuccess(json);
-                }
-
-                @Override
-                public void onError(Exception error) {
-                    if (callback != null) callback.onError(error);
-                }
-            });
-        } catch (Exception e) {
-            if (callback != null) callback.onError(e);
-        }
     }
 }
