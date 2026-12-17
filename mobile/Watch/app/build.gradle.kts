@@ -48,5 +48,11 @@ dependencies {
     implementation("com.google.android.flexbox:flexbox:3.0.0")
     implementation(libs.preference)
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.dash)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.common)
 
 }

@@ -1,17 +1,227 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/webViewContainer"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
 
-    <!-- The WebView is added dynamically from code using the pool -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/reelExoPlayerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        app:resize_mode="fit"
+        app:use_controller="false" />
+
+    <!-- Native ExoPlayer Shorts UI Overlay -->
+    <FrameLayout
+        android:id="@+id/reelNativeOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <!-- Top bar -->
+        <LinearLayout
+            android:id="@+id/reelTopBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="36dp"
+            android:paddingBottom="16dp">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/reelBackBtn"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Back"
+                android:padding="10dp"
+                android:src="@drawable/ic_back"
+                app:tint="@android:color/white" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/reelMuteBtn"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Mute or Unmute"
+                android:padding="10dp"
+                android:src="@drawable/ic_speaker"
+                app:tint="@android:color/white" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/reelSettingsBtn"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Short Player Settings"
+                android:padding="10dp"
+                android:src="@drawable/ic_settings"
+                app:tint="@android:color/white" />
+        </LinearLayout>
+
+        <!-- Bottom metadata, action rail, and seekbar -->
+        <LinearLayout
+            android:id="@+id/reelBottomBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:orientation="vertical"
+            android:paddingTop="32dp"
+            android:paddingBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="bottom"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingBottom="10dp">
+
+                <!-- Left metadata column -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/reelChannelText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:textColor="@android:color/white"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/reelTitleText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:textColor="@android:color/white"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/reelMetaText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:alpha="0.82"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:shadowColor="#99000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="4"
+                        android:textColor="@android:color/white"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Right vertical action rail -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/reelShareBtn"
+                        android:layout_width="46dp"
+                        android:layout_height="46dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Share"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_share"
+                        app:tint="@android:color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:shadowColor="#99000000"
+                        android:shadowRadius="3"
+                        android:text="Share"
+                        android:textColor="@android:color/white"
+                        android:textSize="11sp" />
+
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/reelSpeedBtn"
+                        android:layout_width="46dp"
+                        android:layout_height="46dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Playback Speed"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_speed"
+                        app:tint="@android:color/white" />
+
+                    <TextView
+                        android:id="@+id/reelSpeedLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:shadowColor="#99000000"
+                        android:shadowRadius="3"
+                        android:text="1.0x"
+                        android:textColor="@android:color/white"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Sleek bottom seekbar -->
+            <androidx.appcompat.widget.AppCompatSeekBar
+                android:id="@+id/reelSeekBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="1000"
+                android:paddingHorizontal="12dp"
+                android:progress="0"
+                android:progressTint="@android:color/white"
+                android:secondaryProgressTint="#80FFFFFF"
+                android:thumbTint="@android:color/white" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <ImageView
+        android:id="@+id/reelPlayPauseOverlay"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
+        android:layout_gravity="center"
+        android:alpha="0.88"
+        android:background="@android:color/transparent"
+        android:padding="12dp"
+        android:src="@drawable/ic_play"
+        android:visibility="gone"
+        app:tint="@android:color/white" />
 
     <!-- Optional loading spinner -->
     <ProgressBar
         android:id="@+id/loadingSpinner"
         style="?android:attr/progressBarStyleLarge"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:layout_gravity="center"
         android:visibility="gone" />
 

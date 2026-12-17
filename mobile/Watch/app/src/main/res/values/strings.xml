@@ -13,11 +13,13 @@
     </string-array>
 
     <string-array name="pipe_algorithm_entries">
-        <item>ManualScraping -> IFrame</item>
+        <item>ManualScraping -&gt; IFrame</item>
+        <item>ManualScraping -&gt; Native (Media3 / ExoPlayer)</item>
     </string-array>
 
     <string-array name="pipe_algorithm_values">
         <item>manual_scrap_iframe</item>
+        <item>manual_scrap_exoplayer</item>
     </string-array>
 
     <string-array name="shorts_mode_entries">

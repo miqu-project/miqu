@@ -1,0 +1,987 @@
+package com.anis.android.watch.nativeplayer;
+
+import android.content.Context;
+import android.util.Log;
+
+import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
+import com.anis.android.watch.scrappers.singlevideobyid.ParserSingleVideo;
+
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * Fetches playable streamingData formats from InnerTube v1/player for native Media3 playback.
+ * Queries candidate InnerTube clients concurrently, probes stream URLs beyond YouTube's
+ * 1MB/2MB un-tokenized cutoff, ranks working sources, and preserves fallback candidates.
+ */
+public final class PlayerStreamFetcher {
+
+    private static final String TAG = "PlayerStreamFetcher";
+    private static final MediaType JSON_MEDIA_TYPE = MediaType.get("application/json; charset=utf-8");
+    private static final long VISITOR_CACHE_TTL_MS = 30L * 60L * 1000L;
+
+    private static final String IOS_USER_AGENT =
+            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+    private static final String ANDROID_VR_USER_AGENT =
+            "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+    private static final String ANDROID_USER_AGENT =
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
+
+    private static final ExecutorService FETCH_EXECUTOR = Executors.newCachedThreadPool();
+
+    private static volatile String cachedVrVisitorData = "";
+    private static volatile long cachedVrVisitorFetchedAtMs = 0L;
+
+    public static final class StreamFetchResult {
+        public final String clientName;
+        public final StreamingManifest manifest;
+        public final JSONObject videoDetails;
+        public final String userAgent;
+        public final Map<String, String> httpHeaders;
+        public final List<StreamFetchResult> fallbackCandidates;
+        public final boolean preferManifestSource;
+        public final String diagnosticSummary;
+
+        public StreamFetchResult(
+                StreamingManifest manifest,
+                JSONObject videoDetails,
+                String userAgent,
+                Map<String, String> httpHeaders
+        ) {
+            this("UNKNOWN", manifest, videoDetails, userAgent, httpHeaders,
+                    Collections.emptyList(), false, "");
+        }
+
+        public StreamFetchResult(
+                String clientName,
+                StreamingManifest manifest,
+                JSONObject videoDetails,
+                String userAgent,
+                Map<String, String> httpHeaders,
+                List<StreamFetchResult> fallbackCandidates,
+                boolean preferManifestSource,
+                String diagnosticSummary
+        ) {
+            this.clientName = clientName != null ? clientName : "UNKNOWN";
+            this.manifest = manifest;
+            this.videoDetails = videoDetails;
+            this.userAgent = userAgent;
+            this.httpHeaders = httpHeaders != null ? httpHeaders : new HashMap<>();
+            this.fallbackCandidates = fallbackCandidates != null
+                    ? Collections.unmodifiableList(new ArrayList<>(fallbackCandidates))
+                    : Collections.emptyList();
+            this.preferManifestSource = preferManifestSource;
+            this.diagnosticSummary = diagnosticSummary != null ? diagnosticSummary : "";
+        }
+
+        public StreamFetchResult withFallbacks(List<StreamFetchResult> fallbacks) {
+            return new StreamFetchResult(
+                    clientName,
+                    manifest,
+                    videoDetails,
+                    userAgent,
+                    httpHeaders,
+                    fallbacks,
+                    preferManifestSource,
+                    diagnosticSummary
+            );
+        }
+    }
+
+    public interface StreamFetchCallback {
+        void onSuccess(StreamFetchResult result);
+        void onError(Exception error);
+    }
+
+    private static final class ScoredCandidate {
+        final StreamFetchResult result;
+        final int score;
+        final int priorityTieBreaker;
+        final String probeDetail;
+
+        ScoredCandidate(StreamFetchResult result, int score, int priorityTieBreaker, String probeDetail) {
+            this.result = result;
+            this.score = score;
+            this.priorityTieBreaker = priorityTieBreaker;
+            this.probeDetail = probeDetail;
+        }
+    }
+
+    private PlayerStreamFetcher() {}
+
+    public static void fetchStreams(
+            Context context,
+            String apiKey,
+            JSONObject sessionContext,
+            String videoId,
+            StreamFetchCallback callback
+    ) {
+        if (context == null || videoId == null || videoId.isEmpty()) {
+            if (callback != null) {
+                callback.onError(new IllegalArgumentException("Missing videoId or context"));
+            }
+            return;
+        }
+        if (apiKey == null || apiKey.isEmpty()) {
+            if (callback != null) {
+                callback.onError(new IllegalStateException("InnerTube API key is not ready yet"));
+            }
+            return;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final java.lang.ref.WeakReference<Context> callerContextRef = new java.lang.ref.WeakReference<>(context);
+        final String sessionVisitorData = extractVisitorData(sessionContext);
+        Log.d(TAG, "fetchStreams START videoId=" + videoId
+                + " apiKeyLen=" + apiKey.length()
+                + " hasSessionCtx=" + (sessionContext != null));
+
+        FETCH_EXECUTOR.execute(() -> {
+            try {
+                resolveAllCandidates(appContext, callerContextRef, apiKey, sessionContext, sessionVisitorData, videoId, callback);
+            } catch (Exception e) {
+                Log.e(TAG, "fetchStreams unexpected failure for " + videoId, e);
+                if (callback != null) {
+                    callback.onError(e);
+                }
+            }
+        });
+    }
+
+    private static void resolveAllCandidates(
+            Context appContext,
+            java.lang.ref.WeakReference<Context> callerContextRef,
+            String apiKey,
+            JSONObject sessionContext,
+            String sessionVisitorData,
+            String videoId,
+            StreamFetchCallback callback
+    ) {
+        String vrVisitor = getOrFetchVrVisitorData(appContext, apiKey);
+
+        List<Callable<ScoredCandidate>> tasks = new ArrayList<>();
+        // Higher priorityTieBreaker wins ties (ANDROID_VR > IOS > ANDROID)
+        tasks.add(() -> queryAndProbeAndroidVr(appContext, apiKey, vrVisitor, videoId, 30));
+        tasks.add(() -> queryAndProbeIos(appContext, apiKey, sessionVisitorData, videoId, 20));
+        tasks.add(() -> queryAndProbeAndroid(appContext, apiKey, sessionVisitorData, videoId, 10));
+
+        List<ScoredCandidate> validCandidates = new ArrayList<>();
+        StringBuilder lastFailure = new StringBuilder();
+
+        try {
+            List<Future<ScoredCandidate>> futures = FETCH_EXECUTOR.invokeAll(tasks, 14, TimeUnit.SECONDS);
+            for (Future<ScoredCandidate> f : futures) {
+                if (f.isDone() && !f.isCancelled()) {
+                    try {
+                        ScoredCandidate sc = f.get();
+                        if (sc != null) {
+                            validCandidates.add(sc);
+                        }
+                    } catch (Exception e) {
+                        if (lastFailure.length() > 0) lastFailure.append("; ");
+                        lastFailure.append(e.getMessage());
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        // Check if any candidate already passed deep non-403 verification (score >= 80)
+        boolean hasDeepPlayable = false;
+        for (ScoredCandidate sc : validCandidates) {
+            if (sc.score >= 80) {
+                hasDeepPlayable = true;
+                break;
+            }
+        }
+
+        // If all unauthenticated clients hit the ~15%/1MB PO-token cutoff (or failed),
+        // use headless WebView BotGuard to mint a live poToken and try PO-token clients.
+        if (!hasDeepPlayable) {
+            Log.d(TAG, "No deep-playable stream without PO token for videoId=" + videoId
+                    + "; invoking WebViewPoTokenProvider...");
+            Context tokenCtx = callerContextRef != null && callerContextRef.get() != null
+                    ? callerContextRef.get() : appContext;
+            WebViewPoTokenProvider.CapturedToken token = WebViewPoTokenProvider.captureForVideoSync(tokenCtx, videoId);
+            if (token != null) {
+                List<Callable<ScoredCandidate>> potTasks = new ArrayList<>();
+                if (!token.observedMediaUrl.isEmpty()) {
+                    potTasks.add(() -> probeObservedWebViewMedia(videoId, token, 50));
+                }
+                if (!token.poToken.isEmpty()) {
+                    potTasks.add(() -> queryAndProbeWebSafariWithPot(appContext, apiKey, token, videoId, 40));
+                    potTasks.add(() -> queryAndProbeMwebWithPot(appContext, apiKey, token, videoId, 35));
+                    potTasks.add(() -> queryAndProbeIosWithPot(appContext, apiKey, token, videoId, 25));
+                    potTasks.add(() -> queryAndProbeAndroidWithPot(appContext, apiKey, token, videoId, 15));
+                }
+                if (token.playerResponse != null) {
+                    potTasks.add(() -> probeCapturedEmbedResponse(videoId, token, 38));
+                }
+                try {
+                    List<Future<ScoredCandidate>> potFutures = FETCH_EXECUTOR.invokeAll(potTasks, 10, TimeUnit.SECONDS);
+                    for (Future<ScoredCandidate> f : potFutures) {
+                        if (f.isDone() && !f.isCancelled()) {
+                            try {
+                                ScoredCandidate sc = f.get();
+                                if (sc != null) {
+                                    validCandidates.add(sc);
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        // Last resort: try session MWEB context if all native clients returned nothing
+        if (validCandidates.isEmpty() && sessionContext != null) {
+            ScoredCandidate sessionCandidate = queryAndProbeSession(appContext, apiKey, sessionContext, videoId, 5);
+            if (sessionCandidate != null) {
+                validCandidates.add(sessionCandidate);
+            }
+        }
+
+        if (validCandidates.isEmpty()) {
+            String msg = lastFailure.length() > 0
+                    ? lastFailure.toString()
+                    : "No playable streamingData formats returned by v1/player";
+            Log.e(TAG, "fetchStreams FAILED videoId=" + videoId + " reason=" + msg);
+            if (callback != null) {
+                callback.onError(new IOException(msg));
+            }
+            return;
+        }
+
+        validCandidates.sort((a, b) -> {
+            int cmp = Integer.compare(b.score, a.score);
+            if (cmp != 0) return cmp;
+            return Integer.compare(b.priorityTieBreaker, a.priorityTieBreaker);
+        });
+
+        // Merge non-empty videoDetails across candidates so title/author is always populated
+        JSONObject mergedDetails = null;
+        for (ScoredCandidate sc : validCandidates) {
+            mergedDetails = mergeDetails(mergedDetails, sc.result.videoDetails);
+        }
+
+        StringBuilder summary = new StringBuilder();
+        List<StreamFetchResult> orderedResults = new ArrayList<>(validCandidates.size());
+        for (int i = 0; i < validCandidates.size(); i++) {
+            ScoredCandidate sc = validCandidates.get(i);
+            if (i > 0) summary.append(" | ");
+            summary.append(sc.result.clientName).append("(score=").append(sc.score)
+                    .append(",").append(sc.probeDetail).append(")");
+
+            StreamFetchResult enriched = new StreamFetchResult(
+                    sc.result.clientName,
+                    sc.result.manifest,
+                    mergeDetails(sc.result.videoDetails, mergedDetails),
+                    sc.result.userAgent,
+                    sc.result.httpHeaders,
+                    Collections.emptyList(),
+                    sc.result.preferManifestSource,
+                    sc.probeDetail
+            );
+            orderedResults.add(enriched);
+        }
+
+        StreamFetchResult primary = orderedResults.get(0);
+        List<StreamFetchResult> fallbacks = orderedResults.size() > 1
+                ? orderedResults.subList(1, orderedResults.size())
+                : Collections.emptyList();
+        primary = primary.withFallbacks(fallbacks);
+
+        Log.d(TAG, "fetchStreams RESOLVED videoId=" + videoId
+                + " selected=" + primary.clientName
+                + " preferManifest=" + primary.preferManifestSource
+                + " fallbacks=" + fallbacks.size()
+                + " summary=[" + summary + "]");
+
+        if (callback != null) {
+            callback.onSuccess(primary);
+        }
+    }
+
+    private static String getOrFetchVrVisitorData(Context context, String apiKey) {
+        long now = System.currentTimeMillis();
+        if (!cachedVrVisitorData.isEmpty() && (now - cachedVrVisitorFetchedAtMs) < VISITOR_CACHE_TTL_MS) {
+            return cachedVrVisitorData;
+        }
+        try {
+            JSONObject vrClient = new JSONObject();
+            vrClient.put("clientName", "ANDROID_VR");
+            vrClient.put("clientVersion", "1.61.48");
+            vrClient.put("deviceMake", "Oculus");
+            vrClient.put("deviceModel", "Quest 3");
+            vrClient.put("androidSdkVersion", 32);
+            vrClient.put("osName", "Android");
+            vrClient.put("osVersion", "12L");
+            vrClient.put("hl", "en");
+            vrClient.put("gl", "US");
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", vrClient);
+            JSONObject body = new JSONObject();
+            body.put("context", ctx);
+
+            Request req = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/visitor_id?key=" + apiKey)
+                    .post(RequestBody.create(body.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", ANDROID_VR_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "28")
+                    .header("X-YouTube-Client-Version", "1.61.48")
+                    .build();
+
+            try (Response resp = YoutubeRangeDataSource.getSharedMediaClient().newCall(req).execute()) {
+                ResponseBody rb = resp.body();
+                if (resp.isSuccessful() && rb != null) {
+                    JSONObject json = new JSONObject(rb.string());
+                    JSONObject rc = json.optJSONObject("responseContext");
+                    String v = rc != null ? rc.optString("visitorData", "") : "";
+                    if (!v.isEmpty()) {
+                        cachedVrVisitorData = v;
+                        cachedVrVisitorFetchedAtMs = now;
+                        Log.d(TAG, "Fetched fresh ANDROID_VR visitorData len=" + v.length());
+                        return v;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "ANDROID_VR visitor_id fetch failed: " + e.getMessage());
+        }
+        return "";
+    }
+
+    private static ScoredCandidate queryAndProbeAndroidVr(
+            Context context, String apiKey, String vrVisitor, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "ANDROID_VR");
+            client.put("clientVersion", "1.61.48");
+            client.put("deviceMake", "Oculus");
+            client.put("deviceModel", "Quest 3");
+            client.put("androidSdkVersion", 32);
+            client.put("osName", "Android");
+            client.put("osVersion", "12L");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (vrVisitor != null && !vrVisitor.isEmpty()) {
+                client.put("visitorData", vrVisitor);
+            }
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            Request.Builder reqBuilder = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", ANDROID_VR_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "28")
+                    .header("X-YouTube-Client-Version", "1.61.48");
+            if (vrVisitor != null && !vrVisitor.isEmpty()) {
+                reqBuilder.header("X-Goog-Visitor-Id", vrVisitor);
+            }
+
+            return executeAndProbeCandidate(
+                    context, "ANDROID_VR", reqBuilder.build(), ANDROID_VR_USER_AGENT, null, videoId, tieBreaker, false);
+        } catch (Exception e) {
+            Log.w(TAG, "ANDROID_VR build error: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeIos(
+            Context context, String apiKey, String visitorData, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "IOS");
+            client.put("clientVersion", "20.10.4");
+            client.put("deviceMake", "Apple");
+            client.put("deviceModel", "iPhone16,2");
+            client.put("osName", "iPhone");
+            client.put("osVersion", "18.3.2.22D82");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (visitorData != null && !visitorData.isEmpty()) {
+                client.put("visitorData", visitorData);
+            }
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            Request.Builder reqBuilder = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", IOS_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "5")
+                    .header("X-YouTube-Client-Version", "20.10.4");
+            if (visitorData != null && !visitorData.isEmpty()) {
+                reqBuilder.header("X-Goog-Visitor-Id", visitorData);
+            }
+
+            return executeAndProbeCandidate(
+                    context, "IOS", reqBuilder.build(), IOS_USER_AGENT, null, videoId, tieBreaker, true);
+        } catch (Exception e) {
+            Log.w(TAG, "IOS build error: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeAndroid(
+            Context context, String apiKey, String visitorData, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "ANDROID");
+            client.put("clientVersion", "20.10.38");
+            client.put("androidSdkVersion", 30);
+            client.put("osName", "Android");
+            client.put("osVersion", "11");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (visitorData != null && !visitorData.isEmpty()) {
+                client.put("visitorData", visitorData);
+            }
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            Request.Builder reqBuilder = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", ANDROID_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "3")
+                    .header("X-YouTube-Client-Version", "20.10.38");
+            if (visitorData != null && !visitorData.isEmpty()) {
+                reqBuilder.header("X-Goog-Visitor-Id", visitorData);
+            }
+
+            return executeAndProbeCandidate(
+                    context, "ANDROID", reqBuilder.build(), ANDROID_USER_AGENT, null, videoId, tieBreaker, false);
+        } catch (Exception e) {
+            Log.w(TAG, "ANDROID build error: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeSession(
+            Context context, String apiKey, JSONObject sessionContext, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject postData = new JSONObject();
+            postData.put("context", sessionContext);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            String playerUrl = "https://m.youtube.com/youtubei/v1/player?key=" + apiKey;
+            Request req = ScrapperHttpClient.buildInnerTubePostRequest(context, playerUrl, postData);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Origin", "https://m.youtube.com");
+            headers.put("Referer", "https://m.youtube.com/");
+
+            return executeAndProbeCandidate(
+                    context, "SESSION", req, ScrapperHttpClient.getUserAgent(context), headers, videoId, tieBreaker, true);
+        } catch (Exception e) {
+            Log.w(TAG, "SESSION build error: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static ScoredCandidate executeAndProbeCandidate(
+            Context context,
+            String clientName,
+            Request playerRequest,
+            String streamUserAgent,
+            Map<String, String> streamHeaders,
+            String videoId,
+            int tieBreaker,
+            boolean useSharedCookieClientForPlayerCall
+    ) {
+        OkHttpClient callClient = useSharedCookieClientForPlayerCall && context != null
+                ? ScrapperHttpClient.getClient(context)
+                : YoutubeRangeDataSource.getSharedMediaClient();
+
+        try (Response response = callClient.newCall(playerRequest).execute()) {
+            ResponseBody body = response.body();
+            if (!response.isSuccessful() || body == null) {
+                Log.w(TAG, clientName + " v1/player HTTP " + response.code() + " videoId=" + videoId);
+                return null;
+            }
+            JSONObject json = new JSONObject(body.string());
+            String playability = extractPlayabilityReason(json);
+            StreamingManifest manifest = StreamingDataParser.parse(videoId, json);
+            JSONObject details = ParserSingleVideo.extractDetails(json);
+
+            Log.d(TAG, clientName + " v1/player videoId=" + videoId
+                    + " playability=" + playability
+                    + " video=" + manifest.videoFormats.size()
+                    + " audio=" + manifest.audioFormats.size()
+                    + " muxed=" + manifest.muxedFormats.size()
+                    + " hls=" + !manifest.hlsManifestUrl.isEmpty()
+                    + " dash=" + !manifest.dashManifestUrl.isEmpty());
+
+            if (!manifest.hasAnyPlayableSource()) {
+                return null;
+            }
+
+            return probeAndScoreCandidate(clientName, manifest, details, streamUserAgent, streamHeaders, tieBreaker);
+        } catch (Exception e) {
+            Log.w(TAG, clientName + " v1/player error videoId=" + videoId + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static ScoredCandidate probeAndScoreCandidate(
+            String clientName,
+            StreamingManifest manifest,
+            JSONObject details,
+            String userAgent,
+            Map<String, String> headers,
+            int tieBreaker
+    ) {
+        boolean directOk = false;
+        boolean deepRangeOk = false;
+        boolean hlsOk = false;
+        StringBuilder probeNotes = new StringBuilder();
+
+        // 1. Check HLS if present (often bypasses 1MB/2MB progressive 403 cutoff)
+        if (!manifest.hlsManifestUrl.isEmpty()) {
+            int hlsCode = probeGetStatus(manifest.hlsManifestUrl, userAgent, headers, null);
+            probeNotes.append("hls=").append(hlsCode);
+            if (hlsCode >= 200 && hlsCode < 300) {
+                hlsOk = true;
+            }
+        }
+
+        // 2. Probe primary adaptive or muxed format URLs
+        StreamFormat probeVideo = null;
+        StreamFormat probeAudio = null;
+        if (manifest.hasAdaptivePair()) {
+            probeVideo = manifest.selectVideoFormat(StreamingManifest.AUTO, StreamingManifest.AUTO);
+            probeAudio = manifest.selectAudioFormat(StreamingManifest.AUTO);
+        } else if (!manifest.muxedFormats.isEmpty()) {
+            probeVideo = manifest.selectBestMuxedFormat(StreamingManifest.AUTO);
+        }
+
+        if (probeVideo != null) {
+            int vStart = probeGetStatus(probeVideo.url, userAgent, headers, "bytes=0-1023");
+            int vDeep = vStart;
+            if ((vStart == 200 || vStart == 206) && probeVideo.contentLength > 1_200_000L) {
+                long offset = computeDeepProbeOffset(probeVideo.contentLength);
+                vDeep = probeGetStatus(probeVideo.url, userAgent, headers, "bytes=" + offset + "-" + (offset + 1023L));
+            }
+
+            int aStart = 206;
+            int aDeep = 206;
+            if (probeAudio != null) {
+                aStart = probeGetStatus(probeAudio.url, userAgent, headers, "bytes=0-1023");
+                aDeep = aStart;
+                if ((aStart == 200 || aStart == 206) && probeAudio.contentLength > 1_200_000L) {
+                    long offset = computeDeepProbeOffset(probeAudio.contentLength);
+                    aDeep = probeGetStatus(probeAudio.url, userAgent, headers, "bytes=" + offset + "-" + (offset + 1023L));
+                }
+            }
+
+            if (probeNotes.length() > 0) probeNotes.append(" ");
+            probeNotes.append("v0=").append(vStart).append(" vDeep=").append(vDeep)
+                    .append(" a0=").append(aStart).append(" aDeep=").append(aDeep);
+
+            directOk = (vStart == 200 || vStart == 206) && (aStart == 200 || aStart == 206);
+            deepRangeOk = (vDeep == 200 || vDeep == 206) && (aDeep == 200 || aDeep == 206);
+        }
+
+        int score;
+        boolean preferManifest = false;
+        if (directOk && deepRangeOk) {
+            score = 100;
+        } else if (hlsOk) {
+            score = 85;
+            preferManifest = true;
+        } else if (directOk) {
+            score = 45; // Works for Shorts or initial chunk before 1MB/2MB cutoff
+        } else if (!manifest.dashManifestUrl.isEmpty()) {
+            score = 30;
+            preferManifest = true;
+        } else {
+            score = 10;
+        }
+
+        Log.d(TAG, clientName + " probe result videoId=" + manifest.videoId
+                + " score=" + score + " preferManifest=" + preferManifest + " [" + probeNotes + "]");
+
+        StreamFetchResult result = new StreamFetchResult(
+                clientName,
+                manifest,
+                details,
+                userAgent,
+                headers,
+                Collections.emptyList(),
+                preferManifest,
+                probeNotes.toString()
+        );
+        return new ScoredCandidate(result, score, tieBreaker, probeNotes.toString());
+    }
+
+    private static long computeDeepProbeOffset(long contentLength) {
+        // Test ~35% into the file so YouTube's ~10-15% un-tokenized cap is immediately exposed
+        long thirtyFivePct = (long) (contentLength * 0.35);
+        long minDeep = 1_200_000L;
+        long maxValid = Math.max(minDeep, contentLength - 2048L);
+        return Math.max(minDeep, Math.min(thirtyFivePct, maxValid));
+    }
+
+    private static ScoredCandidate queryAndProbeWebSafariWithPot(
+            Context context, String apiKey, WebViewPoTokenProvider.CapturedToken token, String videoId, int tieBreaker
+    ) {
+        try {
+            String safariUa = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+            JSONObject client = new JSONObject();
+            client.put("clientName", "WEB");
+            client.put("clientVersion", token.clientVersion.isEmpty() ? "2.20250312.01.00" : token.clientVersion);
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (!token.visitorData.isEmpty()) client.put("visitorData", token.visitorData);
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            JSONObject sid = new JSONObject();
+            sid.put("poToken", token.poToken);
+            postData.put("serviceIntegrityDimensions", sid);
+
+            if (token.signatureTimestamp > 0) {
+                JSONObject cpc = new JSONObject();
+                cpc.put("html5Preference", "HTML5_PREF_WANTS");
+                cpc.put("signatureTimestamp", token.signatureTimestamp);
+                JSONObject pbc = new JSONObject();
+                pbc.put("contentPlaybackContext", cpc);
+                postData.put("playbackContext", pbc);
+            }
+
+            Request.Builder rb = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", safariUa)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Referer", "https://www.youtube.com/")
+                    .header("X-YouTube-Client-Name", "1");
+            if (!token.visitorData.isEmpty()) rb.header("X-Goog-Visitor-Id", token.visitorData);
+
+            Map<String, String> h = new HashMap<>();
+            h.put("Origin", "https://www.youtube.com");
+            h.put("Referer", "https://www.youtube.com/");
+            return executeAndProbeCandidate(context, "WEB_SAFARI_POT", rb.build(), safariUa, h, videoId, tieBreaker, true);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeMwebWithPot(
+            Context context, String apiKey, WebViewPoTokenProvider.CapturedToken token, String videoId, int tieBreaker
+    ) {
+        try {
+            String ua = !token.userAgent.isEmpty()
+                    ? token.userAgent
+                    : "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36";
+            JSONObject client = new JSONObject();
+            client.put("clientName", "MWEB");
+            client.put("clientVersion", "2.20250312.01.00");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (!token.visitorData.isEmpty()) client.put("visitorData", token.visitorData);
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            JSONObject sid = new JSONObject();
+            sid.put("poToken", token.poToken);
+            postData.put("serviceIntegrityDimensions", sid);
+
+            if (token.signatureTimestamp > 0) {
+                JSONObject cpc = new JSONObject();
+                cpc.put("html5Preference", "HTML5_PREF_WANTS");
+                cpc.put("signatureTimestamp", token.signatureTimestamp);
+                JSONObject pbc = new JSONObject();
+                pbc.put("contentPlaybackContext", cpc);
+                postData.put("playbackContext", pbc);
+            }
+
+            Request.Builder rb = new Request.Builder()
+                    .url("https://m.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", ua)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://m.youtube.com")
+                    .header("Referer", "https://m.youtube.com/")
+                    .header("X-YouTube-Client-Name", "2");
+            if (!token.visitorData.isEmpty()) rb.header("X-Goog-Visitor-Id", token.visitorData);
+
+            Map<String, String> h = new HashMap<>();
+            h.put("Origin", "https://m.youtube.com");
+            h.put("Referer", "https://m.youtube.com/");
+            return executeAndProbeCandidate(context, "MWEB_POT", rb.build(), ua, h, videoId, tieBreaker, true);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeIosWithPot(
+            Context context, String apiKey, WebViewPoTokenProvider.CapturedToken token, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "IOS");
+            client.put("clientVersion", "20.10.4");
+            client.put("deviceMake", "Apple");
+            client.put("deviceModel", "iPhone16,2");
+            client.put("osName", "iPhone");
+            client.put("osVersion", "18.3.2.22D82");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (!token.visitorData.isEmpty()) client.put("visitorData", token.visitorData);
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            JSONObject sid = new JSONObject();
+            sid.put("poToken", token.poToken);
+            postData.put("serviceIntegrityDimensions", sid);
+
+            Request.Builder rb = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", IOS_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "5")
+                    .header("X-YouTube-Client-Version", "20.10.4");
+            if (!token.visitorData.isEmpty()) rb.header("X-Goog-Visitor-Id", token.visitorData);
+
+            return executeAndProbeCandidate(context, "IOS_POT", rb.build(), IOS_USER_AGENT, null, videoId, tieBreaker, false);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ScoredCandidate queryAndProbeAndroidWithPot(
+            Context context, String apiKey, WebViewPoTokenProvider.CapturedToken token, String videoId, int tieBreaker
+    ) {
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "ANDROID");
+            client.put("clientVersion", "20.10.38");
+            client.put("androidSdkVersion", 30);
+            client.put("osName", "Android");
+            client.put("osVersion", "11");
+            client.put("hl", "en");
+            client.put("gl", "US");
+            if (!token.visitorData.isEmpty()) client.put("visitorData", token.visitorData);
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject postData = new JSONObject();
+            postData.put("context", ctx);
+            postData.put("videoId", videoId);
+            postData.put("contentCheckOk", true);
+            postData.put("racyCheckOk", true);
+
+            JSONObject sid = new JSONObject();
+            sid.put("poToken", token.poToken);
+            postData.put("serviceIntegrityDimensions", sid);
+
+            Request.Builder rb = new Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?key=" + apiKey)
+                    .post(RequestBody.create(postData.toString(), JSON_MEDIA_TYPE))
+                    .header("User-Agent", ANDROID_USER_AGENT)
+                    .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Name", "3")
+                    .header("X-YouTube-Client-Version", "20.10.38");
+            if (!token.visitorData.isEmpty()) rb.header("X-Goog-Visitor-Id", token.visitorData);
+
+            return executeAndProbeCandidate(context, "ANDROID_POT", rb.build(), ANDROID_USER_AGENT, null, videoId, tieBreaker, false);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ScoredCandidate probeCapturedEmbedResponse(
+            String videoId, WebViewPoTokenProvider.CapturedToken token, int tieBreaker
+    ) {
+        try {
+            StreamingManifest manifest = StreamingDataParser.parse(videoId, token.playerResponse);
+            Log.d(TAG, "EMBED_CAPTURED parsed videoId=" + videoId
+                    + " video=" + manifest.videoFormats.size()
+                    + " audio=" + manifest.audioFormats.size()
+                    + " muxed=" + manifest.muxedFormats.size()
+                    + " hls=" + !manifest.hlsManifestUrl.isEmpty()
+                    + " dash=" + !manifest.dashManifestUrl.isEmpty());
+            if (!manifest.hasAnyPlayableSource()) return null;
+            JSONObject details = ParserSingleVideo.extractDetails(token.playerResponse);
+            Map<String, String> h = new HashMap<>();
+            h.put("Origin", "https://www.youtube.com");
+            h.put("Referer", "https://www.youtube.com/");
+            return probeAndScoreCandidate("EMBED_CAPTURED", manifest, details, token.userAgent, h, tieBreaker);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ScoredCandidate probeObservedWebViewMedia(
+            String videoId, WebViewPoTokenProvider.CapturedToken token, int tieBreaker
+    ) {
+        try {
+            String url = token.observedMediaUrl;
+            if (url == null || url.isEmpty()) return null;
+            android.net.Uri u = android.net.Uri.parse(url);
+            boolean isHls = url.contains(".m3u8");
+            JSONObject details = token.playerResponse != null
+                    ? ParserSingleVideo.extractDetails(token.playerResponse) : null;
+
+            StreamingManifest manifest;
+            if (isHls) {
+                manifest = new StreamingManifest(videoId, url, "", 0L, null, null, null);
+            } else {
+                int itag = 18;
+                try {
+                    String itStr = u.getQueryParameter("itag");
+                    if (itStr != null && !itStr.isEmpty()) itag = Integer.parseInt(itStr);
+                } catch (Exception ignored) {}
+                long clen = 0L;
+                try {
+                    String clStr = u.getQueryParameter("clen");
+                    if (clStr != null && !clStr.isEmpty()) clen = Long.parseLong(clStr);
+                } catch (Exception ignored) {}
+                String mime = u.getQueryParameter("mime");
+                if (mime == null || mime.isEmpty()) mime = "video/mp4";
+                StreamFormat fmt = new StreamFormat(
+                        itag, url, mime, "MP4", "", "H.264",
+                        640, 360, 30, "360p", "medium",
+                        600_000L, clen, true, true, false,
+                        2, 44100, "", "", "original", true
+                );
+                manifest = new StreamingManifest(
+                        videoId, "", "", 0L,
+                        java.util.Collections.singletonList(fmt), null, null
+                );
+            }
+            Map<String, String> h = new HashMap<>();
+            h.put("Origin", "https://m.youtube.com");
+            h.put("Referer", "https://m.youtube.com/");
+            return probeAndScoreCandidate("WEBVIEW_DIRECT", manifest, details, token.userAgent, h, tieBreaker);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int probeGetStatus(
+            String url,
+            String userAgent,
+            Map<String, String> headers,
+            String rangeHeader
+    ) {
+        if (url == null || url.isEmpty()) return -1;
+        Request.Builder rb = new Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", userAgent != null ? userAgent : ANDROID_USER_AGENT);
+        if (rangeHeader != null && !rangeHeader.isEmpty()) {
+            rb.header("Range", rangeHeader);
+        }
+        if (headers != null) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    rb.header(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        try (Response resp = YoutubeRangeDataSource.getSharedMediaClient().newCall(rb.build()).execute()) {
+            return resp.code();
+        } catch (Exception e) {
+            return -2;
+        }
+    }
+
+    private static String extractVisitorData(JSONObject sessionContext) {
+        if (sessionContext == null) return "";
+        JSONObject client = sessionContext.optJSONObject("client");
+        return client != null ? client.optString("visitorData", "") : "";
+    }
+
+    private static JSONObject mergeDetails(JSONObject primary, JSONObject secondary) {
+        if (primary != null && !primary.optString("title", "").isEmpty()) {
+            return primary;
+        }
+        return secondary != null ? secondary : primary;
+    }
+
+    private static String extractPlayabilityReason(JSONObject json) {
+        if (json == null) return "";
+        JSONObject playability = json.optJSONObject("playabilityStatus");
+        if (playability == null) return "";
+        String status = playability.optString("status", "");
+        String reason = playability.optString("reason", "");
+        if (!reason.isEmpty()) return reason;
+        return status;
+    }
+}

@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/transparent"
-    android:elevation="8dp"
+    android:elevation="16dp"
     app:behavior_peekHeight="138dp"
     app:layout_behavior="com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior">
 
@@ -14,17 +14,135 @@
         android:orientation="vertical"
         android:id="@+id/bottom_sheet_ll"
         android:layout_height="match_parent">
-        <com.anis.android.watch.iframeplayer.SixteenByNineLayout
-            android:id="@+id/sixteen_by_nine_container"
+
+        <FrameLayout
+            android:id="@+id/player_stage_container"
             android:layout_width="match_parent"
-            android:layout_gravity="end"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/mini_player_card"
+                android:layout_width="match_parent"
+                android:layout_height="68dp"
+                android:layout_marginHorizontal="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="10dp"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp">
+
+                        <!-- Left spacer where the scaled 16:9 video container docks (104dp x 58dp) -->
+                        <View
+                            android:id="@+id/mini_player_video_slot"
+                            android:layout_width="104dp"
+                            android:layout_height="58dp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/mini_player_title"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Loading..."
+                                android:textAppearance="?attr/textAppearanceTitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/mini_player_subtitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:alpha="0.72"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text=""
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <androidx.appcompat.widget.AppCompatImageButton
+                            android:id="@+id/mini_player_play_pause"
+                            android:layout_width="42dp"
+                            android:layout_height="42dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="Play or Pause"
+                            android:padding="9dp"
+                            android:src="@drawable/ic_play"
+                            android:tint="?attr/colorOnSurface" />
+
+                        <androidx.appcompat.widget.AppCompatImageButton
+                            android:id="@+id/mini_player_close"
+                            android:layout_width="42dp"
+                            android:layout_height="42dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="Close Player"
+                            android:padding="10dp"
+                            android:src="@drawable/ic_close"
+                            android:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <com.google.android.material.progressindicator.LinearProgressIndicator
+                        android:id="@+id/mini_player_progress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:max="1000"
+                        android:progress="0"
+                        app:indicatorColor="?attr/colorPrimary"
+                        app:trackColor="@android:color/transparent"
+                        app:trackThickness="2dp" />
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.anis.android.watch.iframeplayer.SixteenByNineLayout
+                android:id="@+id/sixteen_by_nine_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:elevation="12dp">
             <com.anis.android.watch.iframeplayer.CustomWebView
                 android:id="@+id/webview"
                 android:layout_width="match_parent"
                 android:layout_gravity="end"
                 android:background="@android:color/transparent"
                 android:layout_height="match_parent"/>
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/exo_player_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/black"
+                android:visibility="gone"
+                app:resize_mode="fit"
+                app:use_controller="false" />
+            <ProgressBar
+                android:id="@+id/native_player_loading"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="center"
+                android:indeterminate="true"
+                android:visibility="gone" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:orientation="horizontal"
@@ -97,6 +215,7 @@
 
 
         </com.anis.android.watch.iframeplayer.SixteenByNineLayout>
+        </FrameLayout>
         <include layout="@layout/description_section"/>
 
 

@@ -1,5 +1,6 @@
 package com.anis.android.watch.reelviewer;
 
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.SparseArray;
 
@@ -9,21 +10,30 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
+import androidx.preference.PreferenceManager;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.anis.android.watch.R;
+import com.anis.android.watch.home.homeutils.HomeFeedCache;
 import com.anis.android.watch.home.model.MediaItem;
+
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 
 public class ReelViewerActivity extends AppCompatActivity {
+
+    private static final String PIPE_EXOPLAYER = "manual_scrap_exoplayer";
 
     private ArrayList<MediaItem> reelList;
     private int clickedPosition;
     private ViewPager2 viewPager;
     private int previousPosition = -1;
     private WebViewPool webViewPool;
+    private boolean useExoPlayer = false;
+    private String apiKey;
+    private String innerTubeContextJson;
     private SparseArray<ReelFragment> fragmentMap = new SparseArray<>();
 
     @Override
@@ -40,7 +50,24 @@ public class ReelViewerActivity extends AppCompatActivity {
         controller.setAppearanceLightNavigationBars(false);
         controller.hide(WindowInsetsCompat.Type.systemBars());
 
-        webViewPool = new WebViewPool(this, 3); // max 3 pooled WebViews
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        useExoPlayer = PIPE_EXOPLAYER.equals(prefs.getString("pref_pipe_algorithm", "manual_scrap_iframe"));
+
+        apiKey = getIntent().getStringExtra("api_key");
+        if (apiKey == null || apiKey.isEmpty()) {
+            apiKey = HomeFeedCache.getInnerTubeApiKey();
+        }
+        innerTubeContextJson = getIntent().getStringExtra("inner_tube_context");
+        if (innerTubeContextJson == null || innerTubeContextJson.isEmpty()) {
+            JSONObject cachedCtx = HomeFeedCache.getInnerTubeContext();
+            if (cachedCtx != null) {
+                innerTubeContextJson = cachedCtx.toString();
+            }
+        }
+
+        if (!useExoPlayer) {
+            webViewPool = new WebViewPool(this, 3); // max 3 pooled WebViews
+        }
 
         reelList = getIntent().getParcelableArrayListExtra("reel_list");
         clickedPosition = getIntent().getIntExtra("clicked_position", 0);
@@ -65,8 +92,19 @@ public class ReelViewerActivity extends AppCompatActivity {
             @NonNull
             @Override
             public Fragment createFragment(int position) {
-                ReelFragment fragment = ReelFragment.newInstance(reelList.get(position).id);
-                fragment.setWebViewPool(webViewPool);
+                MediaItem item = reelList.get(position);
+                ReelFragment fragment = ReelFragment.newInstance(
+                        item.id,
+                        item.title,
+                        item.channelName,
+                        item.views,
+                        useExoPlayer,
+                        apiKey,
+                        innerTubeContextJson
+                );
+                if (webViewPool != null) {
+                    fragment.setWebViewPool(webViewPool);
+                }
                 fragmentMap.put(position, fragment);
                 return fragment;
             }
@@ -114,7 +152,9 @@ public class ReelViewerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        webViewPool.releaseAll();
+        if (webViewPool != null) {
+            webViewPool.releaseAll();
+        }
         super.onDestroy();
     }
 }
