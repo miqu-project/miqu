@@ -235,6 +235,35 @@
                         android:layout_height="wrap_content"/>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="wrap_content"
+                android:id="@+id/quality_card"
+                android:layout_marginEnd="10dp"
+                app:contentPadding="20dp"
+                style="@style/Widget.Material3.CardView.Filled"
+                app:cardCornerRadius="5dp"
+                android:layout_height="wrap_content">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_gravity="center"
+                    android:layout_height="wrap_content">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:id="@+id/bs_quality_value"
+                        android:textAlignment="center"
+                        android:layout_gravity="center_horizontal"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyLarge.Emphasized"
+                        android:layout_height="wrap_content"/>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:text="Max Quality"
+                        android:textAlignment="center"
+                        android:layout_gravity="center_horizontal"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                        android:layout_height="wrap_content"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
         </LinearLayout>
         </HorizontalScrollView>

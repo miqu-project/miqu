@@ -2,6 +2,7 @@ package com.anis.android.watch.home.homeutils;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -42,13 +43,36 @@ public class DescriptionUtils {
         TextView title = rootView.findViewById(R.id.titleTextView);
         title.setText(result.optString("title", ""));
 
-        // --- Channel + Views + Date ---
+        // --- Channel + Views + Date + Quality/Status ---
         TextView channelViewAge = rootView.findViewById(R.id.channelViewAge);
         String viewCountRaw = result.optString("viewCount", "0");
         String publishDateRaw = result.optString("publishDate", "");
         String formattedViews = formatCount(viewCountRaw);
         String formattedDate = formatTimeAgo(publishDateRaw);
-        channelViewAge.setText(formattedViews + " views • " + formattedDate);
+        StringBuilder subtitleSb = new StringBuilder();
+        if (!TextUtils.isEmpty(formattedViews)) {
+            subtitleSb.append(formattedViews).append(" views");
+        }
+        if (result.optBoolean("isLive", false)) {
+            if (subtitleSb.length() > 0) subtitleSb.append(" • ");
+            subtitleSb.append("LIVE");
+        } else if (result.optBoolean("isUpcoming", false)) {
+            if (subtitleSb.length() > 0) subtitleSb.append(" • ");
+            subtitleSb.append("Upcoming");
+        } else if (!TextUtils.isEmpty(formattedDate)) {
+            if (subtitleSb.length() > 0) subtitleSb.append(" • ");
+            subtitleSb.append(formattedDate);
+        }
+        String qualityBadge = formatQualityLabel(result);
+        if (!TextUtils.isEmpty(qualityBadge)) {
+            if (subtitleSb.length() > 0) subtitleSb.append(" • ");
+            subtitleSb.append(qualityBadge);
+        }
+        if (result.optBoolean("isShortsEligible", false)) {
+            if (subtitleSb.length() > 0) subtitleSb.append(" • ");
+            subtitleSb.append("Shorts");
+        }
+        channelViewAge.setText(subtitleSb.toString());
 
         // --- Channel Thumbnail ---
         AppCompatImageView currentChannelImv = rootView.findViewById(R.id.currentChannelImv);
@@ -59,9 +83,17 @@ public class DescriptionUtils {
             Glide.with(context).load(channelThumb).circleCrop().into(currentChannelImv);
         }
 
-        currentChannelImv.setOnClickListener(v ->
-                Toast.makeText(context, result.optString("ownerProfileUrl", ""), Toast.LENGTH_LONG).show()
-        );
+        currentChannelImv.setOnClickListener(v -> {
+            String profileUrl = result.optString("ownerProfileUrl", "");
+            if (TextUtils.isEmpty(profileUrl)) return;
+            try {
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(profileUrl));
+                viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(viewIntent);
+            } catch (Exception e) {
+                Toast.makeText(context, profileUrl, Toast.LENGTH_LONG).show();
+            }
+        });
 
         // --- Like Button ---
         MaterialButton likeButton = rootView.findViewById(R.id.like_button);
@@ -119,6 +151,8 @@ public class DescriptionUtils {
         TextView bsDurationValue = view.findViewById(R.id.bs_duration_value);
         View categoryCard = view.findViewById(R.id.category_card);
         TextView bsCategoryValue = view.findViewById(R.id.bs_category_value);
+        View qualityCard = view.findViewById(R.id.quality_card);
+        TextView bsQualityValue = view.findViewById(R.id.bs_quality_value);
         View metadataContainer = view.findViewById(R.id.metadata_container);
         TextView bsMetadataDetails = view.findViewById(R.id.bs_metadata_details);
         View tagsContainer = view.findViewById(R.id.tags_container);
@@ -182,6 +216,15 @@ public class DescriptionUtils {
         } else {
             categoryCard.setVisibility(View.VISIBLE);
             bsCategoryValue.setText(category);
+        }
+
+        // --- Max Quality ---
+        String qualityLabel = formatQualityLabel(result);
+        if (TextUtils.isEmpty(qualityLabel)) {
+            qualityCard.setVisibility(View.GONE);
+        } else {
+            qualityCard.setVisibility(View.VISIBLE);
+            bsQualityValue.setText(qualityLabel);
         }
 
         // --- Extended Metadata ---
@@ -261,34 +304,206 @@ public class DescriptionUtils {
         }
     }
 
+    private static String formatQualityLabel(JSONObject result) {
+        String maxQuality = result.optString("maxVideoQuality", "").trim();
+        if (TextUtils.isEmpty(maxQuality)) return "";
+        if (result.optBoolean("isHdr", false) && !maxQuality.toUpperCase(Locale.US).contains("HDR")) {
+            return maxQuality + " HDR";
+        }
+        return maxQuality;
+    }
+
     private static String buildMetadataSummary(JSONObject result) {
         StringBuilder sb = new StringBuilder();
+        appendLine(sb, "Video ID", result.optString("videoId", ""));
         appendLine(sb, "Channel ID", result.optString("externalChannelId", ""));
         appendLine(sb, "Channel URL", result.optString("ownerProfileUrl", ""));
         appendLine(sb, "Video URL", result.optString("canonicalUrl", ""));
-        appendLine(sb, "Captions", result.optString("captionLanguages", ""));
+        appendLine(sb, "Thumbnail", result.optString("thumbnailUrl", ""));
+
+        String publishDate = result.optString("publishDate", "").trim();
+        String uploadDate = result.optString("uploadDate", "").trim();
+        if (!TextUtils.isEmpty(uploadDate) && !uploadDate.equals(publishDate)) {
+            appendLine(sb, "Uploaded", uploadDate);
+        }
+
+        String playStatus = result.optString("playabilityStatus", "").trim();
+        String playReason = result.optString("playabilityReason", "").trim();
+        if ((!TextUtils.isEmpty(playStatus) && !"OK".equalsIgnoreCase(playStatus))
+                || !TextUtils.isEmpty(playReason)) {
+            String playValue = !TextUtils.isEmpty(playStatus) && !TextUtils.isEmpty(playReason)
+                    ? playStatus + " — " + playReason
+                    : (!TextUtils.isEmpty(playStatus) ? playStatus : playReason);
+            appendLine(sb, "Playability", playValue);
+        }
+
+        appendLine(sb, "Live Broadcast", buildLiveSummary(result));
+        appendLine(sb, "Video Streams", buildVideoStreamSummary(result));
+        appendLine(sb, "Audio", buildAudioSummary(result));
+        appendLine(sb, "Streaming", buildStreamingTransportSummary(result));
+        appendLine(sb, "Captions", buildCaptionsSummary(result));
+
+        String embedUrl = result.optString("embedUrl", "").trim();
+        int embedW = result.optInt("embedWidth", 0);
+        int embedH = result.optInt("embedHeight", 0);
+        if (!TextUtils.isEmpty(embedUrl) || (embedW > 0 && embedH > 0)) {
+            String dims = (embedW > 0 && embedH > 0) ? (embedW + "x" + embedH) : "";
+            String embedSummary = (!TextUtils.isEmpty(dims) && !TextUtils.isEmpty(embedUrl))
+                    ? dims + " • " + embedUrl
+                    : (!TextUtils.isEmpty(dims) ? dims : embedUrl);
+            appendLine(sb, "Embed", embedSummary);
+        }
 
         int countriesCount = result.optInt("availableCountriesCount", 0);
         if (countriesCount > 0) {
             appendLine(sb, "Available In", countriesCount + " countries");
         }
 
-        StringBuilder flags = new StringBuilder();
-        if (result.optBoolean("isLiveContent", false)) flags.append("Live Content");
-        if (result.optBoolean("isUnlisted", false)) {
-            if (flags.length() > 0) flags.append(" • ");
-            flags.append("Unlisted");
+        appendLine(sb, "Flags", buildFlagsSummary(result));
+        appendLine(sb, "Endscreen", result.optString("endscreenTitles", ""));
+        return sb.toString().trim();
+    }
+
+    private static String buildLiveSummary(JSONObject result) {
+        StringBuilder live = new StringBuilder();
+        if (result.optBoolean("isLive", false)) {
+            live.append("Live Now");
+        } else if (result.optBoolean("isUpcoming", false)) {
+            live.append("Upcoming");
         }
+        String start = result.optString("liveStartTimestamp", "").trim();
+        String end = result.optString("liveEndTimestamp", "").trim();
+        if (!TextUtils.isEmpty(start)) {
+            if (live.length() > 0) live.append(" • ");
+            live.append("Start ").append(start);
+        }
+        if (!TextUtils.isEmpty(end)) {
+            if (live.length() > 0) live.append(" • ");
+            live.append("End ").append(end);
+        }
+        return live.toString();
+    }
+
+    private static String buildVideoStreamSummary(JSONObject result) {
+        StringBuilder video = new StringBuilder();
+        String quality = formatQualityLabel(result);
+        if (!TextUtils.isEmpty(quality)) video.append(quality);
+        int maxFps = result.optInt("maxFps", 0);
+        if (maxFps > 0 && (TextUtils.isEmpty(quality) || !quality.contains(String.valueOf(maxFps)))) {
+            if (video.length() > 0) video.append(" • ");
+            video.append(maxFps).append(" fps");
+        }
+        String codecs = result.optString("videoCodecs", "").trim();
+        if (!TextUtils.isEmpty(codecs)) {
+            if (video.length() > 0) video.append(" • ");
+            video.append(codecs);
+        }
+        return video.toString();
+    }
+
+    private static String buildAudioSummary(JSONObject result) {
+        StringBuilder audio = new StringBuilder();
+        String codecs = result.optString("audioCodecs", "").trim();
+        if (!TextUtils.isEmpty(codecs)) audio.append(codecs);
+        int kbps = result.optInt("maxAudioBitrateKbps", 0);
+        if (kbps > 0) {
+            if (audio.length() > 0) audio.append(" • ");
+            audio.append(kbps).append(" kbps");
+        }
+        String sampleRate = result.optString("audioSampleRate", "").trim();
+        if (!TextUtils.isEmpty(sampleRate)) {
+            if (audio.length() > 0) audio.append(" • ");
+            audio.append(sampleRate).append(" Hz");
+        }
+        int channels = result.optInt("audioChannels", 0);
+        if (channels > 0) {
+            if (audio.length() > 0) audio.append(" • ");
+            audio.append(channels == 2 ? "Stereo" : (channels == 1 ? "Mono" : channels + "ch"));
+        }
+        String loudness = result.optString("loudnessDb", "").trim();
+        if (!TextUtils.isEmpty(loudness)) {
+            if (audio.length() > 0) audio.append(" • ");
+            audio.append(loudness).append(" dB loudness");
+        }
+        return audio.toString();
+    }
+
+    private static String buildStreamingTransportSummary(JSONObject result) {
+        StringBuilder streaming = new StringBuilder();
+        if (result.optBoolean("hasDashManifest", false)) streaming.append("DASH");
+        if (result.optBoolean("hasHlsManifest", false)) {
+            if (streaming.length() > 0) streaming.append(", ");
+            streaming.append("HLS");
+        }
+        if (!TextUtils.isEmpty(result.optString("serverAbrStreamingUrl", ""))) {
+            if (streaming.length() > 0) streaming.append(", ");
+            streaming.append("Server ABR");
+        }
+        int formatCount = result.optInt("formatCount", 0);
+        if (formatCount > 0) {
+            if (streaming.length() > 0) streaming.append(" • ");
+            streaming.append(formatCount).append(" formats");
+        }
+        String expires = result.optString("streamExpiresInSeconds", "").trim();
+        if (!TextUtils.isEmpty(expires)) {
+            if (streaming.length() > 0) streaming.append(" • ");
+            streaming.append("TTL ").append(expires).append("s");
+        }
+        return streaming.toString();
+    }
+
+    private static String buildCaptionsSummary(JSONObject result) {
+        String langs = result.optString("captionLanguages", "").trim();
+        if (TextUtils.isEmpty(langs)) return "";
+        StringBuilder captions = new StringBuilder(langs);
+        boolean manual = result.optBoolean("hasManualCaptions", false);
+        boolean auto = result.optBoolean("hasAutoCaptions", false);
+        int transCount = result.optInt("translationLanguagesCount", 0);
+        StringBuilder details = new StringBuilder();
+        if (manual && auto) {
+            details.append("Manual & Auto");
+        } else if (manual) {
+            details.append("Manual");
+        } else if (auto) {
+            details.append("Auto-generated");
+        }
+        if (transCount > 0) {
+            if (details.length() > 0) details.append(" • ");
+            details.append(transCount).append(" translatable");
+        }
+        if (details.length() > 0) {
+            captions.append(" (").append(details).append(")");
+        }
+        return captions.toString();
+    }
+
+    private static String buildFlagsSummary(JSONObject result) {
+        StringBuilder flags = new StringBuilder();
+        appendFlag(flags, result.optBoolean("isLiveContent", false), "Live Content");
+        appendFlag(flags, result.optBoolean("isShortsEligible", false), "Shorts Eligible");
+        appendFlag(flags, result.optBoolean("isUnlisted", false), "Unlisted");
+        appendFlag(flags, result.optBoolean("isPrivate", false), "Private");
+        appendFlag(flags, result.optBoolean("hasYpcMetadata", false), "Paid / YPC");
+        appendFlag(flags, result.optBoolean("hasStoryboard", false), "Storyboard");
         if (result.has("isFamilySafe")) {
-            if (flags.length() > 0) flags.append(" • ");
-            flags.append(result.optBoolean("isFamilySafe", true) ? "Family Safe" : "Age Restricted");
+            appendFlag(flags, true, result.optBoolean("isFamilySafe", true) ? "Family Safe" : "Age Restricted");
         }
         if (result.has("playableInEmbed")) {
-            if (flags.length() > 0) flags.append(" • ");
-            flags.append(result.optBoolean("playableInEmbed", true) ? "Embeddable" : "Embed Disabled");
+            appendFlag(flags, true, result.optBoolean("playableInEmbed", true) ? "Embeddable" : "Embed Disabled");
         }
-        appendLine(sb, "Flags", flags.toString());
-        return sb.toString().trim();
+        if (result.has("allowRatings") && !result.optBoolean("allowRatings", true)) {
+            appendFlag(flags, true, "Ratings Disabled");
+        }
+        if (result.has("isCrawlable") && !result.optBoolean("isCrawlable", true)) {
+            appendFlag(flags, true, "Not Crawlable");
+        }
+        return flags.toString();
+    }
+
+    private static void appendFlag(StringBuilder flags, boolean condition, String label) {
+        if (!condition) return;
+        if (flags.length() > 0) flags.append(" • ");
+        flags.append(label);
     }
 
     private static void appendLine(StringBuilder sb, String label, String value) {

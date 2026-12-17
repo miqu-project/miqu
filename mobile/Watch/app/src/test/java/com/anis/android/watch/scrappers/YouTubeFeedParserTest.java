@@ -10,7 +10,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 public class YouTubeFeedParserTest {
 
@@ -249,5 +251,103 @@ public class YouTubeFeedParserTest {
         assertEquals("Line 1 Line 2", parsed.getString("description"));
         assertEquals("Fallback Author", parsed.getString("ownerChannelName"));
         assertEquals("999", parsed.getString("viewCount"));
+    }
+
+    @Test
+    public void singleVideoParser_extractsFullPlayerPayloadMetadata() throws Exception {
+        JSONObject payload = new JSONObject("{\n" +
+                "  \"playabilityStatus\": {\n" +
+                "    \"status\": \"OK\",\n" +
+                "    \"playableInEmbed\": true\n" +
+                "  },\n" +
+                "  \"streamingData\": {\n" +
+                "    \"expiresInSeconds\": \"21540\",\n" +
+                "    \"dashManifestUrl\": \"https://manifest.example/dash.mpd\",\n" +
+                "    \"hlsManifestUrl\": \"https://manifest.example/hls.m3u8\",\n" +
+                "    \"serverAbrStreamingUrl\": \"https://abr.example/stream\",\n" +
+                "    \"formats\": [\n" +
+                "      {\"mimeType\": \"video/mp4; codecs=\\\"avc1.64001F, mp4a.40.2\\\"\", \"height\": 720, \"fps\": 30, \"qualityLabel\": \"720p\", \"bitrate\": 1200000, \"audioChannels\": 2, \"audioSampleRate\": \"44100\"}\n" +
+                "    ],\n" +
+                "    \"adaptiveFormats\": [\n" +
+                "      {\"mimeType\": \"video/webm; codecs=\\\"vp09.02.51.10\\\"\", \"height\": 2160, \"fps\": 60, \"qualityLabel\": \"2160p60 HDR\", \"colorInfo\": {\"transferCharacteristics\": \"COLOR_TRANSFER_CHARACTERISTICS_SMPTE2084\"}},\n" +
+                "      {\"mimeType\": \"audio/webm; codecs=\\\"opus\\\"\", \"bitrate\": 160000, \"audioChannels\": 2, \"audioSampleRate\": \"48000\"}\n" +
+                "    ]\n" +
+                "  },\n" +
+                "  \"captions\": {\n" +
+                "    \"playerCaptionsTracklistRenderer\": {\n" +
+                "      \"captionTracks\": [\n" +
+                "        {\"name\": {\"simpleText\": \"English\"}, \"languageCode\": \"en\"},\n" +
+                "        {\"name\": {\"simpleText\": \"Spanish (auto-generated)\"}, \"languageCode\": \"es\", \"kind\": \"asr\"}\n" +
+                "      ],\n" +
+                "      \"translationLanguages\": [{\"languageCode\": \"fr\"}, {\"languageCode\": \"de\"}]\n" +
+                "    }\n" +
+                "  },\n" +
+                "  \"videoDetails\": {\n" +
+                "    \"videoId\": \"vid123\",\n" +
+                "    \"title\": \"Full Player Video\",\n" +
+                "    \"lengthSeconds\": \"305\",\n" +
+                "    \"keywords\": [\"tech\", \"android\"],\n" +
+                "    \"isLive\": false,\n" +
+                "    \"isUpcoming\": false,\n" +
+                "    \"isPrivate\": false,\n" +
+                "    \"isCrawlable\": true,\n" +
+                "    \"allowRatings\": true,\n" +
+                "    \"thumbnail\": {\"thumbnails\": [{\"url\": \"https://i.ytimg.com/vi/vid123/hqdefault.jpg\", \"width\": 480, \"height\": 360}, {\"url\": \"https://i.ytimg.com/vi/vid123/maxresdefault.jpg\", \"width\": 1280, \"height\": 720}]}\n" +
+                "  },\n" +
+                "  \"microformat\": {\n" +
+                "    \"playerMicroformatRenderer\": {\n" +
+                "      \"category\": \"Science & Technology\",\n" +
+                "      \"isShortsEligible\": true,\n" +
+                "      \"hasYpcMetadata\": false,\n" +
+                "      \"embed\": {\"iframeUrl\": \"https://www.youtube.com/embed/vid123\", \"width\": 1280, \"height\": 720},\n" +
+                "      \"liveBroadcastDetails\": {\"isLiveNow\": false, \"startTimestamp\": \"2026-01-01T00:00:00Z\"}\n" +
+                "    }\n" +
+                "  },\n" +
+                "  \"playerConfig\": {\n" +
+                "    \"audioConfig\": {\"loudnessDb\": -2.4}\n" +
+                "  },\n" +
+                "  \"storyboards\": {\n" +
+                "    \"playerStoryboardSpecRenderer\": {\"spec\": \"https://i.ytimg.com/sb/vid123/storyboard3_L$L/$N.jpg\"}\n" +
+                "  },\n" +
+                "  \"endscreen\": {\n" +
+                "    \"endscreenRenderer\": {\n" +
+                "      \"elements\": [\n" +
+                "        {\"endscreenElementRenderer\": {\"title\": {\"simpleText\": \"Next Recommended Video\"}}}\n" +
+                "      ]\n" +
+                "    }\n" +
+                "  }\n" +
+                "}");
+
+        JSONObject parsed = ParserSingleVideo.extractDetails(payload);
+        assertEquals("vid123", parsed.getString("videoId"));
+        assertEquals("https://i.ytimg.com/vi/vid123/maxresdefault.jpg", parsed.getString("thumbnailUrl"));
+        assertEquals("OK", parsed.getString("playabilityStatus"));
+        assertEquals("2160p60 HDR", parsed.getString("maxVideoQuality"));
+        assertEquals(60, parsed.getInt("maxFps"));
+        assertTrue(parsed.getBoolean("isHdr"));
+        assertEquals("H.264, VP9", parsed.getString("videoCodecs"));
+        assertEquals("AAC, Opus", parsed.getString("audioCodecs"));
+        assertEquals(1200, parsed.getInt("maxAudioBitrateKbps"));
+        assertEquals("44100", parsed.getString("audioSampleRate"));
+        assertEquals(2, parsed.getInt("audioChannels"));
+        assertEquals(3, parsed.getInt("formatCount"));
+        assertTrue(parsed.getBoolean("hasDashManifest"));
+        assertTrue(parsed.getBoolean("hasHlsManifest"));
+        assertEquals("21540", parsed.getString("streamExpiresInSeconds"));
+        assertEquals("English, Spanish (auto-generated)", parsed.getString("captionLanguages"));
+        assertEquals(2, parsed.getInt("captionTrackCount"));
+        assertTrue(parsed.getBoolean("hasManualCaptions"));
+        assertTrue(parsed.getBoolean("hasAutoCaptions"));
+        assertEquals(2, parsed.getInt("translationLanguagesCount"));
+        assertTrue(parsed.getBoolean("isShortsEligible"));
+        assertFalse(parsed.getBoolean("hasYpcMetadata"));
+        assertEquals("https://www.youtube.com/embed/vid123", parsed.getString("embedUrl"));
+        assertEquals(1280, parsed.getInt("embedWidth"));
+        assertEquals(720, parsed.getInt("embedHeight"));
+        assertEquals("2026-01-01T00:00:00Z", parsed.getString("liveStartTimestamp"));
+        assertEquals("-2.4", parsed.getString("loudnessDb"));
+        assertTrue(parsed.getBoolean("hasStoryboard"));
+        assertEquals(1, parsed.getInt("endscreenCount"));
+        assertEquals("Next Recommended Video", parsed.getString("endscreenTitles"));
     }
 }
