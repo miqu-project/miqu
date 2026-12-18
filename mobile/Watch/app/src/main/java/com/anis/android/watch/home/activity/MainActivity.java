@@ -840,8 +840,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateFeedFilterVisibility() {
-        if (feedFilterContainer == null) return;
         boolean shortsEnabled = !"hidden".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"));
+        if (bottomNav != null) {
+            android.view.MenuItem shortsNavItem = bottomNav.getMenu().findItem(R.id.nav_shorts);
+            if (shortsNavItem != null) {
+                shortsNavItem.setVisible(shortsEnabled);
+            }
+        }
+        if (feedFilterContainer == null) return;
         boolean showMore = activeNavTabId == R.id.nav_more;
         if (!shortsEnabled && activeFeedFilter != FEED_FILTER_ALL) {
             activeFeedFilter = FEED_FILTER_ALL;
@@ -981,6 +987,15 @@ public class MainActivity extends AppCompatActivity {
             });
             bottomNav.setOnItemSelectedListener(item -> {
                 int id = item.getItemId();
+                if (id == R.id.nav_shorts) {
+                    List<MediaItem> merged = collectMergedReels(allFeedItems);
+                    if (merged.isEmpty()) {
+                        Toast.makeText(MainActivity.this, "No shorts loaded yet", Toast.LENGTH_SHORT).show();
+                    } else {
+                        launchQuickWatch(merged, 0, true);
+                    }
+                    return false;
+                }
                 activeNavTabId = id;
                 boolean showMore = id == R.id.nav_more;
                 if (swipeRefresh != null) {
@@ -2709,12 +2724,50 @@ public class MainActivity extends AppCompatActivity {
         );
         activePlaybackPipe.startPlayback(activePipeRequest, pipeHost);
     }
+    private void launchQuickWatch(List<MediaItem> reelList, int position, boolean mergeFromAllFeed) {
+        if (reelList == null || reelList.isEmpty()) return;
+        List<MediaItem> queue = reelList;
+        int clickedPos = Math.max(0, Math.min(position, reelList.size() - 1));
+        if (mergeFromAllFeed) {
+            MediaItem clickedItem = reelList.get(clickedPos);
+            List<MediaItem> merged = collectMergedReels(allFeedItems);
+            if (!merged.isEmpty()) {
+                int mergedIndex = findReelIndex(merged, clickedItem);
+                if (merged.size() > MAX_REEL_INTENT_ITEMS) {
+                    int half = MAX_REEL_INTENT_ITEMS / 2;
+                    int start = Math.max(0, mergedIndex - half);
+                    int end = Math.min(merged.size(), start + MAX_REEL_INTENT_ITEMS);
+                    start = Math.max(0, end - MAX_REEL_INTENT_ITEMS);
+                    queue = new ArrayList<>(merged.subList(start, end));
+                    clickedPos = mergedIndex - start;
+                } else {
+                    queue = merged;
+                    clickedPos = mergedIndex;
+                }
+            }
+        }
+        Intent intent = new Intent(MainActivity.this, ReelViewerActivity.class);
+        intent.putParcelableArrayListExtra("reel_list", new ArrayList<>(queue));
+        intent.putExtra("clicked_position", clickedPos);
+        intent.putExtra("api_key", innerTubeApiKey);
+        if (innerTubeContext != null) {
+            intent.putExtra("inner_tube_context", innerTubeContext.toString());
+        }
+        startActivity(intent);
+    }
+
     private void setupRecyclerView() {
         recyclerView = findViewById(R.id.recycler_view_video_items);
 
         // Use LinearLayoutManager for All/Videos and 2-column GridLayoutManager for Shorts
         feedLinearLayoutManager = new LinearLayoutManager(this);
         feedShortsGridLayoutManager = new GridLayoutManager(this, 2);
+        feedShortsGridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                return (feedAdapter != null && feedAdapter.isShortsGridHeaderPosition(position)) ? 2 : 1;
+            }
+        });
         recyclerView.setLayoutManager(activeFeedFilter == FEED_FILTER_SHORTS
                 ? feedShortsGridLayoutManager
                 : feedLinearLayoutManager);
@@ -2728,36 +2781,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onReelClick(List<MediaItem> reelList, int position) {
                 if ("shelf".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"))) {
-                    List<MediaItem> queue = reelList;
-                    int clickedPos = position;
-                    if (activeFeedFilter == FEED_FILTER_SHORTS) {
-                        MediaItem clickedItem = (reelList != null && position >= 0 && position < reelList.size())
-                                ? reelList.get(position)
-                                : null;
-                        List<MediaItem> merged = collectMergedReels(allFeedItems);
-                        if (!merged.isEmpty()) {
-                            int mergedIndex = findReelIndex(merged, clickedItem);
-                            if (merged.size() > MAX_REEL_INTENT_ITEMS) {
-                                int half = MAX_REEL_INTENT_ITEMS / 2;
-                                int start = Math.max(0, mergedIndex - half);
-                                int end = Math.min(merged.size(), start + MAX_REEL_INTENT_ITEMS);
-                                start = Math.max(0, end - MAX_REEL_INTENT_ITEMS);
-                                queue = new ArrayList<>(merged.subList(start, end));
-                                clickedPos = mergedIndex - start;
-                            } else {
-                                queue = merged;
-                                clickedPos = mergedIndex;
-                            }
-                        }
-                    }
-                    Intent intent = new Intent(MainActivity.this, ReelViewerActivity.class);
-                    intent.putParcelableArrayListExtra("reel_list", new ArrayList<>(queue));
-                    intent.putExtra("clicked_position", clickedPos);
-                    intent.putExtra("api_key", innerTubeApiKey);
-                    if (innerTubeContext != null) {
-                        intent.putExtra("inner_tube_context", innerTubeContext.toString());
-                    }
-                    startActivity(intent);
+                    launchQuickWatch(reelList, position, activeFeedFilter == FEED_FILTER_SHORTS);
                 } else {
                     playNow(null, null, reelList.get(position));
                 }
@@ -3328,7 +3352,15 @@ public class MainActivity extends AppCompatActivity {
                 int displayStartIndex = feedItems.size();
                 if (!displayBatch.isEmpty()) {
                     feedItems.addAll(displayBatch);
-                    feedAdapter.notifyItemRangeInserted(displayStartIndex, displayBatch.size());
+                    if (activeFeedFilter == FEED_FILTER_SHORTS) {
+                        if (displayStartIndex == 0) {
+                            feedAdapter.notifyDataSetChanged();
+                        } else {
+                            feedAdapter.notifyItemRangeInserted(displayStartIndex + 1, displayBatch.size());
+                        }
+                    } else {
+                        feedAdapter.notifyItemRangeInserted(displayStartIndex, displayBatch.size());
+                    }
                 }
             }
 

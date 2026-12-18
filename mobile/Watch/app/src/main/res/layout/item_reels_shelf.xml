@@ -46,8 +46,11 @@
             android:textSize="17sp" />
 
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/btnQuickWatch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
             app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:cardCornerRadius="99dp"
             app:cardElevation="0dp"

@@ -28,6 +28,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private static final int TYPE_REELS_SHELF = 1;
     private static final int TYPE_VIDEO_CARD = 2;
     private static final int TYPE_REEL_GRID_ITEM = 3;
+    private static final int TYPE_SHORTS_GRID_HEADER = 4;
 
     public interface OnItemClickListener {
         void onVideoClick(MediaItem video);
@@ -45,9 +46,19 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.shortsGridMode = enabled;
     }
 
+    private boolean hasShortsGridHeader() {
+        return shortsGridMode && !feedItems.isEmpty();
+    }
+
+    public boolean isShortsGridHeaderPosition(int position) {
+        return hasShortsGridHeader() && position == 0;
+    }
+
     @Override
     public int getItemViewType(int position) {
-        FeedItem item = feedItems.get(position);
+        if (isShortsGridHeaderPosition(position)) return TYPE_SHORTS_GRID_HEADER;
+        int dataPos = hasShortsGridHeader() ? position - 1 : position;
+        FeedItem item = feedItems.get(dataPos);
         if (item instanceof FeedItem.ReelsShelf) return TYPE_REELS_SHELF;
         if (shortsGridMode) return TYPE_REEL_GRID_ITEM;
         return TYPE_VIDEO_CARD;
@@ -57,7 +68,10 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         LayoutInflater inflater = LayoutInflater.from(context);
-        if (viewType == TYPE_REELS_SHELF) {
+        if (viewType == TYPE_SHORTS_GRID_HEADER) {
+            View view = inflater.inflate(R.layout.item_shorts_grid_header, parent, false);
+            return new ShortsGridHeaderViewHolder(view);
+        } else if (viewType == TYPE_REELS_SHELF) {
             View view = inflater.inflate(R.layout.item_reels_shelf, parent, false);
             return new ReelsShelfViewHolder(view);
         } else if (viewType == TYPE_REEL_GRID_ITEM) {
@@ -71,7 +85,12 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        FeedItem item = feedItems.get(position);
+        if (holder instanceof ShortsGridHeaderViewHolder) {
+            ((ShortsGridHeaderViewHolder) holder).bind();
+            return;
+        }
+        int dataPos = hasShortsGridHeader() ? position - 1 : position;
+        FeedItem item = feedItems.get(dataPos);
 
         if (holder instanceof ReelsShelfViewHolder) {
             FeedItem.ReelsShelf shelf = (FeedItem.ReelsShelf) item;
@@ -87,7 +106,30 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public int getItemCount() {
-        return feedItems.size();
+        return feedItems.size() + (hasShortsGridHeader() ? 1 : 0);
+    }
+
+    // --- Full-width header above the 2-column Shorts grid ---
+    class ShortsGridHeaderViewHolder extends RecyclerView.ViewHolder {
+        View btnQuickWatch;
+
+        ShortsGridHeaderViewHolder(@NonNull View itemView) {
+            super(itemView);
+            btnQuickWatch = itemView.findViewById(R.id.btnQuickWatch);
+        }
+
+        void bind() {
+            if (btnQuickWatch != null) {
+                btnQuickWatch.setOnClickListener(v -> {
+                    if (listener != null && !feedItems.isEmpty()) {
+                        FeedItem first = feedItems.get(0);
+                        if (first instanceof FeedItem.VideoCard && ((FeedItem.VideoCard) first).video != null) {
+                            listener.onReelClick(Collections.singletonList(((FeedItem.VideoCard) first).video), 0);
+                        }
+                    }
+                });
+            }
+        }
     }
 
     // --- 2-column vertical Shorts grid card ---
@@ -127,15 +169,24 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     // --- Horizontal reels ---
     class ReelsShelfViewHolder extends RecyclerView.ViewHolder {
         RecyclerView recyclerReels;
+        View btnQuickWatch;
 
         ReelsShelfViewHolder(@NonNull View itemView) {
             super(itemView);
             recyclerReels = itemView.findViewById(R.id.recyclerReels);
+            btnQuickWatch = itemView.findViewById(R.id.btnQuickWatch);
             recyclerReels.setLayoutManager(
                     new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false));
         }
 
         void bind(List<MediaItem> reels) {
+            if (btnQuickWatch != null) {
+                btnQuickWatch.setOnClickListener(v -> {
+                    if (listener != null && reels != null && !reels.isEmpty()) {
+                        listener.onReelClick(reels, 0);
+                    }
+                });
+            }
             recyclerReels.setAdapter(new ReelsAdapter(context, reels, (item, position) -> {
                 if (listener != null) listener.onReelClick(reels, position);
             }));
