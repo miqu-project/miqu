@@ -71,24 +71,34 @@ public class HistoryManager {
     // ---------------------------
 
     /**
-     * Saves a watched video entry with all metadata.
+     * Saves a watched video entry with all metadata, preserving existing non-empty fields
+     * when re-watching the same videoId.
      */
     public void saveWatchHistory(String videoId, String title, String thumbnailUrl,
-                                 String channelName, String channelThumb, String duration,String views) {
+                                 String channelName, String channelThumb, String duration, String views) {
         if (videoId == null || videoId.trim().isEmpty()) return;
 
         try {
             String json = sharedPreferences.getString(KEY_WATCH_HISTORY, "[]");
             JSONArray historyArray = new JSONArray(json);
 
+            JSONObject existingMatch = null;
+            for (int i = 0; i < historyArray.length(); i++) {
+                JSONObject existing = historyArray.optJSONObject(i);
+                if (existing != null && videoId.equals(existing.optString("videoId", ""))) {
+                    existingMatch = existing;
+                    break;
+                }
+            }
+
             JSONObject newEntry = new JSONObject();
             newEntry.put("videoId", videoId);
-            newEntry.put("title", title);
-            newEntry.put("thumbnailUrl", thumbnailUrl);
-            newEntry.put("channelName", channelName);
-            newEntry.put("channelThumb", channelThumb);
-            newEntry.put("duration", duration);
-            newEntry.put("views",views);
+            newEntry.put("title", pickNonEmpty(title, existingMatch, "title"));
+            newEntry.put("thumbnailUrl", pickNonEmpty(thumbnailUrl, existingMatch, "thumbnailUrl"));
+            newEntry.put("channelName", pickNonEmpty(channelName, existingMatch, "channelName"));
+            newEntry.put("channelThumb", pickNonEmpty(channelThumb, existingMatch, "channelThumb"));
+            newEntry.put("duration", pickNonEmpty(duration, existingMatch, "duration"));
+            newEntry.put("views", pickNonEmpty(views, existingMatch, "views"));
             newEntry.put("timestamp", System.currentTimeMillis());
 
             // Add new entry first, moving re-watched videos to the top and capping size
@@ -106,6 +116,24 @@ public class HistoryManager {
         } catch (JSONException e) {
             e.printStackTrace();
         }
+    }
+
+    /**
+     * Bumps an already-saved video to the top of watch history with a fresh timestamp,
+     * preserving all stored metadata. Creates a minimal entry if not yet present.
+     */
+    public void touchWatchHistory(String videoId) {
+        saveWatchHistory(videoId, null, null, null, null, null, null);
+    }
+
+    private static String pickNonEmpty(String candidate, JSONObject fallback, String key) {
+        if (candidate != null && !candidate.trim().isEmpty()) {
+            return candidate;
+        }
+        if (fallback != null) {
+            return fallback.optString(key, "");
+        }
+        return "";
     }
 
     public JSONArray getWatchHistory() {

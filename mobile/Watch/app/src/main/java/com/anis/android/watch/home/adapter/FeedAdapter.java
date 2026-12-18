@@ -6,13 +6,16 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.AppCompatImageView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.anis.android.watch.R;
 import com.anis.android.watch.home.model.FeedItem;
 import com.anis.android.watch.home.model.MediaItem;
+import com.bumptech.glide.Glide;
 
+import java.util.Collections;
 import java.util.List;
 
 public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
@@ -20,9 +23,11 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final Context context;
     private final List<FeedItem> feedItems;
     private final OnItemClickListener listener;
+    private boolean shortsGridMode = false;
 
     private static final int TYPE_REELS_SHELF = 1;
     private static final int TYPE_VIDEO_CARD = 2;
+    private static final int TYPE_REEL_GRID_ITEM = 3;
 
     public interface OnItemClickListener {
         void onVideoClick(MediaItem video);
@@ -36,11 +41,16 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.listener = listener;
     }
 
+    public void setShortsGridMode(boolean enabled) {
+        this.shortsGridMode = enabled;
+    }
+
     @Override
     public int getItemViewType(int position) {
         FeedItem item = feedItems.get(position);
         if (item instanceof FeedItem.ReelsShelf) return TYPE_REELS_SHELF;
-        else return TYPE_VIDEO_CARD;
+        if (shortsGridMode) return TYPE_REEL_GRID_ITEM;
+        return TYPE_VIDEO_CARD;
     }
 
     @NonNull
@@ -50,6 +60,9 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (viewType == TYPE_REELS_SHELF) {
             View view = inflater.inflate(R.layout.item_reels_shelf, parent, false);
             return new ReelsShelfViewHolder(view);
+        } else if (viewType == TYPE_REEL_GRID_ITEM) {
+            View view = inflater.inflate(R.layout.item_reel, parent, false);
+            return new ReelGridViewHolder(view);
         } else {
             View view = inflater.inflate(R.layout.item_video_card, parent, false);
             return new VideoCardViewHolder(view);
@@ -63,6 +76,9 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (holder instanceof ReelsShelfViewHolder) {
             FeedItem.ReelsShelf shelf = (FeedItem.ReelsShelf) item;
             ((ReelsShelfViewHolder) holder).bind(shelf.reels);
+        } else if (holder instanceof ReelGridViewHolder) {
+            FeedItem.VideoCard videoCard = (FeedItem.VideoCard) item;
+            ((ReelGridViewHolder) holder).bind(videoCard.video);
         } else if (holder instanceof VideoCardViewHolder) {
             FeedItem.VideoCard videoCard = (FeedItem.VideoCard) item;
             ((VideoCardViewHolder) holder).bind(videoCard.video);
@@ -72,6 +88,40 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     public int getItemCount() {
         return feedItems.size();
+    }
+
+    // --- 2-column vertical Shorts grid card ---
+    class ReelGridViewHolder extends RecyclerView.ViewHolder {
+        AppCompatImageView thumbnail;
+
+        ReelGridViewHolder(@NonNull View itemView) {
+            super(itemView);
+            thumbnail = itemView.findViewById(R.id.reelThumbnail);
+        }
+
+        void bind(MediaItem item) {
+            if (item == null) return;
+            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+            float density = context.getResources().getDisplayMetrics().density;
+            int horizontalOverhead = (int) (32 * density); // outer grid padding + card margins
+            int colWidth = Math.max(1, (screenWidth - horizontalOverhead) / 2);
+
+            ViewGroup.LayoutParams params = itemView.getLayoutParams();
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.height = (int) (colWidth * 1.6f);
+            itemView.setLayoutParams(params);
+
+            Glide.with(context)
+                    .load(item.thumbnailUrl)
+                    .centerCrop()
+                    .into(thumbnail);
+
+            itemView.setOnClickListener(v -> {
+                if (listener != null) {
+                    listener.onReelClick(Collections.singletonList(item), 0);
+                }
+            });
+        }
     }
 
     // --- Horizontal reels ---

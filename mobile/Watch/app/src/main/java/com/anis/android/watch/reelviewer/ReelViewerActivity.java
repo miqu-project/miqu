@@ -15,6 +15,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.anis.android.watch.R;
+import com.anis.android.watch.history.HistoryManager;
 import com.anis.android.watch.home.homeutils.HomeFeedCache;
 import com.anis.android.watch.home.model.MediaItem;
 import com.anis.android.watch.pipes.PipeRegistry;
@@ -34,6 +35,8 @@ public class ReelViewerActivity extends AppCompatActivity {
     private String apiKey;
     private String innerTubeContextJson;
     private SparseArray<ReelFragment> fragmentMap = new SparseArray<>();
+    private SharedPreferences prefs;
+    private int lastRecordedHistoryPosition = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,7 +52,7 @@ public class ReelViewerActivity extends AppCompatActivity {
         controller.setAppearanceLightNavigationBars(false);
         controller.hide(WindowInsetsCompat.Type.systemBars());
 
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        prefs = PreferenceManager.getDefaultSharedPreferences(this);
         useExoPlayer = PipeRegistry.resolveMode(prefs).usesNativePlayer();
 
         apiKey = getIntent().getStringExtra("api_key");
@@ -78,6 +81,7 @@ public class ReelViewerActivity extends AppCompatActivity {
         if (reelList != null && !reelList.isEmpty()) {
             setupViewPager();
             viewPager.setCurrentItem(clickedPosition, false);
+            recordWatchHistory(clickedPosition);
         }
     }
 
@@ -134,6 +138,25 @@ public class ReelViewerActivity extends AppCompatActivity {
         }
 
         previousPosition = position;
+        recordWatchHistory(position);
+    }
+
+    private void recordWatchHistory(int position) {
+        if (prefs != null && !prefs.getBoolean("pref_watch_history", true)) return;
+        if (reelList == null || position < 0 || position >= reelList.size()) return;
+        if (position == lastRecordedHistoryPosition) return;
+        MediaItem item = reelList.get(position);
+        if (item == null || item.id == null || item.id.trim().isEmpty()) return;
+        lastRecordedHistoryPosition = position;
+        new HistoryManager(this).saveWatchHistory(
+                item.id,
+                item.title,
+                item.thumbnailUrl,
+                item.channelName,
+                item.channelThumbnail,
+                item.duration,
+                item.views
+        );
     }
 
     private void preloadFragment(int position) {

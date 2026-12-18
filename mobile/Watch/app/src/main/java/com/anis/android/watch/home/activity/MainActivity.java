@@ -39,6 +39,7 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.preference.PreferenceManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -83,6 +84,7 @@ import com.anis.android.watch.scrappers.initialpage.InitialPageScrapperMain;
 import com.anis.android.watch.scrappers.nextpage.NextPageScrapperMain;
 import com.anis.android.watch.settings.SettingsActivity;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.search.SearchBar;
@@ -173,7 +175,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView portraitDeckStatus;
     private com.google.android.material.button.MaterialButton portraitRewindBtn, portraitPlayPauseBtn,
             portraitForwardBtn, portraitSpeedBtn, portraitQualityBtn, portraitMuteBtn,
-            portraitFullscreenBtn, portraitLockBtn, portraitPipBtn;
+            portraitFullscreenBtn, portraitLockBtn, portraitPipBtn,
+            portraitAudioBtn, portraitCaptionsBtn, portraitStatsBtn;
+    private View portraitUtilsRow;
     private AppCompatImageButton settingsBtn, playPauseBtn, closePlayerBtn, muteBtn, captionBtn, lockUiBtn, fullscreenBtn;
     private boolean isLandscapeZoomed = false;
     private View rightControlZone, leftControlZone;
@@ -195,7 +199,21 @@ public class MainActivity extends AppCompatActivity {
     private List<String> availableQualities = new ArrayList<>();
     private RecyclerView recyclerView;
     private SwipeRefreshLayout swipeRefreshLayout;
+    private static final int FEED_FILTER_ALL = 0;
+    private static final int FEED_FILTER_VIDEOS = 1;
+    private static final int FEED_FILTER_SHORTS = 2;
+    private static final int MAX_REEL_INTENT_ITEMS = 60;
+
+    private View feedFilterContainer;
+    private ChipGroup feedFilterChipGroup;
+    private int activeFeedFilter = FEED_FILTER_ALL;
+    private int savedFeedFilter = FEED_FILTER_ALL;
+    private boolean isSyncingFeedFilterChip = false;
+    private LinearLayoutManager feedLinearLayoutManager;
+    private GridLayoutManager feedShortsGridLayoutManager;
+
     private FeedAdapter feedAdapter;
+    private List<FeedItem> allFeedItems = new ArrayList<>();
     private List<FeedItem> feedItems = new ArrayList<>();
 
     private String continuationToken;
@@ -349,6 +367,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         updateToolbarPipeMode();
+        updateFeedFilterVisibility();
     }
 
     @Override
@@ -781,6 +800,150 @@ public class MainActivity extends AppCompatActivity {
         });
         updateToolbarSearchState();
         updateToolbarPipeMode();
+        setupFeedFilterChips();
+    }
+
+    private void setupFeedFilterChips() {
+        feedFilterContainer = findViewById(R.id.feed_filter_container);
+        feedFilterChipGroup = findViewById(R.id.feed_filter_chip_group);
+        if (feedFilterChipGroup != null) {
+            feedFilterChipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+                if (isSyncingFeedFilterChip || checkedIds == null || checkedIds.isEmpty()) return;
+                int checkedId = checkedIds.get(0);
+                int nextFilter = FEED_FILTER_ALL;
+                if (checkedId == R.id.chip_filter_videos) {
+                    nextFilter = FEED_FILTER_VIDEOS;
+                } else if (checkedId == R.id.chip_filter_shorts) {
+                    nextFilter = FEED_FILTER_SHORTS;
+                }
+                if (nextFilter != activeFeedFilter) {
+                    activeFeedFilter = nextFilter;
+                    applyFeedFilter(true);
+                }
+            });
+        }
+        updateFeedFilterVisibility();
+    }
+
+    private void syncFeedFilterChipSelection() {
+        if (feedFilterChipGroup == null) return;
+        int targetChipId = R.id.chip_filter_all;
+        if (activeFeedFilter == FEED_FILTER_VIDEOS) {
+            targetChipId = R.id.chip_filter_videos;
+        } else if (activeFeedFilter == FEED_FILTER_SHORTS) {
+            targetChipId = R.id.chip_filter_shorts;
+        }
+        if (feedFilterChipGroup.getCheckedChipId() == targetChipId) return;
+        isSyncingFeedFilterChip = true;
+        feedFilterChipGroup.check(targetChipId);
+        isSyncingFeedFilterChip = false;
+    }
+
+    private void updateFeedFilterVisibility() {
+        if (feedFilterContainer == null) return;
+        boolean shortsEnabled = !"hidden".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"));
+        boolean showMore = activeNavTabId == R.id.nav_more;
+        if (!shortsEnabled && activeFeedFilter != FEED_FILTER_ALL) {
+            activeFeedFilter = FEED_FILTER_ALL;
+            syncFeedFilterChipSelection();
+            applyFeedFilter(false);
+        }
+        feedFilterContainer.setVisibility((!showMore && shortsEnabled) ? View.VISIBLE : View.GONE);
+    }
+
+    private List<MediaItem> collectMergedReels(List<FeedItem> source) {
+        List<MediaItem> merged = new ArrayList<>();
+        if (source == null || source.isEmpty()) return merged;
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+        for (FeedItem item : source) {
+            if (item instanceof FeedItem.ReelsShelf) {
+                FeedItem.ReelsShelf shelf = (FeedItem.ReelsShelf) item;
+                if (shelf.reels == null) continue;
+                for (MediaItem reel : shelf.reels) {
+                    if (reel == null) continue;
+                    String id = reel.id;
+                    if (id == null || id.isEmpty() || seenIds.add(id)) {
+                        merged.add(reel);
+                    }
+                }
+            } else if (item instanceof FeedItem.VideoCard) {
+                FeedItem.VideoCard card = (FeedItem.VideoCard) item;
+                if (card.video != null && card.video.isReel) {
+                    String id = card.video.id;
+                    if (id == null || id.isEmpty() || seenIds.add(id)) {
+                        merged.add(card.video);
+                    }
+                }
+            }
+        }
+        return merged;
+    }
+
+    private List<FeedItem> filterFeedItems(List<FeedItem> source, int filter) {
+        if (source == null || source.isEmpty()) {
+            return new ArrayList<>();
+        }
+        if (filter == FEED_FILTER_ALL) {
+            return new ArrayList<>(source);
+        }
+        List<FeedItem> filtered = new ArrayList<>();
+        if (filter == FEED_FILTER_SHORTS) {
+            for (MediaItem reel : collectMergedReels(source)) {
+                filtered.add(new FeedItem.VideoCard(reel));
+            }
+            return filtered;
+        }
+        for (FeedItem item : source) {
+            if (filter == FEED_FILTER_VIDEOS && item instanceof FeedItem.VideoCard) {
+                FeedItem.VideoCard card = (FeedItem.VideoCard) item;
+                if (card.video != null && !card.video.isReel) {
+                    filtered.add(card);
+                }
+            }
+        }
+        return filtered;
+    }
+
+    private void applyFeedFilter(boolean scrollToTop) {
+        boolean useShortsGrid = (activeFeedFilter == FEED_FILTER_SHORTS);
+        if (recyclerView != null && feedLinearLayoutManager != null && feedShortsGridLayoutManager != null) {
+            RecyclerView.LayoutManager targetLm = useShortsGrid
+                    ? feedShortsGridLayoutManager
+                    : feedLinearLayoutManager;
+            if (recyclerView.getLayoutManager() != targetLm) {
+                recyclerView.setLayoutManager(targetLm);
+            }
+            int sidePad = useShortsGrid ? Math.round(6 * getResources().getDisplayMetrics().density) : 0;
+            recyclerView.setPadding(
+                    sidePad,
+                    recyclerView.getPaddingTop(),
+                    sidePad,
+                    recyclerView.getPaddingBottom());
+        }
+        if (feedAdapter != null) {
+            feedAdapter.setShortsGridMode(useShortsGrid);
+        }
+        feedItems.clear();
+        feedItems.addAll(filterFeedItems(allFeedItems, activeFeedFilter));
+        if (feedAdapter != null) {
+            feedAdapter.notifyDataSetChanged();
+        }
+        if (scrollToTop && recyclerView != null) {
+            recyclerView.scrollToPosition(0);
+        }
+    }
+
+    private int findReelIndex(List<MediaItem> reels, @Nullable MediaItem target) {
+        if (target == null || reels == null) return 0;
+        String targetId = target.id;
+        for (int i = 0; i < reels.size(); i++) {
+            MediaItem candidate = reels.get(i);
+            if (candidate == target) return i;
+            if (targetId != null && !targetId.isEmpty() && targetId.equals(candidate.id)) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     private void updateToolbarPipeMode() {
@@ -806,7 +969,11 @@ public class MainActivity extends AppCompatActivity {
             bottomNav.post(() -> {
                 int h = bottomNav.getHeight();
                 if (videoRecyclerView != null) {
-                    videoRecyclerView.setPadding(0, 0, 0, h);
+                    videoRecyclerView.setPadding(
+                            videoRecyclerView.getPaddingLeft(),
+                            videoRecyclerView.getPaddingTop(),
+                            videoRecyclerView.getPaddingRight(),
+                            h);
                 }
                 if (moreContainer != null) {
                     moreContainer.setPadding(0, 0, 0, h);
@@ -822,6 +989,7 @@ public class MainActivity extends AppCompatActivity {
                 if (moreContainer != null) {
                     moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
                 }
+                updateFeedFilterVisibility();
                 slideUpBottomNav();
                 return id == R.id.nav_home || id == R.id.nav_more;
             });
@@ -871,7 +1039,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void snapshotPreSearchState() {
-        savedFeedItems = new ArrayList<>(feedItems);
+        savedFeedItems = new ArrayList<>(allFeedItems);
+        savedFeedFilter = activeFeedFilter;
         savedContinuationToken = continuationToken;
         savedHasMorePage = hasMorePage;
         savedInnerTubeContext = innerTubeContext;
@@ -905,11 +1074,13 @@ public class MainActivity extends AppCompatActivity {
         isLoading = false;
         progressIndicator.setVisibility(View.GONE);
 
-        feedItems.clear();
+        allFeedItems.clear();
         if (savedFeedItems != null) {
-            feedItems.addAll(savedFeedItems);
+            allFeedItems.addAll(savedFeedItems);
         }
-        feedAdapter.notifyDataSetChanged();
+        activeFeedFilter = savedFeedFilter;
+        syncFeedFilterChipSelection();
+        applyFeedFilter(false);
 
         continuationToken = savedContinuationToken;
         hasMorePage = savedHasMorePage;
@@ -933,9 +1104,9 @@ public class MainActivity extends AppCompatActivity {
         if (HomeFeedCache.hasCachedFeed()) {
             List<FeedItem> cachedItems = HomeFeedCache.getFeedItems();
             if (cachedItems != null) {
-                feedItems.clear();
-                feedItems.addAll(cachedItems);
-                feedAdapter.notifyDataSetChanged();
+                allFeedItems.clear();
+                allFeedItems.addAll(cachedItems);
+                applyFeedFilter(false);
                 continuationToken = HomeFeedCache.getContinuationToken();
                 hasMorePage = HomeFeedCache.hasMorePage();
                 innerTubeContext = HomeFeedCache.getInnerTubeContext();
@@ -1068,6 +1239,10 @@ public class MainActivity extends AppCompatActivity {
         portraitFullscreenBtn = findViewById(R.id.portrait_fullscreen_button);
         portraitLockBtn = findViewById(R.id.portrait_lock_button);
         portraitPipBtn = findViewById(R.id.portrait_pip_button);
+        portraitUtilsRow = findViewById(R.id.portrait_utils_row);
+        portraitAudioBtn = findViewById(R.id.portrait_audio_button);
+        portraitCaptionsBtn = findViewById(R.id.portrait_captions_button);
+        portraitStatsBtn = findViewById(R.id.portrait_stats_button);
         rightControlZone = findViewById(R.id.right_tap_zone);
         leftControlZone = findViewById(R.id.left_tap_zone);
         seekBar = findViewById(R.id.seek_bar);
@@ -2293,6 +2468,33 @@ public class MainActivity extends AppCompatActivity {
             portraitPipBtn.setVisibility(supportsPip ? View.VISIBLE : View.GONE);
             portraitPipBtn.setOnClickListener(v -> enterPictureInPictureSafe());
         }
+        if (portraitAudioBtn != null) {
+            portraitAudioBtn.setOnClickListener(v -> {
+                if (!isNativeModeActive || nativePlayerController == null) return;
+                boolean next = !nativePlayerController.isAudioOnlyMode();
+                nativePlayerController.setAudioOnlyMode(next);
+                portraitAudioBtn.setText(next ? "Video" : "Audio");
+                Toast.makeText(this, next ? "Audio-only mode on" : "Video mode on", Toast.LENGTH_SHORT).show();
+            });
+        }
+        if (portraitCaptionsBtn != null) {
+            portraitCaptionsBtn.setOnClickListener(v -> {
+                if (isNativeModeActive && nativePlayerController != null) {
+                    NerdyPlayerDialogs.showCaptionsPicker(MainActivity.this, nativePlayerController);
+                }
+            });
+        }
+        if (portraitStatsBtn != null) {
+            portraitStatsBtn.setOnClickListener(v -> {
+                if (!isNativeModeActive) return;
+                isStatsOverlayVisible = !isStatsOverlayVisible;
+                defaultPreferences.edit()
+                        .putBoolean(NativeExoPlayerController.PREF_NATIVE_STATS_ENABLED, isStatsOverlayVisible)
+                        .apply();
+                updateStatsOverlayVisibility();
+                portraitStatsBtn.setText(isStatsOverlayVisible ? "Stats On" : "Stats");
+            });
+        }
         updateMuteUi(isMute);
         updatePlayPauseUi(isPlaying);
         updatePortraitDeckStatus();
@@ -2373,6 +2575,15 @@ public class MainActivity extends AppCompatActivity {
             String pipeTag = isNativeModeActive ? "ExoPlayer" : "IFrame";
             portraitDeckStatus.setText(pipeTag + " • " + qualityLabel + " • " + speedLabel);
         }
+        if (portraitUtilsRow != null) {
+            portraitUtilsRow.setVisibility(isNativeModeActive ? View.VISIBLE : View.GONE);
+        }
+        if (portraitAudioBtn != null && nativePlayerController != null) {
+            portraitAudioBtn.setText(nativePlayerController.isAudioOnlyMode() ? "Video" : "Audio");
+        }
+        if (portraitStatsBtn != null) {
+            portraitStatsBtn.setText(isStatsOverlayVisible ? "Stats On" : "Stats");
+        }
     }
 
     private void setPlayerControlsLocked(boolean locked) {
@@ -2450,6 +2661,10 @@ public class MainActivity extends AppCompatActivity {
             currentVideoTitle = "";
             currentChannelName = "";
             currentVideoThumbnailUrl = "";
+            if (defaultPreferences.getBoolean("pref_watch_history", true)) {
+                HistoryManager historyManager = new HistoryManager(MainActivity.this);
+                historyManager.touchWatchHistory(videoId);
+            }
         } else if (video != null) {
             channelThumbnail = video.channelThumbnail;
             videoId = video.id;
@@ -2497,9 +2712,12 @@ public class MainActivity extends AppCompatActivity {
     private void setupRecyclerView() {
         recyclerView = findViewById(R.id.recycler_view_video_items);
 
-        // Use LinearLayoutManager for vertical scrolling
-        LinearLayoutManager layoutManager = new LinearLayoutManager(this);
-        recyclerView.setLayoutManager(layoutManager);
+        // Use LinearLayoutManager for All/Videos and 2-column GridLayoutManager for Shorts
+        feedLinearLayoutManager = new LinearLayoutManager(this);
+        feedShortsGridLayoutManager = new GridLayoutManager(this, 2);
+        recyclerView.setLayoutManager(activeFeedFilter == FEED_FILTER_SHORTS
+                ? feedShortsGridLayoutManager
+                : feedLinearLayoutManager);
 
         feedAdapter = new FeedAdapter(this, feedItems, new FeedAdapter.OnItemClickListener() {
             @Override
@@ -2510,9 +2728,31 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onReelClick(List<MediaItem> reelList, int position) {
                 if ("shelf".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"))) {
+                    List<MediaItem> queue = reelList;
+                    int clickedPos = position;
+                    if (activeFeedFilter == FEED_FILTER_SHORTS) {
+                        MediaItem clickedItem = (reelList != null && position >= 0 && position < reelList.size())
+                                ? reelList.get(position)
+                                : null;
+                        List<MediaItem> merged = collectMergedReels(allFeedItems);
+                        if (!merged.isEmpty()) {
+                            int mergedIndex = findReelIndex(merged, clickedItem);
+                            if (merged.size() > MAX_REEL_INTENT_ITEMS) {
+                                int half = MAX_REEL_INTENT_ITEMS / 2;
+                                int start = Math.max(0, mergedIndex - half);
+                                int end = Math.min(merged.size(), start + MAX_REEL_INTENT_ITEMS);
+                                start = Math.max(0, end - MAX_REEL_INTENT_ITEMS);
+                                queue = new ArrayList<>(merged.subList(start, end));
+                                clickedPos = mergedIndex - start;
+                            } else {
+                                queue = merged;
+                                clickedPos = mergedIndex;
+                            }
+                        }
+                    }
                     Intent intent = new Intent(MainActivity.this, ReelViewerActivity.class);
-                    intent.putParcelableArrayListExtra("reel_list", new ArrayList<>(reelList));
-                    intent.putExtra("clicked_position", position);
+                    intent.putParcelableArrayListExtra("reel_list", new ArrayList<>(queue));
+                    intent.putExtra("clicked_position", clickedPos);
                     intent.putExtra("api_key", innerTubeApiKey);
                     if (innerTubeContext != null) {
                         intent.putExtra("inner_tube_context", innerTubeContext.toString());
@@ -2524,6 +2764,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
         });
+        feedAdapter.setShortsGridMode(activeFeedFilter == FEED_FILTER_SHORTS);
 
 
 
@@ -2547,9 +2788,12 @@ public class MainActivity extends AppCompatActivity {
 
                 if (dy <= 0) return; // Only trigger on downward scroll
 
-                int visibleItemCount = layoutManager.getChildCount();
-                int totalItemCount = layoutManager.getItemCount();
-                int firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition();
+                RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+                if (!(lm instanceof LinearLayoutManager)) return;
+                LinearLayoutManager activeLm = (LinearLayoutManager) lm;
+                int visibleItemCount = activeLm.getChildCount();
+                int totalItemCount = activeLm.getItemCount();
+                int firstVisibleItemPosition = activeLm.findFirstVisibleItemPosition();
 
                 if (!isLoading && hasMorePage
                         && continuationToken != null && !continuationToken.isEmpty()
@@ -3026,8 +3270,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void handleVideoAndReelObjects(JSONObject result, boolean isFirstPage) {
         try {
-            int startIndex = isFirstPage ? 0 : feedItems.size();
-            if (isFirstPage) feedItems.clear();
+            if (isFirstPage) allFeedItems.clear();
 
             String shortsMode = defaultPreferences.getString("pref_shorts_mode", "shelf");
             boolean shortsEnabled = !"hidden".equals(shortsMode);
@@ -3067,7 +3310,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            java.util.Set<String> seenIds = HomeFeedRanker.collectFeedIds(feedItems);
+            java.util.Set<String> seenIds = HomeFeedRanker.collectFeedIds(allFeedItems);
             java.util.Set<String> watchedVideoIds = java.util.Collections.emptySet();
             boolean applyHomeRanking = !isShowingSearchResults;
             if (applyHomeRanking) {
@@ -3076,19 +3319,21 @@ public class MainActivity extends AppCompatActivity {
             }
             List<FeedItem> processedItems = HomeFeedRanker.processBatch(
                     incomingItems, seenIds, watchedVideoIds, applyHomeRanking);
-            feedItems.addAll(processedItems);
-
-            int addedCount = feedItems.size() - startIndex;
+            allFeedItems.addAll(processedItems);
 
             if (isFirstPage) {
-                feedAdapter.notifyDataSetChanged();
-                recyclerView.scrollToPosition(0);
-            } else if (addedCount > 0) {
-                feedAdapter.notifyItemRangeInserted(startIndex, addedCount);
+                applyFeedFilter(true);
+            } else {
+                List<FeedItem> displayBatch = filterFeedItems(processedItems, activeFeedFilter);
+                int displayStartIndex = feedItems.size();
+                if (!displayBatch.isEmpty()) {
+                    feedItems.addAll(displayBatch);
+                    feedAdapter.notifyItemRangeInserted(displayStartIndex, displayBatch.size());
+                }
             }
 
             if (!isShowingSearchResults) {
-                HomeFeedCache.save(feedItems, continuationToken, hasMorePage, innerTubeContext, innerTubeApiKey);
+                HomeFeedCache.save(allFeedItems, continuationToken, hasMorePage, innerTubeContext, innerTubeApiKey);
             }
 
             recyclerView.setVisibility(View.VISIBLE);

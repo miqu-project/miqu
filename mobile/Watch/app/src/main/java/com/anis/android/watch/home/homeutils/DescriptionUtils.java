@@ -50,9 +50,13 @@ public class DescriptionUtils {
     ) {
         if (rootView == null || result == null) return;
 
-        // --- Title ---
+        // --- Title (with inline 'more' at the end) ---
         TextView title = rootView.findViewById(R.id.titleTextView);
-        title.setText(result.optString("title", ""));
+        String rawTitle = result.optString("title", "").trim();
+        View.OnClickListener resolvedMoreClick = moreClickOverride != null
+                ? moreClickOverride
+                : v -> showMoreDescription(context, result, channelThumb);
+        setTitleWithInlineMore(title, rawTitle, resolvedMoreClick);
 
         // --- Channel + Views + Date + Quality/Status ---
         TextView channelViewAge = rootView.findViewById(R.id.channelViewAge);
@@ -120,37 +124,159 @@ public class DescriptionUtils {
         channelName.setText(result.optString("ownerChannelName", ""));
 
         // --- Share Button ---
-        MaterialButton shareButton = rootView.findViewById(R.id.share_button);
-        shareButton.setOnClickListener(v -> {
-            String link = result.optString("canonicalUrl", "");
-            if (TextUtils.isEmpty(link)) {
-                Toast.makeText(context, "No link available to share.", Toast.LENGTH_SHORT).show();
-                return;
-            }
+        View shareButton = rootView.findViewById(R.id.share_button);
+        if (shareButton != null) {
+            shareButton.setOnClickListener(v -> shareVideo(result));
+        }
 
-            String titleText = result.optString("title", "Watch this video!");
-            Intent shareIntent = new Intent(Intent.ACTION_SEND);
-            shareIntent.setType("text/plain");
-            shareIntent.putExtra(Intent.EXTRA_SUBJECT, titleText);
-            shareIntent.putExtra(Intent.EXTRA_TEXT, titleText + "\n" + link);
+        // --- Bookmark Button ---
+        View bookmarkButton = rootView.findViewById(R.id.bookmark_button);
+        if (bookmarkButton != null) {
+            bookmarkButton.setOnClickListener(v ->
+                    Toast.makeText(context, "Bookmarks coming soon", Toast.LENGTH_SHORT).show());
+        }
 
-            Intent chooser = Intent.createChooser(shareIntent, "Share video via...");
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // --- Three-dot Actions Menu ---
+        View moreMenuButton = rootView.findViewById(R.id.player_more_menu_button);
+        if (moreMenuButton != null) {
+            moreMenuButton.setOnClickListener(v -> {
+                androidx.appcompat.widget.PopupMenu popup =
+                        new androidx.appcompat.widget.PopupMenu(context, v);
+                popup.getMenu().add(0, 1, 0, "Copy link");
+                popup.getMenu().add(0, 2, 1, "Open in YouTube");
+                popup.getMenu().add(0, 3, 2, "Video details");
+                popup.setOnMenuItemClickListener(item -> {
+                    String link = result.optString("canonicalUrl", "");
+                    int itemId = item.getItemId();
+                    if (itemId == 1) {
+                        if (TextUtils.isEmpty(link)) {
+                            Toast.makeText(context, "No link available.", Toast.LENGTH_SHORT).show();
+                        } else {
+                            android.content.ClipboardManager cm =
+                                    (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) {
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Video URL", link));
+                                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                        return true;
+                    } else if (itemId == 2) {
+                        if (TextUtils.isEmpty(link)) {
+                            Toast.makeText(context, "No link available.", Toast.LENGTH_SHORT).show();
+                        } else {
+                            try {
+                                Intent openIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+                                openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                context.startActivity(openIntent);
+                            } catch (Exception e) {
+                                Toast.makeText(context, "No app available to open link.", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                        return true;
+                    } else if (itemId == 3) {
+                        if (moreClickOverride != null) {
+                            moreClickOverride.onClick(v);
+                        } else {
+                            showMoreDescription(context, result, channelThumb);
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+                popup.show();
+            });
+        }
 
-            try {
-                context.startActivity(chooser);
-            } catch (Exception e) {
-                Toast.makeText(context, "No app available to share.", Toast.LENGTH_SHORT).show();
+        // --- More Button (kept hidden; inline 'more' now sits at the end of titleTextView) ---
+        TextView moreButton = rootView.findViewById(R.id.more_button);
+        if (moreButton != null) {
+            moreButton.setText("more");
+            moreButton.setEnabled(true);
+            moreButton.setVisibility(View.GONE);
+            moreButton.setOnClickListener(resolvedMoreClick);
+        }
+    }
+
+    private void setTitleWithInlineMore(TextView titleView, String rawTitle, View.OnClickListener moreClick) {
+        if (titleView == null) return;
+        final String safeTitle = rawTitle == null ? "" : rawTitle.trim();
+        final String suffix = "  more";
+        titleView.setHighlightColor(android.graphics.Color.TRANSPARENT);
+        titleView.setMovementMethod(null);
+        titleView.setOnClickListener(moreClick);
+
+        if (safeTitle.isEmpty()) {
+            titleView.setText(buildMoreSpan("", suffix, titleView));
+            return;
+        }
+
+        titleView.setText(buildMoreSpan(safeTitle, suffix, titleView));
+        titleView.post(() -> {
+            android.text.Layout layout = titleView.getLayout();
+            if (layout == null) return;
+            int maxLines = titleView.getMaxLines();
+            if (maxLines <= 0 || layout.getLineCount() < maxLines) return;
+            int lastLine = maxLines - 1;
+            int lineEnd = layout.getLineEnd(lastLine);
+            int fullLen = safeTitle.length() + suffix.length();
+            if (layout.getEllipsisCount(lastLine) <= 0 && lineEnd >= fullLen) return;
+
+            // Trim title text until "…  more" fits cleanly on the last allowed line
+            int maxTitleChars = Math.max(0, Math.min(safeTitle.length(), lineEnd - suffix.length() - 2));
+            String candidate = safeTitle.substring(0, maxTitleChars).trim() + "…";
+            while (maxTitleChars > 0) {
+                CharSequence spanned = buildMoreSpan(candidate, suffix, titleView);
+                titleView.setText(spanned);
+                android.text.Layout updated = titleView.getLayout();
+                if (updated == null || updated.getLineCount() <= maxLines
+                        && (updated.getLineCount() < maxLines || updated.getEllipsisCount(maxLines - 1) == 0)) {
+                    break;
+                }
+                maxTitleChars -= 3;
+                candidate = maxTitleChars > 0 ? safeTitle.substring(0, maxTitleChars).trim() + "…" : "…";
             }
         });
+    }
 
-        // --- More Button ---
-        TextView moreButton = rootView.findViewById(R.id.more_button);
-        moreButton.setText("More");
-        moreButton.setEnabled(true);
-        moreButton.setOnClickListener(moreClickOverride != null
-                ? moreClickOverride
-                : v -> showMoreDescription(context, result, channelThumb));
+    private CharSequence buildMoreSpan(String prefix, String suffix, TextView titleView) {
+        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(prefix);
+        int start = ssb.length();
+        ssb.append(suffix);
+        int end = ssb.length();
+        int baseColor = titleView.getCurrentTextColor();
+        int mutedColor = android.graphics.Color.argb(
+                185,
+                android.graphics.Color.red(baseColor),
+                android.graphics.Color.green(baseColor),
+                android.graphics.Color.blue(baseColor));
+        ssb.setSpan(new android.text.style.ForegroundColorSpan(mutedColor), start, end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ssb.setSpan(new android.text.style.RelativeSizeSpan(0.72f), start, end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return ssb;
+    }
+
+    private void shareVideo(JSONObject result) {
+        String link = result.optString("canonicalUrl", "");
+        if (TextUtils.isEmpty(link)) {
+            Toast.makeText(context, "No link available to share.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String titleText = result.optString("title", "Watch this video!");
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType("text/plain");
+        shareIntent.putExtra(Intent.EXTRA_SUBJECT, titleText);
+        shareIntent.putExtra(Intent.EXTRA_TEXT, titleText + "\n" + link);
+
+        Intent chooser = Intent.createChooser(shareIntent, "Share video via...");
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        try {
+            context.startActivity(chooser);
+        } catch (Exception e) {
+            Toast.makeText(context, "No app available to share.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     public void showMoreDescription(Context context, JSONObject result, String channelThumb) {
