@@ -217,6 +217,40 @@
         </LinearLayout>
     </FrameLayout>
 
+    <TextView
+        android:id="@+id/reelStatsOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="88dp"
+        android:background="@drawable/bg_seek_feedback_pill"
+        android:clickable="false"
+        android:focusable="false"
+        android:fontFamily="monospace"
+        android:lineSpacingMultiplier="1.15"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="7dp"
+        android:textColor="@android:color/white"
+        android:textSize="10.5sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/reelGestureBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="44dp"
+        android:background="@drawable/bg_seek_feedback_pill"
+        android:clickable="false"
+        android:focusable="false"
+        android:fontFamily="sans-serif-medium"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="7dp"
+        android:textColor="@android:color/white"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/reelPlayPauseOverlay"
         android:layout_width="72dp"

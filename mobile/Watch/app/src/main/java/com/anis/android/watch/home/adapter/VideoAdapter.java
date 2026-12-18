@@ -76,14 +76,11 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
 
         holder.views.setText(viewsText);
         holder.views.setVisibility(viewsText.isEmpty() ? View.GONE : View.VISIBLE);
-        if (holder.sepViews != null) {
-            holder.sepViews.setVisibility((!channelText.isEmpty() && !viewsText.isEmpty()) ? View.VISIBLE : View.GONE);
-        }
 
         holder.publishedTime.setText(publishedText);
         holder.publishedTime.setVisibility(publishedText.isEmpty() ? View.GONE : View.VISIBLE);
         if (holder.sepPublished != null) {
-            holder.sepPublished.setVisibility((!publishedText.isEmpty() && (!viewsText.isEmpty() || !channelText.isEmpty())) ? View.VISIBLE : View.GONE);
+            holder.sepPublished.setVisibility((!publishedText.isEmpty() && !viewsText.isEmpty()) ? View.VISIBLE : View.GONE);
         }
 
         Glide.with(context).load(item.thumbnailUrl).into(holder.thumbnail);
@@ -113,7 +110,7 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
 
     static class VideoViewHolder extends RecyclerView.ViewHolder {
         AppCompatImageView thumbnail, channelThumbnail;
-        TextView title, channel, views, duration, reelBadge, publishedTime, sepViews, sepPublished;
+        TextView title, channel, views, duration, reelBadge, publishedTime, sepPublished;
 
         VideoViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -125,7 +122,6 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
             reelBadge = itemView.findViewById(R.id.reel_badge);
             channelThumbnail = itemView.findViewById(R.id.channelThumbnailImv);
             publishedTime = itemView.findViewById(R.id.publishedTime);
-            sepViews = itemView.findViewById(R.id.sep_views);
             sepPublished = itemView.findViewById(R.id.sep_published);
         }
     }

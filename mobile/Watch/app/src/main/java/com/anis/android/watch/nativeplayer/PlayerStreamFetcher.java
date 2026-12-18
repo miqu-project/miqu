@@ -84,6 +84,7 @@ public final class PlayerStreamFetcher {
         public final List<StreamFetchResult> fallbackCandidates;
         public final boolean preferManifestSource;
         public final String diagnosticSummary;
+        public final long fetchedAtMs;
 
         public StreamFetchResult(
                 StreamingManifest manifest,
@@ -92,7 +93,7 @@ public final class PlayerStreamFetcher {
                 Map<String, String> httpHeaders
         ) {
             this("UNKNOWN", manifest, videoDetails, userAgent, httpHeaders,
-                    Collections.emptyList(), false, "");
+                    Collections.emptyList(), false, "", System.currentTimeMillis());
         }
 
         public StreamFetchResult(
@@ -105,6 +106,21 @@ public final class PlayerStreamFetcher {
                 boolean preferManifestSource,
                 String diagnosticSummary
         ) {
+            this(clientName, manifest, videoDetails, userAgent, httpHeaders,
+                    fallbackCandidates, preferManifestSource, diagnosticSummary, System.currentTimeMillis());
+        }
+
+        public StreamFetchResult(
+                String clientName,
+                StreamingManifest manifest,
+                JSONObject videoDetails,
+                String userAgent,
+                Map<String, String> httpHeaders,
+                List<StreamFetchResult> fallbackCandidates,
+                boolean preferManifestSource,
+                String diagnosticSummary,
+                long fetchedAtMs
+        ) {
             this.clientName = clientName != null ? clientName : "UNKNOWN";
             this.manifest = manifest;
             this.videoDetails = videoDetails;
@@ -115,6 +131,14 @@ public final class PlayerStreamFetcher {
                     : Collections.emptyList();
             this.preferManifestSource = preferManifestSource;
             this.diagnosticSummary = diagnosticSummary != null ? diagnosticSummary : "";
+            this.fetchedAtMs = fetchedAtMs;
+        }
+
+        public boolean isLikelyExpired() {
+            if (manifest == null || manifest.expiresInSeconds <= 0L) return false;
+            long ageMs = Math.max(0L, System.currentTimeMillis() - fetchedAtMs);
+            long safeWindowMs = Math.max(60_000L, (manifest.expiresInSeconds - 120L) * 1000L);
+            return ageMs >= safeWindowMs;
         }
 
         public StreamFetchResult withFallbacks(List<StreamFetchResult> fallbacks) {
@@ -126,7 +150,8 @@ public final class PlayerStreamFetcher {
                     httpHeaders,
                     fallbacks,
                     preferManifestSource,
-                    diagnosticSummary
+                    diagnosticSummary,
+                    fetchedAtMs
             );
         }
     }
@@ -233,12 +258,52 @@ public final class PlayerStreamFetcher {
         });
     }
 
+    private static final Map<String, Long> REFRESH_COOLDOWN_UNTIL = new HashMap<>();
+    private static final long REFRESH_COOLDOWN_MS = 30_000L;
+
+    public static void invalidateCache(String videoId) {
+        if (videoId == null || videoId.isEmpty()) return;
+        synchronized (RESULT_CACHE) {
+            RESULT_CACHE.remove(videoId);
+        }
+    }
+
+    /**
+     * Reactive-only stream refresh when a long-paused stream expires with HTTP 403/410.
+     * Protected by a 30s per-video cooldown so it can never loop or burst v1/player calls.
+     */
+    public static void refreshStreamsReactively(
+            Context context,
+            String apiKey,
+            JSONObject sessionContext,
+            String videoId,
+            StreamFetchCallback callback
+    ) {
+        if (videoId == null || videoId.isEmpty()) {
+            if (callback != null) callback.onError(new IllegalArgumentException("Missing videoId"));
+            return;
+        }
+        long now = System.currentTimeMillis();
+        synchronized (REFRESH_COOLDOWN_UNTIL) {
+            Long until = REFRESH_COOLDOWN_UNTIL.get(videoId);
+            if (until != null && now < until) {
+                if (callback != null) {
+                    callback.onError(new IOException("Refresh cooldown active for " + videoId));
+                }
+                return;
+            }
+            REFRESH_COOLDOWN_UNTIL.put(videoId, now + REFRESH_COOLDOWN_MS);
+        }
+        invalidateCache(videoId);
+        fetchStreams(context, apiKey, sessionContext, videoId, callback);
+    }
+
     private static StreamFetchResult getCachedResult(String videoId) {
         long now = System.currentTimeMillis();
         synchronized (RESULT_CACHE) {
             CachedStreamEntry entry = RESULT_CACHE.get(videoId);
             if (entry == null) return null;
-            if ((now - entry.fetchedAtMs) > RESULT_CACHE_TTL_MS) {
+            if ((now - entry.fetchedAtMs) > RESULT_CACHE_TTL_MS || entry.result.isLikelyExpired()) {
                 RESULT_CACHE.remove(videoId);
                 return null;
             }

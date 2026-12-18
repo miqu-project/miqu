@@ -16,21 +16,28 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatSeekBar;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.preference.PreferenceManager;
 
 import com.anis.android.watch.R;
 import com.anis.android.watch.nativeplayer.NativeExoPlayerController;
+import com.anis.android.watch.nativeplayer.NerdyPlayerDialogs;
+import com.anis.android.watch.nativeplayer.PlayerStats;
 import com.anis.android.watch.nativeplayer.PlayerStreamFetcher;
 import com.anis.android.watch.nativeplayer.StreamFormat;
-import com.anis.android.watch.nativeplayer.StreamingManifest;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 
 import org.json.JSONObject;
 
@@ -75,6 +82,8 @@ public class ReelFragment extends Fragment {
     private TextView reelTitleText;
     private TextView reelMetaText;
     private TextView reelSpeedLabel;
+    private TextView reelStatsOverlay;
+    private TextView reelGestureBadge;
     private AppCompatSeekBar reelSeekBar;
 
     private NativeExoPlayerController nativeController;
@@ -82,6 +91,9 @@ public class ReelFragment extends Fragment {
     private boolean isNativeFetching = false;
     private boolean isSeeking = false;
     private boolean isTitleExpanded = false;
+    private boolean isStatsOverlayVisible = false;
+    private int shortResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
+    private float speedBeforeHold = 1.0f;
     private long currentDurationMs = 0L;
 
     private static String cachedHTML = null;
@@ -156,6 +168,8 @@ public class ReelFragment extends Fragment {
         reelTitleText = view.findViewById(R.id.reelTitleText);
         reelMetaText = view.findViewById(R.id.reelMetaText);
         reelSpeedLabel = view.findViewById(R.id.reelSpeedLabel);
+        reelStatsOverlay = view.findViewById(R.id.reelStatsOverlay);
+        reelGestureBadge = view.findViewById(R.id.reelGestureBadge);
         reelSeekBar = view.findViewById(R.id.reelSeekBar);
 
         if (useExoPlayer) {
@@ -168,10 +182,18 @@ public class ReelFragment extends Fragment {
         return view;
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     private void setupExoPlayer(View root) {
         exoPlayerView.setVisibility(View.VISIBLE);
+        exoPlayerView.setResizeMode(shortResizeMode);
         reelNativeOverlay.setVisibility(View.VISIBLE);
         loadingSpinner.setVisibility(View.VISIBLE);
+
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+        isStatsOverlayVisible = prefs.getBoolean(NativeExoPlayerController.PREF_NATIVE_STATS_ENABLED, false);
+        if (reelStatsOverlay != null) {
+            reelStatsOverlay.setVisibility(isStatsOverlayVisible ? View.VISIBLE : View.GONE);
+        }
 
         View topBar = root.findViewById(R.id.reelTopBar);
         View bottomBar = root.findViewById(R.id.reelBottomBar);
@@ -204,7 +226,6 @@ public class ReelFragment extends Fragment {
             reelTitleText.setMaxLines(isTitleExpanded ? 6 : 2);
         });
 
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
         nativeController = new NativeExoPlayerController(
                 requireContext(),
                 prefs,
@@ -252,16 +273,99 @@ public class ReelFragment extends Fragment {
                     }
                 }
         );
+        nativeController.setAllowAudioOnly(false);
+        nativeController.setMediaSessionEnabled(false);
         nativeController.setRepeatOne(true);
+        nativeController.setMediaMetadata(shortTitle, shortChannel, null);
+        nativeController.setReactiveRefreshHandler((vid, resumePosMs, playWhenReady) -> {
+            if (!isAdded()) return;
+            PlayerStreamFetcher.refreshStreamsReactively(
+                    requireContext(), apiKey, innerTubeContext, vid,
+                    new PlayerStreamFetcher.StreamFetchCallback() {
+                        @Override
+                        public void onSuccess(PlayerStreamFetcher.StreamFetchResult result) {
+                            if (!isAdded()) return;
+                            requireActivity().runOnUiThread(() -> {
+                                if (nativeController != null) {
+                                    nativeController.loadStream(result, resumePosMs, playWhenReady);
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onError(Exception error) {
+                            if (!isAdded()) return;
+                            requireActivity().runOnUiThread(() -> Toast.makeText(
+                                    requireContext(),
+                                    "Short expired and failed to refresh",
+                                    Toast.LENGTH_SHORT
+                            ).show());
+                        }
+                    }
+            );
+        });
+        nativeController.setExtrasListener(new NativeExoPlayerController.ExtrasListener() {
+            @Override
+            public void onStatsUpdated(@NonNull PlayerStats stats) {
+                if (!isAdded() || !isStatsOverlayVisible || reelStatsOverlay == null) return;
+                requireActivity().runOnUiThread(() -> {
+                    if (reelStatsOverlay != null && isStatsOverlayVisible) {
+                        reelStatsOverlay.setText(stats.formatOverlayText());
+                    }
+                });
+            }
+        });
         nativeController.attachPlayerView(exoPlayerView);
 
-        exoPlayerView.setOnClickListener(v -> {
-            if (nativeController == null) return;
-            if (nativeController.isPlaying()) {
-                nativeController.pause();
-            } else {
-                nativeController.play();
+        final boolean[] isHold2xActive = {false};
+        GestureDetector shortGestureDetector = new GestureDetector(
+                requireContext(),
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDown(@NonNull MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                        if (nativeController == null) return false;
+                        if (nativeController.isPlaying()) {
+                            nativeController.pause();
+                        } else {
+                            nativeController.play();
+                        }
+                        return true;
+                    }
+
+                    @Override
+                    public void onLongPress(@NonNull MotionEvent e) {
+                        if (nativeController == null) return;
+                        isHold2xActive[0] = true;
+                        speedBeforeHold = nativeController.getPlaybackSpeed();
+                        nativeController.setPlaybackSpeed(2.0f);
+                        if (exoPlayerView.getParent() != null) {
+                            exoPlayerView.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if (reelGestureBadge != null) {
+                            reelGestureBadge.setText("2.0x ▶▶");
+                            reelGestureBadge.setVisibility(View.VISIBLE);
+                        }
+                    }
+                }
+        );
+        exoPlayerView.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && isHold2xActive[0]) {
+                isHold2xActive[0] = false;
+                if (nativeController != null) {
+                    nativeController.setPlaybackSpeed(speedBeforeHold);
+                }
+                if (reelGestureBadge != null) {
+                    reelGestureBadge.setVisibility(View.GONE);
+                }
+                return true;
             }
+            return shortGestureDetector.onTouchEvent(event);
         });
 
         reelMuteBtn.setOnClickListener(v -> {
@@ -329,6 +433,7 @@ public class ReelFragment extends Fragment {
                                 if (!t.isEmpty()) shortTitle = t;
                                 if (!ch.isEmpty()) shortChannel = ch;
                             }
+                            nativeController.setMediaMetadata(shortTitle, shortChannel, null);
                             isNativeLoaded = true;
                             nativeController.loadStream(result);
                             updateMetadataTexts();
@@ -395,105 +500,66 @@ public class ReelFragment extends Fragment {
 
     private void showShortSpeedPicker() {
         if (nativeController == null || !isAdded()) return;
-        final float[] rates = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
-        final String[] labels = {"0.5x", "0.75x", "Normal (1.0x)", "1.25x", "1.5x", "2.0x"};
-        int checked = 2;
-        float current = nativeController.getPlaybackSpeed();
-        for (int i = 0; i < rates.length; i++) {
-            if (Math.abs(rates[i] - current) < 0.01f) {
-                checked = i;
-                break;
-            }
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Playback Speed")
-                .setSingleChoiceItems(labels, checked, (d, which) -> {
-                    float rate = rates[which];
-                    nativeController.setPlaybackSpeed(rate);
-                    if (reelSpeedLabel != null) {
-                        reelSpeedLabel.setText(rate + "x");
-                    }
-                    d.dismiss();
-                })
-                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
-                .show();
+        NerdyPlayerDialogs.showSpeedPicker(requireContext(), nativeController, createShortDialogCallbacks());
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     private void showShortSettingsDialog() {
         if (nativeController == null || !isAdded()) return;
-        String resSummary = nativeController.getActiveQualitySummary();
-        String codecPref = StreamingManifest.AUTO.equalsIgnoreCase(nativeController.getPreferredVideoCodec())
-                ? "Auto" : nativeController.getPreferredVideoCodec();
-        String[] items = {
-                "Resolution (" + resSummary + ")",
-                "Video Codec (" + codecPref + ")"
-        };
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Short Player Settings")
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        showShortResolutionPicker();
-                    } else {
-                        showShortCodecPicker();
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+        NerdyPlayerDialogs.showSettingsMenu(requireContext(), nativeController, prefs, createShortDialogCallbacks());
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private NerdyPlayerDialogs.HostCallbacks createShortDialogCallbacks() {
+        return new NerdyPlayerDialogs.HostCallbacks() {
+            @Override
+            public void onSpeedSelected(float speed) {
+                if (reelSpeedLabel != null) {
+                    reelSpeedLabel.setText(speed + "x");
+                }
+            }
+
+            @Override
+            public void onStatsVisibilityToggled(boolean enabled) {
+                isStatsOverlayVisible = enabled;
+                if (reelStatsOverlay != null) {
+                    reelStatsOverlay.setVisibility(enabled ? View.VISIBLE : View.GONE);
+                    if (enabled && nativeController != null) {
+                        reelStatsOverlay.setText(nativeController.buildStatsSnapshot(0).formatOverlayText());
                     }
-                })
-                .show();
-    }
-
-    private void showShortResolutionPicker() {
-        List<String> resolutions = nativeController.getAvailableResolutions();
-        List<String> values = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        values.add(StreamingManifest.AUTO);
-        labels.add("Auto (Best <= 1080p)");
-        for (String r : resolutions) {
-            values.add(r);
-            labels.add(r);
-        }
-        int checked = 0;
-        String current = nativeController.getPreferredResolution();
-        for (int i = 0; i < values.size(); i++) {
-            if (values.get(i).equalsIgnoreCase(current)) {
-                checked = i;
-                break;
+                }
             }
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Select Resolution")
-                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
-                    nativeController.selectResolution(values.get(which));
-                    d.dismiss();
-                })
-                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
-                .show();
-    }
 
-    private void showShortCodecPicker() {
-        List<String> codecs = nativeController.getAvailableVideoCodecs();
-        List<String> values = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        values.add(StreamingManifest.AUTO);
-        labels.add("Auto");
-        for (String c : codecs) {
-            values.add(c);
-            labels.add(c);
-        }
-        int checked = 0;
-        String current = nativeController.getPreferredVideoCodec();
-        for (int i = 0; i < values.size(); i++) {
-            if (values.get(i).equalsIgnoreCase(current)) {
-                checked = i;
-                break;
+            @Override
+            public Runnable getToggleResizeAction() {
+                return () -> {
+                    shortResizeMode = (shortResizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                            ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            : AspectRatioFrameLayout.RESIZE_MODE_FIT;
+                    if (exoPlayerView != null) {
+                        exoPlayerView.setResizeMode(shortResizeMode);
+                    }
+                };
             }
-        }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Prefer Video Codec")
-                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
-                    nativeController.selectVideoCodec(values.get(which));
-                    d.dismiss();
-                })
-                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
-                .show();
+
+            @Override
+            public String getResizeLabel() {
+                return shortResizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        ? "Aspect Ratio: Zoom to Fill"
+                        : "Aspect Ratio: Fit Screen";
+            }
+
+            @Override
+            public boolean isStatsOverlayEnabled() {
+                return isStatsOverlayVisible;
+            }
+
+            @Override
+            public boolean includeLongFormExtras() {
+                return false;
+            }
+        };
     }
 
     private int dpToPx(int dp) {

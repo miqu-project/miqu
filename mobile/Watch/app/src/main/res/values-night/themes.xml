@@ -17,7 +17,7 @@
         <item name="colorOnSurface">@color/watch_dark_on_surface</item>
         <item name="colorOnSurfaceVariant">@color/watch_dark_on_surface_variant</item>
         <item name="colorOutlineVariant">@color/watch_dark_outline_variant</item>
-        <item name="android:colorBackground">@color/watch_dark_surface_container_lowest</item>
+        <item name="android:colorBackground">@color/watch_dark_surface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>

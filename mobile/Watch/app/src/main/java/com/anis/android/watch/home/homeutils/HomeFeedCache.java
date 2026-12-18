@@ -7,7 +7,9 @@ import com.anis.android.watch.home.model.FeedItem;
 
 import org.json.JSONObject;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -17,13 +19,32 @@ import java.util.List;
  */
 public final class HomeFeedCache {
 
+    private static final int MAX_RECENT_SEEDS = 5;
+
     private static List<FeedItem> cachedFeedItems;
     private static String cachedContinuationToken;
     private static boolean cachedHasMorePage;
     private static JSONObject cachedInnerTubeContext;
     private static String cachedInnerTubeApiKey;
+    private static final Deque<String> recentSeedQueries = new ArrayDeque<>();
 
     private HomeFeedCache() {
+    }
+
+    public static synchronized void recordSeedQuery(@Nullable String seedQuery) {
+        if (seedQuery == null) return;
+        String trimmed = seedQuery.trim();
+        if (trimmed.isEmpty()) return;
+        recentSeedQueries.removeFirstOccurrence(trimmed);
+        recentSeedQueries.addLast(trimmed);
+        while (recentSeedQueries.size() > MAX_RECENT_SEEDS) {
+            recentSeedQueries.removeFirst();
+        }
+    }
+
+    @NonNull
+    public static synchronized List<String> getRecentSeedQueries() {
+        return new ArrayList<>(recentSeedQueries);
     }
 
     public static synchronized boolean hasCachedFeed() {

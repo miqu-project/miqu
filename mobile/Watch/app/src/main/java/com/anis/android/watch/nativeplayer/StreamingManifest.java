@@ -25,6 +25,8 @@ public class StreamingManifest {
     public final List<StreamFormat> muxedFormats;
     public final List<StreamFormat> videoFormats;
     public final List<StreamFormat> audioFormats;
+    public final List<CaptionTrack> captionTracks;
+    public final double loudnessDb;
 
     public StreamingManifest(
             String videoId,
@@ -35,6 +37,21 @@ public class StreamingManifest {
             List<StreamFormat> videoFormats,
             List<StreamFormat> audioFormats
     ) {
+        this(videoId, hlsManifestUrl, dashManifestUrl, expiresInSeconds,
+                muxedFormats, videoFormats, audioFormats, null, Double.NaN);
+    }
+
+    public StreamingManifest(
+            String videoId,
+            String hlsManifestUrl,
+            String dashManifestUrl,
+            long expiresInSeconds,
+            List<StreamFormat> muxedFormats,
+            List<StreamFormat> videoFormats,
+            List<StreamFormat> audioFormats,
+            List<CaptionTrack> captionTracks,
+            double loudnessDb
+    ) {
         this.videoId = videoId != null ? videoId : "";
         this.hlsManifestUrl = hlsManifestUrl != null ? hlsManifestUrl : "";
         this.dashManifestUrl = dashManifestUrl != null ? dashManifestUrl : "";
@@ -42,6 +59,8 @@ public class StreamingManifest {
         this.muxedFormats = muxedFormats != null ? Collections.unmodifiableList(new ArrayList<>(muxedFormats)) : Collections.emptyList();
         this.videoFormats = videoFormats != null ? Collections.unmodifiableList(new ArrayList<>(videoFormats)) : Collections.emptyList();
         this.audioFormats = audioFormats != null ? Collections.unmodifiableList(new ArrayList<>(audioFormats)) : Collections.emptyList();
+        this.captionTracks = captionTracks != null ? Collections.unmodifiableList(new ArrayList<>(captionTracks)) : Collections.emptyList();
+        this.loudnessDb = loudnessDb;
     }
 
     public boolean hasAdaptivePair() {
@@ -228,6 +247,14 @@ public class StreamingManifest {
         obj.put("muxedFormats", formatsToJsonArray(muxedFormats));
         obj.put("videoFormats", formatsToJsonArray(videoFormats));
         obj.put("audioFormats", formatsToJsonArray(audioFormats));
+        JSONArray capArr = new JSONArray();
+        for (CaptionTrack ct : captionTracks) {
+            capArr.put(ct.toJson());
+        }
+        obj.put("captionTracks", capArr);
+        if (!Double.isNaN(loudnessDb)) {
+            obj.put("loudnessDb", loudnessDb);
+        }
         return obj;
     }
 
@@ -240,8 +267,20 @@ public class StreamingManifest {
                 obj.optLong("expiresInSeconds", 0L),
                 formatsFromJsonArray(obj.optJSONArray("muxedFormats")),
                 formatsFromJsonArray(obj.optJSONArray("videoFormats")),
-                formatsFromJsonArray(obj.optJSONArray("audioFormats"))
+                formatsFromJsonArray(obj.optJSONArray("audioFormats")),
+                captionsFromJsonArray(obj.optJSONArray("captionTracks")),
+                obj.has("loudnessDb") ? obj.optDouble("loudnessDb", Double.NaN) : Double.NaN
         );
+    }
+
+    private static List<CaptionTrack> captionsFromJsonArray(JSONArray arr) {
+        List<CaptionTrack> list = new ArrayList<>();
+        if (arr == null) return list;
+        for (int i = 0; i < arr.length(); i++) {
+            CaptionTrack ct = CaptionTrack.fromJson(arr.optJSONObject(i));
+            if (ct != null) list.add(ct);
+        }
+        return list;
     }
 
     private static JSONArray formatsToJsonArray(List<StreamFormat> formats) throws JSONException {

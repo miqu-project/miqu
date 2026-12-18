@@ -12,6 +12,8 @@ public class HistoryManager {
     private static final String PREF_NAME = "youtube_history_prefs";
     private static final String KEY_SEARCH_HISTORY = "search_history";
     private static final String KEY_WATCH_HISTORY = "watch_history";
+    private static final int MAX_SEARCH_HISTORY = 100;
+    private static final int MAX_WATCH_HISTORY = 200;
 
     private final SharedPreferences sharedPreferences;
 
@@ -24,10 +26,11 @@ public class HistoryManager {
     // ---------------------------
 
     /**
-     * Saves a search query (no timestamp).
+     * Saves a search query with timestamp, deduplicating case-insensitively and capping size.
      */
     public void saveSearchHistory(String searchQuery) {
         if (searchQuery == null || searchQuery.trim().isEmpty()) return;
+        String trimmedQuery = searchQuery.trim();
 
         try {
             String json = sharedPreferences.getString(KEY_SEARCH_HISTORY, "[]");
@@ -35,13 +38,18 @@ public class HistoryManager {
 
             // Create a new entry
             JSONObject newEntry = new JSONObject();
-            newEntry.put("query", searchQuery);
+            newEntry.put("query", trimmedQuery);
+            newEntry.put("timestamp", System.currentTimeMillis());
 
-            // Add new entry at beginning (most recent first)
+            // Add new entry at beginning (most recent first), skipping duplicates
             JSONArray newArray = new JSONArray();
             newArray.put(newEntry);
-            for (int i = 0; i < historyArray.length(); i++) {
-                newArray.put(historyArray.get(i));
+            for (int i = 0; i < historyArray.length() && newArray.length() < MAX_SEARCH_HISTORY; i++) {
+                JSONObject existing = historyArray.optJSONObject(i);
+                if (existing == null) continue;
+                String existingQuery = existing.optString("query", "").trim();
+                if (existingQuery.equalsIgnoreCase(trimmedQuery)) continue;
+                newArray.put(existing);
             }
 
             sharedPreferences.edit().putString(KEY_SEARCH_HISTORY, newArray.toString()).apply();
@@ -83,11 +91,14 @@ public class HistoryManager {
             newEntry.put("views",views);
             newEntry.put("timestamp", System.currentTimeMillis());
 
-            // Add new entry first
+            // Add new entry first, moving re-watched videos to the top and capping size
             JSONArray newArray = new JSONArray();
             newArray.put(newEntry);
-            for (int i = 0; i < historyArray.length(); i++) {
-                newArray.put(historyArray.get(i));
+            for (int i = 0; i < historyArray.length() && newArray.length() < MAX_WATCH_HISTORY; i++) {
+                JSONObject existing = historyArray.optJSONObject(i);
+                if (existing == null) continue;
+                if (videoId.equals(existing.optString("videoId", ""))) continue;
+                newArray.put(existing);
             }
 
             sharedPreferences.edit().putString(KEY_WATCH_HISTORY, newArray.toString()).apply();

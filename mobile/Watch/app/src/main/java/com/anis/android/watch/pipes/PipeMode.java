@@ -44,11 +44,11 @@ public enum PipeMode {
             "Nerdy",
             "Full stream control",
             "Native Media3/ExoPlayer · Single v1/player stream + details",
-            "Extracts raw adaptive video/audio formats directly from v1/player for native ExoPlayer playback, quality/codec selection, smooth scrubbing, and native Shorts.",
-            "Feed / Search -> PlayerStreamFetcher (v1/player + PO-Token) -> ExoPlayer + Details",
-            "Calls youtubei/v1/player (with multi-client fallback & WebView PO-Token when gated) to resolve streamingData, and reuses that same response for metadata — never firing a duplicate metadata call.",
-            "Shows full technical stream metadata (codecs, resolution, HDR, live flags, tags, description). Hides Likes cleanly whenever the active client omits likeCount.",
-            "Plays Shorts natively in ExoPlayer with adaptive formats, gestures, and native controls.",
+            "Extracts raw adaptive video/audio formats directly from v1/player for native Media3 playback: exact codec/itag pickers, Audio-Only mode, bounded 150 MB disk segment cache, Skip Silence, loudness normalization & boost, CC subtitles, Stats for Nerds, chapters, A-B loop, sleep timer, 2x long-press, landscape brightness/volume swipes, and lockscreen MediaSession controls.",
+            "Feed / Search -> PlayerStreamFetcher (v1/player + PO-Token) -> SimpleCache + Media3 ExoPlayer",
+            "Calls youtubei/v1/player once per click (plus reactive-only refresh on 403/expiry cooldown) and caches read segments locally without preloading feeds. Captions stay off (0 calls) until explicitly toggled.",
+            "Shows full technical metadata, clickable description chapters, CC picker, Audio-Only toggle, and optional live Stats for Nerds HUD. Hides Likes cleanly whenever the active client omits likeCount.",
+            "Plays Shorts natively in ExoPlayer with adaptive streams, CC, Audio/Video pickers, 2x long-press hold, Skip Silence, loudness boost, fit/zoom toggle, and Stats for Nerds.",
             "Power users who want native Media3 playback, exact stream/quality control, and custom controls without WebView player limits."
     );
 

@@ -72,7 +72,66 @@ public final class StreamingDataParser {
             return Integer.compare(audioCodecRank(b.codecFamily), audioCodecRank(a.codecFamily));
         });
 
-        return new StreamingManifest(resolvedId, hlsUrl, dashUrl, expiresIn, muxed, videoOnly, audioOnly);
+        return new StreamingManifest(
+                resolvedId,
+                hlsUrl,
+                dashUrl,
+                expiresIn,
+                muxed,
+                videoOnly,
+                audioOnly,
+                parseCaptionTracks(playerResponse),
+                parseLoudnessDb(playerResponse)
+        );
+    }
+
+    private static List<CaptionTrack> parseCaptionTracks(JSONObject playerResponse) {
+        List<CaptionTrack> result = new ArrayList<>();
+        if (playerResponse == null) return result;
+        JSONObject captions = playerResponse.optJSONObject("captions");
+        JSONObject tracklist = captions != null
+                ? captions.optJSONObject("playerCaptionsTracklistRenderer")
+                : null;
+        JSONArray tracks = tracklist != null ? tracklist.optJSONArray("captionTracks") : null;
+        if (tracks == null) return result;
+
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.optJSONObject(i);
+            if (t == null) continue;
+            String baseUrl = t.optString("baseUrl", "");
+            if (baseUrl.isEmpty()) continue;
+            String languageCode = t.optString("languageCode", "");
+            String kind = t.optString("kind", "");
+            boolean isAsr = "asr".equalsIgnoreCase(kind);
+            String name = extractPlainText(t.optJSONObject("name"));
+            if (name.isEmpty()) name = languageCode;
+            result.add(new CaptionTrack(languageCode, name, baseUrl, isAsr));
+        }
+        return result;
+    }
+
+    private static double parseLoudnessDb(JSONObject playerResponse) {
+        if (playerResponse == null) return Double.NaN;
+        JSONObject playerConfig = playerResponse.optJSONObject("playerConfig");
+        JSONObject audioConfig = playerConfig != null ? playerConfig.optJSONObject("audioConfig") : null;
+        if (audioConfig != null && audioConfig.has("loudnessDb")) {
+            return audioConfig.optDouble("loudnessDb", Double.NaN);
+        }
+        return Double.NaN;
+    }
+
+    private static String extractPlainText(JSONObject textObj) {
+        if (textObj == null) return "";
+        String simple = textObj.optString("simpleText", "");
+        if (!simple.isEmpty()) return simple;
+        JSONArray runs = textObj.optJSONArray("runs");
+        if (runs == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < runs.length(); i++) {
+            JSONObject run = runs.optJSONObject(i);
+            if (run != null) sb.append(run.optString("text", ""));
+        }
+        return sb.toString();
     }
 
     private static void parseFormatArray(

@@ -18,17 +18,19 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <RelativeLayout
+        <LinearLayout
             android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:paddingBottom="10dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:text="Description"
                 android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
@@ -37,8 +39,6 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:cardCornerRadius="18dp"
                 app:cardElevation="0dp"
@@ -54,7 +54,7 @@
                     app:srcCompat="@drawable/ic_close"
                     app:tint="?attr/colorOnSurface" />
             </com.google.android.material.card.MaterialCardView>
-        </RelativeLayout>
+        </LinearLayout>
 
         <com.google.android.material.divider.MaterialDivider
             android:layout_width="match_parent"
