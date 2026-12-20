@@ -70,6 +70,8 @@ public class SingleVerseAllTranslationsActivity extends AppCompatActivity {
         addSectionCard("Arabic", verse.arabic, true);
         addSectionCard("English (Saheeh International)", verse.english, false);
         addSectionCard("English (Abdullah Yusuf Ali)", verse.englishY, false);
+        addSectionCard("English (Marmaduke Pickthall)", verse.englishPickthall, false);
+        addSectionCard("English (M. H. Shakir)", verse.englishShakir, false);
         addSectionCard("Urdu", verse.urdu, true);
         addSectionCard("Bengali", verse.bengali, false);
         addSectionCard("Assamese", verse.assamese, false);

@@ -13,6 +13,8 @@ public final class TranslationEdition {
 
     public static final String KEY_EN_SAHIH = "en.sahih";
     public static final String KEY_EN_YUSUF_ALI = "en.yusufali";
+    public static final String KEY_EN_PICKTHALL = "en.pickthall";
+    public static final String KEY_EN_SHAKIR = "en.shakir";
     public static final String KEY_UR_AHMAD_ALI = "ur.ahmedali";
     public static final String KEY_UR_JALANDHRY = "ur.jalandhry";
     public static final String KEY_BN_MUHIUDDIN = "bn.muhiuddin";
@@ -103,6 +105,30 @@ public final class TranslationEdition {
                     "en",
                     Locale.US,
                     "verses_english_y.bin"
+            ),
+            new TranslationEdition(
+                    KEY_EN_PICKTHALL,
+                    "pickthall",
+                    "english_pickthall",
+                    "English (Marmaduke Pickthall)",
+                    "Pickthall",
+                    "In the name of Allah, the Beneficent, the Merciful.",
+                    null,
+                    "en",
+                    Locale.US,
+                    null
+            ),
+            new TranslationEdition(
+                    KEY_EN_SHAKIR,
+                    "shakir",
+                    "english_shakir",
+                    "English (M. H. Shakir)",
+                    "Shakir",
+                    "In the name of Allah, the Beneficent, the Merciful.",
+                    null,
+                    "en",
+                    Locale.US,
+                    null
             )
     ));
 

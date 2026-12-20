@@ -24,6 +24,37 @@ MODEL_DIR = TOOLS_DIR / "quran_matcher_model"
 DB_PATH = TOOLS_DIR.parent / "recitation" / "app" / "src" / "main" / "assets" / "databases" / "quran.db"
 CACHE_PATH = TOOLS_DIR / "quran_matcher_embeddings.npy"
 TERMS_PATH = TOOLS_DIR / "islamic_terms.json"
+KEYWORD_BOOST = 0.15
+CANDIDATE_K = 100
+STOPWORDS = {
+    "the", "and", "for", "are", "but", "not", "you", "all", "can", "had",
+    "her", "was", "one", "our", "out", "has", "him", "his", "how", "its",
+    "may", "now", "see", "who", "did", "with", "from", "that", "this", "they",
+    "have", "been", "will", "what", "when", "where", "which", "there", "their",
+    "about", "into", "upon", "over", "does", "done", "also", "only", "very",
+    "just", "like", "some", "than", "then", "them", "come", "comes", "quran",
+    "verse", "ayat", "ayah", "surah",
+}
+
+
+def extract_keywords(query: str):
+    """Extract lowercase content words (len >= 3) excluding stopwords."""
+    words = re.findall(r"[a-z0-9]+", query.lower())
+    seen = set()
+    out = []
+    for w in words:
+        if len(w) >= 3 and w not in STOPWORDS and w not in seen:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
+def keyword_boost(keywords, text: str) -> float:
+    if not keywords or not text:
+        return 0.0
+    tokens = set(re.findall(r"[a-z0-9]+", text.lower()))
+    matched = sum(1 for k in keywords if k in tokens)
+    return KEYWORD_BOOST * (matched / len(keywords))
 
 
 def load_term_expander(terms_path: Path):
@@ -94,17 +125,26 @@ def main():
 
     def search(query: str, top_k: int = 5):
         expanded = expand_query(query, rules)
+        keywords = extract_keywords(query)
         q_emb = model.encode([expanded], normalize_embeddings=True)[0]
-        scores = np.dot(verse_embeddings, q_emb)
-        top_idx = np.argsort(scores)[::-1][:top_k]
+        raw_scores = np.dot(verse_embeddings, q_emb)
+        cand_idx = np.argsort(raw_scores)[::-1][:CANDIDATE_K]
+        ranked = []
+        for idx in cand_idx:
+            v = verses[idx]
+            boost = keyword_boost(keywords, v["translation"])
+            final_score = min(1.0, float(raw_scores[idx]) + boost)
+            ranked.append((final_score, float(raw_scores[idx]), boost, idx))
+        ranked.sort(key=lambda x: x[0], reverse=True)
         if expanded != query:
             print(f"\nQuery: {query!r}  (expanded -> {expanded!r})")
         else:
             print(f"\nQuery: {query!r}")
         print("-" * 70)
-        for rank, idx in enumerate(top_idx, start=1):
+        for rank, (final_score, raw_score, boost, idx) in enumerate(ranked[:top_k], start=1):
             v = verses[idx]
-            print(f"{rank}. [{v['reference']}] (score: {scores[idx]:.4f})")
+            boost_note = f", +kw {boost:.2f}" if boost > 0 else ""
+            print(f"{rank}. [{v['reference']}] (score: {final_score:.4f}{boost_note})")
             print(f"   {v['translation']}")
             print(f"   {v['arabic']}")
         print()

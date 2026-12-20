@@ -23,10 +23,13 @@ import com.miqu.android.recitation.model.Verse;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -43,7 +46,96 @@ public class SemanticSearchActivity extends AppCompatActivity {
 
     private static final String INDEX_ASSET = "embeddings/verses_english.bin";
     private static final int TOP_K = 25;
+    private static final int CANDIDATE_K = 100;
     private static final float MIN_SCORE = 0.25f;
+    private static final float CANDIDATE_MIN_SCORE = 0.15f;
+    private static final float KEYWORD_BOOST = 0.15f;
+    private static final Pattern WORD_SPLIT_PATTERN = Pattern.compile("[^a-z0-9]+");
+    private static final Set<String> STOPWORDS = new HashSet<>(Arrays.asList(
+            "the", "and", "for", "are", "but", "not", "you", "all", "can", "had",
+            "her", "was", "one", "our", "out", "has", "him", "his", "how", "its",
+            "may", "now", "see", "who", "did", "with", "from", "that", "this", "they",
+            "have", "been", "will", "what", "when", "where", "which", "there", "their",
+            "about", "into", "upon", "over", "does", "done", "also", "only", "very",
+            "just", "like", "some", "than", "then", "them", "come", "comes", "quran",
+            "verse", "ayat", "ayah", "surah"
+    ));
+
+    private static List<String> extractKeywords(String query) {
+        String[] parts = WORD_SPLIT_PATTERN.split(query.toLowerCase(Locale.ROOT));
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String w : parts) {
+            if (w.length() >= 3 && !STOPWORDS.contains(w) && seen.add(w)) {
+                out.add(w);
+            }
+        }
+        return out;
+    }
+
+    private static int countKeywordMatches(List<String> keywords, String text) {
+        if (keywords.isEmpty() || text == null || text.isEmpty()) return 0;
+        Set<String> tokens = new HashSet<>(Arrays.asList(WORD_SPLIT_PATTERN.split(text.toLowerCase(Locale.ROOT))));
+        int matched = 0;
+        for (String k : keywords) {
+            if (tokens.contains(k)) {
+                matched++;
+            }
+        }
+        return matched;
+    }
+
+    private static String pickBestTranslation(List<String> keywords, Verse v) {
+        String[][] candidates = {
+                {"", v.english},
+                {"Yusuf Ali: ", v.englishY},
+                {"Pickthall: ", v.englishPickthall},
+                {"Shakir: ", v.englishShakir}
+        };
+        int bestMatches = -1;
+        String bestLabel = "";
+        String bestText = "";
+        for (String[] c : candidates) {
+            String text = c[1] != null ? c[1].trim() : "";
+            if (text.isEmpty()) continue;
+            int matches = countKeywordMatches(keywords, text);
+            if (matches > bestMatches) {
+                bestMatches = matches;
+                bestLabel = c[0];
+                bestText = text;
+            }
+        }
+        return bestLabel + bestText;
+    }
+
+    private static float computeKeywordBoost(
+            List<String> keywords,
+            String english,
+            String englishY,
+            String englishPickthall,
+            String englishShakir) {
+        if (keywords.isEmpty()) return 0f;
+        Set<String> tokens = new HashSet<>();
+        if (english != null && !english.isEmpty()) {
+            tokens.addAll(Arrays.asList(WORD_SPLIT_PATTERN.split(english.toLowerCase(Locale.ROOT))));
+        }
+        if (englishY != null && !englishY.isEmpty()) {
+            tokens.addAll(Arrays.asList(WORD_SPLIT_PATTERN.split(englishY.toLowerCase(Locale.ROOT))));
+        }
+        if (englishPickthall != null && !englishPickthall.isEmpty()) {
+            tokens.addAll(Arrays.asList(WORD_SPLIT_PATTERN.split(englishPickthall.toLowerCase(Locale.ROOT))));
+        }
+        if (englishShakir != null && !englishShakir.isEmpty()) {
+            tokens.addAll(Arrays.asList(WORD_SPLIT_PATTERN.split(englishShakir.toLowerCase(Locale.ROOT))));
+        }
+        int matched = 0;
+        for (String k : keywords) {
+            if (tokens.contains(k)) {
+                matched++;
+            }
+        }
+        return KEYWORD_BOOST * ((float) matched / keywords.size());
+    }
 
     // Silent query expansion for transliterated/Islamic terms missing from MiniLM's vocab.
     private static final String[][] ISLAMIC_TERM_EXPANSIONS = {
@@ -230,38 +322,39 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 if (isCancelled(gen)) return;
 
                 String expandedQuery = expandIslamicTerms(query);
+                List<String> keywords = extractKeywords(query);
                 float[] queryVec = embedder.embedQuery(expandedQuery);
-                List<VectorIndex.Match> matches = vectorIndex.search(queryVec, TOP_K, MIN_SCORE);
+                List<VectorIndex.Match> matches = vectorIndex.search(queryVec, CANDIDATE_K, CANDIDATE_MIN_SCORE);
 
                 List<SemanticSearchAdapter.ResultItem> items = new ArrayList<>(matches.size());
                 for (VectorIndex.Match m : matches) {
                     Verse v = quranDb.getVerseById(m.verseId);
                     if (v == null) continue;
+                    float boost = computeKeywordBoost(
+                            keywords, v.english, v.englishY, v.englishPickthall, v.englishShakir);
+                    float finalScore = Math.min(1.0f, m.score + boost);
+                    if (finalScore < MIN_SCORE) continue;
                     String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
 
-                    StringBuilder body = new StringBuilder();
-                    if (v.english != null && !v.english.isEmpty()) {
-                        body.append(v.english.trim());
-                    }
-                    if (v.englishY != null && !v.englishY.isEmpty()) {
-                        if (body.length() > 0) body.append("\n\n");
-                        body.append("Yusuf Ali: ").append(v.englishY.trim());
-                    }
+                    String body = pickBestTranslation(keywords, v);
 
-                    String badge = String.format(Locale.ROOT, "%.0f%%", m.score * 100f);
+                    String badge = String.format(Locale.ROOT, "%.0f%%", finalScore * 100f);
                     items.add(new SemanticSearchAdapter.ResultItem(
-                            v.surahNumber, surahName, v.verseNumber, body.toString(), badge, m.score));
+                            v.surahNumber, surahName, v.verseNumber, body, badge, finalScore));
                 }
+                items.sort((a, b) -> Float.compare(b.score, a.score));
+                final List<SemanticSearchAdapter.ResultItem> finalItems =
+                        items.size() > TOP_K ? new ArrayList<>(items.subList(0, TOP_K)) : items;
 
                 if (isCancelled(gen)) return;
                 runOnUiThread(() -> {
                     if (isCancelled(gen)) return;
                     showLoading(false, null);
-                    adapter.submitList(items, query);
+                    adapter.submitList(finalItems, query);
                     binding.textStatus.setVisibility(View.VISIBLE);
-                    binding.textStatus.setText(items.size() + " matching verses (Sahih International & Yusuf Ali)");
-                    binding.textEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-                    if (items.isEmpty()) {
+                    binding.textStatus.setText(finalItems.size() + " matching verses");
+                    binding.textEmpty.setVisibility(finalItems.isEmpty() ? View.VISIBLE : View.GONE);
+                    if (finalItems.isEmpty()) {
                         binding.textEmpty.setText("No matching verses found for \"" + query + "\".");
                     }
                 });
