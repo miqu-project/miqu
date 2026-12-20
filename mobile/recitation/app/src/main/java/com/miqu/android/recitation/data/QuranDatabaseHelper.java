@@ -144,6 +144,29 @@ public class QuranDatabaseHelper extends SQLiteOpenHelper {
         return list;
     }
 
+    public java.util.Map<String, Integer> getEnglishWordFrequencies() {
+        java.util.Map<String, Integer> freq = new java.util.HashMap<>();
+        SQLiteDatabase db = getReadableDatabase();
+        String[] cols = {COL_ENGLISH, COL_ENGLISH_Y, COL_ENGLISH_PICKTHALL, COL_ENGLISH_SHAKIR};
+        java.util.regex.Pattern split = java.util.regex.Pattern.compile("[^a-z]+");
+        try (Cursor cursor = db.query(TABLE_VERSES, cols, null, null, null, null, null)) {
+            while (cursor.moveToNext()) {
+                for (int i = 0; i < cols.length; i++) {
+                    String text = cursor.getString(i);
+                    if (text == null || text.isEmpty()) continue;
+                    String[] words = split.split(text.toLowerCase(java.util.Locale.ROOT));
+                    for (String w : words) {
+                        if (w.length() >= 4) {
+                            Integer prev = freq.get(w);
+                            freq.put(w, prev == null ? 1 : prev + 1);
+                        }
+                    }
+                }
+            }
+        }
+        return freq;
+    }
+
     private Verse cursorToVerse(Cursor cursor) {
         int jalandhryIdx = cursor.getColumnIndex(COL_URDU_JALANDHRY);
         String urduJalandhry = jalandhryIdx >= 0 ? cursor.getString(jalandhryIdx) : "";

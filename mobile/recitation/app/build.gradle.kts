@@ -39,6 +39,20 @@ android {
     }
 }
 
+val generatedIslamicTermsRes = layout.buildDirectory.dir("generated/res/islamicTerms")
+val syncIslamicTerms = tasks.register<Copy>("syncIslamicTerms") {
+    from(rootProject.file("../semantic_search/islamic_terms.json"))
+    into(generatedIslamicTermsRes.map { it.dir("raw") })
+}
+
+android.sourceSets.getByName("main").res.directories.add(
+    generatedIslamicTermsRes.get().asFile.absolutePath
+)
+
+tasks.named("preBuild") {
+    dependsOn(syncIslamicTerms)
+}
+
 dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.appcompat)

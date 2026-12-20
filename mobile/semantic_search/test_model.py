@@ -57,6 +57,94 @@ def keyword_boost(keywords, text: str) -> float:
     return KEYWORD_BOOST * (matched / len(keywords))
 
 
+def damerau_levenshtein(a: str, b: str, max_dist: int) -> int:
+    la, lb = len(a), len(b)
+    if abs(la - lb) > max_dist:
+        return max_dist + 1
+    dp = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        dp[i][0] = i
+    for j in range(lb + 1):
+        dp[0][j] = j
+    for i in range(1, la + 1):
+        row_min = max_dist + 1
+        ca = a[i - 1]
+        for j in range(1, lb + 1):
+            cb = b[j - 1]
+            cost = 0 if ca == cb else 1
+            val = min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                val = min(val, dp[i - 2][j - 2] + 1)
+            dp[i][j] = val
+            if val < row_min:
+                row_min = val
+        if row_min > max_dist:
+            return max_dist + 1
+    return dp[la][lb]
+
+
+def build_spell_vocab(db_path: Path, terms_path: Path):
+    """Build word frequency + length-bucketed lookup from all 4 English translations + islamic_terms.json."""
+    freq = {}
+    with sqlite3.connect(str(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT english, english_y, english_pickthall, english_shakir FROM Verses"
+        ).fetchall()
+    for row in rows:
+        for text in row:
+            if not text:
+                continue
+            for w in re.findall(r"[a-z]+", text.lower()):
+                if len(w) >= 4:
+                    freq[w] = freq.get(w, 0) + 1
+    if terms_path.exists():
+        data = json.loads(terms_path.read_text(encoding="utf-8"))
+        for entry in data.get("entries", []):
+            for group in (entry.get("aliases", []), entry.get("canonical", [])):
+                for phrase in group:
+                    for w in re.findall(r"[a-z]+", phrase.lower()):
+                        if len(w) >= 4 and w not in freq:
+                            freq[w] = 10
+    by_len = {}
+    for w in freq:
+        by_len.setdefault(len(w), []).append(w)
+    return freq, by_len
+
+
+def correct_word(word: str, vocab_freq, vocab_by_len) -> str:
+    lower = word.lower()
+    length = len(lower)
+    if length < 4 or lower in vocab_freq or lower in STOPWORDS:
+        return word
+    max_dist = 2 if length >= 7 else 1
+    best = None
+    best_dist = max_dist + 1
+    best_same_first = False
+    best_freq = -1
+    first = lower[0]
+    for target_len in range(length - max_dist, length + max_dist + 1):
+        for cand in vocab_by_len.get(target_len, ()):
+            d = damerau_levenshtein(lower, cand, min(max_dist, best_dist))
+            if d > max_dist or d > best_dist:
+                continue
+            same_first = cand[0] == first
+            f = vocab_freq.get(cand, 0)
+            if (
+                d < best_dist
+                or (d == best_dist and same_first and not best_same_first)
+                or (d == best_dist and same_first == best_same_first and f > best_freq)
+            ):
+                best = cand
+                best_dist = d
+                best_same_first = same_first
+                best_freq = f
+    return best if best is not None else word
+
+
+def correct_query_spelling(query: str, vocab_freq, vocab_by_len) -> str:
+    return re.sub(r"[a-zA-Z]+", lambda m: correct_word(m.group(0), vocab_freq, vocab_by_len), query)
+
+
 def load_term_expander(terms_path: Path):
     """Build (alias_pattern, canonical_text) rules from islamic_terms.json."""
     if not terms_path.exists():
@@ -122,10 +210,12 @@ def main():
         print(f"Cached embeddings to: {CACHE_PATH}")
 
     rules = load_term_expander(TERMS_PATH)
+    vocab_freq, vocab_by_len = build_spell_vocab(DB_PATH, TERMS_PATH)
 
     def search(query: str, top_k: int = 5):
-        expanded = expand_query(query, rules)
-        keywords = extract_keywords(query)
+        corrected = correct_query_spelling(query, vocab_freq, vocab_by_len)
+        expanded = expand_query(corrected, rules)
+        keywords = extract_keywords(corrected)
         q_emb = model.encode([expanded], normalize_embeddings=True)[0]
         raw_scores = np.dot(verse_embeddings, q_emb)
         cand_idx = np.argsort(raw_scores)[::-1][:CANDIDATE_K]
@@ -136,8 +226,13 @@ def main():
             final_score = min(1.0, float(raw_scores[idx]) + boost)
             ranked.append((final_score, float(raw_scores[idx]), boost, idx))
         ranked.sort(key=lambda x: x[0], reverse=True)
-        if expanded != query:
-            print(f"\nQuery: {query!r}  (expanded -> {expanded!r})")
+        if corrected != query or expanded != corrected:
+            notes = []
+            if corrected != query:
+                notes.append(f"corrected -> {corrected!r}")
+            if expanded != corrected:
+                notes.append(f"expanded -> {expanded!r}")
+            print(f"\nQuery: {query!r}  ({', '.join(notes)})")
         else:
             print(f"\nQuery: {query!r}")
         print("-" * 70)

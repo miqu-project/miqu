@@ -13,6 +13,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.search.MiniLMEmbedder;
@@ -21,6 +22,13 @@ import com.miqu.android.recitation.databinding.ActivitySemanticSearchBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.Verse;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -137,61 +145,188 @@ public class SemanticSearchActivity extends AppCompatActivity {
         return KEYWORD_BOOST * ((float) matched / keywords.size());
     }
 
-    // Silent query expansion for transliterated/Islamic terms missing from MiniLM's vocab.
-    private static final String[][] ISLAMIC_TERM_EXPANSIONS = {
-            {"jibreel|jibril|gibreel", "Gabriel"},
-            {"holy spirit|ruh al-qudus|ruhul qudus|ruh al-amin", "pure spirit Trustworthy Spirit"},
-            {"isa|eesa|al-masih|messiah", "Jesus"},
-            {"musa|moosa", "Moses"},
-            {"ibrahim|ebrahim", "Abraham"},
-            {"nuh|nooh", "Noah"},
-            {"yusuf|yoosuf", "Joseph"},
-            {"sulaiman|sulayman", "Solomon"},
-            {"dawud|dawood", "David"},
-            {"maryam|mariam", "Mary"},
-            {"firaun|firon|firawn", "Pharaoh"},
-            {"shaytan|shaitan|iblees|iblis", "Satan"},
-            {"salah|salat|namaz|solat", "prayer"},
-            {"zakat|sadaqah|sadaka", "zakah alms charity"},
-            {"sawm|roza|siyam", "fasting"},
-            {"jannah|jannat|firdaus", "Paradise"},
-            {"jahannam|dozakh", "Hell Hellfire"},
-            {"tawbah|taubah|toba|istighfar", "repentance"},
-            {"sabr|sabar", "patience"},
-            {"shukr|shukar", "grateful gratitude"},
-            {"dua|duaa", "supplication call upon"},
-            {"riba|sood", "interest usury"},
-            {"taqwa", "righteousness fear Allah"},
-            {"tawakkul|tawakkal", "trust in Allah"},
-            {"dhikr|zikr", "remembrance of Allah"},
-            {"qiyamah|qayamat|akhirah", "Day of Resurrection"},
-            {"munafiqun|munafiq|munafiqeen", "hypocrites"},
-            {"kafir|kuffar|kafiroon", "disbelievers"},
-            {"mumin|mumineen|muminun", "believers"},
-            {"rahmah|rahmat", "mercy"},
-            {"hidayah|hidayat|sirat al-mustaqim", "guidance straight path"},
-            {"wudu|wuzu|tayammum|ablution", "wash your faces clean earth"},
-            {"gheebah|gheebat|gossiping", "backbiting"},
-    };
-    private static final Pattern[] TERM_PATTERNS = compileTermPatterns();
+    // Silent query expansion rules loaded from R.raw.islamic_terms
+    // (auto-copied from ../semantic_search/islamic_terms.json by Gradle).
+    private static final class TermRule {
+        final Pattern pattern;
+        final String canonical;
 
-    private static Pattern[] compileTermPatterns() {
-        Pattern[] patterns = new Pattern[ISLAMIC_TERM_EXPANSIONS.length];
-        for (int i = 0; i < ISLAMIC_TERM_EXPANSIONS.length; i++) {
-            patterns[i] = Pattern.compile("\\b(" + ISLAMIC_TERM_EXPANSIONS[i][0] + ")\\b",
-                    Pattern.CASE_INSENSITIVE);
+        TermRule(Pattern pattern, String canonical) {
+            this.pattern = pattern;
+            this.canonical = canonical;
         }
-        return patterns;
     }
 
-    private static String expandIslamicTerms(String query) {
+    private static final Pattern NON_ALPHA_PATTERN = Pattern.compile("[^a-z]+");
+    private static final Pattern WORD_TOKEN_PATTERN = Pattern.compile("[a-zA-Z]+");
+
+    private void ensureTermRulesAndSpellVocab() {
+        if (termRules != null && vocabFreq != null) return;
+        List<TermRule> rules = new ArrayList<>();
+        Set<String> extraWords = new HashSet<>();
+        try (InputStream is = getResources().openRawResource(R.raw.islamic_terms)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            JSONObject root = new JSONObject(bos.toString(StandardCharsets.UTF_8.name()));
+            JSONArray entries = root.optJSONArray("entries");
+            if (entries != null) {
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject entry = entries.getJSONObject(i);
+                    JSONArray canonArr = entry.optJSONArray("canonical");
+                    JSONArray aliasArr = entry.optJSONArray("aliases");
+                    if (canonArr == null || aliasArr == null) continue;
+
+                    StringBuilder canonBuilder = new StringBuilder();
+                    int canonLimit = Math.min(2, canonArr.length());
+                    for (int c = 0; c < canonLimit; c++) {
+                        String val = canonArr.optString(c, "").trim();
+                        if (!val.isEmpty()) {
+                            if (canonBuilder.length() > 0) canonBuilder.append(' ');
+                            canonBuilder.append(val);
+                        }
+                    }
+                    String canon = canonBuilder.toString();
+                    for (int c = 0; c < canonArr.length(); c++) {
+                        collectAlphaWords(canonArr.optString(c, ""), extraWords);
+                    }
+
+                    List<String> aliases = new ArrayList<>();
+                    for (int a = 0; a < aliasArr.length(); a++) {
+                        String val = aliasArr.optString(a, "").trim();
+                        if (!val.isEmpty()) {
+                            aliases.add(val);
+                            collectAlphaWords(val, extraWords);
+                        }
+                    }
+                    if (canon.isEmpty() || aliases.isEmpty()) continue;
+
+                    aliases.sort((x, y) -> Integer.compare(y.length(), x.length()));
+                    StringBuilder pat = new StringBuilder("\\b(");
+                    for (int a = 0; a < aliases.size(); a++) {
+                        if (a > 0) pat.append('|');
+                        pat.append(Pattern.quote(aliases.get(a)));
+                    }
+                    pat.append(")\\b");
+                    rules.add(new TermRule(Pattern.compile(pat.toString(), Pattern.CASE_INSENSITIVE), canon));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        termRules = rules;
+
+        Map<String, Integer> freq = quranDb.getEnglishWordFrequencies();
+        for (String w : extraWords) {
+            if (!freq.containsKey(w)) {
+                freq.put(w, 10);
+            }
+        }
+        Map<Integer, List<String>> byLen = new HashMap<>();
+        for (String w : freq.keySet()) {
+            byLen.computeIfAbsent(w.length(), k -> new ArrayList<>()).add(w);
+        }
+        vocabFreq = freq;
+        vocabByLength = byLen;
+    }
+
+    private static void collectAlphaWords(String phrase, Set<String> out) {
+        if (phrase == null || phrase.isEmpty()) return;
+        for (String w : NON_ALPHA_PATTERN.split(phrase.toLowerCase(Locale.ROOT))) {
+            if (w.length() >= 4) {
+                out.add(w);
+            }
+        }
+    }
+
+    private static int damerauLevenshtein(String a, String b, int maxDist) {
+        int la = a.length();
+        int lb = b.length();
+        if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+        int[][] dp = new int[la + 1][lb + 1];
+        for (int i = 0; i <= la; i++) dp[i][0] = i;
+        for (int j = 0; j <= lb; j++) dp[0][j] = j;
+        for (int i = 1; i <= la; i++) {
+            int rowMin = maxDist + 1;
+            char ca = a.charAt(i - 1);
+            for (int j = 1; j <= lb; j++) {
+                char cb = b.charAt(j - 1);
+                int cost = ca == cb ? 0 : 1;
+                int val = Math.min(Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + cost);
+                if (i > 1 && j > 1 && ca == b.charAt(j - 2) && a.charAt(i - 2) == cb) {
+                    val = Math.min(val, dp[i - 2][j - 2] + 1);
+                }
+                dp[i][j] = val;
+                if (val < rowMin) rowMin = val;
+            }
+            if (rowMin > maxDist) return maxDist + 1;
+        }
+        return dp[la][lb];
+    }
+
+    private String correctWord(String word) {
+        String lower = word.toLowerCase(Locale.ROOT);
+        int len = lower.length();
+        if (len < 4 || vocabFreq == null || vocabFreq.containsKey(lower) || STOPWORDS.contains(lower)) {
+            return word;
+        }
+        int maxDist = len >= 7 ? 2 : 1;
+        String best = null;
+        int bestDist = maxDist + 1;
+        boolean bestSameFirst = false;
+        int bestFreq = -1;
+        char first = lower.charAt(0);
+        for (int targetLen = len - maxDist; targetLen <= len + maxDist; targetLen++) {
+            List<String> bucket = vocabByLength.get(targetLen);
+            if (bucket == null) continue;
+            for (String cand : bucket) {
+                int d = damerauLevenshtein(lower, cand, Math.min(maxDist, bestDist));
+                if (d > maxDist || d > bestDist) continue;
+                boolean sameFirst = cand.charAt(0) == first;
+                int f = vocabFreq.getOrDefault(cand, 0);
+                boolean better = false;
+                if (d < bestDist) {
+                    better = true;
+                } else if (d == bestDist) {
+                    if (sameFirst && !bestSameFirst) {
+                        better = true;
+                    } else if (sameFirst == bestSameFirst && f > bestFreq) {
+                        better = true;
+                    }
+                }
+                if (better) {
+                    best = cand;
+                    bestDist = d;
+                    bestSameFirst = sameFirst;
+                    bestFreq = f;
+                }
+            }
+        }
+        return best != null ? best : word;
+    }
+
+    private String correctQuerySpelling(String query) {
+        if (vocabFreq == null || query == null || query.isEmpty()) return query;
+        java.util.regex.Matcher m = WORD_TOKEN_PATTERN.matcher(query);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String fixed = correctWord(m.group());
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(fixed));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private String expandIslamicTerms(String query) {
+        if (termRules == null || termRules.isEmpty()) return query;
         String lower = query.toLowerCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(query);
-        for (int i = 0; i < TERM_PATTERNS.length; i++) {
-            String canonical = ISLAMIC_TERM_EXPANSIONS[i][1];
-            if (TERM_PATTERNS[i].matcher(query).find()
-                    && !lower.contains(canonical.toLowerCase(Locale.ROOT))) {
-                out.append(' ').append(canonical);
+        for (TermRule rule : termRules) {
+            if (rule.pattern.matcher(query).find()
+                    && !lower.contains(rule.canonical.toLowerCase(Locale.ROOT))) {
+                out.append(' ').append(rule.canonical);
             }
         }
         return out.toString();
@@ -204,6 +339,9 @@ public class SemanticSearchActivity extends AppCompatActivity {
 
     private MiniLMEmbedder embedder;
     private VectorIndex vectorIndex;
+    private List<TermRule> termRules;
+    private Map<String, Integer> vocabFreq;
+    private Map<Integer, List<String>> vocabByLength;
     private final Map<Integer, String> surahNameMap = new HashMap<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -319,10 +457,12 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 if (vectorIndex == null) {
                     vectorIndex = VectorIndex.loadFromAsset(this, INDEX_ASSET);
                 }
+                ensureTermRulesAndSpellVocab();
                 if (isCancelled(gen)) return;
 
-                String expandedQuery = expandIslamicTerms(query);
-                List<String> keywords = extractKeywords(query);
+                String correctedQuery = correctQuerySpelling(query);
+                String expandedQuery = expandIslamicTerms(correctedQuery);
+                List<String> keywords = extractKeywords(correctedQuery);
                 float[] queryVec = embedder.embedQuery(expandedQuery);
                 List<VectorIndex.Match> matches = vectorIndex.search(queryVec, CANDIDATE_K, CANDIDATE_MIN_SCORE);
 
