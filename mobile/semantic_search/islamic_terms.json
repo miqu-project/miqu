@@ -269,6 +269,36 @@
       "canonical": ["Muhammad"],
       "aliases": ["Mohammad", "Mohammed", "Muhammed", "Ahmad", "Ahmed", "Prophet Muhammad"],
       "note": "Sahih International uses 'Muhammad' (and 'Ahmad' in 61:6)."
+    },
+    {
+      "canonical": ["Michael"],
+      "aliases": ["Mikail", "Mikael", "Mika'il", "Mikhail", "Meekail", "Angel Michael"],
+      "note": "Sahih International uses 'Michael' (2:98)."
+    },
+    {
+      "canonical": ["angel of death"],
+      "aliases": ["Malak al-Mawt", "Malakul Mawt", "Azrael", "Azrail", "Izrael", "Izrail", "Ezrael"],
+      "note": "The Quran refers to him as 'the angel of death' (32:11); Azrael/Izrail are common names users search."
+    },
+    {
+      "canonical": ["horn is blown", "trumpet is blown"],
+      "aliases": ["Israfil", "Israfeel", "Seraphiel", "angel of the trumpet"],
+      "note": "Israfil is not named in the Quran, which refers to the Horn/trumpet being blown (e.g., 74:8, 39:68, 69:13)."
+    },
+    {
+      "canonical": ["Malik"],
+      "aliases": ["Maalik", "keeper of Hell", "guardian of Hell", "gatekeeper of Hell"],
+      "note": "Keeper of Hellfire named 'Malik' in 43:77."
+    },
+    {
+      "canonical": ["Noble and recording"],
+      "aliases": ["Kiraman Katibin", "Kiramun Katibun", "recording angels", "Raqib", "Atid"],
+      "note": "Sahih International says 'Noble and recording' (82:11) for the recording angels."
+    },
+    {
+      "canonical": ["Harut", "Marut"],
+      "aliases": ["Haroot", "Maroot"],
+      "note": "Angels mentioned in Babylon (2:102)."
     }
   ]
 }
