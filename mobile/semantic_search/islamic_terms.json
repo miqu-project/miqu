@@ -1,0 +1,179 @@
+{
+  "entries": [
+    {
+      "canonical": ["Gabriel"],
+      "aliases": ["Jibreel", "Jibril", "Gibreel", "Angel Gabriel", "Angel Jibreel"],
+      "note": "Sahih International uses 'Gabriel'; many users search 'Jibreel' or 'Gibreel'."
+    },
+    {
+      "canonical": ["pure spirit", "Trustworthy Spirit", "the Spirit"],
+      "aliases": ["Holy Spirit", "Ruh al-Qudus", "Ruhul Qudus", "Ruh al-Amin"],
+      "note": "Sahih International renders Ruh al-Qudus as 'pure spirit' (2:87, 2:253, 5:110, 16:102) and Ruh al-Amin as 'Trustworthy Spirit' (26:193)."
+    },
+    {
+      "canonical": ["Jesus"],
+      "aliases": ["Isa", "Eesa", "Prophet Isa", "Jesus son of Mary", "Isa ibn Maryam", "Messiah", "Al-Masih"],
+      "note": "Sahih International uses 'Jesus'."
+    },
+    {
+      "canonical": ["Moses"],
+      "aliases": ["Musa", "Moosa", "Prophet Musa"],
+      "note": "Sahih International uses 'Moses'."
+    },
+    {
+      "canonical": ["Abraham"],
+      "aliases": ["Ibrahim", "Ebrahim", "Prophet Ibrahim"],
+      "note": "Sahih International uses 'Abraham'."
+    },
+    {
+      "canonical": ["Noah"],
+      "aliases": ["Nuh", "Nooh", "Prophet Nuh"],
+      "note": "Sahih International uses 'Noah'."
+    },
+    {
+      "canonical": ["Joseph"],
+      "aliases": ["Yusuf", "Yoosuf", "Prophet Yusuf"],
+      "note": "Sahih International uses 'Joseph'."
+    },
+    {
+      "canonical": ["Solomon"],
+      "aliases": ["Sulaiman", "Sulayman", "Prophet Sulaiman"],
+      "note": "Sahih International uses 'Solomon'."
+    },
+    {
+      "canonical": ["David"],
+      "aliases": ["Dawud", "Dawood", "Prophet Dawud"],
+      "note": "Sahih International uses 'David'."
+    },
+    {
+      "canonical": ["Mary"],
+      "aliases": ["Maryam", "Mariam", "Mother of Jesus"],
+      "note": "Sahih International uses 'Mary'."
+    },
+    {
+      "canonical": ["Adam"],
+      "aliases": ["Prophet Adam", "Aadam"],
+      "note": "First prophet and human."
+    },
+    {
+      "canonical": ["Pharaoh"],
+      "aliases": ["Firaun", "Firon", "Firawn"],
+      "note": "Sahih International uses 'Pharaoh'."
+    },
+    {
+      "canonical": ["Satan"],
+      "aliases": ["Shaytan", "Shaitan", "Iblees", "Iblis", "the devil"],
+      "note": "Sahih International uses 'Satan' (and 'Iblees' in some verses)."
+    },
+    {
+      "canonical": ["prayer"],
+      "aliases": ["salah", "salat", "namaz", "solat"],
+      "note": "Obligatory/ritual prayer."
+    },
+    {
+      "canonical": ["zakah", "alms", "charity"],
+      "aliases": ["zakat", "sadaqah", "sadaka", "obligatory charity"],
+      "note": "Sahih International uses 'zakah' and 'charity'."
+    },
+    {
+      "canonical": ["fasting", "fast"],
+      "aliases": ["sawm", "roza", "siyam", "Ramadan fasting"],
+      "note": "Fasting in Islam."
+    },
+    {
+      "canonical": ["pilgrimage", "Hajj"],
+      "aliases": ["hajj", "umrah", "Mecca pilgrimage"],
+      "note": "Pilgrimage to Makkah."
+    },
+    {
+      "canonical": ["Paradise"],
+      "aliases": ["Jannah", "Jannat", "Heaven", "Firdaus"],
+      "note": "Sahih International uses 'Paradise'."
+    },
+    {
+      "canonical": ["Hell", "Hellfire"],
+      "aliases": ["Jahannam", "Dozakh", "the Fire"],
+      "note": "Sahih International uses 'Hell' and 'Hellfire'."
+    },
+    {
+      "canonical": ["repentance", "repent"],
+      "aliases": ["tawbah", "taubah", "toba", "istighfar", "seeking forgiveness"],
+      "note": "Returning to Allah in repentance."
+    },
+    {
+      "canonical": ["patience", "patient"],
+      "aliases": ["sabr", "sabar", "perseverance", "steadfastness"],
+      "note": "Patience and perseverance."
+    },
+    {
+      "canonical": ["grateful", "gratitude", "thankful"],
+      "aliases": ["shukr", "shukar", "thankfulness", "being grateful to Allah"],
+      "note": "Gratitude to Allah."
+    },
+    {
+      "canonical": ["supplication", "call upon"],
+      "aliases": ["dua", "duaa", "praying to Allah for help", "making dua"],
+      "note": "Personal supplication to Allah."
+    },
+    {
+      "canonical": ["interest", "usury"],
+      "aliases": ["riba", "sood", "interest rate", "usury"],
+      "note": "Sahih International uses 'interest' / 'usury'."
+    },
+    {
+      "canonical": ["righteous", "righteousness", "fear Allah"],
+      "aliases": ["taqwa", "God-consciousness", "piety"],
+      "note": "Consciousness of Allah."
+    },
+    {
+      "canonical": ["trust in Allah", "rely upon Allah"],
+      "aliases": ["tawakkul", "tawakkal", "putting trust in God"],
+      "note": "Reliance on Allah."
+    },
+    {
+      "canonical": ["remembrance of Allah", "remember Me"],
+      "aliases": ["dhikr", "zikr", "remembrance of God"],
+      "note": "Remembrance of Allah."
+    },
+    {
+      "canonical": ["Day of Resurrection", "Day of Judgement", "the Hour"],
+      "aliases": ["Qiyamah", "Qayamat", "Judgment Day", "End of the world", "Hereafter", "Akhirah"],
+      "note": "The Last Day / Day of Resurrection."
+    },
+    {
+      "canonical": ["hypocrites", "hypocrite"],
+      "aliases": ["munafiqun", "munafiq", "munafiqeen"],
+      "note": "Hypocrites."
+    },
+    {
+      "canonical": ["disbelievers", "disbeliever"],
+      "aliases": ["kafir", "kuffar", "kafiroon", "non-believers"],
+      "note": "Disbelievers."
+    },
+    {
+      "canonical": ["believers", "believer"],
+      "aliases": ["mumin", "mumineen", "muminun", "faithful"],
+      "note": "Believers."
+    },
+    {
+      "canonical": ["mercy", "Merciful"],
+      "aliases": ["rahmah", "rahmat", "Rahman", "Raheem", "compassion of Allah"],
+      "note": "Mercy of Allah."
+    },
+    {
+      "canonical": ["guidance", "guide us"],
+      "aliases": ["hidayah", "hidayat", "straight path", "Sirat al-Mustaqim"],
+      "note": "Divine guidance."
+    },
+    {
+      "canonical": ["wash your faces", "clean earth"],
+      "aliases": ["wudu", "wuzu", "ablution", "tayammum", "wash before prayer"],
+      "note": "Sahih International describes wudu/tayammum literally ('wash your faces', 'clean earth') rather than using 'ablution'."
+    },
+    {
+      "canonical": ["backbiting", "backbite"],
+      "aliases": ["gheebah", "gheebat", "gossiping", "speaking ill of others"],
+      "note": "Backbiting and gossip."
+    }
+  ]
+}
