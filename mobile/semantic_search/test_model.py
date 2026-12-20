@@ -10,6 +10,8 @@ Usage:
      ./.venv/bin/python test_model.py "feeling anxious and overwhelmed"
 """
 
+import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -21,6 +23,31 @@ TOOLS_DIR = Path(__file__).resolve().parent
 MODEL_DIR = TOOLS_DIR / "quran_matcher_model"
 DB_PATH = TOOLS_DIR.parent / "recitation" / "app" / "src" / "main" / "assets" / "databases" / "quran.db"
 CACHE_PATH = TOOLS_DIR / "quran_matcher_embeddings.npy"
+TERMS_PATH = TOOLS_DIR / "islamic_terms.json"
+
+
+def load_term_expander(terms_path: Path):
+    """Build (alias_pattern, canonical_text) rules from islamic_terms.json."""
+    if not terms_path.exists():
+        return []
+    data = json.loads(terms_path.read_text(encoding="utf-8"))
+    rules = []
+    for entry in data.get("entries", []):
+        canon = " ".join(entry.get("canonical", [])[:2])
+        aliases = sorted(entry.get("aliases", []), key=len, reverse=True)
+        if canon and aliases:
+            pat = re.compile(r"\b(" + "|".join(re.escape(a) for a in aliases) + r")\b", flags=re.IGNORECASE)
+            rules.append((pat, canon))
+    return rules
+
+
+def expand_query(query: str, rules) -> str:
+    additions = []
+    lower_q = query.lower()
+    for pat, canon in rules:
+        if pat.search(query) and canon.lower() not in lower_q:
+            additions.append(canon)
+    return f"{query} {' '.join(additions)}" if additions else query
 
 
 def load_verses(db_path: Path):
@@ -63,11 +90,17 @@ def main():
         np.save(str(CACHE_PATH), verse_embeddings)
         print(f"Cached embeddings to: {CACHE_PATH}")
 
+    rules = load_term_expander(TERMS_PATH)
+
     def search(query: str, top_k: int = 5):
-        q_emb = model.encode([query], normalize_embeddings=True)[0]
+        expanded = expand_query(query, rules)
+        q_emb = model.encode([expanded], normalize_embeddings=True)[0]
         scores = np.dot(verse_embeddings, q_emb)
         top_idx = np.argsort(scores)[::-1][:top_k]
-        print(f"\nQuery: {query!r}")
+        if expanded != query:
+            print(f"\nQuery: {query!r}  (expanded -> {expanded!r})")
+        else:
+            print(f"\nQuery: {query!r}")
         print("-" * 70)
         for rank, idx in enumerate(top_idx, start=1):
             v = verses[idx]

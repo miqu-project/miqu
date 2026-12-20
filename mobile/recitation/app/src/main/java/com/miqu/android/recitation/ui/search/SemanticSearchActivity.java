@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 
 /**
  * Single-pipe semantic search over Sahih International & Yusuf Ali translations
@@ -43,6 +44,66 @@ public class SemanticSearchActivity extends AppCompatActivity {
     private static final String INDEX_ASSET = "embeddings/verses_english.bin";
     private static final int TOP_K = 25;
     private static final float MIN_SCORE = 0.25f;
+
+    // Silent query expansion for transliterated/Islamic terms missing from MiniLM's vocab.
+    private static final String[][] ISLAMIC_TERM_EXPANSIONS = {
+            {"jibreel|jibril|gibreel", "Gabriel"},
+            {"holy spirit|ruh al-qudus|ruhul qudus|ruh al-amin", "pure spirit Trustworthy Spirit"},
+            {"isa|eesa|al-masih|messiah", "Jesus"},
+            {"musa|moosa", "Moses"},
+            {"ibrahim|ebrahim", "Abraham"},
+            {"nuh|nooh", "Noah"},
+            {"yusuf|yoosuf", "Joseph"},
+            {"sulaiman|sulayman", "Solomon"},
+            {"dawud|dawood", "David"},
+            {"maryam|mariam", "Mary"},
+            {"firaun|firon|firawn", "Pharaoh"},
+            {"shaytan|shaitan|iblees|iblis", "Satan"},
+            {"salah|salat|namaz|solat", "prayer"},
+            {"zakat|sadaqah|sadaka", "zakah alms charity"},
+            {"sawm|roza|siyam", "fasting"},
+            {"jannah|jannat|firdaus", "Paradise"},
+            {"jahannam|dozakh", "Hell Hellfire"},
+            {"tawbah|taubah|toba|istighfar", "repentance"},
+            {"sabr|sabar", "patience"},
+            {"shukr|shukar", "grateful gratitude"},
+            {"dua|duaa", "supplication call upon"},
+            {"riba|sood", "interest usury"},
+            {"taqwa", "righteousness fear Allah"},
+            {"tawakkul|tawakkal", "trust in Allah"},
+            {"dhikr|zikr", "remembrance of Allah"},
+            {"qiyamah|qayamat|akhirah", "Day of Resurrection"},
+            {"munafiqun|munafiq|munafiqeen", "hypocrites"},
+            {"kafir|kuffar|kafiroon", "disbelievers"},
+            {"mumin|mumineen|muminun", "believers"},
+            {"rahmah|rahmat", "mercy"},
+            {"hidayah|hidayat|sirat al-mustaqim", "guidance straight path"},
+            {"wudu|wuzu|tayammum|ablution", "wash your faces clean earth"},
+            {"gheebah|gheebat|gossiping", "backbiting"},
+    };
+    private static final Pattern[] TERM_PATTERNS = compileTermPatterns();
+
+    private static Pattern[] compileTermPatterns() {
+        Pattern[] patterns = new Pattern[ISLAMIC_TERM_EXPANSIONS.length];
+        for (int i = 0; i < ISLAMIC_TERM_EXPANSIONS.length; i++) {
+            patterns[i] = Pattern.compile("\\b(" + ISLAMIC_TERM_EXPANSIONS[i][0] + ")\\b",
+                    Pattern.CASE_INSENSITIVE);
+        }
+        return patterns;
+    }
+
+    private static String expandIslamicTerms(String query) {
+        String lower = query.toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(query);
+        for (int i = 0; i < TERM_PATTERNS.length; i++) {
+            String canonical = ISLAMIC_TERM_EXPANSIONS[i][1];
+            if (TERM_PATTERNS[i].matcher(query).find()
+                    && !lower.contains(canonical.toLowerCase(Locale.ROOT))) {
+                out.append(' ').append(canonical);
+            }
+        }
+        return out.toString();
+    }
 
     private ActivitySemanticSearchBinding binding;
     private QuranDatabaseHelper quranDb;
@@ -168,7 +229,8 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 }
                 if (isCancelled(gen)) return;
 
-                float[] queryVec = embedder.embedQuery(query);
+                String expandedQuery = expandIslamicTerms(query);
+                float[] queryVec = embedder.embedQuery(expandedQuery);
                 List<VectorIndex.Match> matches = vectorIndex.search(queryVec, TOP_K, MIN_SCORE);
 
                 List<SemanticSearchAdapter.ResultItem> items = new ArrayList<>(matches.size());

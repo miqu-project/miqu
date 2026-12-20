@@ -73,6 +73,7 @@ mobile/quran_word_to_word_musahf/studio/pages/
 mobile/quran_word_to_word_musahf/studio/modified/
 mobile/semantic_search/quran_matcher_embeddings.npy
 mobile/semantic_search/quran_matcher_model/
+mobile/semantic_search/quran_matcher_model_v3/
 
 # Large on-device ML models (exceeds GitHub 100MB limit)
 *.tflite
