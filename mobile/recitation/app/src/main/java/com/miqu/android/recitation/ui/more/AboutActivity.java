@@ -135,8 +135,7 @@ public class AboutActivity extends AppCompatActivity {
         final String[] libraries = {
                 "Markwon (Apache-2.0)",
                 "Lottie (Apache-2.0)",
-                "LiteRT (Apache-2.0)",
-                "SentencePiece4J (Apache-2.0)",
+                "ONNX Runtime (MIT)",
                 "Android YouTube Player (MIT)",
                 "Glide (BSD-2-Clause / MIT / Apache-2.0)",
                 "AndroidX & Material Components (Apache-2.0)"
@@ -175,14 +174,12 @@ public class AboutActivity extends AppCompatActivity {
             case 1:
                 return "Lottie for Android (com.airbnb.android:lottie)\nCopyright Airbnb, Inc.\n\n" + APACHE_2_0_NOTICE;
             case 2:
-                return "LiteRT (com.google.ai.edge.litert:litert)\nCopyright The TensorFlow / LiteRT Authors\n\n" + APACHE_2_0_NOTICE;
+                return "ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android)\nCopyright Microsoft Corporation\n\n" + MIT_NOTICE;
             case 3:
-                return "SentencePiece4J (io.github.eix128:sentencepiece4j)\nCopyright eix128\n\n" + APACHE_2_0_NOTICE;
-            case 4:
                 return "Android YouTube Player (com.pierfrancescosoffritti.androidyoutubeplayer)\nCopyright 2018 Pierfrancesco Soffritti\n\n" + MIT_NOTICE;
-            case 5:
+            case 4:
                 return "Glide (com.github.bumptech.glide:glide)\nCopyright 2014 Google, Inc. / Sam Judd\n\n" + APACHE_2_0_NOTICE;
-            case 6:
+            case 5:
             default:
                 return "AndroidX & Material Components for Android\nCopyright The Android Open Source Project\n\n" + APACHE_2_0_NOTICE;
         }

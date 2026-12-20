@@ -121,7 +121,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:lineSpacingMultiplier="1.4"
-                            android:text="• Complete Quran text with 6 translations (Sahih International, Yusuf Ali, Bengali, Urdu, Indonesian, Assamese)\n• Dedicated Surah &amp; Ayah audio player with MediaSession lock-screen controls, bitrate selection, and translation audio\n• On-device AI Semantic Search (MiniLM ONNX), Exact Match, and ranked Token Search\n• Word-by-word Morphology, Root Lexicon, Grammar lessons, and multi-source Tafsir\n• Verse bookmarks with personal notes, Last-Read resume, and customizable verse image sharing"
+                            android:text="• Complete Quran text with 6 translations (Sahih International, Yusuf Ali, Bengali, Urdu, Indonesian, Assamese)\n• Dedicated Surah &amp; Ayah audio player with MediaSession lock-screen controls, bitrate selection, and translation audio\n• On-device Semantic Verse Search (fine-tuned MiniLM ONNX) for Sahih International &amp; Yusuf Ali\n• Word-by-word Morphology, Root Lexicon, Grammar lessons, and multi-source Tafsir\n• Verse bookmarks with personal notes, Last-Read resume, and customizable verse image sharing"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp" />
                     </LinearLayout>
@@ -260,7 +260,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:lineSpacingMultiplier="1.35"
-                            android:text="Uses Markwon, Lottie, LiteRT, SentencePiece4J, Android YouTube Player, Glide, and AndroidX."
+                            android:text="Uses Markwon, Lottie, ONNX Runtime, Android YouTube Player, Glide, and AndroidX."
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 

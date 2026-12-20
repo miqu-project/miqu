@@ -35,7 +35,7 @@ android {
     }
 
     androidResources {
-        noCompress.addAll(listOf("db", "tflite", "model", "bin", "txt", "md", "json"))
+        noCompress.addAll(listOf("db", "onnx", "bin", "txt", "md", "json"))
     }
 }
 
@@ -52,8 +52,7 @@ dependencies {
     implementation(libs.markwon.ext.strikethrough)
     implementation(libs.lottie)
     implementation(libs.androidx.media)
-    implementation(libs.litert)
-    implementation(libs.sentencepiece4j)
+    implementation(libs.onnxruntime)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.youtube.player)
     implementation(libs.glide)

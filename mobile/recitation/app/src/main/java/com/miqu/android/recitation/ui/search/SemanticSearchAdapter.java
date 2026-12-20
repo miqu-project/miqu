@@ -11,14 +11,13 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.miqu.android.recitation.databinding.ItemDeepSearchResultBinding;
-import com.miqu.android.recitation.model.RootEntry;
+import com.miqu.android.recitation.databinding.ItemSemanticSearchResultBinding;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.ResultViewHolder> {
+public class SemanticSearchAdapter extends RecyclerView.Adapter<SemanticSearchAdapter.ResultViewHolder> {
 
     public static class ResultItem {
         public final int surahNumber;
@@ -27,23 +26,14 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
         public final String text;
         public final String badge;
         public final float score;
-        public final String titleOverride;
-        public final RootEntry rootEntry;
 
         public ResultItem(int surahNumber, String surahName, int verseNumber, String text, String badge, float score) {
-            this(surahNumber, surahName, verseNumber, text, badge, score, null, null);
-        }
-
-        public ResultItem(int surahNumber, String surahName, int verseNumber, String text, String badge,
-                          float score, String titleOverride, RootEntry rootEntry) {
             this.surahNumber = surahNumber;
             this.surahName = surahName;
             this.verseNumber = verseNumber;
             this.text = text;
             this.badge = badge;
             this.score = score;
-            this.titleOverride = titleOverride;
-            this.rootEntry = rootEntry;
         }
     }
 
@@ -55,7 +45,7 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
     private final OnResultClickListener listener;
     private String[] highlightTokens = new String[0];
 
-    public DeepSearchAdapter(OnResultClickListener listener) {
+    public SemanticSearchAdapter(OnResultClickListener listener) {
         this.listener = listener;
     }
 
@@ -70,7 +60,7 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
     @NonNull
     @Override
     public ResultViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        ItemDeepSearchResultBinding binding = ItemDeepSearchResultBinding.inflate(
+        ItemSemanticSearchResultBinding binding = ItemSemanticSearchResultBinding.inflate(
                 LayoutInflater.from(parent.getContext()), parent, false);
         return new ResultViewHolder(binding);
     }
@@ -86,18 +76,15 @@ public class DeepSearchAdapter extends RecyclerView.Adapter<DeepSearchAdapter.Re
     }
 
     class ResultViewHolder extends RecyclerView.ViewHolder {
-        private final ItemDeepSearchResultBinding binding;
+        private final ItemSemanticSearchResultBinding binding;
 
-        ResultViewHolder(ItemDeepSearchResultBinding binding) {
+        ResultViewHolder(ItemSemanticSearchResultBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
         }
 
         void bind(ResultItem item) {
-            String title = item.titleOverride != null
-                    ? item.titleOverride
-                    : (item.surahName + " • " + item.surahNumber + ":" + item.verseNumber);
-            binding.textVerseRef.setText(title);
+            binding.textVerseRef.setText(item.surahName + " • " + item.surahNumber + ":" + item.verseNumber);
             if (item.badge != null && !item.badge.isEmpty()) {
                 binding.textScoreBadge.setText(item.badge);
                 binding.textScoreBadge.setVisibility(View.VISIBLE);

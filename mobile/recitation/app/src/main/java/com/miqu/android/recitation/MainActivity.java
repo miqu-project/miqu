@@ -38,7 +38,7 @@ import com.miqu.android.recitation.ui.more.MoreFragment;
 import com.miqu.android.recitation.ui.more.SpecialFragment;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 import com.miqu.android.recitation.ui.settings.SettingsActivity;
-import com.miqu.android.recitation.ui.search.DeepSearchActivity;
+import com.miqu.android.recitation.ui.search.SemanticSearchActivity;
 import com.miqu.android.recitation.ui.search.SearchSuggestionAdapter;
 import com.miqu.android.recitation.ui.surah.SurahListFragment;
 
@@ -239,8 +239,8 @@ public class MainActivity extends AppCompatActivity {
                 String q = binding.searchView.getText().toString().trim();
                 if (!q.isEmpty()) {
                     binding.searchView.hide();
-                    Intent intent = new Intent(this, DeepSearchActivity.class);
-                    intent.putExtra(DeepSearchActivity.EXTRA_QUERY, q);
+                    Intent intent = new Intent(this, SemanticSearchActivity.class);
+                    intent.putExtra(SemanticSearchActivity.EXTRA_QUERY, q);
                     startActivity(intent);
                 }
                 return true;

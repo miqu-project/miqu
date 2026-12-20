@@ -69,19 +69,16 @@
     <string name="favorite_saved">Saved to Favorites</string>
     <string name="undo">Undo</string>
     <string name="continue_reading">Continue Reading</string>
-    <string name="deep_search">Deep &amp; Semantic Search</string>
+    <string name="semantic_search">Semantic Search</string>
     <string name="all_translations">All Translations</string>
     <string name="share_verse">Share Ayah</string>
     <string name="share_as_text">Share as Text</string>
     <string name="share_as_image">Share as Image</string>
     <string name="jump_to_ayah">Jump to Ayah</string>
     <string name="more_actions">More</string>
-    <string name="deep_search_hint">Search exact phrases, tokens, or meaning...</string>
-    <string name="search_mode_exact">Exact</string>
-    <string name="search_mode_tokens">Tokens</string>
-    <string name="search_mode_semantic">Semantic (AI)</string>
-    <string name="deep_search_empty">Enter a query and press Search</string>
-    <string name="deep_search_desc">Exact, multi-word, and on-device EmbeddingGemma AI search</string>
+    <string name="semantic_search_hint">Search verses by meaning...</string>
+    <string name="semantic_search_empty">Enter a query and press Search</string>
+    <string name="semantic_search_desc">On-device semantic search (Sahih International &amp; Yusuf Ali)</string>
     <string name="play_pause">Play / Pause</string>
     <string name="search">Search</string>
 </resources>

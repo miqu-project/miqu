@@ -67,11 +67,12 @@ dist/
 .next/
 
 # Recitation pipeline data and heavy outputs
-mobile/recitation/tools/quran-wbw-pipeline/data/
-**/tools/quran-wbw-pipeline/data/
-**/tools/quran-wbw-pipeline/**/*.pdf
-mobile/recitation/tools/quran-wbw-pipeline/studio/pages/
-mobile/recitation/tools/quran-wbw-pipeline/studio/modified/
+mobile/quran_word_to_word_musahf/data/
+mobile/quran_word_to_word_musahf/**/*.pdf
+mobile/quran_word_to_word_musahf/studio/pages/
+mobile/quran_word_to_word_musahf/studio/modified/
+mobile/semantic_search/quran_matcher_embeddings.npy
+mobile/semantic_search/quran_matcher_model/
 
 # Large on-device ML models (exceeds GitHub 100MB limit)
 *.tflite
