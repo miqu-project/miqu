@@ -184,6 +184,91 @@
       "canonical": ["Throne"],
       "aliases": ["arsh", "al-arsh", "throne of Allah"],
       "note": "Sahih International uses 'Throne' (e.g., 11:7, 20:5, 9:129). Kept separate from 'Kursi' (2:255)."
+    },
+    {
+      "canonical": ["Idrees"],
+      "aliases": ["Idris", "Enoch", "Prophet Idris", "Prophet Idrees"],
+      "note": "Sahih International uses 'Idrees' (19:56, 21:85)."
+    },
+    {
+      "canonical": ["Hud"],
+      "aliases": ["Hood", "Prophet Hud", "Prophet Hood"],
+      "note": "Sahih International uses 'Hud'."
+    },
+    {
+      "canonical": ["Salih"],
+      "aliases": ["Saleh", "Prophet Salih", "Prophet Saleh"],
+      "note": "Sahih International uses 'Salih'."
+    },
+    {
+      "canonical": ["Lot"],
+      "aliases": ["Lut", "Loot", "Prophet Lut", "Prophet Lot"],
+      "note": "Sahih International uses 'Lot'."
+    },
+    {
+      "canonical": ["Ishmael"],
+      "aliases": ["Ismail", "Ismaeel", "Isma'il", "Prophet Ismail"],
+      "note": "Sahih International uses 'Ishmael'."
+    },
+    {
+      "canonical": ["Isaac"],
+      "aliases": ["Ishaq", "Ishaaq", "Prophet Ishaq"],
+      "note": "Sahih International uses 'Isaac'."
+    },
+    {
+      "canonical": ["Jacob"],
+      "aliases": ["Yaqub", "Yaqoub", "Yakoob", "Ya'qub", "Prophet Yaqub"],
+      "note": "Sahih International uses 'Jacob'."
+    },
+    {
+      "canonical": ["Job"],
+      "aliases": ["Ayyub", "Ayub", "Ayoob", "Prophet Ayyub"],
+      "note": "Sahih International uses 'Job'."
+    },
+    {
+      "canonical": ["Shu'ayb"],
+      "aliases": ["Shuaib", "Shuayb", "Shoaib", "Prophet Shu'ayb", "Prophet Shuaib"],
+      "note": "Sahih International uses 'Shu'ayb'."
+    },
+    {
+      "canonical": ["Aaron"],
+      "aliases": ["Harun", "Haroon", "Prophet Harun"],
+      "note": "Sahih International uses 'Aaron'."
+    },
+    {
+      "canonical": ["Dhul-Kifl"],
+      "aliases": ["Dhulkifl", "Zulkifl", "Dhu al-Kifl", "Ezekiel"],
+      "note": "Sahih International uses 'Dhul-Kifl' (21:85, 38:48)."
+    },
+    {
+      "canonical": ["Elias"],
+      "aliases": ["Ilyas", "Ilyaas", "Elijah", "Prophet Ilyas"],
+      "note": "Sahih International uses 'Elias' (6:85, 37:123, 37:130)."
+    },
+    {
+      "canonical": ["Elisha"],
+      "aliases": ["Al-Yasa", "Alyasa", "Elyasa", "Prophet Al-Yasa"],
+      "note": "Sahih International uses 'Elisha' (6:86, 38:48)."
+    },
+    {
+      "canonical": ["Jonah"],
+      "aliases": ["Yunus", "Younus", "Yoonus", "Prophet Yunus"],
+      "note": "Sahih International uses 'Jonah'."
+    },
+    {
+      "canonical": ["Zechariah"],
+      "aliases": ["Zakariya", "Zakariyya", "Zakaria", "Prophet Zakariya"],
+      "note": "Sahih International uses 'Zechariah'."
+    },
+    {
+      "canonical": ["John"],
+      "aliases": ["Yahya", "Yahiya", "John the Baptist", "Prophet Yahya"],
+      "note": "Sahih International uses 'John'."
+    },
+    {
+      "canonical": ["Muhammad"],
+      "aliases": ["Mohammad", "Mohammed", "Muhammed", "Ahmad", "Ahmed", "Prophet Muhammad"],
+      "note": "Sahih International uses 'Muhammad' (and 'Ahmad' in 61:6)."
     }
   ]
 }
