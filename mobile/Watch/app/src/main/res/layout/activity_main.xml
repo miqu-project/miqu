@@ -216,7 +216,17 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:hint="Search Watch"
-        app:layout_anchor="@id/search_bar" />
+        app:layout_anchor="@id/search_bar">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/search_suggestions_recycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="24dp"
+            android:scrollbars="vertical" />
+
+    </com.google.android.material.search.SearchView>
 
     <include layout="@layout/layout_bottom_sheet" />
 

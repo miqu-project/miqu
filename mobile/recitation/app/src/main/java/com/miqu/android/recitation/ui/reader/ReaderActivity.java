@@ -68,6 +68,7 @@ public class ReaderActivity extends AppCompatActivity {
     public static final String EXTRA_OVERRIDE_TRANSLATION = "extra_override_translation";
     public static final String EXTRA_FORCE_SHOW_TRANSLATION = "extra_force_show_translation";
     public static final String EXTRA_FORCE_SHOW_ARABIC = "extra_force_show_arabic";
+    public static final String EXTRA_FORCE_HIDE_ARABIC = "extra_force_hide_arabic";
 
     private ActivityReaderBinding binding;
     private QuranDatabaseHelper quranDbHelper;
@@ -188,13 +189,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             targetVerse = savedInstanceState.getInt("saved_verse", targetVerse);
         }
-        String overrideTranslation = getIntent().getStringExtra(EXTRA_OVERRIDE_TRANSLATION);
-        boolean forceShowTranslation = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_TRANSLATION, false);
-        boolean forceShowArabic = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_ARABIC, false);
-
-        String transSubtitle = (overrideTranslation != null && !overrideTranslation.isEmpty())
-                ? UserSettings.getTranslationDisplayName(overrideTranslation)
-                : null;
+        String transSubtitle = applyTranslationAndDisplaySettings(getIntent());
 
         binding.toolbar.setTitle(transliteration);
         binding.toolbar.setSubtitle(transSubtitle);
@@ -203,11 +198,12 @@ public class ReaderActivity extends AppCompatActivity {
 
         setupPlaybackBarControls();
 
+        boolean forceShowArabic = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_ARABIC, false);
         adapter = new VerseAdapter(
                 this,
                 userSettings,
-                overrideTranslation,
-                forceShowTranslation,
+                null,
+                false,
                 forceShowArabic,
                 verse -> {
                     boolean isSameVerse = PlaybackService.sSurahId == surahId
@@ -246,6 +242,13 @@ public class ReaderActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        String transSubtitle = applyTranslationAndDisplaySettings(intent);
+        boolean forceShowArabic = intent.getBooleanExtra(EXTRA_FORCE_SHOW_ARABIC, false);
+        if (adapter != null) {
+            adapter.overrideTranslation = null;
+            adapter.forceShowTranslation = false;
+            adapter.forceShowArabic = forceShowArabic;
+        }
         int newSurahId = intent.getIntExtra(EXTRA_SURAH_ID, surahId);
         int targetVerse = intent.getIntExtra(EXTRA_TARGET_VERSE, -1);
 
@@ -254,10 +257,39 @@ public class ReaderActivity extends AppCompatActivity {
             String transExtra = intent.getStringExtra(EXTRA_SURAH_TRANSLITERATION);
             int totalExtra = intent.getIntExtra(EXTRA_TOTAL_VERSES, 0);
             switchToSurah(newSurahId, targetVerse, nameExtra, transExtra, totalExtra);
-        } else if (targetVerse > 0) {
-            scrollToVerse(targetVerse);
+            if (transSubtitle != null) {
+                binding.toolbar.setSubtitle(transSubtitle);
+            }
+        } else {
+            binding.toolbar.setSubtitle(transSubtitle);
+            if (adapter != null) {
+                adapter.notifyDataSetChanged();
+            }
+            if (targetVerse > 0) {
+                scrollToVerse(targetVerse);
+            }
         }
         syncPlaybackUi();
+    }
+
+    private String applyTranslationAndDisplaySettings(Intent intent) {
+        if (intent == null) return null;
+        String overrideTranslation = intent.getStringExtra(EXTRA_OVERRIDE_TRANSLATION);
+        boolean forceShowTranslation = intent.getBooleanExtra(EXTRA_FORCE_SHOW_TRANSLATION, false);
+        boolean forceHideArabic = intent.getBooleanExtra(EXTRA_FORCE_HIDE_ARABIC, false);
+
+        String transSubtitle = null;
+        if (overrideTranslation != null && !overrideTranslation.isEmpty()) {
+            userSettings.setTranslation(overrideTranslation);
+            transSubtitle = UserSettings.getTranslationDisplayName(overrideTranslation);
+        }
+        if (forceShowTranslation) {
+            userSettings.setShowTranslation(true);
+        }
+        if (forceHideArabic) {
+            userSettings.setShowArabic(false);
+        }
+        return transSubtitle;
     }
 
     private void switchToSurah(int targetSurahId, int targetVerse,

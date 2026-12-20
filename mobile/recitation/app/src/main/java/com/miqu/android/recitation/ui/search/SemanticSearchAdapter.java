@@ -26,14 +26,23 @@ public class SemanticSearchAdapter extends RecyclerView.Adapter<SemanticSearchAd
         public final String text;
         public final String badge;
         public final float score;
+        public final String translationKey;
 
-        public ResultItem(int surahNumber, String surahName, int verseNumber, String text, String badge, float score) {
+        public ResultItem(
+                int surahNumber,
+                String surahName,
+                int verseNumber,
+                String text,
+                String badge,
+                float score,
+                String translationKey) {
             this.surahNumber = surahNumber;
             this.surahName = surahName;
             this.verseNumber = verseNumber;
             this.text = text;
             this.badge = badge;
             this.score = score;
+            this.translationKey = translationKey;
         }
     }
 

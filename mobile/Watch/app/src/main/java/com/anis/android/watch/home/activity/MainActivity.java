@@ -11,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.Menu;
@@ -47,7 +49,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.anis.android.watch.R;
 import com.anis.android.watch.history.HistoryActivity;
 import com.anis.android.watch.history.HistoryManager;
+import com.anis.android.watch.history.WatchHistoryItem;
 import com.anis.android.watch.home.adapter.FeedAdapter;
+import com.anis.android.watch.home.adapter.SearchSuggestionAdapter;
 import com.anis.android.watch.home.homeutils.DescriptionUtils;
 import com.anis.android.watch.home.homeutils.FileUtils;
 import com.anis.android.watch.home.homeutils.HomeFeedCache;
@@ -118,6 +122,10 @@ public class MainActivity extends AppCompatActivity {
     private AppCompatImageButton toolbarSearchButton;
     private SearchBar searchBar;
     private SearchView materialSearchView;
+    private RecyclerView searchSuggestionsRecycler;
+    private SearchSuggestionAdapter searchSuggestionAdapter;
+    private final List<String> cachedSearchHistoryQueries = new ArrayList<>();
+    private final List<WatchHistoryItem> cachedWatchHistoryItems = new ArrayList<>();
     private FrameLayout bottomSheetLayout, webviewContainer;
     private int statusBarTopPx = 0;
     private int navBarBottomPx = 0;
@@ -771,13 +779,18 @@ public class MainActivity extends AppCompatActivity {
         toolbarSearchButton = findViewById(R.id.toolbar_search_button);
         searchBar = findViewById(R.id.search_bar);
         materialSearchView = findViewById(R.id.search_view);
+        searchSuggestionsRecycler = findViewById(R.id.search_suggestions_recycler);
+        setupSearchSuggestions();
         defaultSearchNavIcon = searchBar.getNavigationIcon();
         if (toolbarSearchButton != null) {
             toolbarSearchButton.setOnClickListener(v -> materialSearchView.show());
         }
         materialSearchView.addTransitionListener((searchView, previousState, newState) -> {
-            if (newState == SearchView.TransitionState.SHOWING
-                    || newState == SearchView.TransitionState.SHOWN) {
+            if (newState == SearchView.TransitionState.SHOWING) {
+                if (idleToolbar != null) idleToolbar.setVisibility(View.GONE);
+                refreshSearchHistoryCache();
+                filterSearchSuggestions(materialSearchView.getText().toString());
+            } else if (newState == SearchView.TransitionState.SHOWN) {
                 if (idleToolbar != null) idleToolbar.setVisibility(View.GONE);
             } else if (newState == SearchView.TransitionState.HIDING) {
                 if (!isShowingSearchResults && idleToolbar != null) {
@@ -791,6 +804,18 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+        materialSearchView.getEditText().addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                filterSearchSuggestions(s != null ? s.toString() : "");
+            }
+        });
         materialSearchView.getEditText().setOnEditorActionListener((v, actionId, event) -> {
             String query = materialSearchView.getText().toString().trim();
             if (!query.isEmpty()) {
@@ -801,6 +826,163 @@ public class MainActivity extends AppCompatActivity {
         updateToolbarSearchState();
         updateToolbarPipeMode();
         setupFeedFilterChips();
+    }
+
+    private void setupSearchSuggestions() {
+        if (searchSuggestionsRecycler == null) return;
+        searchSuggestionAdapter = new SearchSuggestionAdapter(new SearchSuggestionAdapter.OnSuggestionActionListener() {
+            @Override
+            public void onQueryClick(String query) {
+                if (query != null && !query.trim().isEmpty()) {
+                    performSearch(query.trim());
+                }
+            }
+
+            @Override
+            public void onQueryInsertClick(String query) {
+                if (materialSearchView == null || query == null) return;
+                materialSearchView.setText(query);
+                materialSearchView.getEditText().setSelection(query.length());
+            }
+
+            @Override
+            public void onWatchItemClick(WatchHistoryItem item) {
+                if (item == null || item.videoId == null || item.videoId.trim().isEmpty()) return;
+                if (materialSearchView != null) {
+                    materialSearchView.hide();
+                }
+                playNow(item.videoId, item.channelThumb, null);
+            }
+        });
+        searchSuggestionsRecycler.setLayoutManager(new LinearLayoutManager(this));
+        searchSuggestionsRecycler.setAdapter(searchSuggestionAdapter);
+    }
+
+    private void refreshSearchHistoryCache() {
+        cachedSearchHistoryQueries.clear();
+        cachedWatchHistoryItems.clear();
+        HistoryManager historyManager = new HistoryManager(this);
+
+        if (defaultPreferences.getBoolean("pref_search_history", true)) {
+            JSONArray searchArr = historyManager.getSearchHistory();
+            for (int i = 0; i < searchArr.length(); i++) {
+                JSONObject obj = searchArr.optJSONObject(i);
+                if (obj == null) continue;
+                String q = obj.optString("query", "").trim();
+                if (!q.isEmpty()) {
+                    cachedSearchHistoryQueries.add(q);
+                }
+            }
+        }
+
+        if (defaultPreferences.getBoolean("pref_watch_history", true)) {
+            JSONArray watchArr = historyManager.getWatchHistory();
+            for (int i = 0; i < watchArr.length(); i++) {
+                JSONObject obj = watchArr.optJSONObject(i);
+                if (obj == null) continue;
+                String videoId = obj.optString("videoId", "").trim();
+                if (videoId.isEmpty()) continue;
+                WatchHistoryItem item = new WatchHistoryItem();
+                item.videoId = videoId;
+                item.title = obj.optString("title", "");
+                item.thumbnailUrl = obj.optString("thumbnailUrl", "");
+                item.channelName = obj.optString("channelName", "");
+                item.channelThumb = obj.optString("channelThumb", "");
+                item.duration = obj.optString("duration", "");
+                item.views = obj.optString("views", "");
+                item.timestamp = obj.optLong("timestamp", 0L);
+                cachedWatchHistoryItems.add(item);
+            }
+        }
+    }
+
+    private void filterSearchSuggestions(String rawQuery) {
+        if (searchSuggestionAdapter == null) return;
+        String needle = rawQuery != null ? rawQuery.trim().toLowerCase(java.util.Locale.ROOT) : "";
+        List<SearchSuggestionAdapter.SuggestionItem> out = new ArrayList<>();
+
+        if (needle.isEmpty()) {
+            int maxRecentSearches = 8;
+            int searchCount = Math.min(cachedSearchHistoryQueries.size(), maxRecentSearches);
+            if (searchCount > 0) {
+                out.add(SearchSuggestionAdapter.SuggestionItem.header("Recent searches"));
+                for (int i = 0; i < searchCount; i++) {
+                    out.add(SearchSuggestionAdapter.SuggestionItem.query(cachedSearchHistoryQueries.get(i)));
+                }
+            }
+
+            int maxRecentWatched = 5;
+            int watchCount = Math.min(cachedWatchHistoryItems.size(), maxRecentWatched);
+            if (watchCount > 0) {
+                out.add(SearchSuggestionAdapter.SuggestionItem.header("Recently watched"));
+                for (int i = 0; i < watchCount; i++) {
+                    out.add(SearchSuggestionAdapter.SuggestionItem.watch(cachedWatchHistoryItems.get(i)));
+                }
+            }
+        } else {
+            int maxMatches = 8;
+            List<String> prefixQueries = new ArrayList<>();
+            List<String> containsQueries = new ArrayList<>();
+            for (String q : cachedSearchHistoryQueries) {
+                String lower = q.toLowerCase(java.util.Locale.ROOT);
+                if (lower.startsWith(needle)) {
+                    prefixQueries.add(q);
+                } else if (lower.contains(needle)) {
+                    containsQueries.add(q);
+                }
+            }
+            List<String> matchedQueries = new ArrayList<>(maxMatches);
+            for (String q : prefixQueries) {
+                if (matchedQueries.size() >= maxMatches) break;
+                matchedQueries.add(q);
+            }
+            for (String q : containsQueries) {
+                if (matchedQueries.size() >= maxMatches) break;
+                matchedQueries.add(q);
+            }
+            if (!matchedQueries.isEmpty()) {
+                out.add(SearchSuggestionAdapter.SuggestionItem.header("Search history"));
+                for (String q : matchedQueries) {
+                    out.add(SearchSuggestionAdapter.SuggestionItem.query(q));
+                }
+            }
+
+            List<WatchHistoryItem> titlePrefix = new ArrayList<>();
+            List<WatchHistoryItem> titleContains = new ArrayList<>();
+            List<WatchHistoryItem> channelContains = new ArrayList<>();
+            for (WatchHistoryItem item : cachedWatchHistoryItems) {
+                String titleLower = item.title != null ? item.title.toLowerCase(java.util.Locale.ROOT) : "";
+                String channelLower = item.channelName != null ? item.channelName.toLowerCase(java.util.Locale.ROOT) : "";
+                if (titleLower.startsWith(needle)) {
+                    titlePrefix.add(item);
+                } else if (titleLower.contains(needle)) {
+                    titleContains.add(item);
+                } else if (channelLower.contains(needle)) {
+                    channelContains.add(item);
+                }
+            }
+            List<WatchHistoryItem> matchedWatch = new ArrayList<>(maxMatches);
+            for (WatchHistoryItem item : titlePrefix) {
+                if (matchedWatch.size() >= maxMatches) break;
+                matchedWatch.add(item);
+            }
+            for (WatchHistoryItem item : titleContains) {
+                if (matchedWatch.size() >= maxMatches) break;
+                matchedWatch.add(item);
+            }
+            for (WatchHistoryItem item : channelContains) {
+                if (matchedWatch.size() >= maxMatches) break;
+                matchedWatch.add(item);
+            }
+            if (!matchedWatch.isEmpty()) {
+                out.add(SearchSuggestionAdapter.SuggestionItem.header("Watch history"));
+                for (WatchHistoryItem item : matchedWatch) {
+                    out.add(SearchSuggestionAdapter.SuggestionItem.watch(item));
+                }
+            }
+        }
+
+        searchSuggestionAdapter.setItems(out);
     }
 
     private void setupFeedFilterChips() {

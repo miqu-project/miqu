@@ -20,6 +20,7 @@ import com.miqu.android.recitation.data.search.MiniLMEmbedder;
 import com.miqu.android.recitation.data.search.VectorIndex;
 import com.miqu.android.recitation.databinding.ActivitySemanticSearchBinding;
 import com.miqu.android.recitation.model.Surah;
+import com.miqu.android.recitation.model.TranslationEdition;
 import com.miqu.android.recitation.model.Verse;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 
@@ -93,16 +94,27 @@ public class SemanticSearchActivity extends AppCompatActivity {
         return matched;
     }
 
-    private static String pickBestTranslation(List<String> keywords, Verse v) {
+    private static final class TranslationMatch {
+        final String text;
+        final String translationKey;
+
+        TranslationMatch(String text, String translationKey) {
+            this.text = text;
+            this.translationKey = translationKey;
+        }
+    }
+
+    private static TranslationMatch pickBestTranslation(List<String> keywords, Verse v) {
         String[][] candidates = {
-                {"", v.english},
-                {"Yusuf Ali: ", v.englishY},
-                {"Pickthall: ", v.englishPickthall},
-                {"Shakir: ", v.englishShakir}
+                {"", v.english, TranslationEdition.KEY_EN_SAHIH},
+                {"Yusuf Ali: ", v.englishY, TranslationEdition.KEY_EN_YUSUF_ALI},
+                {"Pickthall: ", v.englishPickthall, TranslationEdition.KEY_EN_PICKTHALL},
+                {"Shakir: ", v.englishShakir, TranslationEdition.KEY_EN_SHAKIR}
         };
         int bestMatches = -1;
         String bestLabel = "";
         String bestText = "";
+        String bestKey = TranslationEdition.KEY_EN_SAHIH;
         for (String[] c : candidates) {
             String text = c[1] != null ? c[1].trim() : "";
             if (text.isEmpty()) continue;
@@ -111,9 +123,10 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 bestMatches = matches;
                 bestLabel = c[0];
                 bestText = text;
+                bestKey = c[2];
             }
         }
-        return bestLabel + bestText;
+        return new TranslationMatch(bestLabel + bestText, bestKey);
     }
 
     private static float computeKeywordBoost(
@@ -393,6 +406,11 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 intent.putExtra(ReaderActivity.EXTRA_SURAH_TRANSLITERATION, s.transliteration);
                 intent.putExtra(ReaderActivity.EXTRA_TOTAL_VERSES, s.totalVerses);
             }
+            if (item.translationKey != null && !item.translationKey.isEmpty()) {
+                intent.putExtra(ReaderActivity.EXTRA_OVERRIDE_TRANSLATION, item.translationKey);
+                intent.putExtra(ReaderActivity.EXTRA_FORCE_SHOW_TRANSLATION, true);
+                intent.putExtra(ReaderActivity.EXTRA_FORCE_HIDE_ARABIC, true);
+            }
             startActivity(intent);
         });
 
@@ -476,11 +494,11 @@ public class SemanticSearchActivity extends AppCompatActivity {
                     if (finalScore < MIN_SCORE) continue;
                     String surahName = surahNameMap.getOrDefault(v.surahNumber, "Surah " + v.surahNumber);
 
-                    String body = pickBestTranslation(keywords, v);
+                    TranslationMatch match = pickBestTranslation(keywords, v);
 
                     String badge = String.format(Locale.ROOT, "%.0f%%", finalScore * 100f);
                     items.add(new SemanticSearchAdapter.ResultItem(
-                            v.surahNumber, surahName, v.verseNumber, body, badge, finalScore));
+                            v.surahNumber, surahName, v.verseNumber, match.text, badge, finalScore, match.translationKey));
                 }
                 items.sort((a, b) -> Float.compare(b.score, a.score));
                 final List<SemanticSearchAdapter.ResultItem> finalItems =

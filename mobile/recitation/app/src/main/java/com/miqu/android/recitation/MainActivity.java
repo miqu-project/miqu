@@ -295,6 +295,7 @@ public class MainActivity extends AppCompatActivity {
             if (vt.translationKey != null) {
                 intent.putExtra(ReaderActivity.EXTRA_OVERRIDE_TRANSLATION, vt.translationKey);
                 intent.putExtra(ReaderActivity.EXTRA_FORCE_SHOW_TRANSLATION, true);
+                intent.putExtra(ReaderActivity.EXTRA_FORCE_HIDE_ARABIC, true);
             } else if ("Arabic".equals(vt.translationMarker)) {
                 intent.putExtra(ReaderActivity.EXTRA_FORCE_SHOW_ARABIC, true);
             }
