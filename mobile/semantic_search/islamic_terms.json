@@ -179,6 +179,11 @@
       "canonical": ["the farthest mosque", "sacred land"],
       "aliases": ["Jerusalem", "Al-Aqsa", "Masjid al-Aqsa", "Baitul Maqdis", "Bayt al-Maqdis"],
       "note": "Quran mentions 'Jerusalem' once in 17:7 (in footnotes/translations) and refers to it as 'the farthest mosque' (17:1) and 'the sacred land' (5:21)."
+    },
+    {
+      "canonical": ["Throne"],
+      "aliases": ["arsh", "al-arsh", "throne of Allah"],
+      "note": "Sahih International uses 'Throne' (e.g., 11:7, 20:5, 9:129). Kept separate from 'Kursi' (2:255)."
     }
   ]
 }
