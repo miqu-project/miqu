@@ -37,6 +37,19 @@
             android:name=".history.HistoryActivity"
             android:exported="false" />
         <activity
+            android:name=".playlist.PlaylistsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".playlist.PlaylistDetailActivity"
+            android:exported="false" />
+        <activity
+            android:name=".offline.OfflineActivity"
+            android:exported="false" />
+        <activity
+            android:name=".offline.OfflinePlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:exported="false" />
+        <activity
             android:name=".log.LogActivity"
             android:exported="false" />
         <activity

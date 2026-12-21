@@ -10,11 +10,15 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.appcompat.widget.AppCompatImageView;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.anis.android.watch.R;
+import com.anis.android.watch.home.homeutils.BookmarkActionsHelper;
 import com.anis.android.watch.home.model.MediaItem;
+import com.anis.android.watch.playlist.PlaylistItem;
+import com.anis.android.watch.playlist.PlaylistManager;
 import com.bumptech.glide.Glide;
 
 import java.text.ParseException;
@@ -93,6 +97,28 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
         }
 
         holder.reelBadge.setVisibility(item.isReel ? View.VISIBLE : View.GONE);
+        if (holder.bookmarkButton != null) {
+            PlaylistManager pm = new PlaylistManager(context);
+            boolean saved = pm.isInAnyPlaylist(item.id);
+            holder.bookmarkButton.setImageResource(
+                    saved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+            holder.bookmarkButton.setOnClickListener(v -> {
+                PlaylistItem plItem = new PlaylistItem(
+                        item.id,
+                        item.title,
+                        item.thumbnailUrl,
+                        item.channelName,
+                        item.channelThumbnail,
+                        item.duration,
+                        item.views
+                );
+                BookmarkActionsHelper.show(context, plItem, () -> {
+                    boolean nowSaved = new PlaylistManager(context).isInAnyPlaylist(item.id);
+                    holder.bookmarkButton.setImageResource(
+                            nowSaved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+                });
+            });
+        }
         holder.itemView.setOnClickListener(clickListener);
     }
 
@@ -110,6 +136,7 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
 
     static class VideoViewHolder extends RecyclerView.ViewHolder {
         AppCompatImageView thumbnail, channelThumbnail;
+        AppCompatImageButton bookmarkButton;
         TextView title, channel, views, duration, reelBadge, publishedTime, sepPublished;
 
         VideoViewHolder(@NonNull View itemView) {
@@ -123,6 +150,7 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
             channelThumbnail = itemView.findViewById(R.id.channelThumbnailImv);
             publishedTime = itemView.findViewById(R.id.publishedTime);
             sepPublished = itemView.findViewById(R.id.sep_published);
+            bookmarkButton = itemView.findViewById(R.id.bookmarkButton);
         }
     }
 

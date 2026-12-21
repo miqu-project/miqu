@@ -48,13 +48,5 @@
             android:scaleType="centerInside"
             app:srcCompat="@drawable/ic_more_vert"
             app:tint="@android:color/white" />
-
-        <androidx.appcompat.widget.AppCompatImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_gravity="bottom|start"
-            android:layout_margin="10dp"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_shorts" />
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

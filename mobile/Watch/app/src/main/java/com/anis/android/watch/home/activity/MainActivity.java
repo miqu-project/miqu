@@ -118,7 +118,7 @@ public class MainActivity extends AppCompatActivity {
     private View moreContainer;
     private View searchBarContainer;
     private View idleToolbar;
-    private TextView toolbarModeSubtitle;
+    private TextView toolbarTitle;
     private AppCompatImageButton toolbarSearchButton;
     private SearchBar searchBar;
     private SearchView materialSearchView;
@@ -775,7 +775,7 @@ public class MainActivity extends AppCompatActivity {
         moreContainer = findViewById(R.id.more_container);
         searchBarContainer = findViewById(R.id.search_bar_container);
         idleToolbar = findViewById(R.id.idle_toolbar);
-        toolbarModeSubtitle = findViewById(R.id.toolbar_mode_subtitle);
+        toolbarTitle = findViewById(R.id.toolbar_title);
         toolbarSearchButton = findViewById(R.id.toolbar_search_button);
         searchBar = findViewById(R.id.search_bar);
         materialSearchView = findViewById(R.id.search_view);
@@ -1135,8 +1135,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateToolbarPipeMode() {
-        if (toolbarModeSubtitle == null) return;
-        toolbarModeSubtitle.setText(PipeRegistry.resolveMode(defaultPreferences).getShortTitle());
+        if (toolbarTitle == null) return;
+        toolbarTitle.setText(PipeRegistry.resolveMode(defaultPreferences).getShortTitle());
     }
 
     private void updateToolbarSearchState() {
@@ -1207,6 +1207,18 @@ public class MainActivity extends AppCompatActivity {
         View drawerHistory = findViewById(R.id.drawer_history);
         if (drawerHistory != null) {
             drawerHistory.setOnClickListener(v -> historyLauncher.launch(new Intent(this, HistoryActivity.class)));
+        }
+
+        View drawerPlaylists = findViewById(R.id.drawer_playlists);
+        if (drawerPlaylists != null) {
+            drawerPlaylists.setOnClickListener(v -> historyLauncher.launch(
+                    new Intent(this, com.anis.android.watch.playlist.PlaylistsActivity.class)));
+        }
+
+        View drawerOffline = findViewById(R.id.drawer_offline);
+        if (drawerOffline != null) {
+            drawerOffline.setOnClickListener(v -> startActivity(
+                    new Intent(this, com.anis.android.watch.offline.OfflineActivity.class)));
         }
 
         View drawerLog = findViewById(R.id.drawer_log);
@@ -2184,7 +2196,7 @@ public class MainActivity extends AppCompatActivity {
             }
             if (searchBarContainer != null) {
                 ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) searchBarContainer.getLayoutParams();
-                int baseMargin = dpToPx(8);
+                int baseMargin = dpToPx(4);
                 lp.topMargin = baseMargin + systemBars.top;
                 searchBarContainer.setLayoutParams(lp);
             }

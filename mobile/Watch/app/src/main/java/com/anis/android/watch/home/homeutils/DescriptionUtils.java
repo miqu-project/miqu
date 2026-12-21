@@ -132,8 +132,40 @@ public class DescriptionUtils {
         // --- Bookmark Button ---
         View bookmarkButton = rootView.findViewById(R.id.bookmark_button);
         if (bookmarkButton != null) {
-            bookmarkButton.setOnClickListener(v ->
-                    Toast.makeText(context, "Bookmarks coming soon", Toast.LENGTH_SHORT).show());
+            String vId = result.optString("videoId", "");
+            if (TextUtils.isEmpty(vId)) {
+                String canon = result.optString("canonicalUrl", "");
+                int idx = canon.indexOf("v=");
+                if (idx >= 0) {
+                    vId = canon.substring(idx + 2);
+                    int amp = vId.indexOf('&');
+                    if (amp > 0) vId = vId.substring(0, amp);
+                }
+            }
+            final String finalVid = vId;
+            if (bookmarkButton instanceof android.widget.ImageView) {
+                boolean saved = new com.anis.android.watch.playlist.PlaylistManager(context).isInAnyPlaylist(finalVid);
+                ((android.widget.ImageView) bookmarkButton).setImageResource(
+                        saved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+            }
+            bookmarkButton.setOnClickListener(v -> {
+                com.anis.android.watch.playlist.PlaylistItem item = new com.anis.android.watch.playlist.PlaylistItem(
+                        finalVid,
+                        result.optString("title", ""),
+                        result.optString("thumbnailUrl", ""),
+                        result.optString("ownerChannelName", ""),
+                        result.optString("channelThumbnail", ""),
+                        result.optString("lengthText", ""),
+                        result.optString("viewCount", "")
+                );
+                BookmarkActionsHelper.show(context, item, () -> {
+                    if (bookmarkButton instanceof android.widget.ImageView) {
+                        boolean nowSaved = new com.anis.android.watch.playlist.PlaylistManager(context).isInAnyPlaylist(finalVid);
+                        ((android.widget.ImageView) bookmarkButton).setImageResource(
+                                nowSaved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+                    }
+                });
+            });
         }
 
         // --- Three-dot Actions Menu ---
