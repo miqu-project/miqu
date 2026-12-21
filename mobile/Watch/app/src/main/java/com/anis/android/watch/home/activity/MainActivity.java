@@ -173,6 +173,12 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable hideControlsRunnable = this::hideControls;
     private final Runnable hideUnlockPillRunnable = this::hideUnlockPill;
     private boolean isPlayerControlsLocked = false;
+    private boolean loadedIframeControlsVisible = false;
+    private boolean loadedIframeHasOrigin = false;
+    private AppCompatImageButton goodCitizenCollapseBtn;
+    private View iframeCustomView;
+    private android.webkit.WebChromeClient.CustomViewCallback iframeCustomViewCallback;
+    private FrameLayout iframeFullscreenContainer;
     private View unlockPill;
     private TextView nativeStatsOverlay, gestureFeedbackPill;
     private View chapterPillCard;
@@ -348,6 +354,8 @@ public class MainActivity extends AppCompatActivity {
                         || materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWING
                         || materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWN)) {
                     materialSearchView.hide();
+                } else if (iframeCustomView != null) {
+                    exitIframeCustomFullscreen();
                 } else if (bottomSheetLayout != null
                         && bottomSheetLayout.getVisibility() == View.VISIBLE
                         && bottomSheetBehavior != null
@@ -422,7 +430,8 @@ public class MainActivity extends AppCompatActivity {
             feedAdapter.notifyDataSetChanged();
         }
         if (webView != null && !keepAudioInBackgroundFromPip) {
-            webView.setBackGroundPlayback(defaultPreferences.getBoolean("pref_background_playback", true));
+            boolean bgAllowed = defaultPreferences.getBoolean("pref_background_playback", true);
+            webView.setBackGroundPlayback(bgAllowed);
         }
         if (descSection != null && !isOfflinePlayback && currentVideoId != null && !currentVideoId.isEmpty()) {
             View bm = descSection.findViewById(R.id.bookmark_button);
@@ -690,6 +699,7 @@ public class MainActivity extends AppCompatActivity {
             if (getSupportActionBar() != null) getSupportActionBar().hide();
             hideControls();
             hideUnlockPill();
+            if (goodCitizenCollapseBtn != null) goodCitizenCollapseBtn.setVisibility(View.GONE);
             if (nativeStatsOverlay != null) nativeStatsOverlay.setVisibility(View.GONE);
             if (gestureFeedbackPill != null) gestureFeedbackPill.setVisibility(View.GONE);
             if (videoRecyclerView != null) videoRecyclerView.setVisibility(View.GONE);
@@ -735,6 +745,7 @@ public class MainActivity extends AppCompatActivity {
                             || bottomSheetLayout.getVisibility() != View.VISIBLE
             );
             applyPlayerControlsSafeInsets();
+            updateGoodCitizenCollapseVisibility();
         }
     }
 
@@ -802,6 +813,7 @@ public class MainActivity extends AppCompatActivity {
         adjustWebViewContainerLayout(currentState);
         applyVideoResizeMode();
         updateFullscreenButton();
+        updateGoodCitizenCollapseVisibility();
         applyPlayerControlsSafeInsets();
         if (bottomSheetLayout != null) {
             bottomSheetLayout.post(() -> {
@@ -1240,7 +1252,8 @@ public class MainActivity extends AppCompatActivity {
             feedAdapter.notifyDataSetChanged();
         }
         if (webView != null && !keepAudioInBackgroundFromPip) {
-            webView.setBackGroundPlayback(defaultPreferences.getBoolean("pref_background_playback", true));
+            boolean bgAllowed = defaultPreferences.getBoolean("pref_background_playback", true);
+            webView.setBackGroundPlayback(bgAllowed);
         }
         if (scrollToTop && recyclerView != null) {
             recyclerView.scrollToPosition(0);
@@ -1790,6 +1803,7 @@ public class MainActivity extends AppCompatActivity {
         controlsBottomBar = findViewById(R.id.controls_bottom_bar);
         settingsBtn = findViewById(R.id.player_settings);
         closePlayerBtn = findViewById(R.id.close_player);
+        goodCitizenCollapseBtn = findViewById(R.id.good_citizen_collapse_button);
         muteBtn = findViewById(R.id.mute_button);
         captionBtn = findViewById(R.id.caption_button);
         fullscreenBtn = findViewById(R.id.fullscreen_button);
@@ -1851,7 +1865,7 @@ public class MainActivity extends AppCompatActivity {
                                     if (!inPip
                                             && controls != null
                                             && controls.getVisibility() == View.VISIBLE
-                                            && defaultPreferences.getBoolean("show_custom_controls", true)) {
+                                            && shouldUseCustomOverlayControls()) {
                                         restartAutoHideTimer();
                                     }
                                     break;
@@ -1958,38 +1972,18 @@ public class MainActivity extends AppCompatActivity {
 
 
 
+        boolean useCustomControls = shouldUseCustomOverlayControls();
+        boolean goodCitizen = isGoodCitizenModeActive();
         boolean backgroundPlayback = defaultPreferences.getBoolean("pref_background_playback", true);
         webView.setBackGroundPlayback(backgroundPlayback);
 
-        String html ="";
-
-
-        if (defaultPreferences.getBoolean("show_custom_controls",true)){
+        if (useCustomControls) {
             showControls();
             webView.setWebviewInteraction(false);
             webviewContainer.setFocusable(true);
             webviewContainer.setClickable(true);
             leftControlZone.setVisibility(View.VISIBLE);
             rightControlZone.setVisibility(View.VISIBLE);
-            html = FileUtils.loadHtmlFromRaw(this)
-                    .replace("<<injectedPlayerVars>>", "{"
-                            + "'autoplay': 1,"           // don't autoplay
-                            + "'controls': 0,"           // hide or show controls
-                            + "'rel': 0,"                // don't show related videos
-                            + "'modestbranding': 1,"     // minimal branding
-                            + "'iv_load_policy': 3,"     // hide annotations
-                            + "'loop': 0,"               // no loop initially
-                            + "'disablekb': 1,"          // disable keyboard controls
-                            + "'fs': 0,"                 // hide fullscreen button
-                            + "'cc_load_policy': 0,"     // no captions
-                            + "'playsinline': 1,"        // play inline on iOS
-                            + "'enablejsapi': 1"         // allow JavaScript API control
-                            + "}")
-                    .replace("<<injectedVideoId>>", "''"); // no video initially
-
-
-
-
         } else {
             hideControls();
             webView.setWebviewInteraction(true);
@@ -1997,26 +1991,9 @@ public class MainActivity extends AppCompatActivity {
             webviewContainer.setClickable(false);
             leftControlZone.setVisibility(View.GONE);
             rightControlZone.setVisibility(View.GONE);
-            html  = FileUtils.loadHtmlFromRaw(this)
-                    .replace("<<injectedPlayerVars>>", "{"
-                            + "'autoplay': 1,"           // don't autoplay
-                            + "'controls': 1,"           // hide or show controls
-                            + "'rel': 0,"                // don't show related videos
-                            + "'modestbranding': 1,"     // minimal branding
-                            + "'iv_load_policy': 3,"     // hide annotations
-                            + "'loop': 0,"               // no loop initially
-                            + "'disablekb': 1,"          // disable keyboard controls
-                            + "'fs': 0,"                 // hide fullscreen button
-                            + "'cc_load_policy': 0,"     // no captions
-                            + "'playsinline': 1,"        // play inline on iOS
-                            + "'enablejsapi': 1"         // allow JavaScript API control
-                            + "}")
-                    .replace("<<injectedVideoId>>", "''"); // no video initially
         }
-
-
-
-        webView.loadDataWithBaseURL("https://" + getPackageName(), html, "text/html", "UTF-8", null);
+        setupIframeWebChromeClient();
+        loadIframePlayerHtml(!useCustomControls, goodCitizen, "");
 
         nativePlayerController = NativePlaybackService.obtainMainController(
                 this,
@@ -2152,6 +2129,9 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         closePlayerBtn.setOnClickListener(v -> minimizeToMiniPlayer());
+        if (goodCitizenCollapseBtn != null) {
+            goodCitizenCollapseBtn.setOnClickListener(v -> minimizeToMiniPlayer());
+        }
         if (miniPlayerPlayPauseBtn != null) {
             miniPlayerPlayPauseBtn.setOnClickListener(v -> togglePlayPause());
         }
@@ -2721,6 +2701,7 @@ public class MainActivity extends AppCompatActivity {
         activeChapters = java.util.Collections.emptyList();
         lastChapterIdx = -1;
         resetWindowBrightnessOverride();
+        exitIframeCustomFullscreen();
         setPlayerControlsLocked(false);
         updatePlayPauseUi(false);
         resetFloatingMiniPlayerPosition();
@@ -2757,6 +2738,7 @@ public class MainActivity extends AppCompatActivity {
             miniBehavior.setTouchTargetView(miniPlayerCard != null ? miniPlayerCard : webviewContainer);
             miniBehavior.setFullscreenSwipeTargetView(findViewById(R.id.player_stage_container));
             miniBehavior.setLandscapeFullscreenMode(isLandscapeMode());
+            miniBehavior.setPassThroughExpandedTarget(isGoodCitizenModeActive());
             miniBehavior.setOnSwipeUpListener(this::enterLandscapeFullscreen);
             miniBehavior.setOnSwipeDownLandscapeListener(this::exitLandscapeFullscreen);
             miniBehavior.setOnPinchZoomListener(this::setResizeZoomed);
@@ -2783,6 +2765,9 @@ public class MainActivity extends AppCompatActivity {
                         setPlayerControlsLocked(false);
                     }
                     hideControls();
+                    if (goodCitizenCollapseBtn != null) {
+                        goodCitizenCollapseBtn.setVisibility(View.GONE);
+                    }
                     applyVideoResizeMode();
                     applySlideState(0f);
                     SystemUiUtils.setSystemBarsVisible(MainActivity.this, true);
@@ -2793,9 +2778,10 @@ public class MainActivity extends AppCompatActivity {
                     SystemUiUtils.setSystemBarsVisible(MainActivity.this, !isLandscapeMode());
                     webView.setOnTouchListener(null);
                     restoreVideoAfterPipIfExpanded();
-                    if (defaultPreferences.getBoolean("show_custom_controls", true) && controls != null) {
+                    if (shouldUseCustomOverlayControls() && controls != null) {
                         controls.setAlpha(1f);
                     }
+                    updateGoodCitizenCollapseVisibility();
                 }
             }
 
@@ -2981,6 +2967,9 @@ public class MainActivity extends AppCompatActivity {
         if (controls != null && defaultPreferences.getBoolean("show_custom_controls", true)
                 && controls.getVisibility() == View.VISIBLE) {
             controls.setAlpha(t < 0.55f ? 0f : Math.min(1f, (t - 0.55f) / 0.45f));
+        }
+        if (goodCitizenCollapseBtn != null && goodCitizenCollapseBtn.getVisibility() == View.VISIBLE) {
+            goodCitizenCollapseBtn.setAlpha(t < 0.55f ? 0f : Math.min(1f, (t - 0.55f) / 0.45f));
         }
 
         if (sheetLl != null) {
@@ -3168,7 +3157,8 @@ public class MainActivity extends AppCompatActivity {
             portraitSpeedBtn.setText(speedLabel);
         }
         if (portraitQualityBtn != null) {
-            portraitQualityBtn.setVisibility(isOfflinePlayback ? View.GONE : View.VISIBLE);
+            boolean hideQuality = isOfflinePlayback || isGoodCitizenModeActive();
+            portraitQualityBtn.setVisibility(hideQuality ? View.GONE : View.VISIBLE);
             portraitQualityBtn.setText(qualityLabel);
         }
         if (portraitDeckStatus != null) {
@@ -3227,10 +3217,21 @@ public class MainActivity extends AppCompatActivity {
         }
         if (locked) {
             hideControls();
+            if (!shouldUseCustomOverlayControls() && !isNativeModeActive) {
+                leftControlZone.setVisibility(View.VISIBLE);
+                rightControlZone.setVisibility(View.VISIBLE);
+                if (webView != null) webView.setWebviewInteraction(false);
+            }
             showUnlockPill();
         } else {
             hideUnlockPill();
+            if (!shouldUseCustomOverlayControls() && !isNativeModeActive) {
+                leftControlZone.setVisibility(View.GONE);
+                rightControlZone.setVisibility(View.GONE);
+                if (webView != null) webView.setWebviewInteraction(true);
+            }
         }
+        updateGoodCitizenCollapseVisibility();
     }
 
     private void showUnlockPill() {
@@ -3738,6 +3739,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             hideControls();
         }
+        updateGoodCitizenCollapseVisibility();
 
         resetFloatingMiniPlayerPosition();
         bottomSheetLayout.setBackgroundColor(resolveThemeBackgroundColor());
@@ -3772,6 +3774,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void exitLandscapeFullscreen() {
         resetWindowBrightnessOverride();
+        exitIframeCustomFullscreen();
         setPlayerControlsLocked(false);
         requestOrientationWithAutoRelease(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
     }
@@ -3925,7 +3928,7 @@ public class MainActivity extends AppCompatActivity {
                     : AspectRatioFrameLayout.RESIZE_MODE_FIT);
         }
         if (webView != null) {
-            if (activeZoom && !isNativeModeActive && webviewContainer != null) {
+            if (activeZoom && !isNativeModeActive && !isGoodCitizenModeActive() && webviewContainer != null) {
                 int w = webviewContainer.getWidth();
                 int h = webviewContainer.getHeight();
                 float videoW = h * (16f / 9f);
@@ -3937,6 +3940,139 @@ public class MainActivity extends AppCompatActivity {
                 webView.setScaleY(1f);
             }
         }
+    }
+
+    private boolean isGoodCitizenModeActive() {
+        return !isNativeModeActive
+                && activePlaybackPipe != null
+                && activePlaybackPipe.getMode() == com.anis.android.watch.pipes.PipeMode.GOOD_CITIZEN;
+    }
+
+    private boolean shouldUseCustomOverlayControls() {
+        if (isGoodCitizenModeActive()) {
+            return false;
+        }
+        return defaultPreferences.getBoolean("show_custom_controls", true);
+    }
+
+    private void updateGoodCitizenCollapseVisibility() {
+        updateIframeTouchPassThrough();
+        if (goodCitizenCollapseBtn == null) return;
+        boolean expanded = bottomSheetBehavior == null
+                || bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED;
+        boolean show = isGoodCitizenModeActive()
+                && expanded
+                && !isPlayerControlsLocked
+                && !isLandscapeMode();
+        goodCitizenCollapseBtn.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            goodCitizenCollapseBtn.setAlpha(1f);
+        }
+    }
+
+    private void updateIframeTouchPassThrough() {
+        if (bottomSheetBehavior instanceof com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior) {
+            com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?> miniBehavior =
+                    (com.anis.android.watch.home.homeutils.MiniPlayerBottomSheetBehavior<?>) bottomSheetBehavior;
+            miniBehavior.setPassThroughExpandedTarget(isGoodCitizenModeActive() && !isPlayerControlsLocked);
+        }
+    }
+
+    private void setupIframeWebChromeClient() {
+        if (webView == null) return;
+        webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (iframeCustomView != null) {
+                    if (callback != null) {
+                        callback.onCustomViewHidden();
+                    }
+                    return;
+                }
+                iframeCustomView = view;
+                iframeCustomViewCallback = callback;
+                ViewGroup contentParent = findViewById(android.R.id.content);
+                if (contentParent != null) {
+                    if (iframeFullscreenContainer == null) {
+                        iframeFullscreenContainer = new FrameLayout(MainActivity.this);
+                        iframeFullscreenContainer.setBackgroundColor(android.graphics.Color.BLACK);
+                    }
+                    iframeFullscreenContainer.removeAllViews();
+                    iframeFullscreenContainer.addView(view, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+                    if (iframeFullscreenContainer.getParent() == null) {
+                        contentParent.addView(iframeFullscreenContainer, new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT));
+                    }
+                    iframeFullscreenContainer.setVisibility(View.VISIBLE);
+                }
+                SystemUiUtils.setSystemBarsVisible(MainActivity.this, false);
+                enterLandscapeFullscreen();
+            }
+
+            @Override
+            public void onHideCustomView() {
+                exitIframeCustomFullscreen();
+            }
+        });
+    }
+
+    private void exitIframeCustomFullscreen() {
+        if (iframeCustomView == null && iframeCustomViewCallback == null) {
+            return;
+        }
+        View viewToRemove = iframeCustomView;
+        android.webkit.WebChromeClient.CustomViewCallback callback = iframeCustomViewCallback;
+        iframeCustomView = null;
+        iframeCustomViewCallback = null;
+        if (iframeFullscreenContainer != null) {
+            if (viewToRemove != null) {
+                iframeFullscreenContainer.removeView(viewToRemove);
+            }
+            iframeFullscreenContainer.setVisibility(View.GONE);
+            ViewGroup parent = (ViewGroup) iframeFullscreenContainer.getParent();
+            if (parent != null) {
+                parent.removeView(iframeFullscreenContainer);
+            }
+        }
+        if (callback != null) {
+            callback.onCustomViewHidden();
+        }
+        if (isLandscapeMode()) {
+            exitLandscapeFullscreen();
+        } else {
+            SystemUiUtils.setSystemBarsVisible(MainActivity.this, true);
+        }
+    }
+
+    private void loadIframePlayerHtml(boolean nativeControls, boolean includeOrigin, String initialVideoId) {
+        if (webView == null) return;
+        String baseUrl = "https://" + getPackageName();
+        StringBuilder vars = new StringBuilder();
+        vars.append("{")
+                .append("'autoplay': 1,")
+                .append("'controls': ").append(nativeControls ? 1 : 0).append(",")
+                .append("'rel': 0,")
+                .append("'iv_load_policy': 3,")
+                .append("'loop': 0,")
+                .append("'disablekb': 1,")
+                .append("'fs': ").append(includeOrigin ? 1 : 0).append(",")
+                .append("'cc_load_policy': 0,")
+                .append("'playsinline': 1,")
+                .append("'enablejsapi': 1");
+        if (includeOrigin) {
+            vars.append(",'origin': '").append(baseUrl).append("'");
+        }
+        vars.append("}");
+        String safeVideoId = initialVideoId != null ? initialVideoId.replace("'", "") : "";
+        String html = FileUtils.loadHtmlFromRaw(this)
+                .replace("<<injectedPlayerVars>>", vars.toString())
+                .replace("<<injectedVideoId>>", "'" + safeVideoId + "'");
+        loadedIframeControlsVisible = nativeControls;
+        loadedIframeHasOrigin = includeOrigin;
+        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
     }
 
     private void showIframeSurface(String videoId) {
@@ -3959,13 +4095,22 @@ public class MainActivity extends AppCompatActivity {
         if (webView != null) {
             webView.setVisibility(View.VISIBLE);
         }
-        boolean useCustomControls = defaultPreferences.getBoolean("show_custom_controls", true);
-        webView.setWebviewInteraction(!useCustomControls);
-        webView.loadVideo(videoId, 0);
+        boolean goodCitizen = isGoodCitizenModeActive();
+        boolean useCustomControls = shouldUseCustomOverlayControls();
+        boolean needNativeControls = !useCustomControls;
+        boolean bgAllowed = defaultPreferences.getBoolean("pref_background_playback", true);
+        webView.setBackGroundPlayback(bgAllowed);
+        webView.setWebviewInteraction(needNativeControls);
+        if (loadedIframeControlsVisible != needNativeControls || loadedIframeHasOrigin != goodCitizen) {
+            loadIframePlayerHtml(needNativeControls, goodCitizen, videoId);
+        } else {
+            webView.loadVideo(videoId, 0);
+        }
         configureControlsAndExpandSheet(useCustomControls);
     }
 
     private void prepareExoPlayerSurface(String videoId) {
+        exitIframeCustomFullscreen();
         isNativeModeActive = true;
         isLandscapeZoomed = false;
         ensureNotificationPermissionOnce();

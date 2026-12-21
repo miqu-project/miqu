@@ -1,13 +1,17 @@
 package com.anis.android.watch.iframeplayer;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import org.json.JSONObject;
 
@@ -47,8 +51,40 @@ public class CustomWebView extends WebView {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request == null || !request.isForMainFrame()) {
+                    return false;
+                }
+                Uri uri = request.getUrl();
+                if (uri == null) {
+                    return false;
+                }
+                String scheme = uri.getScheme();
+                if ("about".equalsIgnoreCase(scheme) || "data".equalsIgnoreCase(scheme)) {
+                    return false;
+                }
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                String pkgHost = view.getContext().getPackageName().toLowerCase();
+                if (host.equals(pkgHost)
+                        || (host.contains("youtube.com") && uri.getPath() != null && uri.getPath().startsWith("/embed"))
+                        || (host.contains("youtube-nocookie.com") && uri.getPath() != null && uri.getPath().startsWith("/embed"))) {
+                    return false;
+                }
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    view.getContext().startActivity(intent);
+                    return true;
+                } catch (Exception ignored) {
+                    return false;
+                }
+            }
+        });
     }
 
     @Override

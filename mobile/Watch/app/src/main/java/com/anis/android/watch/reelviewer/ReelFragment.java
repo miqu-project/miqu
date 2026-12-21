@@ -642,24 +642,32 @@ public class ReelFragment extends Fragment {
             }
         }), "YouTubePlayerBridge");
 
+        String baseUrl = "https://" + requireContext().getPackageName();
+        boolean goodCitizen = com.anis.android.watch.pipes.PipeRegistry
+                .getPipe(PreferenceManager.getDefaultSharedPreferences(requireContext()))
+                .getMode() == com.anis.android.watch.pipes.PipeMode.GOOD_CITIZEN;
+        StringBuilder vars = new StringBuilder();
+        vars.append("{")
+                .append("'autoplay': ").append(isVisibleToUser ? 1 : 0).append(",")
+                .append("'controls': 1,")
+                .append("'rel': 0,")
+                .append("'iv_load_policy': 3,")
+                .append("'loop': 0,")
+                .append("'disablekb': 1,")
+                .append("'fs': 0,")
+                .append("'cc_load_policy': 0,")
+                .append("'playsinline': 1,")
+                .append("'enablejsapi': 1");
+        if (goodCitizen) {
+            vars.append(",'origin': '").append(baseUrl).append("'");
+        }
+        vars.append("}");
         String html = loadHTMLFromRawOnce()
-                .replace("<<injectedPlayerVars>>", "{"
-                        + "'autoplay': " + (isVisibleToUser ? 1 : 0) + ","
-                        + "'controls': 1,"
-                        + "'rel': 0,"
-                        + "'modestbranding': 1,"
-                        + "'iv_load_policy': 3,"
-                        + "'loop': 0,"
-                        + "'disablekb': 1,"
-                        + "'fs': 0,"
-                        + "'cc_load_policy': 0,"
-                        + "'playsinline': 1,"
-                        + "'enablejsapi': 1"
-                        + "}")
+                .replace("<<injectedPlayerVars>>", vars.toString())
                 .replace("<<injectedVideoId>>", "'" + videoId + "'");
 
         webView.loadDataWithBaseURL(
-                "https://" + requireContext().getPackageName(),
+                baseUrl,
                 html,
                 "text/html",
                 "utf-8",

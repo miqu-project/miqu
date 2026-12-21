@@ -46,6 +46,7 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
     private boolean swipeDownLandscapeEnabled = true;
     private boolean pinchEnabled = true;
     private boolean landscapeFullscreenMode = false;
+    private boolean passThroughExpandedTarget = false;
     private boolean gestureStartedInExpandedTarget = false;
     private boolean gestureStartedInPinchTarget = false;
     private boolean handledVerticalSwipe = false;
@@ -168,6 +169,10 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
         this.landscapeFullscreenMode = landscapeFullscreenMode;
     }
 
+    public void setPassThroughExpandedTarget(boolean passThroughExpandedTarget) {
+        this.passThroughExpandedTarget = passThroughExpandedTarget;
+    }
+
     public void setOnSwipeUpListener(@Nullable OnSwipeUpListener onSwipeUpListener) {
         this.onSwipeUpListener = onSwipeUpListener;
     }
@@ -205,6 +210,10 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
         }
         if (getState() == STATE_COLLAPSED) {
             // Collapsed mini-player is freely draggable in 2D and tapped to expand via MiniPlayerTouchHelper.
+            return false;
+        }
+        if (passThroughExpandedTarget && gestureStartedInExpandedTarget) {
+            // Let the WebView/iframe own all touches inside the player stage (scrolling popups, native controls).
             return false;
         }
         if (shouldTrackPinch()) {
@@ -257,6 +266,9 @@ public class MiniPlayerBottomSheetBehavior<V extends View> extends BottomSheetBe
             resetGestureState(parent, event);
         }
         if (getState() == STATE_COLLAPSED) {
+            return false;
+        }
+        if (passThroughExpandedTarget && gestureStartedInExpandedTarget) {
             return false;
         }
         if (shouldTrackPinch()) {
