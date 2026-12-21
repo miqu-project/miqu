@@ -11,6 +11,7 @@ public class PlaylistItem {
     public String channelThumb = "";
     public String duration = "";
     public String views = "";
+    public boolean isReel = false;
     public long addedAt = 0L;
 
     public PlaylistItem() {}
@@ -18,6 +19,12 @@ public class PlaylistItem {
     public PlaylistItem(String videoId, String title, String thumbnailUrl,
                         String channelName, String channelThumb,
                         String duration, String views) {
+        this(videoId, title, thumbnailUrl, channelName, channelThumb, duration, views, false);
+    }
+
+    public PlaylistItem(String videoId, String title, String thumbnailUrl,
+                        String channelName, String channelThumb,
+                        String duration, String views, boolean isReel) {
         this.videoId = videoId != null ? videoId : "";
         this.title = title != null ? title : "";
         this.thumbnailUrl = thumbnailUrl != null ? thumbnailUrl : "";
@@ -25,6 +32,7 @@ public class PlaylistItem {
         this.channelThumb = channelThumb != null ? channelThumb : "";
         this.duration = duration != null ? duration : "";
         this.views = views != null ? views : "";
+        this.isReel = isReel;
         this.addedAt = System.currentTimeMillis();
     }
 
@@ -37,6 +45,7 @@ public class PlaylistItem {
         obj.put("channelThumb", channelThumb);
         obj.put("duration", duration);
         obj.put("views", views);
+        obj.put("isReel", isReel);
         obj.put("addedAt", addedAt);
         return obj;
     }
@@ -51,6 +60,7 @@ public class PlaylistItem {
         item.channelThumb = obj.optString("channelThumb", "");
         item.duration = obj.optString("duration", "");
         item.views = obj.optString("views", "");
+        item.isReel = obj.optBoolean("isReel", false);
         item.addedAt = obj.optLong("addedAt", 0L);
         return item;
     }

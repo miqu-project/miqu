@@ -80,7 +80,9 @@ public class OfflineManager {
     private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService exportExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Set<String> cancelledIds = new HashSet<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> activeTaskGenerations = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong taskGenCounter = new java.util.concurrent.atomic.AtomicLong(0L);
+    private final ThreadLocal<Long> currentTaskGeneration = new ThreadLocal<>();
     private final List<Listener> listeners = new ArrayList<>();
     private final OkHttpClient httpClient;
 
@@ -218,9 +220,8 @@ public class OfflineManager {
     ) {
         if (videoId.isEmpty()) return;
 
-        synchronized (cancelledIds) {
-            cancelledIds.remove(videoId);
-        }
+        long taskGen = taskGenCounter.incrementAndGet();
+        activeTaskGenerations.put(videoId, taskGen);
 
         OfflineItem item = new OfflineItem();
         item.videoId = videoId;
@@ -241,13 +242,18 @@ public class OfflineManager {
         String resolvedApiKey = apiKey != null ? apiKey : "";
         JSONObject resolvedContext = sessionContext;
 
-        downloadExecutor.execute(() -> runDownload(item, resolvedApiKey, resolvedContext));
+        downloadExecutor.execute(() -> {
+            currentTaskGeneration.set(taskGen);
+            try {
+                runDownload(item, resolvedApiKey, resolvedContext);
+            } finally {
+                currentTaskGeneration.remove();
+            }
+        });
     }
 
     public void cancel(@NonNull String videoId) {
-        synchronized (cancelledIds) {
-            cancelledIds.add(videoId);
-        }
+        activeTaskGenerations.remove(videoId);
         OfflineItem item = getItem(videoId);
         if (item != null && !OfflineItem.STATUS_COMPLETED.equals(item.status)) {
             item.status = OfflineItem.STATUS_CANCELLED;
@@ -272,9 +278,9 @@ public class OfflineManager {
     }
 
     private boolean isCancelled(@NonNull String videoId) {
-        synchronized (cancelledIds) {
-            return cancelledIds.contains(videoId);
-        }
+        Long myGen = currentTaskGeneration.get();
+        Long activeGen = activeTaskGenerations.get(videoId);
+        return myGen == null || activeGen == null || !myGen.equals(activeGen);
     }
 
     private File getVideoDir(@NonNull String videoId) {

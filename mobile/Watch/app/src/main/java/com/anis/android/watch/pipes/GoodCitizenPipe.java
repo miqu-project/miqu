@@ -54,11 +54,11 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
                 new SingeVideoDetailsScrapperMain.OnSingleScrapCompleteListener() {
                     @Override
                     public void onScrapSuccess(JSONObject result) {
-                        if (openSheetOnSuccess) {
-                            host.setMoreButtonLoading(false);
-                        }
                         if (!host.isCurrentVideo(request.videoId)) {
                             return;
+                        }
+                        if (openSheetOnSuccess) {
+                            host.setMoreButtonLoading(false);
                         }
                         JSONObject merged = resolveMergedDetails(request, host, result);
                         boolean showLikes = PipeMetadataHelper.hasUsableLikes(merged);
@@ -70,11 +70,11 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
 
                     @Override
                     public void onScrapError(Exception e) {
-                        if (openSheetOnSuccess) {
-                            host.setMoreButtonLoading(false);
-                        }
                         if (!host.isCurrentVideo(request.videoId)) {
                             return;
+                        }
+                        if (openSheetOnSuccess) {
+                            host.setMoreButtonLoading(false);
                         }
                         String msg = (e != null && e.getMessage() != null && !e.getMessage().isEmpty())
                                 ? e.getMessage()

@@ -34,19 +34,39 @@
             android:layout_gravity="bottom"
             android:background="@drawable/bg_player_scrim_bottom" />
 
-        <androidx.appcompat.widget.AppCompatImageButton
-            android:id="@+id/reelMoreButton"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="top|end"
             android:layout_margin="4dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:contentDescription="More options"
-            android:focusable="true"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            app:srcCompat="@drawable/ic_more_vert"
-            app:tint="@android:color/white" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/reelBookmarkButton"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Save or Make Offline"
+                android:focusable="true"
+                android:padding="6dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_bookmark_border"
+                app:tint="@android:color/white" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/reelMoreButton"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="More options"
+                android:focusable="true"
+                android:padding="6dp"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/ic_more_vert"
+                app:tint="@android:color/white" />
+        </LinearLayout>
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

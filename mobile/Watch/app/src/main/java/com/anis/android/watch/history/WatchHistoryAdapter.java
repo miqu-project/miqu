@@ -55,8 +55,14 @@ public class WatchHistoryAdapter extends RecyclerView.Adapter<WatchHistoryAdapte
         holder.titleTextView.setText(item.title);
         holder.channelNameTextView.setText(item.channelName);
 
-        String durationViewsString = item.duration + " • " + item.views;
-
+        String durationViewsString;
+        if (item.isReel) {
+            durationViewsString = (item.views != null && !item.views.isEmpty())
+                    ? ("Short • " + item.views)
+                    : "Short";
+        } else {
+            durationViewsString = item.duration + " • " + item.views;
+        }
         holder.durationViewsTextView.setText(durationViewsString);
 
 

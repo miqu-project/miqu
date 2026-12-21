@@ -95,6 +95,7 @@ public class NativeExoPlayerController {
     private StreamFormat activeAudioFormat;
     private CaptionTrack activeCaptionTrack;
     private boolean isUsingManifestSource = false;
+    private boolean isOfflineMode = false;
 
     private int fallbackCandidateIndex = -1;
     private boolean triedH264AacFallback = false;
@@ -236,7 +237,11 @@ public class NativeExoPlayerController {
     }
 
     public boolean hasLoadedStream() {
-        return currentManifest != null && exoPlayer != null;
+        return exoPlayer != null && (currentManifest != null || isOfflineMode);
+    }
+
+    public boolean isOfflineMode() {
+        return isOfflineMode;
     }
 
     public int getBufferedPercentage() {
@@ -397,6 +402,7 @@ public class NativeExoPlayerController {
 
     public void loadStream(@NonNull PlayerStreamFetcher.StreamFetchResult result, long startPositionMs, boolean playWhenReady) {
         ensurePlayer();
+        this.isOfflineMode = false;
         this.rootResult = result;
         this.fallbackCandidateIndex = -1;
         this.triedReactiveRefresh = false;
@@ -408,6 +414,61 @@ public class NativeExoPlayerController {
             extrasListener.onAbLoopChanged(-1L, -1L);
         }
         applyStreamFetchResult(result, this.lastKnownPositionMs, playWhenReady);
+    }
+
+    public boolean loadLocalOfflineItem(@NonNull com.anis.android.watch.offline.OfflineItem item) {
+        if (!item.isPlayableOffline()) {
+            return false;
+        }
+        ensurePlayer();
+        this.isOfflineMode = true;
+        this.rootResult = null;
+        this.currentResult = null;
+        this.currentManifest = null;
+        this.activeVideoFormat = null;
+        this.activeAudioFormat = null;
+        this.activeCaptionTrack = null;
+        this.isUsingManifestSource = false;
+        this.fallbackCandidateIndex = -1;
+        this.lastKnownPositionMs = 0L;
+        this.loopPointAMs = -1L;
+        this.loopPointBMs = -1L;
+        this.audioOnlyMode = item.isAudioOnly || !item.hasVideoFile();
+        if (extrasListener != null) {
+            extrasListener.onAbLoopChanged(-1L, -1L);
+        }
+
+        String artwork = (item.localThumbnailPath != null && !item.localThumbnailPath.isEmpty()
+                && new java.io.File(item.localThumbnailPath).exists())
+                ? Uri.fromFile(new java.io.File(item.localThumbnailPath)).toString()
+                : item.thumbnailUrl;
+        setMediaMetadata(item.title, item.channelName, artwork);
+
+        androidx.media3.datasource.DefaultDataSource.Factory dsFactory =
+                new androidx.media3.datasource.DefaultDataSource.Factory(appContext);
+        androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory progFactory =
+                new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dsFactory);
+
+        androidx.media3.exoplayer.source.MediaSource source;
+        if (item.hasVideoFile() && item.hasAudioFile()) {
+            androidx.media3.exoplayer.source.MediaSource videoSource = progFactory.createMediaSource(
+                    MediaItem.fromUri(Uri.fromFile(new java.io.File(item.videoFilePath))));
+            androidx.media3.exoplayer.source.MediaSource audioSource = progFactory.createMediaSource(
+                    MediaItem.fromUri(Uri.fromFile(new java.io.File(item.audioFilePath))));
+            source = new androidx.media3.exoplayer.source.MergingMediaSource(videoSource, audioSource);
+        } else if (item.hasVideoFile()) {
+            source = progFactory.createMediaSource(
+                    MediaItem.fromUri(Uri.fromFile(new java.io.File(item.videoFilePath))));
+        } else {
+            source = progFactory.createMediaSource(
+                    MediaItem.fromUri(Uri.fromFile(new java.io.File(item.audioFilePath))));
+        }
+
+        exoPlayer.setMediaSource(source);
+        exoPlayer.prepare();
+        exoPlayer.setPlayWhenReady(true);
+        notifyState();
+        return true;
     }
 
     private void applyStreamFetchResult(
@@ -511,6 +572,10 @@ public class NativeExoPlayerController {
         StreamFormat video = activeVideoFormat != null
                 ? activeVideoFormat
                 : currentManifest.selectVideoFormat(preferredResolution, preferredVideoCodec);
+        if (video == null) {
+            this.audioOnlyMode = true;
+            prefs.edit().putBoolean(PREF_NATIVE_AUDIO_ONLY, true).apply();
+        }
         prepareFormats(video, audioFormat, pos, playWhenReady);
     }
 
@@ -1218,6 +1283,7 @@ public class NativeExoPlayerController {
         activeCaptionTrack = null;
         fallbackCandidateIndex = -1;
         lastKnownPositionMs = 0L;
+        isOfflineMode = false;
     }
 
     public void release() {
@@ -1244,6 +1310,7 @@ public class NativeExoPlayerController {
         fallbackCandidateIndex = -1;
         lastKnownPositionMs = 0L;
         isUsingManifestSource = false;
+        isOfflineMode = false;
         audioOnlyMode = false;
         NativePlaybackService.clearSharedMainControllerIfSame(this);
     }

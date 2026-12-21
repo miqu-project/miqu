@@ -100,9 +100,10 @@ public class OfflineActivity extends AppCompatActivity implements OfflineManager
             Toast.makeText(this, "Video is not ready yet.", Toast.LENGTH_SHORT).show();
             return;
         }
-        Intent intent = new Intent(this, OfflinePlayerActivity.class);
-        intent.putExtra(OfflinePlayerActivity.EXTRA_VIDEO_ID, item.videoId);
-        startActivity(intent);
+        Intent result = new Intent();
+        result.putExtra("offline_video_id", item.videoId);
+        setResult(RESULT_OK, result);
+        finish();
     }
 
     private void exportVideo(OfflineItem item) {

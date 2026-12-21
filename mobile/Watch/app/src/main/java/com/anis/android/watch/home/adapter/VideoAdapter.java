@@ -110,7 +110,8 @@ public class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VideoViewHol
                         item.channelName,
                         item.channelThumbnail,
                         item.duration,
-                        item.views
+                        item.views,
+                        item.isReel
                 );
                 BookmarkActionsHelper.show(context, plItem, () -> {
                     boolean nowSaved = new PlaylistManager(context).isInAnyPlaylist(item.id);

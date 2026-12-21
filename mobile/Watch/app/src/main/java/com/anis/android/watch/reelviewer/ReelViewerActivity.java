@@ -101,6 +101,9 @@ public class ReelViewerActivity extends AppCompatActivity {
                         item.title,
                         item.channelName,
                         item.views,
+                        item.thumbnailUrl,
+                        item.channelThumbnail,
+                        item.duration,
                         useExoPlayer,
                         apiKey,
                         innerTubeContextJson
@@ -149,7 +152,8 @@ public class ReelViewerActivity extends AppCompatActivity {
                 item.channelName,
                 item.channelThumbnail,
                 item.duration,
-                item.views
+                item.views,
+                true
         );
     }
 

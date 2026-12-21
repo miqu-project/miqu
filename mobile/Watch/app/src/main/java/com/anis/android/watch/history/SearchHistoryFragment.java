@@ -33,6 +33,15 @@ public class SearchHistoryFragment extends Fragment {
         return view;
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        View view = getView();
+        if (historyManager != null && view != null) {
+            loadSearchHistory(view);
+        }
+    }
+
     private void loadSearchHistory(View view) {
         JSONArray historyArray = historyManager.getSearchHistory();
         TextView historyTv = view.findViewById(R.id.searchHistoryTextView);

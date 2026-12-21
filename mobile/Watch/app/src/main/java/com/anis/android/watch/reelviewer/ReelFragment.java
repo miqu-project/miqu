@@ -52,6 +52,9 @@ public class ReelFragment extends Fragment {
     private static final String ARG_TITLE = "title";
     private static final String ARG_CHANNEL = "channel";
     private static final String ARG_VIEWS = "views";
+    private static final String ARG_THUMB = "thumbnail_url";
+    private static final String ARG_CHANNEL_THUMB = "channel_thumb";
+    private static final String ARG_DURATION = "duration";
     private static final String ARG_USE_EXO = "use_exo";
     private static final String ARG_API_KEY = "api_key";
     private static final String ARG_CONTEXT_JSON = "context_json";
@@ -60,6 +63,9 @@ public class ReelFragment extends Fragment {
     private String shortTitle = "";
     private String shortChannel = "";
     private String shortViews = "";
+    private String shortThumbnailUrl = "";
+    private String shortChannelThumb = "";
+    private String shortDuration = "";
     private boolean useExoPlayer;
     private String apiKey;
     private JSONObject innerTubeContext;
@@ -76,6 +82,8 @@ public class ReelFragment extends Fragment {
     private AppCompatImageButton reelBackBtn;
     private AppCompatImageButton reelMuteBtn;
     private AppCompatImageButton reelSettingsBtn;
+    private AppCompatImageButton reelBookmarkBtn;
+    private AppCompatImageButton reelIframeBookmarkBtn;
     private AppCompatImageButton reelShareBtn;
     private AppCompatImageButton reelSpeedBtn;
     private TextView reelChannelText;
@@ -100,7 +108,7 @@ public class ReelFragment extends Fragment {
     private WebViewPool webViewPool;
 
     public static ReelFragment newInstance(String videoId) {
-        return newInstance(videoId, "", "", "", false, null, null);
+        return newInstance(videoId, "", "", "", "", "", "", false, null, null);
     }
 
     public static ReelFragment newInstance(
@@ -108,6 +116,9 @@ public class ReelFragment extends Fragment {
             String title,
             String channelName,
             String views,
+            String thumbnailUrl,
+            String channelThumb,
+            String duration,
             boolean useExoPlayer,
             @Nullable String apiKey,
             @Nullable String innerTubeContextJson
@@ -118,6 +129,9 @@ public class ReelFragment extends Fragment {
         args.putString(ARG_TITLE, title != null ? title : "");
         args.putString(ARG_CHANNEL, channelName != null ? channelName : "");
         args.putString(ARG_VIEWS, views != null ? views : "");
+        args.putString(ARG_THUMB, thumbnailUrl != null ? thumbnailUrl : "");
+        args.putString(ARG_CHANNEL_THUMB, channelThumb != null ? channelThumb : "");
+        args.putString(ARG_DURATION, duration != null ? duration : "");
         args.putBoolean(ARG_USE_EXO, useExoPlayer);
         args.putString(ARG_API_KEY, apiKey);
         args.putString(ARG_CONTEXT_JSON, innerTubeContextJson);
@@ -137,6 +151,9 @@ public class ReelFragment extends Fragment {
             shortTitle = getArguments().getString(ARG_TITLE, "");
             shortChannel = getArguments().getString(ARG_CHANNEL, "");
             shortViews = getArguments().getString(ARG_VIEWS, "");
+            shortThumbnailUrl = getArguments().getString(ARG_THUMB, "");
+            shortChannelThumb = getArguments().getString(ARG_CHANNEL_THUMB, "");
+            shortDuration = getArguments().getString(ARG_DURATION, "");
             useExoPlayer = getArguments().getBoolean(ARG_USE_EXO, false);
             apiKey = getArguments().getString(ARG_API_KEY);
             String ctxStr = getArguments().getString(ARG_CONTEXT_JSON);
@@ -162,6 +179,8 @@ public class ReelFragment extends Fragment {
         reelBackBtn = view.findViewById(R.id.reelBackBtn);
         reelMuteBtn = view.findViewById(R.id.reelMuteBtn);
         reelSettingsBtn = view.findViewById(R.id.reelSettingsBtn);
+        reelBookmarkBtn = view.findViewById(R.id.reelBookmarkBtn);
+        reelIframeBookmarkBtn = view.findViewById(R.id.reelIframeBookmarkBtn);
         reelShareBtn = view.findViewById(R.id.reelShareBtn);
         reelSpeedBtn = view.findViewById(R.id.reelSpeedBtn);
         reelChannelText = view.findViewById(R.id.reelChannelText);
@@ -173,8 +192,16 @@ public class ReelFragment extends Fragment {
         reelSeekBar = view.findViewById(R.id.reelSeekBar);
 
         if (useExoPlayer) {
+            if (reelIframeBookmarkBtn != null) {
+                reelIframeBookmarkBtn.setVisibility(View.GONE);
+            }
+            bindBookmarkButton(reelBookmarkBtn);
             setupExoPlayer(view);
         } else {
+            if (reelIframeBookmarkBtn != null) {
+                reelIframeBookmarkBtn.setVisibility(View.VISIBLE);
+                bindBookmarkButton(reelIframeBookmarkBtn);
+            }
             webView = (webViewPool != null) ? webViewPool.acquire() : new ReelWebView(requireContext());
             if (webView.getParent() instanceof ViewGroup) {
                 ((ViewGroup) webView.getParent()).removeView(webView);
@@ -563,6 +590,33 @@ public class ReelFragment extends Fragment {
                 return false;
             }
         };
+    }
+
+    private void bindBookmarkButton(@Nullable AppCompatImageButton button) {
+        if (button == null || videoId == null || videoId.isEmpty()) return;
+        Runnable syncIcon = () -> {
+            if (!isAdded()) return;
+            boolean saved = new com.anis.android.watch.playlist.PlaylistManager(requireContext())
+                    .isInAnyPlaylist(videoId);
+            button.setImageResource(
+                    saved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+        };
+        syncIcon.run();
+        button.setOnClickListener(v -> {
+            if (!isAdded()) return;
+            com.anis.android.watch.playlist.PlaylistItem plItem = new com.anis.android.watch.playlist.PlaylistItem(
+                    videoId,
+                    shortTitle,
+                    shortThumbnailUrl,
+                    shortChannel,
+                    shortChannelThumb,
+                    shortDuration,
+                    shortViews,
+                    true
+            );
+            com.anis.android.watch.home.homeutils.BookmarkActionsHelper.show(
+                    requireContext(), plItem, syncIcon);
+        });
     }
 
     private int dpToPx(int dp) {

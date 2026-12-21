@@ -120,8 +120,11 @@ public class PlaylistDetailActivity extends AppCompatActivity {
             holder.title.setText(item.title.isEmpty() ? item.videoId : item.title);
             holder.channel.setText(item.channelName);
             holder.channel.setVisibility(item.channelName.isEmpty() ? View.GONE : View.VISIBLE);
-            holder.duration.setText(item.duration);
-            holder.duration.setVisibility(item.duration.isEmpty() ? View.GONE : View.VISIBLE);
+            String badge = item.isReel
+                    ? (item.duration.isEmpty() ? "Short" : ("Short • " + item.duration))
+                    : item.duration;
+            holder.duration.setText(badge);
+            holder.duration.setVisibility(badge.isEmpty() ? View.GONE : View.VISIBLE);
 
             if (!item.thumbnailUrl.isEmpty()) {
                 Glide.with(PlaylistDetailActivity.this).load(item.thumbnailUrl).centerCrop().into(holder.thumb);
@@ -138,6 +141,7 @@ public class PlaylistDetailActivity extends AppCompatActivity {
                 result.putExtra("channel_thumb", item.channelThumb);
                 result.putExtra("duration", item.duration);
                 result.putExtra("views", item.views);
+                result.putExtra("is_reel", item.isReel);
                 setResult(RESULT_OK, result);
                 finish();
             });

@@ -156,7 +156,8 @@ public class DescriptionUtils {
                         result.optString("ownerChannelName", ""),
                         result.optString("channelThumbnail", ""),
                         result.optString("lengthText", ""),
-                        result.optString("viewCount", "")
+                        result.optString("viewCount", ""),
+                        result.optBoolean("isShortsEligible", false) || result.optBoolean("isReel", false)
                 );
                 BookmarkActionsHelper.show(context, item, () -> {
                     if (bookmarkButton instanceof android.widget.ImageView) {

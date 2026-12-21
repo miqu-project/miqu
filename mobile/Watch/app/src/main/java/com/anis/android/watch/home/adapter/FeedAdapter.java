@@ -1,6 +1,9 @@
 package com.anis.android.watch.home.adapter;
 
 import android.content.Context;
+import android.os.Parcelable;
+import android.util.DisplayMetrics;
+import android.util.SparseArray;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +27,7 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final List<FeedItem> feedItems;
     private final OnItemClickListener listener;
     private boolean shortsGridMode = false;
+    private final SparseArray<Parcelable> shelfScrollStates = new SparseArray<>();
 
     private static final int TYPE_REELS_SHELF = 1;
     private static final int TYPE_VIDEO_CARD = 2;
@@ -143,10 +147,11 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
         void bind(MediaItem item) {
             if (item == null) return;
-            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            float density = context.getResources().getDisplayMetrics().density;
+            DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            int baseWidth = Math.min(dm.widthPixels, dm.heightPixels);
+            float density = dm.density;
             int horizontalOverhead = (int) (32 * density); // outer grid padding + card margins
-            int colWidth = Math.max(1, (screenWidth - horizontalOverhead) / 2);
+            int colWidth = Math.max(1, (baseWidth - horizontalOverhead) / 2);
 
             ViewGroup.LayoutParams params = itemView.getLayoutParams();
             params.width = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -190,9 +195,28 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             recyclerReels.setAdapter(new ReelsAdapter(context, reels, (item, position) -> {
                 if (listener != null) listener.onReelClick(reels, position);
             }));
+            int adapterPos = getBindingAdapterPosition();
+            if (adapterPos != RecyclerView.NO_POSITION && recyclerReels.getLayoutManager() != null) {
+                Parcelable saved = shelfScrollStates.get(adapterPos);
+                if (saved != null) {
+                    recyclerReels.getLayoutManager().onRestoreInstanceState(saved);
+                }
+            }
         }
 
 
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (holder instanceof ReelsShelfViewHolder) {
+            ReelsShelfViewHolder shelfHolder = (ReelsShelfViewHolder) holder;
+            int pos = shelfHolder.getBindingAdapterPosition();
+            if (pos != RecyclerView.NO_POSITION && shelfHolder.recyclerReels.getLayoutManager() != null) {
+                shelfScrollStates.put(pos, shelfHolder.recyclerReels.getLayoutManager().onSaveInstanceState());
+            }
+        }
+        super.onViewRecycled(holder);
     }
 
     // --- Vertical video card ---

@@ -76,6 +76,12 @@ public class HistoryManager {
      */
     public void saveWatchHistory(String videoId, String title, String thumbnailUrl,
                                  String channelName, String channelThumb, String duration, String views) {
+        saveWatchHistory(videoId, title, thumbnailUrl, channelName, channelThumb, duration, views, false);
+    }
+
+    public void saveWatchHistory(String videoId, String title, String thumbnailUrl,
+                                 String channelName, String channelThumb, String duration, String views,
+                                 boolean isReel) {
         if (videoId == null || videoId.trim().isEmpty()) return;
 
         try {
@@ -99,6 +105,8 @@ public class HistoryManager {
             newEntry.put("channelThumb", pickNonEmpty(channelThumb, existingMatch, "channelThumb"));
             newEntry.put("duration", pickNonEmpty(duration, existingMatch, "duration"));
             newEntry.put("views", pickNonEmpty(views, existingMatch, "views"));
+            boolean resolvedIsReel = isReel || (existingMatch != null && existingMatch.optBoolean("isReel", false));
+            newEntry.put("isReel", resolvedIsReel);
             newEntry.put("timestamp", System.currentTimeMillis());
 
             // Add new entry first, moving re-watched videos to the top and capping size

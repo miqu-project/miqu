@@ -8,5 +8,6 @@ public class WatchHistoryItem {
     public String channelThumb;
     public String duration;
     public String views;
+    public boolean isReel;
     public long timestamp;
 }

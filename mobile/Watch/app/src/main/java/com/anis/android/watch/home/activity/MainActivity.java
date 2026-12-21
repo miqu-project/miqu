@@ -111,6 +111,8 @@ public class MainActivity extends AppCompatActivity {
     private android.widget.ProgressBar nativeLoadingIndicator;
     private NativeExoPlayerController nativePlayerController;
     private boolean isNativeModeActive = false;
+    private boolean isOfflinePlayback = false;
+    private String currentOfflineQualityLabel = "";
     private String currentVideoId = "";
     private JSONObject currentVideoDetails;
     private boolean currentVideoDetailsComplete = false;
@@ -218,6 +220,8 @@ public class MainActivity extends AppCompatActivity {
 
     private View feedFilterContainer;
     private ChipGroup feedFilterChipGroup;
+    private TextView homeFeedHint;
+    private TextView homeEmptyHint;
     private int activeFeedFilter = FEED_FILTER_ALL;
     private int savedFeedFilter = FEED_FILTER_ALL;
     private boolean isSyncingFeedFilterChip = false;
@@ -251,6 +255,16 @@ public class MainActivity extends AppCompatActivity {
                         if (result.getResultCode() == RESULT_OK) {
                             Intent data = result.getData();
                             if (data != null) {
+                                String offlineVideoId = data.getStringExtra("offline_video_id");
+                                if (offlineVideoId != null && !offlineVideoId.trim().isEmpty()) {
+                                    com.anis.android.watch.offline.OfflineItem offlineItem =
+                                            com.anis.android.watch.offline.OfflineManager.getInstance(this)
+                                                    .getItem(offlineVideoId);
+                                    if (offlineItem != null && offlineItem.isPlayableOffline()) {
+                                        playOfflineItem(offlineItem);
+                                    }
+                                    return;
+                                }
                                 String videoId = data.getStringExtra("video_id");
                                 if (videoId != null && !videoId.trim().isEmpty()) {
                                     MediaItem seed = new MediaItem();
@@ -261,7 +275,12 @@ public class MainActivity extends AppCompatActivity {
                                     seed.channelThumbnail = data.getStringExtra("channel_thumb");
                                     seed.duration = data.getStringExtra("duration");
                                     seed.views = data.getStringExtra("views");
-                                    playNow(null, null, seed);
+                                    seed.isReel = data.getBooleanExtra("is_reel", false);
+                                    if (seed.isReel) {
+                                        launchQuickWatch(java.util.Collections.singletonList(seed), 0, false);
+                                    } else {
+                                        playNow(null, null, seed);
+                                    }
                                 }
                             }
                         }
@@ -395,13 +414,17 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         updateToolbarPipeMode();
         updateFeedFilterVisibility();
+        updateHomeFeedHints();
         if (activeNavTabId == R.id.nav_library) {
             refreshLibraryOverview();
         }
         if (feedAdapter != null) {
             feedAdapter.notifyDataSetChanged();
         }
-        if (descSection != null && currentVideoId != null && !currentVideoId.isEmpty()) {
+        if (webView != null && !keepAudioInBackgroundFromPip) {
+            webView.setBackGroundPlayback(defaultPreferences.getBoolean("pref_background_playback", true));
+        }
+        if (descSection != null && !isOfflinePlayback && currentVideoId != null && !currentVideoId.isEmpty()) {
             View bm = descSection.findViewById(R.id.bookmark_button);
             if (bm instanceof ImageView) {
                 boolean saved = new com.anis.android.watch.playlist.PlaylistManager(this)
@@ -597,7 +620,7 @@ public class MainActivity extends AppCompatActivity {
         applyVideoResizeMode();
 
         if (snap.videoDetails != null) {
-            activePlaybackPipe = PipeRegistry.getPipe(defaultPreferences);
+            activePlaybackPipe = PipeRegistry.getPipe(com.anis.android.watch.pipes.PipeMode.NERDY_EXOPLAYER);
             activePipeRequest = new PipePlayRequest(
                     MainActivity.this,
                     snap.videoId,
@@ -689,9 +712,10 @@ public class MainActivity extends AppCompatActivity {
             boolean restoreCollapsed = wasCollapsedBeforePip && !keepAudioInBackgroundFromPip;
             wasCollapsedBeforePip = false;
             if (getSupportActionBar() != null) getSupportActionBar().show();
-            if (videoRecyclerView != null) videoRecyclerView.setVisibility(View.VISIBLE);
+            boolean onHomeTab = activeNavTabId == R.id.nav_home;
+            if (videoRecyclerView != null) videoRecyclerView.setVisibility(onHomeTab ? View.VISIBLE : View.GONE);
             if (bottomNav != null) bottomNav.setVisibility(View.VISIBLE);
-            if (searchBarContainer != null) searchBarContainer.setVisibility(View.VISIBLE);
+            if (searchBarContainer != null) searchBarContainer.setVisibility(onHomeTab ? View.VISIBLE : View.GONE);
             if (nativeStatsOverlay != null) {
                 nativeStatsOverlay.setVisibility(isNativeModeActive && isStatsOverlayVisible ? View.VISIBLE : View.GONE);
             }
@@ -779,28 +803,30 @@ public class MainActivity extends AppCompatActivity {
         applyVideoResizeMode();
         updateFullscreenButton();
         applyPlayerControlsSafeInsets();
-        bottomSheetLayout.post(() -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
-                applyPipViewportLayout();
-                return;
-            }
-            int latestState = bottomSheetBehavior != null
-                    ? bottomSheetBehavior.getState()
-                    : BottomSheetBehavior.STATE_COLLAPSED;
-            boolean latestVisible = bottomSheetLayout != null && bottomSheetLayout.getVisibility() == View.VISIBLE;
-            SystemUiUtils.setSystemBarsVisible(this, !isLandscapeMode() || !latestVisible || latestState != BottomSheetBehavior.STATE_EXPANDED);
-            View mainView = findViewById(R.id.main);
-            if (mainView != null) {
-                androidx.core.view.ViewCompat.requestApplyInsets(mainView);
-            }
-            if (bottomSheetBehavior != null) {
-                bottomSheetBehavior.setPeekHeight(computeMiniPlayerPeekHeight());
-            }
-            adjustWebViewContainerLayout(latestState);
-            applyVideoResizeMode();
-            updateFullscreenButton();
-            applyPlayerControlsSafeInsets();
-        });
+        if (bottomSheetLayout != null) {
+            bottomSheetLayout.post(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
+                    applyPipViewportLayout();
+                    return;
+                }
+                int latestState = bottomSheetBehavior != null
+                        ? bottomSheetBehavior.getState()
+                        : BottomSheetBehavior.STATE_COLLAPSED;
+                boolean latestVisible = bottomSheetLayout != null && bottomSheetLayout.getVisibility() == View.VISIBLE;
+                SystemUiUtils.setSystemBarsVisible(this, !isLandscapeMode() || !latestVisible || latestState != BottomSheetBehavior.STATE_EXPANDED);
+                View mainView = findViewById(R.id.main);
+                if (mainView != null) {
+                    androidx.core.view.ViewCompat.requestApplyInsets(mainView);
+                }
+                if (bottomSheetBehavior != null) {
+                    bottomSheetBehavior.setPeekHeight(computeMiniPlayerPeekHeight());
+                }
+                adjustWebViewContainerLayout(latestState);
+                applyVideoResizeMode();
+                updateFullscreenButton();
+                applyPlayerControlsSafeInsets();
+            });
+        }
     }
 
 
@@ -895,7 +921,12 @@ public class MainActivity extends AppCompatActivity {
                 seed.channelThumbnail = item.channelThumb;
                 seed.duration = item.duration;
                 seed.views = item.views;
-                playNow(null, null, seed);
+                seed.isReel = item.isReel;
+                if (seed.isReel) {
+                    launchQuickWatch(java.util.Collections.singletonList(seed), 0, false);
+                } else {
+                    playNow(null, null, seed);
+                }
             }
         });
         searchSuggestionsRecycler.setLayoutManager(new LinearLayoutManager(this));
@@ -934,6 +965,7 @@ public class MainActivity extends AppCompatActivity {
                 item.channelThumb = obj.optString("channelThumb", "");
                 item.duration = obj.optString("duration", "");
                 item.views = obj.optString("views", "");
+                item.isReel = obj.optBoolean("isReel", false);
                 item.timestamp = obj.optLong("timestamp", 0L);
                 cachedWatchHistoryItems.add(item);
             }
@@ -1082,6 +1114,52 @@ public class MainActivity extends AppCompatActivity {
             applyFeedFilter(false);
         }
         feedFilterContainer.setVisibility((!showMore && !showLibrary && shortsEnabled) ? View.VISIBLE : View.GONE);
+        updateHomeFeedHints();
+    }
+
+    private void updateHomeFeedHints() {
+        boolean onHome = activeNavTabId == R.id.nav_home;
+        boolean homeFeedEnabled = defaultPreferences != null && defaultPreferences.getBoolean("pref_home_feed", true);
+        boolean hasItems = !allFeedItems.isEmpty();
+
+        if (homeEmptyHint != null) {
+            boolean showEmpty = onHome && !isShowingSearchResults && !hasItems && !isLoading;
+            if (!homeFeedEnabled) {
+                homeEmptyHint.setText("Home feed is turned off. Search to watch videos.");
+            } else {
+                homeEmptyHint.setText("Start searching or watching to see homepage feed.");
+            }
+            homeEmptyHint.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        }
+
+        if (homeFeedHint != null) {
+            long savedAtMs = HomeFeedCache.getSavedAtMs();
+            boolean showAge = onHome && !isShowingSearchResults && homeFeedEnabled && hasItems && savedAtMs > 0L;
+            if (showAge) {
+                homeFeedHint.setText(formatCacheAgeHint(savedAtMs));
+                homeFeedHint.setVisibility(View.VISIBLE);
+            } else {
+                homeFeedHint.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private String formatCacheAgeHint(long savedAtMs) {
+        long diffMs = Math.max(0L, System.currentTimeMillis() - savedAtMs);
+        long minutes = diffMs / 60_000L;
+        if (minutes < 1) {
+            return "Updated just now · Pull to refresh";
+        } else if (minutes < 60) {
+            return "Updated " + minutes + "m ago · Pull to refresh";
+        } else {
+            long hours = minutes / 60L;
+            if (hours < 24) {
+                return "Updated " + hours + "h ago · Pull to refresh";
+            } else {
+                long days = hours / 24L;
+                return "Updated " + days + "d ago · Pull to refresh";
+            }
+        }
     }
 
     private List<MediaItem> collectMergedReels(List<FeedItem> source) {
@@ -1160,6 +1238,9 @@ public class MainActivity extends AppCompatActivity {
         feedItems.addAll(filterFeedItems(allFeedItems, activeFeedFilter));
         if (feedAdapter != null) {
             feedAdapter.notifyDataSetChanged();
+        }
+        if (webView != null && !keepAudioInBackgroundFromPip) {
+            webView.setBackGroundPlayback(defaultPreferences.getBoolean("pref_background_playback", true));
         }
         if (scrollToTop && recyclerView != null) {
             recyclerView.scrollToPosition(0);
@@ -1297,7 +1378,7 @@ public class MainActivity extends AppCompatActivity {
         }
         View offlineHeader = findViewById(R.id.library_header_offline);
         if (offlineHeader != null) {
-            offlineHeader.setOnClickListener(v -> startActivity(
+            offlineHeader.setOnClickListener(v -> historyLauncher.launch(
                     new Intent(this, com.anis.android.watch.offline.OfflineActivity.class)));
         }
     }
@@ -1337,9 +1418,11 @@ public class MainActivity extends AppCompatActivity {
                     String channelThumb = obj.optString("channelThumb", "");
                     String duration = obj.optString("duration", "");
                     String views = obj.optString("views", "");
+                    boolean isReel = obj.optBoolean("isReel", false);
+                    String cardBadge = (isReel && duration.isEmpty()) ? "Short" : duration;
 
                     View card = inflater.inflate(R.layout.item_library_card, historyList, false);
-                    bindLibraryCard(card, thumb, R.drawable.ic_play, duration, displayTitle, channel);
+                    bindLibraryCard(card, thumb, R.drawable.ic_play, cardBadge, displayTitle, channel);
                     card.setOnClickListener(v -> {
                         MediaItem seed = new MediaItem();
                         seed.id = videoId;
@@ -1349,7 +1432,15 @@ public class MainActivity extends AppCompatActivity {
                         seed.channelThumbnail = channelThumb;
                         seed.duration = duration;
                         seed.views = views;
-                        playNow(null, null, seed);
+                        seed.isReel = isReel;
+                        if (isReel) {
+                            launchQuickWatch(java.util.Collections.singletonList(seed), 0, false);
+                        } else {
+                            playNow(null, null, seed);
+                            if (activeNavTabId == R.id.nav_library) {
+                                refreshLibraryOverview();
+                            }
+                        }
                     });
                     historyList.addView(card);
                 }
@@ -1434,14 +1525,9 @@ public class MainActivity extends AppCompatActivity {
                     bindLibraryCard(card, thumb, R.drawable.ic_download, badge, item.title, item.channelName);
                     card.setOnClickListener(v -> {
                         if (item.isPlayableOffline()) {
-                            pauseActivePlaybackForExternalPlayer();
-                            Intent intent = new Intent(this,
-                                    com.anis.android.watch.offline.OfflinePlayerActivity.class);
-                            intent.putExtra(com.anis.android.watch.offline.OfflinePlayerActivity.EXTRA_VIDEO_ID,
-                                    item.videoId);
-                            startActivity(intent);
+                            playOfflineItem(item);
                         } else {
-                            startActivity(new Intent(this,
+                            historyLauncher.launch(new Intent(this,
                                     com.anis.android.watch.offline.OfflineActivity.class));
                         }
                     });
@@ -1518,6 +1604,7 @@ public class MainActivity extends AppCompatActivity {
             searchBar.setNavigationOnClickListener(v -> materialSearchView.show());
         }
         updateToolbarSearchState();
+        updateHomeFeedHints();
     }
 
     private void exitSearchResults() {
@@ -1556,8 +1643,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void loadHomeFeedIfEnabled() {
         if (!defaultPreferences.getBoolean("pref_home_feed", true)) {
+            updateHomeFeedHints();
             return;
         }
+        HomeFeedCache.loadFromDisk(this);
         if (HomeFeedCache.hasCachedFeed()) {
             List<FeedItem> cachedItems = HomeFeedCache.getFeedItems();
             if (cachedItems != null) {
@@ -1569,15 +1658,17 @@ public class MainActivity extends AppCompatActivity {
                 innerTubeContext = HomeFeedCache.getInnerTubeContext();
                 innerTubeApiKey = HomeFeedCache.getInnerTubeApiKey();
                 recyclerView.setVisibility(View.VISIBLE);
+                updateHomeFeedHints();
                 return;
             }
         }
-        refreshHomeFeed(false);
+        updateHomeFeedHints();
     }
 
     private void refreshHomeFeed(boolean fromSwipeRefresh) {
         if (!defaultPreferences.getBoolean("pref_home_feed", true)) {
             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+            updateHomeFeedHints();
             return;
         }
         HistoryManager historyManager = new HistoryManager(this);
@@ -1589,14 +1680,22 @@ public class MainActivity extends AppCompatActivity {
         if (seedQuery != null && !seedQuery.isEmpty()) {
             HomeFeedCache.recordSeedQuery(seedQuery);
             executeFeedQuery(seedQuery, false, fromSwipeRefresh);
-        } else if (swipeRefreshLayout != null) {
-            swipeRefreshLayout.setRefreshing(false);
+        } else {
+            if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+            if (fromSwipeRefresh) {
+                Toast.makeText(this, "Start searching or watching to see homepage feed.", Toast.LENGTH_SHORT).show();
+            }
+            updateHomeFeedHints();
         }
     }
 
     private void performSearch(String query) {
         if (bottomNav != null && bottomNav.getSelectedItemId() != R.id.nav_home) {
             bottomNav.setSelectedItemId(R.id.nav_home);
+        }
+        if (activeFeedFilter == FEED_FILTER_SHORTS) {
+            activeFeedFilter = FEED_FILTER_ALL;
+            syncFeedFilterChipSelection();
         }
         if (!isShowingSearchResults) {
             snapshotPreSearchState();
@@ -1672,6 +1771,8 @@ public class MainActivity extends AppCompatActivity {
         webviewContainer = findViewById(R.id.sixteen_by_nine_container);
         bottomSheetLayout = findViewById(R.id.bottomSheetLayout);
         videoRecyclerView = findViewById(R.id.recycler_view_video_items);
+        homeFeedHint = findViewById(R.id.home_feed_hint);
+        homeEmptyHint = findViewById(R.id.home_empty_hint);
         webView = findViewById(R.id.webview);
         exoPlayerView = findViewById(R.id.exo_player_view);
         nativeLoadingIndicator = findViewById(R.id.native_player_loading);
@@ -1720,6 +1821,10 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new PlayerBridgeInterface(new PlayerListener() {
                     @Override
                     public void onReady() {
+                        if (isNativeModeActive) {
+                            if (webView != null) webView.pauseVideo();
+                            return;
+                        }
                         runOnUiThread(() -> {
                             if (nativeLoadingIndicator != null) {
                                 nativeLoadingIndicator.setVisibility(View.GONE);
@@ -1729,7 +1834,12 @@ public class MainActivity extends AppCompatActivity {
 
                     @Override
                     public void onStateChange(String newState) {
-                        if (isNativeModeActive) return;
+                        if (isNativeModeActive) {
+                            if ("PLAYING".equals(newState) && webView != null) {
+                                webView.pauseVideo();
+                            }
+                            return;
+                        }
                         runOnUiThread(() -> {
                             boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
                             switch (newState) {
@@ -1766,10 +1876,12 @@ public class MainActivity extends AppCompatActivity {
                     }
 
                     @Override public void onPlaybackQualityChange(String quality) {
+                        if (isNativeModeActive) return;
                         currentQuality = quality;
                         runOnUiThread(() -> updatePortraitDeckStatus());
                     }
                     @Override public void onPlaybackRateChange(float rate) {
+                        if (isNativeModeActive) return;
                         currentPlaybackRate = rate;
                         runOnUiThread(() -> updatePortraitDeckStatus());
                     }
@@ -1811,6 +1923,7 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                     @Override public void onVideoLoadedFraction(double fraction) {
+                        if (isNativeModeActive) return;
                         long now = System.currentTimeMillis();
                         if (now - lastBufferUpdate > 500) { // update every 0.5 sec
                             lastBufferUpdate = now;
@@ -1822,6 +1935,7 @@ public class MainActivity extends AppCompatActivity {
 
                     @Override
                     public void onVideoQuality(String qualityJson) {
+                        if (isNativeModeActive) return;
                         try {
                             JSONArray jsonArray = new JSONArray(qualityJson);
                             availableQualities.clear();
@@ -1922,7 +2036,9 @@ public class MainActivity extends AppCompatActivity {
                             if (nativeLoadingIndicator != null) {
                                 nativeLoadingIndicator.setVisibility(buffering ? View.VISIBLE : View.GONE);
                             }
-                            if (playing && defaultPreferences.getBoolean("show_custom_controls", true)
+                            boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+                            if (playing && !inPip
+                                    && defaultPreferences.getBoolean("show_custom_controls", true)
                                     && bottomSheetBehavior != null
                                     && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
                                 showControls();
@@ -2585,8 +2701,11 @@ public class MainActivity extends AppCompatActivity {
         currentVideoThumbnailUrl = "";
         currentVideoDetails = null;
         currentVideoDetailsComplete = false;
+        isOfflinePlayback = false;
+        currentOfflineQualityLabel = "";
         activePlaybackPipe = null;
         activePipeRequest = null;
+        updateOfflineButtonsVisibility(false);
         if (isNativeModeActive && nativePlayerController != null) {
             nativePlayerController.stopAndClear();
             if (nativeLoadingIndicator != null) {
@@ -2694,8 +2813,13 @@ public class MainActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             int savedState = savedInstanceState.getInt(
                     "BOTTOM_SHEET_STATE", BottomSheetBehavior.STATE_COLLAPSED);
-            bottomSheetLayout.post(() ->
-                    bottomSheetBehavior.setState(savedState));
+            bottomSheetLayout.post(() -> {
+                if (bottomSheetLayout.getVisibility() == View.VISIBLE) {
+                    bottomSheetBehavior.setState(savedState);
+                } else {
+                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+                }
+            });
         }
     }
 
@@ -3032,7 +3156,9 @@ public class MainActivity extends AppCompatActivity {
     private void updatePortraitDeckStatus() {
         String speedLabel = currentPlaybackRate == 1.0f ? "1.0x" : currentPlaybackRate + "x";
         String qualityLabel;
-        if (isNativeModeActive && nativePlayerController != null) {
+        if (isOfflinePlayback) {
+            qualityLabel = !currentOfflineQualityLabel.isEmpty() ? currentOfflineQualityLabel : "Local";
+        } else if (isNativeModeActive && nativePlayerController != null) {
             String q = nativePlayerController.getActiveQualitySummary();
             qualityLabel = (q != null && !q.isEmpty()) ? q : "Auto";
         } else {
@@ -3042,20 +3168,44 @@ public class MainActivity extends AppCompatActivity {
             portraitSpeedBtn.setText(speedLabel);
         }
         if (portraitQualityBtn != null) {
+            portraitQualityBtn.setVisibility(isOfflinePlayback ? View.GONE : View.VISIBLE);
             portraitQualityBtn.setText(qualityLabel);
         }
         if (portraitDeckStatus != null) {
-            String pipeTag = isNativeModeActive ? "ExoPlayer" : "IFrame";
+            String pipeTag = isOfflinePlayback ? "Offline" : (isNativeModeActive ? "ExoPlayer" : "IFrame");
             portraitDeckStatus.setText(pipeTag + " • " + qualityLabel + " • " + speedLabel);
         }
         if (portraitUtilsRow != null) {
-            portraitUtilsRow.setVisibility(isNativeModeActive ? View.VISIBLE : View.GONE);
+            portraitUtilsRow.setVisibility((isNativeModeActive && !isOfflinePlayback) ? View.VISIBLE : View.GONE);
         }
         if (portraitAudioBtn != null && nativePlayerController != null) {
             portraitAudioBtn.setText(nativePlayerController.isAudioOnlyMode() ? "Video" : "Audio");
         }
         if (portraitStatsBtn != null) {
             portraitStatsBtn.setText(isStatsOverlayVisible ? "Stats On" : "Stats");
+        }
+    }
+
+    private void updateOfflineButtonsVisibility(boolean offline) {
+        if (offline) {
+            if (captionBtn != null) captionBtn.setVisibility(View.GONE);
+            if (chapterPillCard != null) chapterPillCard.setVisibility(View.GONE);
+            if (nativeStatsOverlay != null) nativeStatsOverlay.setVisibility(View.GONE);
+            if (settingsBtn != null) settingsBtn.setVisibility(View.GONE);
+        } else {
+            if (settingsBtn != null) settingsBtn.setVisibility(View.VISIBLE);
+        }
+        if (descSection != null) {
+            View bm = descSection.findViewById(R.id.bookmark_button);
+            if (bm != null) bm.setVisibility(offline ? View.GONE : View.VISIBLE);
+            View likeBtn = descSection.findViewById(R.id.like_button);
+            if (likeBtn != null) likeBtn.setVisibility(offline ? View.GONE : View.VISIBLE);
+            View moreMenu = descSection.findViewById(R.id.player_more_menu_button);
+            if (moreMenu != null) moreMenu.setVisibility(offline ? View.GONE : View.VISIBLE);
+            if (offline) {
+                View moreBtn = descSection.findViewById(R.id.more_button);
+                if (moreBtn != null) moreBtn.setVisibility(View.GONE);
+            }
         }
     }
 
@@ -3146,10 +3296,13 @@ public class MainActivity extends AppCompatActivity {
             currentVideoThumbnailUrl = video.thumbnailUrl != null ? video.thumbnailUrl : "";
             if (defaultPreferences.getBoolean("pref_watch_history", true)) {
                 HistoryManager historyManager = new HistoryManager(MainActivity.this);
-                historyManager.saveWatchHistory(videoId, video.title, video.thumbnailUrl, video.channelName, video.channelThumbnail, video.duration, video.views);
+                historyManager.saveWatchHistory(videoId, video.title, video.thumbnailUrl, video.channelName, video.channelThumbnail, video.duration, video.views, video.isReel);
             }
         }
         setPlayerControlsLocked(false);
+        isOfflinePlayback = false;
+        currentOfflineQualityLabel = "";
+        updateOfflineButtonsVisibility(false);
         currentVideoId = videoId;
         currentVideoDetails = null;
         currentVideoDetailsComplete = false;
@@ -3184,6 +3337,82 @@ public class MainActivity extends AppCompatActivity {
                 innerTubeApiKey
         );
         activePlaybackPipe.startPlayback(activePipeRequest, pipeHost);
+    }
+
+    private void playOfflineItem(@NonNull com.anis.android.watch.offline.OfflineItem item) {
+        if (!item.isPlayableOffline()) {
+            Toast.makeText(this, "Video is not ready yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        setPlayerControlsLocked(false);
+        isOfflinePlayback = true;
+        currentOfflineQualityLabel = (item.qualityLabel != null && !item.qualityLabel.isEmpty())
+                ? item.qualityLabel : (item.isAudioOnly ? "Audio only" : "Saved");
+        activePlaybackPipe = null;
+        activePipeRequest = null;
+        currentVideoId = item.videoId != null ? item.videoId : "";
+        currentVideoTitle = item.title != null ? item.title : "";
+        currentChannelName = item.channelName != null ? item.channelName : "";
+        currentVideoThumbnailUrl = (item.localThumbnailPath != null && !item.localThumbnailPath.isEmpty()
+                && new java.io.File(item.localThumbnailPath).exists())
+                ? android.net.Uri.fromFile(new java.io.File(item.localThumbnailPath)).toString()
+                : (item.thumbnailUrl != null ? item.thumbnailUrl : "");
+        currentVideoDetails = null;
+        currentVideoDetailsComplete = false;
+        keepAudioInBackgroundFromPip = false;
+        restoreVideoAfterPipBackground = false;
+        NativePlaybackService.clearPipReturnFlags();
+        activeChapters = java.util.Collections.emptyList();
+        lastChapterIdx = -1;
+        if (miniPlayerProgress != null) {
+            miniPlayerProgress.setProgressCompat(0, false);
+        }
+
+        prepareExoPlayerSurface(currentVideoId);
+        if (nativeLoadingIndicator != null) {
+            nativeLoadingIndicator.setVisibility(View.GONE);
+        }
+
+        if (nativePlayerController != null) {
+            nativePlayerController.setTransientAudioOnlyMode(false);
+            nativePlayerController.loadLocalOfflineItem(item);
+        }
+
+        if (descSection != null) {
+            descSection.setVisibility(View.VISIBLE);
+            TextView titleTv = descSection.findViewById(R.id.titleTextView);
+            if (titleTv != null) {
+                titleTv.setText(currentVideoTitle);
+                titleTv.setOnClickListener(null);
+            }
+            TextView channelTv = descSection.findViewById(R.id.channelName);
+            if (channelTv != null) {
+                channelTv.setText(currentChannelName);
+            }
+            TextView channelViewAge = descSection.findViewById(R.id.channelViewAge);
+            if (channelViewAge != null) {
+                channelViewAge.setText("Offline • " + currentOfflineQualityLabel);
+            }
+            View channelImv = descSection.findViewById(R.id.currentChannelImv);
+            if (channelImv != null) {
+                channelImv.setVisibility(View.GONE);
+            }
+            View shareBtn = descSection.findViewById(R.id.share_button);
+            if (shareBtn != null && !currentVideoId.isEmpty()) {
+                shareBtn.setOnClickListener(v -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=" + currentVideoId);
+                    startActivity(Intent.createChooser(send, "Share video"));
+                });
+            }
+        }
+
+        NativePlaybackService.updateMainSessionMetadata(
+                currentVideoId, currentVideoTitle, currentChannelName, currentVideoThumbnailUrl, null);
+        updateOfflineButtonsVisibility(true);
+        updateMiniPlayerMetadata();
+        updatePortraitDeckStatus();
     }
     private void pauseActivePlaybackForExternalPlayer() {
         if (nativePlayerController != null) {
@@ -3316,10 +3545,19 @@ public class MainActivity extends AppCompatActivity {
 
                             @Override
                             public void onScrapError(Exception e) {
-                                inFlightContinuationToken = null;
-                                isLoading = false;
-                                progressIndicator.setVisibility(View.GONE);
-                                Log.e("MainActivity", "Next page load failed: " + e.getMessage());
+                                runOnUiThread(() -> {
+                                    inFlightContinuationToken = null;
+                                    isLoading = false;
+                                    hasMorePage = false;
+                                    progressIndicator.setVisibility(View.GONE);
+                                    Log.e("MainActivity", "Next page load failed: " + e.getMessage());
+                                    if (!isFinishing() && !isDestroyed()) {
+                                        String msg = isShowingSearchResults
+                                                ? "Couldn't load more results. Pull to refresh to retry."
+                                                : "Couldn't load more. Pull to refresh for a fresh feed.";
+                                        Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+                                    }
+                                });
                             }
                         });
 
@@ -3711,6 +3949,7 @@ public class MainActivity extends AppCompatActivity {
         if (nativePlayerController != null) {
             nativePlayerController.stopAndClear();
         }
+        NativePlaybackService.clearMainSessionState();
         if (exoPlayerView != null) {
             exoPlayerView.setVisibility(View.GONE);
         }
@@ -3839,13 +4078,14 @@ public class MainActivity extends AppCompatActivity {
             }
 
             if (!isShowingSearchResults) {
-                HomeFeedCache.save(allFeedItems, continuationToken, hasMorePage, innerTubeContext, innerTubeApiKey);
+                HomeFeedCache.save(this, allFeedItems, continuationToken, hasMorePage, innerTubeContext, innerTubeApiKey);
             }
 
             recyclerView.setVisibility(View.VISIBLE);
             progressIndicator.setVisibility(View.GONE);
             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
             isLoading = false;
+            updateHomeFeedHints();
 
         } catch (Exception e) {
             isLoading = false;

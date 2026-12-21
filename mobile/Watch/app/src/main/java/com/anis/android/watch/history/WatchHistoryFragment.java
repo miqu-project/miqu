@@ -53,6 +53,7 @@ public class WatchHistoryFragment extends Fragment {
             resultIntent.putExtra("channel_thumb", item.channelThumb);
             resultIntent.putExtra("duration", item.duration);
             resultIntent.putExtra("views", item.views);
+            resultIntent.putExtra("is_reel", item.isReel);
             requireActivity().setResult(RESULT_OK, resultIntent);
             requireActivity().finish(); // close HistoryActivity
         });
@@ -61,6 +62,14 @@ public class WatchHistoryFragment extends Fragment {
 
         loadWatchHistory();
         return view;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (historyManager != null && adapter != null) {
+            loadWatchHistory();
+        }
     }
 
     private void loadWatchHistory() {
@@ -78,6 +87,7 @@ public class WatchHistoryFragment extends Fragment {
                 item.channelThumb = obj.optString("channelThumb");
                 item.duration = obj.optString("duration");
                 item.views = obj.optString("views");
+                item.isReel = obj.optBoolean("isReel", false);
                 item.timestamp = obj.optLong("timestamp");
                 list.add(item);
             }
