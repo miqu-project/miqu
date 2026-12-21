@@ -47,7 +47,12 @@ public class WatchHistoryFragment extends Fragment {
         adapter.setOnItemClickListener(item -> {
             Intent resultIntent = new Intent();
             resultIntent.putExtra("video_id", item.videoId);
+            resultIntent.putExtra("title", item.title);
+            resultIntent.putExtra("thumbnail_url", item.thumbnailUrl);
+            resultIntent.putExtra("channel_name", item.channelName);
             resultIntent.putExtra("channel_thumb", item.channelThumb);
+            resultIntent.putExtra("duration", item.duration);
+            resultIntent.putExtra("views", item.views);
             requireActivity().setResult(RESULT_OK, resultIntent);
             requireActivity().finish(); // close HistoryActivity
         });

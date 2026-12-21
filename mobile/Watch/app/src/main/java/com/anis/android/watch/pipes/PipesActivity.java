@@ -19,19 +19,22 @@ import androidx.preference.PreferenceManager;
 
 import com.anis.android.watch.R;
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 
 /**
- * Interactive documentation screen explaining Watch's playback pipes,
- * their network footprint, UI visibility trade-offs, and Shorts behavior.
+ * Unified screen for selecting Watch's active playback pipe and explaining
+ * each pipe's network footprint, UI visibility trade-offs, and Shorts behavior.
  */
 public class PipesActivity extends AppCompatActivity {
 
     private SharedPreferences prefs;
     private LinearLayout pipesContainer;
     private TextView textActivePipePill;
+    private TextView textActivePipeSummary;
+    private MaterialButtonToggleGroup togglePipeMode;
+    private boolean updatingToggle;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,9 +45,12 @@ public class PipesActivity extends AppCompatActivity {
         prefs = PreferenceManager.getDefaultSharedPreferences(this);
         pipesContainer = findViewById(R.id.pipesContainer);
         textActivePipePill = findViewById(R.id.textActivePipePill);
+        textActivePipeSummary = findViewById(R.id.textActivePipeSummary);
+        togglePipeMode = findViewById(R.id.togglePipeMode);
 
         applyEdgeToEdgeInsets();
         setupToolbar();
+        setupPipeToggle();
         renderPipeDocumentation();
     }
 
@@ -52,6 +58,24 @@ public class PipesActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         renderPipeDocumentation();
+    }
+
+    private void setupPipeToggle() {
+        if (togglePipeMode == null) return;
+        togglePipeMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked || updatingToggle) return;
+            PipeMode selectedMode = PipeMode.GOOD_CITIZEN;
+            if (checkedId == R.id.btnPipeModerate) {
+                selectedMode = PipeMode.MODERATE_IFRAME;
+            } else if (checkedId == R.id.btnPipeNerdy) {
+                selectedMode = PipeMode.NERDY_EXOPLAYER;
+            }
+            PipeMode currentMode = PipeRegistry.resolveMode(prefs);
+            if (selectedMode == currentMode) return;
+            prefs.edit().putString(PipeRegistry.PREF_KEY_PIPE_ALGORITHM, selectedMode.getPrefValue()).apply();
+            renderPipeDocumentation();
+            Toast.makeText(this, "Switched pipe to " + selectedMode.getShortTitle(), Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void applyEdgeToEdgeInsets() {
@@ -87,6 +111,22 @@ public class PipesActivity extends AppCompatActivity {
         if (textActivePipePill != null) {
             textActivePipePill.setText("Active: " + activeMode.getPickerLabel());
         }
+        if (textActivePipeSummary != null) {
+            textActivePipeSummary.setText(activeMode.getPickerLabel());
+        }
+        if (togglePipeMode != null) {
+            updatingToggle = true;
+            int checkedId = R.id.btnPipeGoodCitizen;
+            if (activeMode == PipeMode.MODERATE_IFRAME) {
+                checkedId = R.id.btnPipeModerate;
+            } else if (activeMode == PipeMode.NERDY_EXOPLAYER) {
+                checkedId = R.id.btnPipeNerdy;
+            }
+            if (togglePipeMode.getCheckedButtonId() != checkedId) {
+                togglePipeMode.check(checkedId);
+            }
+            updatingToggle = false;
+        }
 
         pipesContainer.removeAllViews();
         LayoutInflater inflater = LayoutInflater.from(this);
@@ -109,7 +149,6 @@ public class PipesActivity extends AppCompatActivity {
         TextView uiTv = cardRoot.findViewById(R.id.textPipeUi);
         TextView shortsTv = cardRoot.findViewById(R.id.textPipeShorts);
         TextView bestForTv = cardRoot.findViewById(R.id.textPipeBestFor);
-        MaterialButton selectBtn = cardRoot.findViewById(R.id.btnSelectPipe);
 
         titleTv.setText(mode.getShortTitle());
         badgeTv.setText(isActive ? "Active" : mode.getBadgeText());
@@ -142,14 +181,6 @@ public class PipesActivity extends AppCompatActivity {
         );
         badgeCard.setCardBackgroundColor(badgeBg);
         badgeTv.setTextColor(badgeFg);
-
-        selectBtn.setEnabled(!isActive);
-        selectBtn.setText(isActive ? "Selected" : "Use " + mode.getShortTitle());
-        selectBtn.setOnClickListener(v -> {
-            prefs.edit().putString(PipeRegistry.PREF_KEY_PIPE_ALGORITHM, mode.getPrefValue()).apply();
-            renderPipeDocumentation();
-            Toast.makeText(this, "Switched pipe to " + mode.getShortTitle(), Toast.LENGTH_SHORT).show();
-        });
     }
 
     @Override

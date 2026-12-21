@@ -20,6 +20,7 @@
         android:theme="@style/Theme.Watch">
         <activity
             android:name=".reelviewer.ReelViewerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:exported="false" />
         <activity
             android:name=".home.activity.MainActivity"

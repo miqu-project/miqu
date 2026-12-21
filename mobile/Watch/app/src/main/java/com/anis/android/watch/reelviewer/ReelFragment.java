@@ -176,6 +176,9 @@ public class ReelFragment extends Fragment {
             setupExoPlayer(view);
         } else {
             webView = (webViewPool != null) ? webViewPool.acquire() : new ReelWebView(requireContext());
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
             ((ViewGroup) view.findViewById(R.id.webViewContainer)).addView(webView, 0);
             setupWebView();
         }
@@ -649,8 +652,15 @@ public class ReelFragment extends Fragment {
             isNativeLoaded = false;
             isNativeFetching = false;
         }
-        if (webView != null && webViewPool != null) {
-            webViewPool.release(webView);
+        if (webView != null) {
+            if (webViewPool != null) {
+                webViewPool.release(webView);
+            } else {
+                if (webView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) webView.getParent()).removeView(webView);
+                }
+                webView.destroy();
+            }
             webView = null;
         }
         super.onDestroyView();

@@ -224,7 +224,7 @@ public final class BookmarkActionsHelper {
                             apiKey,
                             ctx
                     );
-                    Toast.makeText(context, "Queued offline download (see More → Offline)", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context, "Queued offline download (see Library → Offline Videos)", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

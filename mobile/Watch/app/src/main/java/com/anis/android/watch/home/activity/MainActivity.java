@@ -23,7 +23,10 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
 import android.widget.SeekBar;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.bumptech.glide.Glide;
 import android.widget.Toast;
 
 
@@ -80,7 +83,6 @@ import com.anis.android.watch.nativeplayer.StreamFormat;
 import com.anis.android.watch.pipes.PipeHost;
 import com.anis.android.watch.pipes.PipePlayRequest;
 import com.anis.android.watch.pipes.PipeRegistry;
-import com.anis.android.watch.pipes.PipesActivity;
 import com.anis.android.watch.pipes.PlaybackPipe;
 import com.anis.android.watch.reelviewer.ReelViewerActivity;
 
@@ -115,6 +117,7 @@ public class MainActivity extends AppCompatActivity {
     private PlaybackPipe activePlaybackPipe;
     private PipePlayRequest activePipeRequest;
     private com.google.android.material.bottomnavigation.BottomNavigationView bottomNav;
+    private View libraryContainer;
     private View moreContainer;
     private View searchBarContainer;
     private View idleToolbar;
@@ -197,6 +200,7 @@ public class MainActivity extends AppCompatActivity {
     private  boolean isLoading = false;
     private static final long NEXT_PAGE_COOLDOWN_MS = 1200L;
     private String inFlightFeedQuery = null;
+    private long feedRequestGeneration = 0L;
     private String inFlightContinuationToken = null;
     private long lastNextPageRequestMs = 0L;
     private LinearProgressIndicator progressIndicator;
@@ -247,9 +251,18 @@ public class MainActivity extends AppCompatActivity {
                         if (result.getResultCode() == RESULT_OK) {
                             Intent data = result.getData();
                             if (data != null) {
-                                String video_id = data.getStringExtra("video_id");
-                                String channelThumb = data.getStringExtra("channel_thumb");
-                                playNow(video_id,channelThumb,null);
+                                String videoId = data.getStringExtra("video_id");
+                                if (videoId != null && !videoId.trim().isEmpty()) {
+                                    MediaItem seed = new MediaItem();
+                                    seed.id = videoId;
+                                    seed.title = data.getStringExtra("title");
+                                    seed.thumbnailUrl = data.getStringExtra("thumbnail_url");
+                                    seed.channelName = data.getStringExtra("channel_name");
+                                    seed.channelThumbnail = data.getStringExtra("channel_thumb");
+                                    seed.duration = data.getStringExtra("duration");
+                                    seed.views = data.getStringExtra("views");
+                                    playNow(null, null, seed);
+                                }
                             }
                         }
                     });
@@ -278,6 +291,11 @@ public class MainActivity extends AppCompatActivity {
 
 
     private int activeNavTabId = R.id.nav_home;
+    private final com.anis.android.watch.offline.OfflineManager.Listener libraryOfflineListener = () -> {
+        if (activeNavTabId == R.id.nav_library) {
+            refreshLibraryOverview();
+        }
+    };
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -314,14 +332,15 @@ public class MainActivity extends AppCompatActivity {
                 } else if (bottomSheetLayout != null
                         && bottomSheetLayout.getVisibility() == View.VISIBLE
                         && bottomSheetBehavior != null
-                        && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED
-                        && isLandscapeMode()) {
-                    exitLandscapeFullscreen();
-                } else if (bottomNav != null && bottomNav.getSelectedItemId() == R.id.nav_more) {
-                    bottomNav.setSelectedItemId(R.id.nav_home);
-                } else if (bottomSheetBehavior != null
                         && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
-                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+                    if (isLandscapeMode()) {
+                        exitLandscapeFullscreen();
+                    } else {
+                        bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+                    }
+                } else if (bottomNav != null && (bottomNav.getSelectedItemId() == R.id.nav_more
+                        || bottomNav.getSelectedItemId() == R.id.nav_library)) {
+                    bottomNav.setSelectedItemId(R.id.nav_home);
                 } else if (isShowingSearchResults) {
                     exitSearchResults();
                 } else {
@@ -376,6 +395,21 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         updateToolbarPipeMode();
         updateFeedFilterVisibility();
+        if (activeNavTabId == R.id.nav_library) {
+            refreshLibraryOverview();
+        }
+        if (feedAdapter != null) {
+            feedAdapter.notifyDataSetChanged();
+        }
+        if (descSection != null && currentVideoId != null && !currentVideoId.isEmpty()) {
+            View bm = descSection.findViewById(R.id.bookmark_button);
+            if (bm instanceof ImageView) {
+                boolean saved = new com.anis.android.watch.playlist.PlaylistManager(this)
+                        .isInAnyPlaylist(currentVideoId);
+                ((ImageView) bm).setImageResource(
+                        saved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark_border);
+            }
+        }
     }
 
     @Override
@@ -395,6 +429,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        com.anis.android.watch.offline.OfflineManager.getInstance(this).removeListener(libraryOfflineListener);
         super.onDestroy();
         unregisterPipActionReceiver();
         if (nativePlayerController != null) {
@@ -772,6 +807,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupToolbar() {
         bottomNav = findViewById(R.id.bottom_nav);
+        libraryContainer = findViewById(R.id.library_container);
         moreContainer = findViewById(R.id.more_container);
         searchBarContainer = findViewById(R.id.search_bar_container);
         idleToolbar = findViewById(R.id.idle_toolbar);
@@ -851,7 +887,15 @@ public class MainActivity extends AppCompatActivity {
                 if (materialSearchView != null) {
                     materialSearchView.hide();
                 }
-                playNow(item.videoId, item.channelThumb, null);
+                MediaItem seed = new MediaItem();
+                seed.id = item.videoId;
+                seed.title = item.title;
+                seed.thumbnailUrl = item.thumbnailUrl;
+                seed.channelName = item.channelName;
+                seed.channelThumbnail = item.channelThumb;
+                seed.duration = item.duration;
+                seed.views = item.views;
+                playNow(null, null, seed);
             }
         });
         searchSuggestionsRecycler.setLayoutManager(new LinearLayoutManager(this));
@@ -1031,12 +1075,13 @@ public class MainActivity extends AppCompatActivity {
         }
         if (feedFilterContainer == null) return;
         boolean showMore = activeNavTabId == R.id.nav_more;
+        boolean showLibrary = activeNavTabId == R.id.nav_library;
         if (!shortsEnabled && activeFeedFilter != FEED_FILTER_ALL) {
             activeFeedFilter = FEED_FILTER_ALL;
             syncFeedFilterChipSelection();
             applyFeedFilter(false);
         }
-        feedFilterContainer.setVisibility((!showMore && shortsEnabled) ? View.VISIBLE : View.GONE);
+        feedFilterContainer.setVisibility((!showMore && !showLibrary && shortsEnabled) ? View.VISIBLE : View.GONE);
     }
 
     private List<MediaItem> collectMergedReels(List<FeedItem> source) {
@@ -1153,6 +1198,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupDrawer() {
         View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
+        libraryContainer = findViewById(R.id.library_container);
+        moreContainer = findViewById(R.id.more_container);
+        setupLibraryHeaders();
+        com.anis.android.watch.offline.OfflineManager.getInstance(this).addListener(libraryOfflineListener);
         if (bottomNav != null) {
             bottomNav.post(() -> {
                 int h = bottomNav.getHeight();
@@ -1162,6 +1211,9 @@ public class MainActivity extends AppCompatActivity {
                             videoRecyclerView.getPaddingTop(),
                             videoRecyclerView.getPaddingRight(),
                             h);
+                }
+                if (libraryContainer != null) {
+                    libraryContainer.setPadding(0, 0, 0, h);
                 }
                 if (moreContainer != null) {
                     moreContainer.setPadding(0, 0, 0, h);
@@ -1180,15 +1232,22 @@ public class MainActivity extends AppCompatActivity {
                 }
                 activeNavTabId = id;
                 boolean showMore = id == R.id.nav_more;
+                boolean showLibrary = id == R.id.nav_library;
                 if (swipeRefresh != null) {
-                    swipeRefresh.setVisibility(showMore ? View.GONE : View.VISIBLE);
+                    swipeRefresh.setVisibility((showMore || showLibrary) ? View.GONE : View.VISIBLE);
+                }
+                if (libraryContainer != null) {
+                    libraryContainer.setVisibility(showLibrary ? View.VISIBLE : View.GONE);
                 }
                 if (moreContainer != null) {
                     moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
                 }
+                if (showLibrary) {
+                    refreshLibraryOverview();
+                }
                 updateFeedFilterVisibility();
                 slideUpBottomNav();
-                return id == R.id.nav_home || id == R.id.nav_more;
+                return id == R.id.nav_home || id == R.id.nav_library || id == R.id.nav_more;
             });
             bottomNav.setSelectedItemId(activeNavTabId);
         }
@@ -1202,23 +1261,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
             }
-        }
-
-        View drawerHistory = findViewById(R.id.drawer_history);
-        if (drawerHistory != null) {
-            drawerHistory.setOnClickListener(v -> historyLauncher.launch(new Intent(this, HistoryActivity.class)));
-        }
-
-        View drawerPlaylists = findViewById(R.id.drawer_playlists);
-        if (drawerPlaylists != null) {
-            drawerPlaylists.setOnClickListener(v -> historyLauncher.launch(
-                    new Intent(this, com.anis.android.watch.playlist.PlaylistsActivity.class)));
-        }
-
-        View drawerOffline = findViewById(R.id.drawer_offline);
-        if (drawerOffline != null) {
-            drawerOffline.setOnClickListener(v -> startActivity(
-                    new Intent(this, com.anis.android.watch.offline.OfflineActivity.class)));
         }
 
         View drawerLog = findViewById(R.id.drawer_log);
@@ -1236,14 +1278,215 @@ public class MainActivity extends AppCompatActivity {
             drawerAbout.setOnClickListener(v -> startActivity(new Intent(this, com.anis.android.watch.about.AboutActivity.class)));
         }
 
-        View drawerPipes = findViewById(R.id.drawer_pipes);
-        if (drawerPipes != null) {
-            drawerPipes.setOnClickListener(v -> startActivity(new Intent(this, PipesActivity.class)));
-        }
-
         View drawerExit = findViewById(R.id.drawer_exit);
         if (drawerExit != null) {
             drawerExit.setOnClickListener(v -> finishAffinity());
+        }
+    }
+
+    private void setupLibraryHeaders() {
+        View historyHeader = findViewById(R.id.library_header_history);
+        if (historyHeader != null) {
+            historyHeader.setOnClickListener(v ->
+                    historyLauncher.launch(new Intent(this, HistoryActivity.class)));
+        }
+        View playlistsHeader = findViewById(R.id.library_header_playlists);
+        if (playlistsHeader != null) {
+            playlistsHeader.setOnClickListener(v -> historyLauncher.launch(
+                    new Intent(this, com.anis.android.watch.playlist.PlaylistsActivity.class)));
+        }
+        View offlineHeader = findViewById(R.id.library_header_offline);
+        if (offlineHeader != null) {
+            offlineHeader.setOnClickListener(v -> startActivity(
+                    new Intent(this, com.anis.android.watch.offline.OfflineActivity.class)));
+        }
+    }
+
+    private void refreshLibraryOverview() {
+        if (libraryContainer == null || isFinishing() || isDestroyed()) return;
+        android.view.LayoutInflater inflater = android.view.LayoutInflater.from(this);
+
+        // 1. History
+        LinearLayout historyList = findViewById(R.id.library_list_history);
+        View historyScroll = findViewById(R.id.library_scroll_history);
+        View historyEmpty = findViewById(R.id.library_empty_history);
+        TextView historyCount = findViewById(R.id.library_count_history);
+        if (historyList != null) {
+            historyList.removeAllViews();
+            org.json.JSONArray watchHistory = new HistoryManager(this).getWatchHistory();
+            int total = watchHistory.length();
+            if (historyCount != null) {
+                historyCount.setText(total > 0 ? String.valueOf(total) : "");
+            }
+            int limit = Math.min(total, 12);
+            if (limit == 0) {
+                if (historyScroll != null) historyScroll.setVisibility(View.GONE);
+                if (historyEmpty != null) historyEmpty.setVisibility(View.VISIBLE);
+            } else {
+                if (historyScroll != null) historyScroll.setVisibility(View.VISIBLE);
+                if (historyEmpty != null) historyEmpty.setVisibility(View.GONE);
+                for (int i = 0; i < limit; i++) {
+                    org.json.JSONObject obj = watchHistory.optJSONObject(i);
+                    if (obj == null) continue;
+                    String videoId = obj.optString("videoId", "");
+                    if (videoId.isEmpty()) continue;
+                    String rawTitle = obj.optString("title", "");
+                    String displayTitle = rawTitle.isEmpty() ? "Video" : rawTitle;
+                    String thumb = obj.optString("thumbnailUrl", "");
+                    String channel = obj.optString("channelName", "");
+                    String channelThumb = obj.optString("channelThumb", "");
+                    String duration = obj.optString("duration", "");
+                    String views = obj.optString("views", "");
+
+                    View card = inflater.inflate(R.layout.item_library_card, historyList, false);
+                    bindLibraryCard(card, thumb, R.drawable.ic_play, duration, displayTitle, channel);
+                    card.setOnClickListener(v -> {
+                        MediaItem seed = new MediaItem();
+                        seed.id = videoId;
+                        seed.title = rawTitle;
+                        seed.thumbnailUrl = thumb;
+                        seed.channelName = channel;
+                        seed.channelThumbnail = channelThumb;
+                        seed.duration = duration;
+                        seed.views = views;
+                        playNow(null, null, seed);
+                    });
+                    historyList.addView(card);
+                }
+            }
+        }
+
+        // 2. Playlists
+        LinearLayout playlistsList = findViewById(R.id.library_list_playlists);
+        View playlistsScroll = findViewById(R.id.library_scroll_playlists);
+        View playlistsEmpty = findViewById(R.id.library_empty_playlists);
+        TextView playlistsCount = findViewById(R.id.library_count_playlists);
+        if (playlistsList != null) {
+            playlistsList.removeAllViews();
+            List<com.anis.android.watch.playlist.Playlist> playlists =
+                    new com.anis.android.watch.playlist.PlaylistManager(this).getPlaylists();
+            int total = playlists.size();
+            if (playlistsCount != null) {
+                playlistsCount.setText(total > 0 ? String.valueOf(total) : "");
+            }
+            if (total == 0) {
+                if (playlistsScroll != null) playlistsScroll.setVisibility(View.GONE);
+                if (playlistsEmpty != null) playlistsEmpty.setVisibility(View.VISIBLE);
+            } else {
+                if (playlistsScroll != null) playlistsScroll.setVisibility(View.VISIBLE);
+                if (playlistsEmpty != null) playlistsEmpty.setVisibility(View.GONE);
+                for (com.anis.android.watch.playlist.Playlist pl : playlists) {
+                    if (pl == null) continue;
+                    int size = pl.items != null ? pl.items.size() : 0;
+                    String countLabel = size == 1 ? "1 video" : (size + " videos");
+                    View card = inflater.inflate(R.layout.item_library_card, playlistsList, false);
+                    bindLibraryCard(card, pl.getCoverThumbnail(), R.drawable.ic_playlist,
+                            String.valueOf(size), pl.name, countLabel);
+                    card.setOnClickListener(v -> {
+                        Intent intent = new Intent(this,
+                                com.anis.android.watch.playlist.PlaylistDetailActivity.class);
+                        intent.putExtra(com.anis.android.watch.playlist.PlaylistDetailActivity.EXTRA_PLAYLIST_ID, pl.id);
+                        historyLauncher.launch(intent);
+                    });
+                    playlistsList.addView(card);
+                }
+            }
+        }
+
+        // 3. Offline Videos
+        LinearLayout offlineList = findViewById(R.id.library_list_offline);
+        View offlineScroll = findViewById(R.id.library_scroll_offline);
+        View offlineEmpty = findViewById(R.id.library_empty_offline);
+        TextView offlineCount = findViewById(R.id.library_count_offline);
+        if (offlineList != null) {
+            offlineList.removeAllViews();
+            List<com.anis.android.watch.offline.OfflineItem> offlineItems =
+                    com.anis.android.watch.offline.OfflineManager.getInstance(this).getItems();
+            int total = offlineItems.size();
+            if (offlineCount != null) {
+                offlineCount.setText(total > 0 ? String.valueOf(total) : "");
+            }
+            int limit = Math.min(total, 12);
+            if (limit == 0) {
+                if (offlineScroll != null) offlineScroll.setVisibility(View.GONE);
+                if (offlineEmpty != null) offlineEmpty.setVisibility(View.VISIBLE);
+            } else {
+                if (offlineScroll != null) offlineScroll.setVisibility(View.VISIBLE);
+                if (offlineEmpty != null) offlineEmpty.setVisibility(View.GONE);
+                for (int i = 0; i < limit; i++) {
+                    com.anis.android.watch.offline.OfflineItem item = offlineItems.get(i);
+                    if (item == null) continue;
+                    String thumb = (item.localThumbnailPath != null && !item.localThumbnailPath.isEmpty()
+                            && new java.io.File(item.localThumbnailPath).exists())
+                            ? item.localThumbnailPath : item.thumbnailUrl;
+                    String badge;
+                    if (com.anis.android.watch.offline.OfflineItem.STATUS_COMPLETED.equals(item.status)) {
+                        badge = (item.qualityLabel != null && !item.qualityLabel.isEmpty())
+                                ? item.qualityLabel : (item.isAudioOnly ? "Audio" : "Saved");
+                    } else if (com.anis.android.watch.offline.OfflineItem.STATUS_DOWNLOADING.equals(item.status)) {
+                        badge = item.getProgressPercent() + "%";
+                    } else if (com.anis.android.watch.offline.OfflineItem.STATUS_FAILED.equals(item.status)) {
+                        badge = "Failed";
+                    } else {
+                        badge = "Queued";
+                    }
+                    View card = inflater.inflate(R.layout.item_library_card, offlineList, false);
+                    bindLibraryCard(card, thumb, R.drawable.ic_download, badge, item.title, item.channelName);
+                    card.setOnClickListener(v -> {
+                        if (item.isPlayableOffline()) {
+                            pauseActivePlaybackForExternalPlayer();
+                            Intent intent = new Intent(this,
+                                    com.anis.android.watch.offline.OfflinePlayerActivity.class);
+                            intent.putExtra(com.anis.android.watch.offline.OfflinePlayerActivity.EXTRA_VIDEO_ID,
+                                    item.videoId);
+                            startActivity(intent);
+                        } else {
+                            startActivity(new Intent(this,
+                                    com.anis.android.watch.offline.OfflineActivity.class));
+                        }
+                    });
+                    offlineList.addView(card);
+                }
+            }
+        }
+    }
+
+    private void bindLibraryCard(
+            View card,
+            String thumb,
+            int placeholderIconRes,
+            String badge,
+            String title,
+            String subtitle) {
+        ImageView thumbView = card.findViewById(R.id.lib_card_thumb);
+        ImageView placeholder = card.findViewById(R.id.lib_card_placeholder);
+        TextView badgeView = card.findViewById(R.id.lib_card_badge);
+        TextView titleView = card.findViewById(R.id.lib_card_title);
+        TextView subtitleView = card.findViewById(R.id.lib_card_subtitle);
+
+        if (thumb != null && !thumb.trim().isEmpty()) {
+            placeholder.setVisibility(View.GONE);
+            thumbView.setVisibility(View.VISIBLE);
+            Glide.with(this).load(thumb).centerCrop().into(thumbView);
+        } else {
+            thumbView.setImageDrawable(null);
+            placeholder.setImageResource(placeholderIconRes);
+            placeholder.setVisibility(View.VISIBLE);
+        }
+
+        if (badge != null && !badge.trim().isEmpty()) {
+            badgeView.setText(badge);
+            badgeView.setVisibility(View.VISIBLE);
+        } else {
+            badgeView.setVisibility(View.GONE);
+        }
+
+        titleView.setText(title != null && !title.isEmpty() ? title : "Untitled");
+        if (subtitle != null && !subtitle.trim().isEmpty()) {
+            subtitleView.setText(subtitle);
+            subtitleView.setVisibility(View.VISIBLE);
+        } else {
+            subtitleView.setVisibility(View.GONE);
         }
     }
 
@@ -1303,6 +1546,11 @@ public class MainActivity extends AppCompatActivity {
         savedFeedItems = null;
         savedRecyclerState = null;
 
+        feedRequestGeneration++;
+        inFlightFeedQuery = null;
+        if (progressIndicator != null) {
+            progressIndicator.setVisibility(View.GONE);
+        }
         setSearchResultsMode(false, null);
     }
 
@@ -1368,6 +1616,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         inFlightFeedQuery = normalizedQuery;
+        final long requestGen = ++feedRequestGeneration;
         if (!fromSwipeRefresh) {
             progressIndicator.setVisibility(View.VISIBLE);
         }
@@ -1379,6 +1628,9 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onScrapSuccess(JSONObject result) {
                         runOnUiThread(() -> {
+                            if (requestGen != feedRequestGeneration) {
+                                return;
+                            }
                             inFlightFeedQuery = null;
                             continuationToken = result.optString("continuation", "");
                             hasMorePage = !continuationToken.isEmpty();
@@ -1386,6 +1638,7 @@ public class MainActivity extends AppCompatActivity {
                             if (ytcfg != null) {
                                 innerTubeContext = ytcfg.optJSONObject("INNERTUBE_CONTEXT");
                                 innerTubeApiKey = ytcfg.optString("INNERTUBE_API_KEY");
+                                HomeFeedCache.saveInnerTubeCredentials(innerTubeContext, innerTubeApiKey);
                             }
                             handleVideoAndReelObjects(result, true);
                         });
@@ -1394,6 +1647,9 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onScrapError(Exception e) {
                         runOnUiThread(() -> {
+                            if (requestGen != feedRequestGeneration) {
+                                return;
+                            }
                             inFlightFeedQuery = null;
                             isLoading = false;
                             progressIndicator.setVisibility(View.GONE);
@@ -2323,6 +2579,14 @@ public class MainActivity extends AppCompatActivity {
         isLandscapeZoomed = false;
         applyVideoResizeMode();
         NativePlaybackService.clearMainSessionState();
+        currentVideoId = "";
+        currentVideoTitle = "";
+        currentChannelName = "";
+        currentVideoThumbnailUrl = "";
+        currentVideoDetails = null;
+        currentVideoDetailsComplete = false;
+        activePlaybackPipe = null;
+        activePipeRequest = null;
         if (isNativeModeActive && nativePlayerController != null) {
             nativePlayerController.stopAndClear();
             if (nativeLoadingIndicator != null) {
@@ -2892,6 +3156,9 @@ public class MainActivity extends AppCompatActivity {
         keepAudioInBackgroundFromPip = false;
         restoreVideoAfterPipBackground = false;
         NativePlaybackService.clearPipReturnFlags();
+        if (nativePlayerController != null) {
+            nativePlayerController.setTransientAudioOnlyMode(false);
+        }
         NativePlaybackService.updateMainSessionMetadata(
                 videoId, currentVideoTitle, currentChannelName, currentVideoThumbnailUrl, null);
         activeChapters = java.util.Collections.emptyList();
@@ -2918,8 +3185,18 @@ public class MainActivity extends AppCompatActivity {
         );
         activePlaybackPipe.startPlayback(activePipeRequest, pipeHost);
     }
+    private void pauseActivePlaybackForExternalPlayer() {
+        if (nativePlayerController != null) {
+            nativePlayerController.pause();
+        }
+        if (webView != null) {
+            webView.pauseVideo();
+        }
+    }
+
     private void launchQuickWatch(List<MediaItem> reelList, int position, boolean mergeFromAllFeed) {
         if (reelList == null || reelList.isEmpty()) return;
+        pauseActivePlaybackForExternalPlayer();
         List<MediaItem> queue = reelList;
         int clickedPos = Math.max(0, Math.min(position, reelList.size() - 1));
         if (mergeFromAllFeed) {
@@ -3459,6 +3736,9 @@ public class MainActivity extends AppCompatActivity {
         if (webView != null) {
             webView.pauseVideo();
             webView.setVisibility(View.GONE);
+        }
+        if (nativePlayerController != null) {
+            nativePlayerController.stopAndClear();
         }
         if (exoPlayerView != null) {
             exoPlayerView.setVisibility(View.VISIBLE);

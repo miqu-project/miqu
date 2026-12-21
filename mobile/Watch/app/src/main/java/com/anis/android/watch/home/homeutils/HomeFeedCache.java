@@ -64,6 +64,16 @@ public final class HomeFeedCache {
         cachedInnerTubeApiKey = innerTubeApiKey;
     }
 
+    public static synchronized void saveInnerTubeCredentials(@Nullable JSONObject innerTubeContext,
+                                                             @Nullable String innerTubeApiKey) {
+        if (innerTubeContext != null) {
+            cachedInnerTubeContext = innerTubeContext;
+        }
+        if (innerTubeApiKey != null && !innerTubeApiKey.trim().isEmpty()) {
+            cachedInnerTubeApiKey = innerTubeApiKey;
+        }
+    }
+
     @Nullable
     public static synchronized List<FeedItem> getFeedItems() {
         return cachedFeedItems != null ? new ArrayList<>(cachedFeedItems) : null;

@@ -40,15 +40,12 @@ public class SettingsFragment extends Fragment {
     private static final String KEY_BACKGROUND_PLAYBACK = "pref_background_playback";
     private static final String KEY_CUSTOM_CONTROLS = "show_custom_controls";
     private static final String KEY_SHORTS_MODE = "pref_shorts_mode";
-    private static final String KEY_PIPE_ALGORITHM = PipeRegistry.PREF_KEY_PIPE_ALGORITHM;
     private static final String KEY_WATCH_HISTORY = "pref_watch_history";
     private static final String KEY_SEARCH_HISTORY = "pref_search_history";
     private static final String KEY_HOME_FEED = "pref_home_feed";
     private static final String KEY_SHOW_LOG = "pref_show_log";
 
     private TextView textPipeSummary;
-    private String[] pipeEntries;
-    private String[] pipeValues;
 
     @Nullable
     @Override
@@ -122,36 +119,25 @@ public class SettingsFragment extends Fragment {
             });
         });
 
-        // Pipe algorithm bottom sheet picker
-        pipeEntries = getResources().getStringArray(R.array.pipe_algorithm_entries);
-        pipeValues = getResources().getStringArray(R.array.pipe_algorithm_values);
-        textPipeSummary = view.findViewById(R.id.textPipeAlgorithmSummary);
-        String defaultPipe = PipeMode.DEFAULT.getPrefValue();
-        updateListSummary(textPipeSummary, pipeEntries, pipeValues, prefs.getString(KEY_PIPE_ALGORITHM, defaultPipe));
-        view.findViewById(R.id.rowPipeAlgorithm).setOnClickListener(v -> {
-            int idx = findIndex(pipeValues, prefs.getString(KEY_PIPE_ALGORITHM, defaultPipe));
-            showPickerSheet("Select pipe algorithm", pipeEntries, idx, pos -> {
-                prefs.edit().putString(KEY_PIPE_ALGORITHM, pipeValues[pos]).apply();
-                updateListSummary(textPipeSummary, pipeEntries, pipeValues, pipeValues[pos]);
-            });
-        });
-
-        view.findViewById(R.id.rowPipesGuide).setOnClickListener(v ->
+        // Pipes (selection + documentation)
+        textPipeSummary = view.findViewById(R.id.textPipeSummary);
+        updatePipeSummary(prefs);
+        view.findViewById(R.id.rowPipes).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), PipesActivity.class)));
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        if (textPipeSummary != null && pipeEntries != null && pipeValues != null && getContext() != null) {
-            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
-            updateListSummary(
-                    textPipeSummary,
-                    pipeEntries,
-                    pipeValues,
-                    prefs.getString(KEY_PIPE_ALGORITHM, PipeMode.DEFAULT.getPrefValue())
-            );
+        if (getContext() != null) {
+            updatePipeSummary(PreferenceManager.getDefaultSharedPreferences(requireContext()));
         }
+    }
+
+    private void updatePipeSummary(SharedPreferences prefs) {
+        if (textPipeSummary == null) return;
+        PipeMode activeMode = PipeRegistry.resolveMode(prefs);
+        textPipeSummary.setText(activeMode.getPickerLabel());
     }
 
     private void bindSwitch(

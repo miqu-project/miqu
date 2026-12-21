@@ -131,12 +131,6 @@ public class ReelViewerActivity extends AppCompatActivity {
         ReelFragment currentFragment = getFragment(position);
         if (currentFragment != null) currentFragment.setVisibleToUser(true);
 
-        if (!useExoPlayer) {
-            // Preload next 2 fragments for IFrame pool only; ExoPlayer fetches lazily on active page
-            preloadFragment(position + 1);
-            preloadFragment(position + 2);
-        }
-
         previousPosition = position;
         recordWatchHistory(position);
     }
@@ -157,17 +151,6 @@ public class ReelViewerActivity extends AppCompatActivity {
                 item.duration,
                 item.views
         );
-    }
-
-    private void preloadFragment(int position) {
-        if (position < 0 || position >= reelList.size()) return;
-        ReelFragment fragment = getFragment(position);
-        if (fragment != null && fragment.getView() == null) {
-            getSupportFragmentManager()
-                    .beginTransaction()
-                    .add(R.id.viewPager, fragment)
-                    .commitNowAllowingStateLoss();
-        }
     }
 
     private ReelFragment getFragment(int position) {

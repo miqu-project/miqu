@@ -23,8 +23,11 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
     @Override
     public void startPlayback(@NonNull PipePlayRequest request, @NonNull PipeHost host) {
         startIframeAndSeedPreview(request, host);
-        if (request.feedItem == null) {
-            // Opened from History / deep link without feed metadata: load header info via v1/next only.
+        boolean hasSeedTitle = request.feedItem != null
+                && request.feedItem.title != null
+                && !request.feedItem.title.trim().isEmpty();
+        if (!hasSeedTitle) {
+            // Opened from History / deep link without title metadata: load header info via v1/next only.
             fetchNextMetadata(request, host, false);
         }
     }

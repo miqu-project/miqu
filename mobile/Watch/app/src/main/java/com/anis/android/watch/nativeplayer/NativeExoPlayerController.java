@@ -1229,10 +1229,22 @@ public class NativeExoPlayerController {
         }
         if (playerView != null) {
             playerView.setPlayer(null);
+            playerView = null;
         }
         if (exoPlayer != null) {
             exoPlayer.release();
             exoPlayer = null;
         }
+        currentResult = null;
+        rootResult = null;
+        currentManifest = null;
+        activeVideoFormat = null;
+        activeAudioFormat = null;
+        activeCaptionTrack = null;
+        fallbackCandidateIndex = -1;
+        lastKnownPositionMs = 0L;
+        isUsingManifestSource = false;
+        audioOnlyMode = false;
+        NativePlaybackService.clearSharedMainControllerIfSame(this);
     }
 }

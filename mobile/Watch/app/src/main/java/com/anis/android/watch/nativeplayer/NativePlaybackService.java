@@ -71,6 +71,14 @@ public class NativePlaybackService extends MediaSessionService {
         return sharedMainController;
     }
 
+    public static synchronized void clearSharedMainControllerIfSame(
+            @NonNull NativeExoPlayerController controller
+    ) {
+        if (sharedMainController == controller) {
+            sharedMainController = null;
+        }
+    }
+
     public static synchronized boolean hasRecoverableMainSession() {
         return sharedMainController != null
                 && sharedMainController.hasLoadedStream()

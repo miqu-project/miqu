@@ -132,7 +132,12 @@ public class PlaylistDetailActivity extends AppCompatActivity {
             holder.itemView.setOnClickListener(v -> {
                 Intent result = new Intent();
                 result.putExtra("video_id", item.videoId);
+                result.putExtra("title", item.title);
+                result.putExtra("thumbnail_url", item.thumbnailUrl);
+                result.putExtra("channel_name", item.channelName);
                 result.putExtra("channel_thumb", item.channelThumb);
+                result.putExtra("duration", item.duration);
+                result.putExtra("views", item.views);
                 setResult(RESULT_OK, result);
                 finish();
             });

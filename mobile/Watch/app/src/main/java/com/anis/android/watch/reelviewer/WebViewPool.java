@@ -1,6 +1,8 @@
 package com.anis.android.watch.reelviewer;
 
 import android.content.Context;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.webkit.WebView;
 
 import java.util.ArrayDeque;
@@ -21,13 +23,20 @@ public class WebViewPool {
         ReelWebView webView = pool.pollFirst();
         if (webView == null) {
             webView = new ReelWebView(context);
+        } else {
+            detachFromParent(webView);
+            webView.onResume();
         }
         return webView;
     }
 
     public void release(ReelWebView webView) {
+        if (webView == null) return;
+        detachFromParent(webView);
+        webView.removeJavascriptInterface("YouTubePlayerBridge");
+        webView.stopLoading();
+        webView.onPause();
         if (pool.size() < maxSize) {
-            webView.stopLoading();
             webView.loadUrl("about:blank");
             webView.removeAllViews();
             webView.clearHistory();
@@ -39,7 +48,18 @@ public class WebViewPool {
 
     public void releaseAll() {
         while (!pool.isEmpty()) {
-            pool.pollFirst().destroy();
+            ReelWebView webView = pool.pollFirst();
+            if (webView != null) {
+                detachFromParent(webView);
+                webView.destroy();
+            }
+        }
+    }
+
+    private static void detachFromParent(WebView webView) {
+        ViewParent parent = webView.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(webView);
         }
     }
 }
