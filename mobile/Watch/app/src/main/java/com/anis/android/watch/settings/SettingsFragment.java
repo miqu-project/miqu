@@ -4,11 +4,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -24,10 +28,12 @@ import com.anis.android.watch.R;
 import com.anis.android.watch.pipes.PipeMode;
 import com.anis.android.watch.pipes.PipeRegistry;
 import com.anis.android.watch.pipes.PipesActivity;
+import com.anis.android.watch.scrappers.dataapi.YouTubeDataApiClient;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 public class SettingsFragment extends Fragment {
@@ -38,7 +44,6 @@ public class SettingsFragment extends Fragment {
 
     private static final String KEY_THEME = "pref_theme";
     private static final String KEY_BACKGROUND_PLAYBACK = "pref_background_playback";
-    private static final String KEY_CUSTOM_CONTROLS = "show_custom_controls";
     private static final String KEY_SHORTS_MODE = "pref_shorts_mode";
     private static final String KEY_WATCH_HISTORY = "pref_watch_history";
     private static final String KEY_SEARCH_HISTORY = "pref_search_history";
@@ -46,6 +51,7 @@ public class SettingsFragment extends Fragment {
     private static final String KEY_SHOW_LOG = "pref_show_log";
 
     private TextView textPipeSummary;
+    private TextView textYoutubeApiKeySummary;
 
     @Nullable
     @Override
@@ -100,7 +106,6 @@ public class SettingsFragment extends Fragment {
 
         // Switches
         bindSwitch(view, prefs, R.id.rowBackgroundPlayback, R.id.switchBackgroundPlayback, KEY_BACKGROUND_PLAYBACK, true);
-        bindSwitch(view, prefs, R.id.rowCustomControls, R.id.switchCustomControls, KEY_CUSTOM_CONTROLS, true);
         bindSwitch(view, prefs, R.id.rowWatchHistory, R.id.switchWatchHistory, KEY_WATCH_HISTORY, true);
         bindSwitch(view, prefs, R.id.rowSearchHistory, R.id.switchSearchHistory, KEY_SEARCH_HISTORY, true);
         bindSwitch(view, prefs, R.id.rowHomeFeed, R.id.switchHomeFeed, KEY_HOME_FEED, true);
@@ -124,13 +129,20 @@ public class SettingsFragment extends Fragment {
         updatePipeSummary(prefs);
         view.findViewById(R.id.rowPipes).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), PipesActivity.class)));
+
+        // YouTube Data API v3 key (used by Good Citizen mode)
+        textYoutubeApiKeySummary = view.findViewById(R.id.textYoutubeApiKeySummary);
+        updateApiKeySummary(prefs);
+        view.findViewById(R.id.rowYoutubeApiKey).setOnClickListener(v -> showApiKeyDialog(prefs));
     }
 
     @Override
     public void onResume() {
         super.onResume();
         if (getContext() != null) {
-            updatePipeSummary(PreferenceManager.getDefaultSharedPreferences(requireContext()));
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+            updatePipeSummary(prefs);
+            updateApiKeySummary(prefs);
         }
     }
 
@@ -138,6 +150,57 @@ public class SettingsFragment extends Fragment {
         if (textPipeSummary == null) return;
         PipeMode activeMode = PipeRegistry.resolveMode(prefs);
         textPipeSummary.setText(activeMode.getPickerLabel());
+    }
+
+    private void updateApiKeySummary(SharedPreferences prefs) {
+        if (textYoutubeApiKeySummary == null) return;
+        String key = YouTubeDataApiClient.getConfiguredApiKey(prefs);
+        if (key.isEmpty()) {
+            textYoutubeApiKeySummary.setText("Not set (required for Good Citizen feed/search)");
+        } else if (key.length() > 8) {
+            textYoutubeApiKeySummary.setText(
+                    "Configured (" + key.substring(0, 4) + "..." + key.substring(key.length() - 4) + ")");
+        } else {
+            textYoutubeApiKeySummary.setText("Configured");
+        }
+    }
+
+    private void showApiKeyDialog(SharedPreferences prefs) {
+        EditText input = new EditText(requireContext());
+        input.setHint("AIza...");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setSingleLine(true);
+        String existing = YouTubeDataApiClient.getConfiguredApiKey(prefs);
+        input.setText(existing);
+        input.setSelection(existing.length());
+
+        FrameLayout container = new FrameLayout(requireContext());
+        int padH = (int) (24 * getResources().getDisplayMetrics().density);
+        int padV = (int) (8 * getResources().getDisplayMetrics().density);
+        container.setPadding(padH, padV, padH, 0);
+        container.addView(input);
+
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("YouTube Data API v3 key")
+                .setMessage("Used by Good Citizen mode to search, refresh the home feed, and load video details with zero HTML scraping. No OAuth needed — create a free API key in Google Cloud Console.")
+                .setView(container)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String value = input.getText() != null ? input.getText().toString().trim() : "";
+                    prefs.edit().putString(YouTubeDataApiClient.PREF_KEY_API_KEY, value).apply();
+                    updateApiKeySummary(prefs);
+                    Toast.makeText(
+                            requireContext(),
+                            value.isEmpty() ? "API key cleared" : "API key saved",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                })
+                .setNeutralButton("Clear", (dialog, which) -> {
+                    prefs.edit().remove(YouTubeDataApiClient.PREF_KEY_API_KEY).apply();
+                    updateApiKeySummary(prefs);
+                    Toast.makeText(requireContext(), "API key cleared", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void bindSwitch(

@@ -14,16 +14,16 @@ import java.util.List;
 public enum PipeMode {
     GOOD_CITIZEN(
             "good_citizen",
-            "Good Citizen (IFrame · Minimal)",
+            "Good Citizen (Data API v3 · IFrame)",
             "Good Citizen",
-            "Minimal footprint",
-            "0 v1/player calls · Lazy v1/next only on More",
-            "Plays video directly in YouTube's embedded IFrame using only feed/search metadata on tap. Zero player API calls, and v1/next is only called if you open Description.",
-            "Feed / Search -> IFrame Embed -> Optional v1/next on \"More\"",
-            "Feed & search only at play time. Calls youtubei/v1/next once if you tap More (or launch from History / deep link). Never calls v1/player.",
-            "Shows title, channel name/avatar, view count, publish time, Share, and More immediately from feed data. Hides the Like button initially and omits technical codec/tag badges unless loaded.",
+            "No scraping",
+            "Official Data API v3 (BYO key) · IFrame · 0 HTML scrapes",
+            "Uses your own YouTube Data API v3 key for search, home feed refresh, and lazy video details — zero HTML scraping and zero unofficial youtubei calls. Video plays in YouTube's official embedded IFrame.",
+            "History Query / Search -> Data API v3 -> IFrame Embed -> Optional videos.list on \"More\"",
+            "Search/refresh: search.list + videos.list + channels.list (102 quota units/page). Empty history falls back to chart=mostPopular (1 unit). More: videos.list (1 unit). Never scrapes HTML or calls youtubei.",
+            "Shows title, channel name/avatar, duration, views, publish time, Share, and More. Hides the Like button initially until details are loaded via More.",
             "Plays Shorts inside the lightweight Shorts WebView player (0 v1/player calls).",
-            "Everyday watching with minimal API traffic, lowest rate-limit risk, and fast playback start."
+            "Strictly avoiding HTML scraping and unofficial endpoints with a free Google Cloud API key."
     ),
     MODERATE_IFRAME(
             "manual_scrap_iframe",

@@ -18,12 +18,7 @@
         <SwitchPreferenceCompat
             app:key="pref_background_playback"
             app:title="Background playback"
-            app:defaultValue="true" />
-
-        <SwitchPreferenceCompat
-            app:key="show_custom_controls"
-            app:title="Show custom controls"
-            app:summary="Application restart required"
+            app:summary="Keep playing when switching apps or turning screen off"
             app:defaultValue="true" />
 
     </PreferenceCategory>

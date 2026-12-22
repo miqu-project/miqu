@@ -2,14 +2,15 @@ package com.anis.android.watch.pipes;
 
 import androidx.annotation.NonNull;
 
-import com.anis.android.watch.scrappers.singlevideobyid.SingeVideoDetailsScrapperMain;
+import com.anis.android.watch.scrappers.dataapi.YouTubeDataApiClient;
 
 import org.json.JSONObject;
 
 /**
  * Pipe 1 (Default): Good Citizen.
- * Plays videos via the embedded YouTube IFrame and avoids calling {@code youtubei/v1/player}.
- * Uses already-scraped {@code MediaItem} fields on tap, and only fetches {@code youtubei/v1/next}
+ * Plays videos via the embedded YouTube IFrame and avoids HTML scraping and unofficial
+ * {@code youtubei} calls. Uses already-loaded {@code MediaItem} fields on tap, and fetches
+ * extended details via official YouTube Data API v3 ({@code videos.list}, 1 quota unit)
  * lazily when the user taps "More" (or when opened without feed metadata, e.g. from History).
  */
 public final class GoodCitizenPipe extends AbstractIframePipe {
@@ -27,8 +28,8 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
                 && request.feedItem.title != null
                 && !request.feedItem.title.trim().isEmpty();
         if (!hasSeedTitle) {
-            // Opened from History / deep link without title metadata: load header info via v1/next only.
-            fetchNextMetadata(request, host, false);
+            // Opened from History / deep link without title metadata: load header info via Data API v3.
+            fetchDataApiMetadata(request, host, false);
         }
     }
 
@@ -39,21 +40,31 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
             host.openDescriptionSheet(request.videoId, loaded, request.channelThumb);
             return;
         }
-        fetchNextMetadata(request, host, true);
+        fetchDataApiMetadata(request, host, true);
     }
 
-    private void fetchNextMetadata(
+    private void fetchDataApiMetadata(
             @NonNull PipePlayRequest request,
             @NonNull PipeHost host,
             boolean openSheetOnSuccess
     ) {
+        String apiKey = YouTubeDataApiClient.getConfiguredApiKey(request.context);
+        if (apiKey.isEmpty()) {
+            host.showPipeError(
+                    request.videoId,
+                    "Add a YouTube Data API v3 key in Settings to load video details in Good Citizen mode."
+            );
+            return;
+        }
         if (openSheetOnSuccess) {
             host.setMoreButtonLoading(true);
         }
-        SingeVideoDetailsScrapperMain scraper = new SingeVideoDetailsScrapperMain(
-                new SingeVideoDetailsScrapperMain.OnSingleScrapCompleteListener() {
+        YouTubeDataApiClient.fetchVideoDetails(
+                apiKey,
+                request.videoId,
+                new YouTubeDataApiClient.ResultCallback() {
                     @Override
-                    public void onScrapSuccess(JSONObject result) {
+                    public void onSuccess(@NonNull JSONObject result) {
                         if (!host.isCurrentVideo(request.videoId)) {
                             return;
                         }
@@ -69,25 +80,19 @@ public final class GoodCitizenPipe extends AbstractIframePipe {
                     }
 
                     @Override
-                    public void onScrapError(Exception e) {
+                    public void onError(@NonNull Exception e) {
                         if (!host.isCurrentVideo(request.videoId)) {
                             return;
                         }
                         if (openSheetOnSuccess) {
                             host.setMoreButtonLoading(false);
                         }
-                        String msg = (e != null && e.getMessage() != null && !e.getMessage().isEmpty())
+                        String msg = (e.getMessage() != null && !e.getMessage().isEmpty())
                                 ? e.getMessage()
                                 : "Could not load video details";
                         host.showPipeError(request.videoId, msg);
                     }
                 }
-        );
-        scraper.StartNextOnly(
-                request.context,
-                request.innerTubeContext,
-                request.innerTubeApiKey,
-                request.videoId
         );
     }
 }

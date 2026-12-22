@@ -77,15 +77,18 @@ import com.anis.android.watch.nativeplayer.NativePlaybackService;
 import com.anis.android.watch.nativeplayer.NerdyPlayerDialogs;
 import com.anis.android.watch.nativeplayer.PipActionHelper;
 import com.anis.android.watch.nativeplayer.PlayerStageTouchHelper;
+import com.anis.android.watch.iframeplayer.IframeMediaPlayerAdapter;
 import com.anis.android.watch.nativeplayer.PlayerStats;
 import com.anis.android.watch.nativeplayer.PlayerStreamFetcher;
 import com.anis.android.watch.nativeplayer.StreamFormat;
 import com.anis.android.watch.pipes.PipeHost;
+import com.anis.android.watch.pipes.PipeMode;
 import com.anis.android.watch.pipes.PipePlayRequest;
 import com.anis.android.watch.pipes.PipeRegistry;
 import com.anis.android.watch.pipes.PlaybackPipe;
 import com.anis.android.watch.reelviewer.ReelViewerActivity;
 
+import com.anis.android.watch.scrappers.dataapi.YouTubeDataApiClient;
 import com.anis.android.watch.scrappers.initialpage.InitialPageScrapperMain;
 import com.anis.android.watch.scrappers.nextpage.NextPageScrapperMain;
 import com.anis.android.watch.settings.SettingsActivity;
@@ -110,7 +113,10 @@ public class MainActivity extends AppCompatActivity {
     private androidx.media3.ui.PlayerView exoPlayerView;
     private android.widget.ProgressBar nativeLoadingIndicator;
     private NativeExoPlayerController nativePlayerController;
+    private com.google.android.material.appbar.AppBarLayout appBarLayout;
     private boolean isNativeModeActive = false;
+    private IframeMediaPlayerAdapter iframeMediaAdapter;
+    private boolean iframeMediaSessionActive = false;
     private boolean isOfflinePlayback = false;
     private String currentOfflineQualityLabel = "";
     private String currentVideoId = "";
@@ -159,8 +165,8 @@ public class MainActivity extends AppCompatActivity {
     private  boolean isMute = false;
     private static final int AUTO_HIDE_DELAY_MILLIS = 3000; // 3 seconds
     private static final int UNLOCK_PILL_DELAY_MILLIS = 2500;
-    private static final int MINI_PLAYER_WIDTH_DP = 176;
-    private static final int MINI_PLAYER_HEIGHT_DP = 99;
+    private static final int MINI_PLAYER_WIDTH_DP = 205;
+    private static final int MINI_PLAYER_HEIGHT_DP = 115;
     private static final int MINI_PLAYER_MARGIN_END_DP = 12;
     private static final int MINI_PLAYER_BOTTOM_GAP_DP = 10;
     private View miniPlayerCard;
@@ -211,6 +217,8 @@ public class MainActivity extends AppCompatActivity {
     private long feedRequestGeneration = 0L;
     private String inFlightContinuationToken = null;
     private long lastNextPageRequestMs = 0L;
+    private String activeDataApiQuery = "";
+    private boolean activeDataApiPopularMode = false;
     private LinearProgressIndicator progressIndicator;
 
 
@@ -449,8 +457,7 @@ public class MainActivity extends AppCompatActivity {
         super.onStop();
         boolean bgAllowed = keepAudioInBackgroundFromPip
                 || defaultPreferences.getBoolean("pref_background_playback", true);
-        if (!bgAllowed
-                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode())) {
+        if (!bgAllowed) {
             if (isNativeModeActive && nativePlayerController != null) {
                 nativePlayerController.pause();
             } else if (webView != null) {
@@ -464,6 +471,7 @@ public class MainActivity extends AppCompatActivity {
         com.anis.android.watch.offline.OfflineManager.getInstance(this).removeListener(libraryOfflineListener);
         super.onDestroy();
         unregisterPipActionReceiver();
+        stopIframeMediaSession();
         if (nativePlayerController != null) {
             if (NativePlaybackService.shouldPreserveControllerOnDestroy(defaultPreferences)) {
                 nativePlayerController.detachUi();
@@ -543,6 +551,8 @@ public class MainActivity extends AppCompatActivity {
         } else if (webView != null) {
             webView.setBackGroundPlayback(true);
             webView.playVideo();
+            ensureNotificationPermissionOnce();
+            startIframeMediaSession();
         }
         restoreVideoAfterPipBackground = shouldRestoreVideo;
         NativePlaybackService.markPipAudioHandoff(shouldRestoreVideo);
@@ -551,8 +561,57 @@ public class MainActivity extends AppCompatActivity {
                 + " isInPip=" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()));
     }
 
+    private void startIframeMediaSession() {
+        if (iframeMediaAdapter == null) {
+            iframeMediaAdapter = new IframeMediaPlayerAdapter(new IframeMediaPlayerAdapter.Callback() {
+                @Override
+                public void onPlay() {
+                    if (webView != null) webView.playVideo();
+                }
+
+                @Override
+                public void onPause() {
+                    if (webView != null) webView.pauseVideo();
+                }
+
+                @Override
+                public void onSeekTo(long positionMs) {
+                    if (webView != null) {
+                        currentSecond = positionMs / 1000.0;
+                        webView.seekTo(currentSecond);
+                    }
+                }
+
+                @Override
+                public void onStop() {
+                    keepAudioInBackgroundFromPip = false;
+                    iframeMediaSessionActive = false;
+                    if (webView != null) {
+                        webView.pauseVideo();
+                        boolean bgAllowed = defaultPreferences.getBoolean("pref_background_playback", true);
+                        webView.setBackGroundPlayback(bgAllowed);
+                    }
+                    NativePlaybackService.detachAndStop(MainActivity.this);
+                }
+            });
+        }
+        iframeMediaAdapter.updateMetadata(currentVideoId, currentVideoTitle, currentChannelName, currentVideoThumbnailUrl);
+        iframeMediaAdapter.updatePlaybackRate(currentPlaybackRate);
+        iframeMediaAdapter.updateProgress((long) (currentSecond * 1000.0), (long) (totalDuration * 1000.0));
+        iframeMediaAdapter.updatePlaybackState(true, false, false);
+        iframeMediaSessionActive = true;
+        NativePlaybackService.attachPlayer(this, iframeMediaAdapter);
+    }
+
+    private void stopIframeMediaSession() {
+        if (!iframeMediaSessionActive) return;
+        iframeMediaSessionActive = false;
+        NativePlaybackService.detachAndStop(this);
+    }
+
     private void restoreFromBackgroundAudioHandoffIfNeeded() {
         keepAudioInBackgroundFromPip = false;
+        stopIframeMediaSession();
         boolean shouldOpenMiniPlayer = NativePlaybackService.consumeOpenMiniPlayerOnReturn();
         if (shouldOpenMiniPlayer && bottomSheetLayout != null && bottomSheetBehavior != null) {
             wasCollapsedBeforePip = false;
@@ -598,7 +657,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (exoPlayerView != null) {
             exoPlayerView.setVisibility(View.VISIBLE);
-            exoPlayerView.setUseController(!defaultPreferences.getBoolean("show_custom_controls", true));
+            exoPlayerView.setUseController(false);
         }
         if (nativeLoadingIndicator != null) {
             nativeLoadingIndicator.setVisibility(View.GONE);
@@ -721,11 +780,15 @@ public class MainActivity extends AppCompatActivity {
         } else {
             boolean restoreCollapsed = wasCollapsedBeforePip && !keepAudioInBackgroundFromPip;
             wasCollapsedBeforePip = false;
+            if (!keepAudioInBackgroundFromPip) {
+                stopIframeMediaSession();
+            }
             if (getSupportActionBar() != null) getSupportActionBar().show();
             boolean onHomeTab = activeNavTabId == R.id.nav_home;
             if (videoRecyclerView != null) videoRecyclerView.setVisibility(onHomeTab ? View.VISIBLE : View.GONE);
             if (bottomNav != null) bottomNav.setVisibility(View.VISIBLE);
-            if (searchBarContainer != null) searchBarContainer.setVisibility(onHomeTab ? View.VISIBLE : View.GONE);
+            if (searchBarContainer != null) searchBarContainer.setVisibility(View.VISIBLE);
+            if (appBarLayout != null) appBarLayout.setExpanded(true, false);
             if (nativeStatsOverlay != null) {
                 nativeStatsOverlay.setVisibility(isNativeModeActive && isStatsOverlayVisible ? View.VISIBLE : View.GONE);
             }
@@ -1291,6 +1354,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupDrawer() {
+        appBarLayout = findViewById(R.id.app_bar);
         View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
         libraryContainer = findViewById(R.id.library_container);
         moreContainer = findViewById(R.id.more_container);
@@ -1340,6 +1404,7 @@ public class MainActivity extends AppCompatActivity {
                     refreshLibraryOverview();
                 }
                 updateFeedFilterVisibility();
+                if (appBarLayout != null) appBarLayout.setExpanded(true, false);
                 slideUpBottomNav();
                 return id == R.id.nav_home || id == R.id.nav_library || id == R.id.nav_more;
             });
@@ -1678,6 +1743,10 @@ public class MainActivity extends AppCompatActivity {
         updateHomeFeedHints();
     }
 
+    private boolean isGoodCitizenMode() {
+        return PipeRegistry.resolveMode(defaultPreferences) == PipeMode.GOOD_CITIZEN;
+    }
+
     private void refreshHomeFeed(boolean fromSwipeRefresh) {
         if (!defaultPreferences.getBoolean("pref_home_feed", true)) {
             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
@@ -1690,6 +1759,29 @@ public class MainActivity extends AppCompatActivity {
                 historyManager.getWatchHistory(),
                 HomeFeedCache.getRecentSeedQueries(),
                 new java.util.Random());
+        if (isGoodCitizenMode()) {
+            String apiKey = YouTubeDataApiClient.getConfiguredApiKey(this);
+            if (apiKey.isEmpty()) {
+                if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+                if (fromSwipeRefresh) {
+                    Toast.makeText(
+                            this,
+                            "Add a YouTube Data API v3 key in Settings for Good Citizen mode.",
+                            Toast.LENGTH_LONG
+                    ).show();
+                }
+                updateHomeFeedHints();
+                return;
+            }
+            if (seedQuery != null && !seedQuery.isEmpty()) {
+                HomeFeedCache.recordSeedQuery(seedQuery);
+                executeDataApiFeed(apiKey, seedQuery, false, false, fromSwipeRefresh);
+            } else {
+                // Empty history: use chart=mostPopular (only 1 quota unit)
+                executeDataApiFeed(apiKey, "", false, true, fromSwipeRefresh);
+            }
+            return;
+        }
         if (seedQuery != null && !seedQuery.isEmpty()) {
             HomeFeedCache.recordSeedQuery(seedQuery);
             executeFeedQuery(seedQuery, false, fromSwipeRefresh);
@@ -1723,6 +1815,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void executeFeedQuery(String query, boolean isUserSearch, boolean fromSwipeRefresh) {
+        if (isGoodCitizenMode()) {
+            String apiKey = YouTubeDataApiClient.getConfiguredApiKey(this);
+            if (apiKey.isEmpty()) {
+                if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
+                if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+                Toast.makeText(
+                        this,
+                        "Add a YouTube Data API v3 key in Settings (or switch pipe) to search.",
+                        Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+            executeDataApiFeed(apiKey, query, isUserSearch, false, fromSwipeRefresh);
+            return;
+        }
         String normalizedQuery = query != null ? query.trim() : "";
         if (!normalizedQuery.isEmpty() && normalizedQuery.equals(inFlightFeedQuery)) {
             return;
@@ -1774,6 +1881,61 @@ public class MainActivity extends AppCompatActivity {
                     }
                 });
         initialPageScrapperMain.startScraping(MainActivity.this, searchUrl);
+    }
+
+    private void executeDataApiFeed(
+            @NonNull String apiKey,
+            @NonNull String query,
+            boolean isUserSearch,
+            boolean popularMode,
+            boolean fromSwipeRefresh
+    ) {
+        String normalizedQuery = query.trim();
+        String inFlightKey = popularMode ? "__popular__" : normalizedQuery;
+        if (inFlightKey.equals(inFlightFeedQuery)) {
+            return;
+        }
+        inFlightFeedQuery = inFlightKey;
+        activeDataApiQuery = normalizedQuery;
+        activeDataApiPopularMode = popularMode;
+        final long requestGen = ++feedRequestGeneration;
+        if (!fromSwipeRefresh && progressIndicator != null) {
+            progressIndicator.setVisibility(View.VISIBLE);
+        }
+        isLoading = false;
+
+        YouTubeDataApiClient.ResultCallback callback = new YouTubeDataApiClient.ResultCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject result) {
+                if (requestGen != feedRequestGeneration) {
+                    return;
+                }
+                inFlightFeedQuery = null;
+                continuationToken = result.optString("continuation", "");
+                hasMorePage = !continuationToken.isEmpty();
+                handleVideoAndReelObjects(result, true);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                if (requestGen != feedRequestGeneration) {
+                    return;
+                }
+                inFlightFeedQuery = null;
+                isLoading = false;
+                if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
+                if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
+                Log.e("MainActivity", "Data API feed query failed: " + e.getMessage());
+                String prefix = isUserSearch ? "Search failed: " : "Refresh failed: ";
+                Toast.makeText(MainActivity.this, prefix + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        };
+
+        if (popularMode) {
+            YouTubeDataApiClient.fetchPopularVideos(apiKey, null, callback);
+        } else {
+            YouTubeDataApiClient.fetchFeedOrSearch(apiKey, normalizedQuery, null, callback);
+        }
     }
 
     private void viewFinding() {
@@ -1917,11 +2079,23 @@ public class MainActivity extends AppCompatActivity {
                         runOnUiThread(() -> {
                             seekBar.setMax(1000);
                             totalTimeText.setText(formatTime(totalDuration));
+                            if (iframeMediaSessionActive && iframeMediaAdapter != null) {
+                                iframeMediaAdapter.updateProgress(
+                                        (long) (currentSecond * 1000.0),
+                                        (long) (totalDuration * 1000.0)
+                                );
+                            }
                         });
                     }
                     @Override public void onVideoCurrentTime(double currentTime) {
                         if (isNativeModeActive) return;
                         currentSecond = currentTime;
+                        if (iframeMediaSessionActive && iframeMediaAdapter != null) {
+                            runOnUiThread(() -> iframeMediaAdapter.updateProgress(
+                                    (long) (currentSecond * 1000.0),
+                                    (long) (totalDuration * 1000.0)
+                            ));
+                        }
                         if (totalDuration > 0) {
                             int progress = (int) ((currentSecond / totalDuration) * 1000);
                             runOnUiThread(() -> {
@@ -2015,7 +2189,7 @@ public class MainActivity extends AppCompatActivity {
                             }
                             boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
                             if (playing && !inPip
-                                    && defaultPreferences.getBoolean("show_custom_controls", true)
+                                    && shouldUseCustomOverlayControls()
                                     && bottomSheetBehavior != null
                                     && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
                                 showControls();
@@ -2599,11 +2773,37 @@ public class MainActivity extends AppCompatActivity {
         return cachedThemeBackgroundColor;
     }
 
+    private int computeMiniPlayerWidthPx() {
+        return dpToPx(MINI_PLAYER_WIDTH_DP);
+    }
+
+    private int computeMiniPlayerHeightPx() {
+        return dpToPx(MINI_PLAYER_HEIGHT_DP);
+    }
+
+    private void syncMiniPlayerCardSize() {
+        if (miniPlayerCard == null) return;
+        int miniW = computeMiniPlayerWidthPx();
+        int miniH = computeMiniPlayerHeightPx();
+        ViewGroup.LayoutParams lp = miniPlayerCard.getLayoutParams();
+        if (lp != null && (lp.width != miniW || lp.height != miniH)) {
+            lp.width = miniW;
+            lp.height = miniH;
+            miniPlayerCard.setLayoutParams(lp);
+        }
+        if (bottomSheetBehavior != null) {
+            int peekH = computeMiniPlayerPeekHeight();
+            if (bottomSheetBehavior.getPeekHeight() != peekH) {
+                bottomSheetBehavior.setPeekHeight(peekH);
+            }
+        }
+    }
+
     private int computeMiniPlayerPeekHeight() {
         int bottomNavH = (bottomNav != null && bottomNav.getVisibility() == View.VISIBLE && bottomNav.getHeight() > 0)
                 ? bottomNav.getHeight()
                 : Math.max(navBarBottomPx, cutoutBottomPx);
-        return dpToPx(MINI_PLAYER_HEIGHT_DP + MINI_PLAYER_BOTTOM_GAP_DP) + bottomNavH;
+        return computeMiniPlayerHeightPx() + dpToPx(MINI_PLAYER_BOTTOM_GAP_DP) + bottomNavH;
     }
 
     private void resetFloatingMiniPlayerPosition() {
@@ -2632,8 +2832,8 @@ public class MainActivity extends AppCompatActivity {
         int containerH = (mainView != null && mainView.getHeight() > 0)
                 ? mainView.getHeight()
                 : getResources().getDisplayMetrics().heightPixels;
-        int miniW = dpToPx(MINI_PLAYER_WIDTH_DP);
-        int miniH = dpToPx(MINI_PLAYER_HEIGHT_DP);
+        int miniW = computeMiniPlayerWidthPx();
+        int miniH = computeMiniPlayerHeightPx();
         int marginH = dpToPx(MINI_PLAYER_MARGIN_END_DP);
         int padLeft = mainView != null ? mainView.getPaddingLeft() : 0;
         int padRight = mainView != null ? mainView.getPaddingRight() : 0;
@@ -2675,6 +2875,7 @@ public class MainActivity extends AppCompatActivity {
         isLandscapeZoomed = false;
         applyVideoResizeMode();
         NativePlaybackService.clearMainSessionState();
+        stopIframeMediaSession();
         currentVideoId = "";
         currentVideoTitle = "";
         currentChannelName = "";
@@ -2839,6 +3040,7 @@ public class MainActivity extends AppCompatActivity {
             bottomSheetLayout.setMinimumHeight(fullHeight);
         }
 
+        syncMiniPlayerCardSize();
         applySlideState(newState == BottomSheetBehavior.STATE_COLLAPSED ? 0f : 1f);
     }
 
@@ -2875,8 +3077,8 @@ public class MainActivity extends AppCompatActivity {
                     : Math.round(maxW * 9f / 16f);
         }
 
-        int miniW = dpToPx(MINI_PLAYER_WIDTH_DP);
-        int miniH = dpToPx(MINI_PLAYER_HEIGHT_DP);
+        int miniW = computeMiniPlayerWidthPx();
+        int miniH = computeMiniPlayerHeightPx();
         int targetMiniLeft = computeMiniPlayerAnchorLeft(containerW, miniW);
 
         float targetScale = Math.min(
@@ -2964,7 +3166,7 @@ public class MainActivity extends AppCompatActivity {
             if (miniPlayerCloseBtn != null) miniPlayerCloseBtn.setClickable(interactive);
         }
 
-        if (controls != null && defaultPreferences.getBoolean("show_custom_controls", true)
+        if (controls != null && shouldUseCustomOverlayControls()
                 && controls.getVisibility() == View.VISIBLE) {
             controls.setAlpha(t < 0.55f ? 0f : Math.min(1f, (t - 0.55f) / 0.45f));
         }
@@ -3140,6 +3342,10 @@ public class MainActivity extends AppCompatActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode()) {
             PipActionHelper.updateActions(this, playing);
         }
+        if (!isNativeModeActive && iframeMediaSessionActive && iframeMediaAdapter != null) {
+            iframeMediaAdapter.updateMetadata(currentVideoId, currentVideoTitle, currentChannelName, currentVideoThumbnailUrl);
+            iframeMediaAdapter.updatePlaybackState(playing, false, false);
+        }
     }
 
     private void updatePortraitDeckStatus() {
@@ -3160,6 +3366,11 @@ public class MainActivity extends AppCompatActivity {
             boolean hideQuality = isOfflinePlayback || isGoodCitizenModeActive();
             portraitQualityBtn.setVisibility(hideQuality ? View.GONE : View.VISIBLE);
             portraitQualityBtn.setText(qualityLabel);
+        }
+        if (portraitPipBtn != null) {
+            boolean supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+            portraitPipBtn.setVisibility(supportsPip ? View.VISIBLE : View.GONE);
         }
         if (portraitDeckStatus != null) {
             String pipeTag = isOfflinePlayback ? "Offline" : (isNativeModeActive ? "ExoPlayer" : "IFrame");
@@ -3534,6 +3745,55 @@ public class MainActivity extends AppCompatActivity {
                         progressIndicator.setVisibility(View.VISIBLE);
 
                         // Load next page
+                        if (isGoodCitizenMode()) {
+                            String apiKey = YouTubeDataApiClient.getConfiguredApiKey(MainActivity.this);
+                            if (apiKey.isEmpty()) {
+                                inFlightContinuationToken = null;
+                                isLoading = false;
+                                hasMorePage = false;
+                                progressIndicator.setVisibility(View.GONE);
+                                return;
+                            }
+                            final long requestGen = feedRequestGeneration;
+                            YouTubeDataApiClient.ResultCallback pageCallback = new YouTubeDataApiClient.ResultCallback() {
+                                @Override
+                                public void onSuccess(@NonNull JSONObject result) {
+                                    if (requestGen != feedRequestGeneration) {
+                                        return;
+                                    }
+                                    inFlightContinuationToken = null;
+                                    continuationToken = result.optString("continuation", "");
+                                    if (continuationToken.isEmpty()) hasMorePage = false;
+                                    handleVideoAndReelObjects(result, false);
+                                }
+
+                                @Override
+                                public void onError(@NonNull Exception e) {
+                                    if (requestGen != feedRequestGeneration) {
+                                        return;
+                                    }
+                                    inFlightContinuationToken = null;
+                                    isLoading = false;
+                                    hasMorePage = false;
+                                    progressIndicator.setVisibility(View.GONE);
+                                    Log.e("MainActivity", "Data API next page failed: " + e.getMessage());
+                                    if (!isFinishing() && !isDestroyed()) {
+                                        Toast.makeText(MainActivity.this, "Couldn't load more: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                    }
+                                }
+                            };
+                            if (activeDataApiPopularMode) {
+                                YouTubeDataApiClient.fetchPopularVideos(apiKey, continuationToken, pageCallback);
+                            } else if (!activeDataApiQuery.isEmpty()) {
+                                YouTubeDataApiClient.fetchFeedOrSearch(apiKey, activeDataApiQuery, continuationToken, pageCallback);
+                            } else {
+                                inFlightContinuationToken = null;
+                                isLoading = false;
+                                hasMorePage = false;
+                                progressIndicator.setVisibility(View.GONE);
+                            }
+                            return;
+                        }
                         NextPageScrapperMain nextPageScrapperMain = new NextPageScrapperMain(new NextPageScrapperMain.OnScrapCompleteListener() {
                             @Override
                             public void onScrapSuccess(JSONObject result) {
@@ -3949,10 +4209,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean shouldUseCustomOverlayControls() {
-        if (isGoodCitizenModeActive()) {
-            return false;
-        }
-        return defaultPreferences.getBoolean("show_custom_controls", true);
+        return !isGoodCitizenModeActive();
     }
 
     private void updateGoodCitizenCollapseVisibility() {
@@ -4080,12 +4337,14 @@ public class MainActivity extends AppCompatActivity {
         isLandscapeZoomed = false;
         applyVideoResizeMode();
         updatePortraitDeckStatus();
+        syncMiniPlayerCardSize();
         updateStatsOverlayVisibility();
         updateCaptionButtonState();
         if (nativePlayerController != null) {
             nativePlayerController.stopAndClear();
         }
         NativePlaybackService.clearMainSessionState();
+        stopIframeMediaSession();
         if (exoPlayerView != null) {
             exoPlayerView.setVisibility(View.GONE);
         }
@@ -4098,7 +4357,8 @@ public class MainActivity extends AppCompatActivity {
         boolean goodCitizen = isGoodCitizenModeActive();
         boolean useCustomControls = shouldUseCustomOverlayControls();
         boolean needNativeControls = !useCustomControls;
-        boolean bgAllowed = defaultPreferences.getBoolean("pref_background_playback", true);
+        boolean bgAllowed = keepAudioInBackgroundFromPip
+                || defaultPreferences.getBoolean("pref_background_playback", true);
         webView.setBackGroundPlayback(bgAllowed);
         webView.setWebviewInteraction(needNativeControls);
         if (loadedIframeControlsVisible != needNativeControls || loadedIframeHasOrigin != goodCitizen) {
@@ -4111,8 +4371,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void prepareExoPlayerSurface(String videoId) {
         exitIframeCustomFullscreen();
+        stopIframeMediaSession();
         isNativeModeActive = true;
         isLandscapeZoomed = false;
+        syncMiniPlayerCardSize();
         ensureNotificationPermissionOnce();
         Log.d("MainActivity", "prepareExoPlayerSurface videoId=" + videoId
                 + " apiKeyLen=" + (innerTubeApiKey != null ? innerTubeApiKey.length() : 0)
@@ -4134,9 +4396,9 @@ public class MainActivity extends AppCompatActivity {
             nativeLoadingIndicator.setVisibility(View.VISIBLE);
         }
 
-        boolean useCustomControls = defaultPreferences.getBoolean("show_custom_controls", true);
+        boolean useCustomControls = true;
         if (exoPlayerView != null) {
-            exoPlayerView.setUseController(!useCustomControls);
+            exoPlayerView.setUseController(false);
         }
 
         currentSecond = 0;

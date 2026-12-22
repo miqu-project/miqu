@@ -246,7 +246,8 @@ public class NativePlaybackService extends MediaSessionService {
     @Override
     public void onTaskRemoved(@Nullable Intent rootIntent) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        boolean bgEnabled = prefs.getBoolean("pref_background_playback", true);
+        boolean bgEnabled = sessionSnapshot.openMiniPlayerOnReturn
+                || prefs.getBoolean("pref_background_playback", true);
         Player player = mediaSession != null ? mediaSession.getPlayer() : activePlayer;
         if (!bgEnabled || player == null || !player.getPlayWhenReady()) {
             if (player != null) {
