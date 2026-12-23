@@ -117,6 +117,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean isOfflinePlayback = false;
     private String currentOfflineQualityLabel = "";
     private String currentVideoId = "";
+    public static final String ACTION_SEARCH_AND_PLAY = "com.anis.android.watch.ACTION_SEARCH_AND_PLAY";
+    public static final String EXTRA_QUERY = "query";
+    private boolean pendingAutoPlayFirstResult = false;
+    private String pendingAutoPlayQuery = null;
     private JSONObject currentVideoDetails;
     private boolean currentVideoDetailsComplete = false;
     private PlaybackPipe activePlaybackPipe;
@@ -133,6 +137,7 @@ public class MainActivity extends AppCompatActivity {
             R.id.nav_library,
             R.id.nav_more
     };
+    private View shortsEmptyContainer;
     private View libraryContainer;
     private View moreContainer;
     private View searchBarContainer;
@@ -368,7 +373,9 @@ public class MainActivity extends AppCompatActivity {
         setupBackHandling();
         setupButton();
         setupRecyclerView();
-        loadHomeFeedIfEnabled();
+        if (savedInstanceState != null || !handleSearchAndPlayIntent(getIntent())) {
+            loadHomeFeedIfEnabled();
+        }
     }
 
     private void setupBackHandling() {
@@ -446,9 +453,34 @@ public class MainActivity extends AppCompatActivity {
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (handleSearchAndPlayIntent(intent)) {
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode()) {
             restoreFromBackgroundAudioHandoffIfNeeded();
         }
+    }
+
+    private boolean handleSearchAndPlayIntent(@Nullable Intent intent) {
+        if (intent == null || !ACTION_SEARCH_AND_PLAY.equals(intent.getAction())) {
+            return false;
+        }
+        String query = intent.getStringExtra(EXTRA_QUERY);
+        if (query == null || query.trim().isEmpty()) {
+            query = intent.getStringExtra(android.app.SearchManager.QUERY);
+        }
+        intent.setAction(null);
+        intent.removeExtra(EXTRA_QUERY);
+        if (query == null || query.trim().isEmpty()) {
+            Toast.makeText(this, "No video title specified.", Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        String trimmedQuery = query.trim();
+        pendingAutoPlayFirstResult = true;
+        pendingAutoPlayQuery = trimmedQuery;
+        Toast.makeText(this, "Searching & playing: " + trimmedQuery, Toast.LENGTH_SHORT).show();
+        performSearch(trimmedQuery);
+        return true;
     }
 
     @Override
@@ -1233,14 +1265,19 @@ public class MainActivity extends AppCompatActivity {
             navTabs[1].setVisibility(shortsEnabled ? View.VISIBLE : View.GONE);
         }
         if (feedFilterContainer == null) return;
+        boolean showShorts = activeNavTabId == R.id.nav_shorts;
         boolean showMore = activeNavTabId == R.id.nav_more;
         boolean showLibrary = activeNavTabId == R.id.nav_library;
+        if (!shortsEnabled && showShorts) {
+            selectNavTab(R.id.nav_home, false);
+            return;
+        }
         if (!shortsEnabled && activeFeedFilter != FEED_FILTER_ALL) {
             activeFeedFilter = FEED_FILTER_ALL;
             syncFeedFilterChipSelection();
             applyFeedFilter(false);
         }
-        feedFilterContainer.setVisibility((!showMore && !showLibrary && shortsEnabled) ? View.VISIBLE : View.GONE);
+        feedFilterContainer.setVisibility((!showMore && !showLibrary && !showShorts && shortsEnabled) ? View.VISIBLE : View.GONE);
         updateHomeFeedHints();
     }
 
@@ -1489,6 +1526,7 @@ public class MainActivity extends AppCompatActivity {
     private void setupDrawer() {
         appBarLayout = findViewById(R.id.app_bar);
         View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
+        shortsEmptyContainer = findViewById(R.id.shorts_empty_container);
         libraryContainer = findViewById(R.id.library_container);
         moreContainer = findViewById(R.id.more_container);
         setupLibraryHeaders();
@@ -1501,6 +1539,13 @@ public class MainActivity extends AppCompatActivity {
                             videoRecyclerView.getPaddingLeft(),
                             videoRecyclerView.getPaddingTop(),
                             videoRecyclerView.getPaddingRight(),
+                            h);
+                }
+                if (shortsEmptyContainer != null) {
+                    shortsEmptyContainer.setPadding(
+                            shortsEmptyContainer.getPaddingLeft(),
+                            shortsEmptyContainer.getPaddingTop(),
+                            shortsEmptyContainer.getPaddingRight(),
                             h);
                 }
                 if (libraryContainer != null) {
@@ -1920,6 +1965,8 @@ public class MainActivity extends AppCompatActivity {
         if (isGoodCitizenMode()) {
             String apiKey = YouTubeDataApiClient.getConfiguredApiKey(this);
             if (apiKey.isEmpty()) {
+                pendingAutoPlayFirstResult = false;
+                pendingAutoPlayQuery = null;
                 if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
                 if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
                 Toast.makeText(
@@ -1973,6 +2020,8 @@ public class MainActivity extends AppCompatActivity {
                             }
                             inFlightFeedQuery = null;
                             isLoading = false;
+                            pendingAutoPlayFirstResult = false;
+                            pendingAutoPlayQuery = null;
                             progressIndicator.setVisibility(View.GONE);
                             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
                             Log.e("MainActivity", "Feed query failed: " + e.getMessage());
@@ -2025,6 +2074,8 @@ public class MainActivity extends AppCompatActivity {
                 }
                 inFlightFeedQuery = null;
                 isLoading = false;
+                pendingAutoPlayFirstResult = false;
+                pendingAutoPlayQuery = null;
                 if (progressIndicator != null) progressIndicator.setVisibility(View.GONE);
                 if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
                 Log.e("MainActivity", "Data API feed query failed: " + e.getMessage());
@@ -2916,22 +2967,24 @@ public class MainActivity extends AppCompatActivity {
     private void selectNavTab(int id, boolean animate) {
         if (id == R.id.nav_shorts) {
             List<MediaItem> merged = collectMergedReels(allFeedItems);
-            if (merged.isEmpty()) {
-                Toast.makeText(MainActivity.this, "No shorts loaded yet", Toast.LENGTH_SHORT).show();
-            } else {
+            if (!merged.isEmpty()) {
                 launchQuickWatch(merged, 0, true);
+                return;
             }
-            return;
         }
-        if (id != R.id.nav_home && id != R.id.nav_library && id != R.id.nav_more) {
+        if (id != R.id.nav_home && id != R.id.nav_shorts && id != R.id.nav_library && id != R.id.nav_more) {
             id = R.id.nav_home;
         }
         activeNavTabId = id;
         View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
+        boolean showShorts = id == R.id.nav_shorts;
         boolean showMore = id == R.id.nav_more;
         boolean showLibrary = id == R.id.nav_library;
         if (swipeRefresh != null) {
-            swipeRefresh.setVisibility((showMore || showLibrary) ? View.GONE : View.VISIBLE);
+            swipeRefresh.setVisibility((showShorts || showMore || showLibrary) ? View.GONE : View.VISIBLE);
+        }
+        if (shortsEmptyContainer != null) {
+            shortsEmptyContainer.setVisibility(showShorts ? View.VISIBLE : View.GONE);
         }
         if (libraryContainer != null) {
             libraryContainer.setVisibility(showLibrary ? View.VISIBLE : View.GONE);
@@ -4690,13 +4743,50 @@ public class MainActivity extends AppCompatActivity {
             isLoading = false;
             updateHomeFeedHints();
 
+            if (isFirstPage && pendingAutoPlayFirstResult) {
+                String requestedQuery = pendingAutoPlayQuery;
+                pendingAutoPlayFirstResult = false;
+                pendingAutoPlayQuery = null;
+                MediaItem firstPlayable = findFirstPlayableItem(allFeedItems);
+                if (firstPlayable != null) {
+                    playNow(null, null, firstPlayable);
+                } else {
+                    Toast.makeText(
+                            this,
+                            "No playable result found" + (requestedQuery != null ? " for: " + requestedQuery : "."),
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+            }
+
         } catch (Exception e) {
             isLoading = false;
+            pendingAutoPlayFirstResult = false;
+            pendingAutoPlayQuery = null;
             progressIndicator.setVisibility(View.GONE);
             if (swipeRefreshLayout != null) swipeRefreshLayout.setRefreshing(false);
             e.printStackTrace();
             Toast.makeText(this, "Error parsing: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    @Nullable
+    private MediaItem findFirstPlayableItem(@NonNull List<FeedItem> items) {
+        MediaItem firstReelFallback = null;
+        for (FeedItem item : items) {
+            if (item instanceof FeedItem.VideoCard) {
+                MediaItem video = ((FeedItem.VideoCard) item).video;
+                if (video != null) {
+                    return video;
+                }
+            } else if (firstReelFallback == null && item instanceof FeedItem.ReelsShelf) {
+                List<MediaItem> reels = ((FeedItem.ReelsShelf) item).reels;
+                if (reels != null && !reels.isEmpty() && reels.get(0) != null) {
+                    firstReelFallback = reels.get(0);
+                }
+            }
+        }
+        return firstReelFallback;
     }
 
     private void appendReelsToList(List<FeedItem> target, JSONArray reels, boolean inShelf) {

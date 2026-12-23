@@ -4,8 +4,12 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -19,7 +23,17 @@ import androidx.preference.PreferenceManager;
 
 import com.anis.android.watch.R;
 import com.anis.android.watch.home.activity.MainActivity;
+import com.anis.android.watch.home.homeutils.FileUtils;
+import com.anis.android.watch.iframeplayer.CustomWebView;
+import com.anis.android.watch.iframeplayer.IframeMediaPlayerAdapter;
+import com.anis.android.watch.iframeplayer.PlayerBridgeInterface;
+import com.anis.android.watch.iframeplayer.PlayerListener;
+import com.anis.android.watch.pipes.PipeMode;
+import com.anis.android.watch.pipes.PipeRegistry;
+import com.anis.android.watch.scrappers.dataapi.YouTubeDataApiClient;
+import com.anis.android.watch.scrappers.initialpage.InitialPageScrapperMain;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -32,6 +46,25 @@ import org.json.JSONObject;
 public class NativePlaybackService extends MediaSessionService {
 
     private static final String TAG = "NativePlaybackService";
+    public static final String ACTION_PLAY_HEADLESS = "com.anis.android.watch.ACTION_PLAY_HEADLESS";
+    public static final String EXTRA_QUERY = "query";
+    private static final String SEARCH_PACKAGE = "com.miqu.android.search";
+    private static final String SEARCH_FEEDBACK_ACTION = "com.miqu.android.search.assistant.ACTION_ECOSYSTEM_FEEDBACK";
+    private static final String SEARCH_FEEDBACK_SOURCE = "Watch";
+
+    private static final class HeadlessResult {
+        final String videoId;
+        final String title;
+        final String channel;
+        final String thumbnailUrl;
+
+        HeadlessResult(String videoId, String title, String channel, String thumbnailUrl) {
+            this.videoId = videoId;
+            this.title = title;
+            this.channel = channel;
+            this.thumbnailUrl = thumbnailUrl;
+        }
+    }
 
     public static final class SessionSnapshot {
         public String videoId = "";
@@ -50,6 +83,14 @@ public class NativePlaybackService extends MediaSessionService {
     private static volatile NativePlaybackService runningInstance;
 
     private MediaSession mediaSession;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private CustomWebView headlessWebView;
+    private IframeMediaPlayerAdapter headlessIframeAdapter;
+    private double headlessCurrentSec = 0.0;
+    private double headlessDurationSec = 0.0;
+    private long headlessRequestGen = 0L;
+    private long activeIframeReqGen = 0L;
+    private boolean headlessPlaybackFeedbackSent = false;
 
     @NonNull
     public static synchronized NativeExoPlayerController obtainMainController(
@@ -200,10 +241,475 @@ public class NativePlaybackService extends MediaSessionService {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_PLAY_HEADLESS.equals(intent.getAction())) {
+            String query = intent.getStringExtra(EXTRA_QUERY);
+            handleHeadlessSearchAndPlay(query);
+            return START_NOT_STICKY;
+        }
         if (mediaSession == null) {
             ensureSession();
         }
         return super.onStartCommand(intent, flags, startId);
+    }
+
+    private void handleHeadlessSearchAndPlay(@Nullable String rawQuery) {
+        String query = rawQuery != null ? rawQuery.trim() : "";
+        ensureHeadlessForegroundPlaceholder(query.isEmpty() ? "Watch" : "Searching: " + query);
+        if (query.isEmpty()) {
+            sendAssistantFeedback("error", "No video title specified.");
+            showHeadlessToast("No video title specified.");
+            return;
+        }
+
+        final long reqGen = ++headlessRequestGen;
+        headlessPlaybackFeedbackSent = false;
+        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        final PipeMode mode = PipeRegistry.resolveMode(prefs);
+        Log.d(TAG, "Headless search & play: query=\"" + query + "\" mode=" + mode);
+
+        if (mode == PipeMode.GOOD_CITIZEN) {
+            String apiKey = YouTubeDataApiClient.getConfiguredApiKey(this);
+            if (apiKey.isEmpty()) {
+                String msg = "Add a YouTube Data API v3 key in Watch Settings for Good Citizen mode.";
+                sendAssistantFeedback("error", msg);
+                showHeadlessToast(msg);
+                stopHeadlessIfIdle();
+                return;
+            }
+            YouTubeDataApiClient.fetchFeedOrSearch(apiKey, query, null, new YouTubeDataApiClient.ResultCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject result) {
+                    mainHandler.post(() -> {
+                        if (reqGen != headlessRequestGen) return;
+                        onHeadlessSearchResult(result, mode, prefs, null, "", query, reqGen);
+                    });
+                }
+
+                @Override
+                public void onError(@NonNull Exception e) {
+                    mainHandler.post(() -> {
+                        if (reqGen != headlessRequestGen) return;
+                        String msg = "Search failed: " + e.getMessage();
+                        sendAssistantFeedback("error", msg);
+                        showHeadlessToast("Watch " + msg);
+                        stopHeadlessIfIdle();
+                    });
+                }
+            });
+        } else {
+            String searchUrl = "https://m.youtube.com/results?sp=mAEA&search_query=" + Uri.encode(query);
+            InitialPageScrapperMain scraper = new InitialPageScrapperMain(
+                    new InitialPageScrapperMain.OnScrapCompleteListener() {
+                        @Override
+                        public void onScrapSuccess(JSONObject result) {
+                            mainHandler.post(() -> {
+                                if (reqGen != headlessRequestGen) return;
+                                JSONObject ytcfg = result.optJSONObject("ytcfg");
+                                JSONObject innerTubeContext = ytcfg != null
+                                        ? ytcfg.optJSONObject("INNERTUBE_CONTEXT") : null;
+                                String innerTubeApiKey = ytcfg != null
+                                        ? ytcfg.optString("INNERTUBE_API_KEY", "") : "";
+                                onHeadlessSearchResult(
+                                        result, mode, prefs, innerTubeContext, innerTubeApiKey, query, reqGen);
+                            });
+                        }
+
+                        @Override
+                        public void onScrapError(Exception e) {
+                            mainHandler.post(() -> {
+                                if (reqGen != headlessRequestGen) return;
+                                String msg = "Search failed: " + e.getMessage();
+                                sendAssistantFeedback("error", msg);
+                                showHeadlessToast("Watch " + msg);
+                                stopHeadlessIfIdle();
+                            });
+                        }
+                    });
+            scraper.startScraping(getApplicationContext(), searchUrl);
+        }
+    }
+
+    private void onHeadlessSearchResult(
+            @NonNull JSONObject result,
+            @NonNull PipeMode mode,
+            @NonNull SharedPreferences prefs,
+            @Nullable JSONObject innerTubeContext,
+            @NonNull String innerTubeApiKey,
+            @NonNull String query,
+            long reqGen
+    ) {
+        HeadlessResult first = extractFirstHeadlessResult(result);
+        if (first == null || first.videoId.isEmpty()) {
+            String msg = "No playable result found for \"" + query + "\".";
+            sendAssistantFeedback("error", msg);
+            showHeadlessToast(msg);
+            stopHeadlessIfIdle();
+            return;
+        }
+        Log.d(TAG, "Headless result: id=" + first.videoId + " title=\"" + first.title + "\" mode=" + mode);
+
+        if (mode == PipeMode.NERDY_EXOPLAYER) {
+            playHeadlessWithExoPlayer(first, prefs, innerTubeContext, innerTubeApiKey, reqGen);
+        } else {
+            playHeadlessWithIframe(first, reqGen);
+        }
+    }
+
+    private void playHeadlessWithExoPlayer(
+            @NonNull HeadlessResult target,
+            @NonNull SharedPreferences prefs,
+            @Nullable JSONObject innerTubeContext,
+            @NonNull String innerTubeApiKey,
+            long reqGen
+    ) {
+        releaseHeadlessWebView();
+        ensureHeadlessIframeAdapter();
+        headlessIframeAdapter.updateMetadata(target.videoId, target.title, target.channel, target.thumbnailUrl);
+        headlessIframeAdapter.updatePlaybackState(true, true, false);
+
+        PlayerStreamFetcher.fetchStreams(
+                getApplicationContext(),
+                innerTubeApiKey,
+                innerTubeContext,
+                target.videoId,
+                new PlayerStreamFetcher.StreamFetchCallback() {
+                    @Override
+                    public void onSuccess(PlayerStreamFetcher.StreamFetchResult streamResult) {
+                        mainHandler.post(() -> {
+                            if (reqGen != headlessRequestGen) return;
+                            final boolean[] exoLoadStarted = {false};
+                            NativeExoPlayerController controller = obtainMainController(
+                                    getApplicationContext(),
+                                    prefs,
+                                    new NativeExoPlayerController.NativePlayerListener() {
+                                        @Override
+                                        public void onStateChanged(boolean isPlaying, boolean isBuffering, boolean isEnded) {
+                                            if (exoLoadStarted[0]
+                                                    && reqGen == headlessRequestGen
+                                                    && isPlaying
+                                                    && !isBuffering
+                                                    && !headlessPlaybackFeedbackSent) {
+                                                headlessPlaybackFeedbackSent = true;
+                                                sendAssistantFeedback("success", "Playing \"" + target.title + "\"");
+                                            }
+                                        }
+
+                                        @Override
+                                        public void onProgress(long positionMs, long durationMs, int bufferedPercent) {
+                                        }
+
+                                        @Override
+                                        public void onActiveFormatsChanged(StreamFormat videoFormat, StreamFormat audioFormat) {
+                                        }
+
+                                        @Override
+                                        public void onPlayerError(String message) {
+                                            Log.w(TAG, "Headless ExoPlayer error: " + message);
+                                            if (exoLoadStarted[0]
+                                                    && reqGen == headlessRequestGen
+                                                    && !headlessPlaybackFeedbackSent) {
+                                                headlessPlaybackFeedbackSent = true;
+                                                sendAssistantFeedback("error", "Playback error: " + message);
+                                            }
+                                        }
+                                    });
+                            controller.stopAndClear();
+                            controller.setAllowAudioOnly(true);
+                            controller.setTransientAudioOnlyMode(true);
+                            controller.setMediaSessionEnabled(true);
+                            updateMainSessionMetadata(
+                                    target.videoId,
+                                    target.title,
+                                    target.channel,
+                                    target.thumbnailUrl,
+                                    streamResult.videoDetails
+                            );
+                            controller.setMediaMetadata(target.title, target.channel, target.thumbnailUrl);
+                            exoLoadStarted[0] = true;
+                            controller.loadStream(streamResult);
+                        });
+                    }
+
+                    @Override
+                    public void onError(Exception error) {
+                        mainHandler.post(() -> {
+                            if (reqGen != headlessRequestGen) return;
+                            String msg = (error != null && error.getMessage() != null)
+                                    ? error.getMessage() : "Failed to load stream";
+                            sendAssistantFeedback("error", "Playback failed: " + msg);
+                            showHeadlessToast("Watch playback failed: " + msg);
+                            stopHeadlessIfIdle();
+                        });
+                    }
+                });
+    }
+
+    private HeadlessResult activeIframeTarget;
+
+    private void playHeadlessWithIframe(@NonNull HeadlessResult target, long reqGen) {
+        if (sharedMainController != null) {
+            sharedMainController.stopAndClear();
+        }
+        clearMainSessionState();
+        activeIframeReqGen = reqGen;
+        activeIframeTarget = target;
+        headlessCurrentSec = 0.0;
+        headlessDurationSec = 0.0;
+
+        ensureHeadlessIframeAdapter();
+        headlessIframeAdapter.updateMetadata(target.videoId, target.title, target.channel, target.thumbnailUrl);
+        headlessIframeAdapter.updateProgress(0L, 0L);
+        headlessIframeAdapter.updatePlaybackState(true, true, false);
+        activePlayer = headlessIframeAdapter;
+        ensureSession();
+        if (mediaSession != null) {
+            onUpdateNotification(mediaSession, true);
+        }
+
+        if (headlessWebView == null) {
+            headlessWebView = new CustomWebView(getApplicationContext());
+            headlessWebView.setBackGroundPlayback(true);
+            headlessWebView.addJavascriptInterface(new PlayerBridgeInterface(new PlayerListener() {
+                @Override
+                public void onReady() {
+                    if (headlessWebView != null) {
+                        headlessWebView.playVideo();
+                    }
+                }
+
+                @Override
+                public void onStateChange(String newState) {
+                    if (headlessIframeAdapter == null || newState == null) return;
+                    if (activeIframeReqGen != headlessRequestGen) return;
+                    switch (newState) {
+                        case "PLAYING":
+                            headlessIframeAdapter.updatePlaybackState(true, false, false);
+                            if (!headlessPlaybackFeedbackSent) {
+                                headlessPlaybackFeedbackSent = true;
+                                String title = activeIframeTarget != null ? activeIframeTarget.title : "video";
+                                sendAssistantFeedback("success", "Playing \"" + title + "\"");
+                            }
+                            break;
+                        case "BUFFERING":
+                            headlessIframeAdapter.updatePlaybackState(true, true, false);
+                            break;
+                        case "PAUSED":
+                            headlessIframeAdapter.updatePlaybackState(false, false, false);
+                            break;
+                        case "ENDED":
+                            headlessIframeAdapter.updatePlaybackState(false, false, true);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+
+                @Override
+                public void onPlaybackQualityChange(String quality) {
+                }
+
+                @Override
+                public void onPlaybackRateChange(float rate) {
+                    if (headlessIframeAdapter != null) {
+                        headlessIframeAdapter.updatePlaybackRate(rate);
+                    }
+                }
+
+                @Override
+                public void onError(int error) {
+                    Log.w(TAG, "Headless IFrame player error: " + error);
+                    if (activeIframeReqGen == headlessRequestGen && !headlessPlaybackFeedbackSent) {
+                        headlessPlaybackFeedbackSent = true;
+                        sendAssistantFeedback("error", "IFrame player error (code " + error + ").");
+                    }
+                }
+
+                @Override
+                public void onApiChange() {
+                }
+
+                @Override
+                public void onVideoDuration(double duration) {
+                    headlessDurationSec = Math.max(0.0, duration);
+                    if (headlessIframeAdapter != null) {
+                        headlessIframeAdapter.updateProgress(
+                                (long) (headlessCurrentSec * 1000.0),
+                                (long) (headlessDurationSec * 1000.0)
+                        );
+                    }
+                }
+
+                @Override
+                public void onVideoCurrentTime(double currentTime) {
+                    headlessCurrentSec = Math.max(0.0, currentTime);
+                    if (headlessIframeAdapter != null) {
+                        headlessIframeAdapter.updateProgress(
+                                (long) (headlessCurrentSec * 1000.0),
+                                (long) (headlessDurationSec * 1000.0)
+                        );
+                    }
+                }
+
+                @Override
+                public void onVideoLoadedFraction(double fraction) {
+                }
+
+                @Override
+                public void onVideoId(String videoId) {
+                }
+
+                @Override
+                public void onVideoQuality(String qualityJson) {
+                }
+            }), "YouTubePlayerBridge");
+        } else {
+            headlessWebView.stopLoading();
+            headlessWebView.setBackGroundPlayback(true);
+        }
+
+        String baseUrl = "https://" + getPackageName();
+        String vars = "{'autoplay': 1,'controls': 0,'rel': 0,'iv_load_policy': 3,'loop': 0,"
+                + "'disablekb': 1,'fs': 0,'cc_load_policy': 0,'playsinline': 1,"
+                + "'enablejsapi': 1,'origin': '" + baseUrl + "'}";
+        String safeVideoId = target.videoId.replace("'", "");
+        String html = FileUtils.loadHtmlFromRaw(this)
+                .replace("<<injectedPlayerVars>>", vars)
+                .replace("<<injectedVideoId>>", "'" + safeVideoId + "'");
+        headlessWebView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+    }
+
+    private void ensureHeadlessForegroundPlaceholder(@NonNull String title) {
+        if (activePlayer == null) {
+            ensureHeadlessIframeAdapter();
+            headlessIframeAdapter.updateMetadata("headless_pending", title, "Watch", "");
+            headlessIframeAdapter.updatePlaybackState(true, true, false);
+            activePlayer = headlessIframeAdapter;
+        }
+        ensureSession();
+        if (mediaSession != null) {
+            onUpdateNotification(mediaSession, true);
+        }
+    }
+
+    private void ensureHeadlessIframeAdapter() {
+        if (headlessIframeAdapter != null) return;
+        headlessIframeAdapter = new IframeMediaPlayerAdapter(new IframeMediaPlayerAdapter.Callback() {
+            @Override
+            public void onPlay() {
+                if (headlessWebView != null) {
+                    headlessWebView.playVideo();
+                }
+            }
+
+            @Override
+            public void onPause() {
+                if (headlessWebView != null) {
+                    headlessWebView.pauseVideo();
+                }
+            }
+
+            @Override
+            public void onSeekTo(long positionMs) {
+                if (headlessWebView != null) {
+                    headlessCurrentSec = positionMs / 1000.0;
+                    headlessWebView.seekTo(headlessCurrentSec);
+                }
+            }
+
+            @Override
+            public void onStop() {
+                releaseHeadlessWebView();
+                detachAndStop(NativePlaybackService.this);
+            }
+        });
+    }
+
+    private void stopHeadlessIfIdle() {
+        boolean exoPlaying = sharedMainController != null && sharedMainController.isPlaying();
+        if (!exoPlaying && headlessWebView == null) {
+            detachAndStop(this);
+        }
+    }
+
+    private void releaseHeadlessWebView() {
+        if (headlessWebView != null) {
+            try {
+                headlessWebView.stopLoading();
+                headlessWebView.loadUrl("about:blank");
+                headlessWebView.destroy();
+            } catch (Exception ignored) {
+            }
+            headlessWebView = null;
+        }
+    }
+
+    private void showHeadlessToast(@NonNull String message) {
+        mainHandler.post(() -> Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show());
+    }
+
+    private void sendAssistantFeedback(@NonNull String status, @NonNull String message) {
+        try {
+            Intent feedback = new Intent(SEARCH_FEEDBACK_ACTION);
+            feedback.setPackage(SEARCH_PACKAGE);
+            feedback.putExtra("source", SEARCH_FEEDBACK_SOURCE);
+            feedback.putExtra("status", status);
+            feedback.putExtra("message", message);
+            feedback.putExtra("close_assistant", false);
+            sendBroadcast(feedback);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to send ecosystem feedback to Search", e);
+        }
+    }
+
+    @Nullable
+    private static HeadlessResult extractFirstHeadlessResult(@NonNull JSONObject result) {
+        HeadlessResult reelFallback = null;
+        JSONArray feedItems = result.optJSONArray("feed_items");
+        if (feedItems != null) {
+            for (int i = 0; i < feedItems.length(); i++) {
+                JSONObject entry = feedItems.optJSONObject(i);
+                if (entry == null) continue;
+                String type = entry.optString("type");
+                if ("video".equals(type)) {
+                    JSONObject v = entry.optJSONObject("data");
+                    HeadlessResult parsed = parseHeadlessItem(v);
+                    if (parsed != null) return parsed;
+                } else if (reelFallback == null && "reels_shelf".equals(type)) {
+                    JSONArray reels = entry.optJSONArray("reels");
+                    if (reels != null && reels.length() > 0) {
+                        reelFallback = parseHeadlessItem(reels.optJSONObject(0));
+                    }
+                }
+            }
+        }
+        JSONArray videos = result.optJSONArray("videos");
+        if (videos != null) {
+            for (int i = 0; i < videos.length(); i++) {
+                HeadlessResult parsed = parseHeadlessItem(videos.optJSONObject(i));
+                if (parsed != null) return parsed;
+            }
+        }
+        if (reelFallback != null) {
+            return reelFallback;
+        }
+        JSONArray reels = result.optJSONArray("reels");
+        if (reels != null && reels.length() > 0) {
+            return parseHeadlessItem(reels.optJSONObject(0));
+        }
+        return null;
+    }
+
+    @Nullable
+    private static HeadlessResult parseHeadlessItem(@Nullable JSONObject v) {
+        if (v == null) return null;
+        String id = v.optString("videoId", "");
+        if (id.isEmpty()) return null;
+        return new HeadlessResult(
+                id,
+                v.optString("title", "Playing video"),
+                v.optString("channel", ""),
+                v.optString("thumbnail", "")
+        );
     }
 
     private void ensureSession() {
@@ -276,6 +782,7 @@ public class NativePlaybackService extends MediaSessionService {
     @Override
     public void onDestroy() {
         runningInstance = null;
+        releaseHeadlessWebView();
         releaseSession();
         super.onDestroy();
     }

@@ -93,8 +93,8 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
                         "sunrise  •  sunset",
                         "Calculates today's sun times from Location & Sun Times in Settings."),
                 new DocItem("Play Media",
-                        "play <title>  •  play music <title>",
-                        "Finds and opens the video on YouTube or track on YouTube Music."),
+                        "play <title>  •  play video <title>  •  play music <title>",
+                        "When Miqu Watch is installed, handles both music and video headlessly using Watch's active pipe mode (Good Citizen, Moderate, or Nerdy). Shows a loading indicator until Watch replies \"Playing …\" or reports an error. Falls back to YouTube or YouTube Music if Watch isn't installed."),
                 new DocItem("Launch Apps",
                         "<app name>",
                         "Type an installed app's name to open it directly."),
@@ -128,6 +128,18 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
                 new DocItem("Text Selection Actions",
                         "Define  •  Synonyms  •  Translate  •  AiProcess",
                         "Select text in any Android app to route directly into Assistant UI (or replace editable text inline with AiProcess).")
+        });
+
+        addSection(container, "Miqu Ecosystem & Assistant UI", new DocItem[]{
+                new DocItem("Headless Watch Playback & Feedback",
+                        "Search Assistant → Watch NativePlaybackService",
+                        "Playback runs covertly without opening Watch's UI (even with screen off) and strictly respects Watch's configured pipe mode. When Watch starts playback or fails, it reports status back directly into the Assistant chat."),
+                new DocItem("Replacing Current Playback",
+                        "play <new song or video>",
+                        "Sending another play request while something is already playing cancels any pending search, replaces the active track cleanly across IFrame and ExoPlayer modes, and keeps the current notification until the new track starts."),
+                new DocItem("Quick Bar to Full Height",
+                        "Search / Translate pill → Full Assistant",
+                        "The initial floating pill lets you launch Search or Translate screen text. Moving past it opens the Assistant straight into full height with no intermediate sheet states. Dismissing while waiting leaves no persisted history.")
         });
     }
 

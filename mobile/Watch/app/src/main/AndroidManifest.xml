@@ -33,6 +33,11 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.anis.android.watch.ACTION_SEARCH_AND_PLAY" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".history.HistoryActivity"
@@ -65,6 +70,9 @@
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.anis.android.watch.ACTION_PLAY_HEADLESS" />
             </intent-filter>
         </service>
     </application>

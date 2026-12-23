@@ -42,6 +42,7 @@
     </queries>
     <queries>
         <package android:name="com.termux" />
+        <package android:name="com.anis.android.watch" />
     </queries>
 
     <application
@@ -251,6 +252,14 @@
         <activity
             android:name=".ai.AiChatActivity"
             android:exported="false" />
+
+        <receiver
+            android:name=".assistant.EcosystemFeedbackReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.miqu.android.search.assistant.ACTION_ECOSYSTEM_FEEDBACK" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".homewidget.SearchWidgetProvider"

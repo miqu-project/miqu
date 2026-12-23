@@ -72,29 +72,11 @@
         <LinearLayout
             android:id="@+id/assistant_sheet_container"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_assistant_sheet"
-            android:elevation="8dp"
+            android:layout_height="match_parent"
             android:orientation="vertical"
             android:paddingTop="8dp"
             android:paddingBottom="8dp"
             android:visibility="gone">
-
-        <FrameLayout
-            android:id="@+id/voice_plate_drag_handle"
-            android:layout_width="match_parent"
-            android:layout_height="22dp"
-            android:clickable="true"
-            android:contentDescription="Drag to expand or dismiss"
-            android:focusable="true">
-
-            <View
-                android:layout_width="36dp"
-                android:layout_height="4dp"
-                android:layout_gravity="center"
-                android:alpha="0.38"
-                android:background="@drawable/bg_drag_handle" />
-        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/assistant_sheet_header"
@@ -186,23 +168,13 @@
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_expand_assistant"
-                style="@style/VoicePlateTonalIconButton"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:contentDescription="Expand"
-                app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                app:icon="@drawable/ic_expand_full"
-                app:iconSize="18dp"
-                app:iconTint="?attr/colorOnSurfaceVariant" />
-
         </LinearLayout>
 
         <FrameLayout
             android:id="@+id/assistant_content_frame"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recycler_view"
@@ -210,7 +182,7 @@
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
                 android:paddingVertical="4dp"
-                android:visibility="gone" />
+                android:visibility="visible" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/voice_plate_suggestions_card"
@@ -371,74 +343,6 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </FrameLayout>
-
-        <ScrollView
-            android:id="@+id/compact_reply_scroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:clipToPadding="false"
-            android:paddingHorizontal="18dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="8dp"
-            android:scrollbars="vertical"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/compact_reply_tv"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:lineSpacingMultiplier="1.25"
-                android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                android:textColor="?attr/colorOnSurface"
-                android:textIsSelectable="true" />
-
-        </ScrollView>
-
-        <LinearLayout
-            android:id="@+id/compact_reply_actions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:layout_marginBottom="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_compact_copy"
-                style="@style/VoicePlateIconButton"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:contentDescription="Copy"
-                app:icon="@drawable/ic_copy"
-                app:iconSize="17dp"
-                app:iconTint="?attr/colorOnSurfaceVariant" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_compact_send_back"
-                style="@style/VoicePlateTonalIconButton"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:contentDescription="Send response back"
-                android:visibility="gone"
-                app:backgroundTint="?attr/colorPrimaryContainer"
-                app:icon="@drawable/ic_send_back"
-                app:iconSize="17dp"
-                app:iconTint="?attr/colorOnPrimaryContainer" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_compact_more"
-                style="@style/VoicePlateIconButton"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:contentDescription="More actions"
-                app:icon="@drawable/ic_more_vert"
-                app:iconSize="17dp"
-                app:iconTint="?attr/colorOnSurfaceVariant" />
-
-        </LinearLayout>
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/assistant_progress_bar"

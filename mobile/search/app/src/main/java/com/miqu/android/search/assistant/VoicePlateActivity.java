@@ -60,26 +60,20 @@ public class VoicePlateActivity extends AppCompatActivity {
     private long currentSessionToken = -1L;
     private BroadcastReceiver broadcastReceiver;
     private String broadcastName = "com.miqu.android.search.assistant.RESPONSE_TO_ASSIST";
-    private MaterialButton decompressSearchViewButton, voiceIconButton, submitIcon, expandButton, attachButton;
+    private MaterialButton decompressSearchViewButton, voiceIconButton, submitIcon, attachButton;
     private KeyguardManager keyguardManager;
     private TextInputEditText inputEditText;
     private List<Message> messageList = new ArrayList<>();
     private ChatAdapter adapter;
-    private enum SheetState {
-        SUPER_COLLAPSED,
-        COLLAPSED,
-        EXPANDED
-    }
 
     private boolean voiceMode = false;
-    private boolean isExpanded = false;
-    private SheetState sheetState = SheetState.SUPER_COLLAPSED;
+    private boolean isFullHeight = false;
     private boolean uiInitialized = false;
     private PowerManager powerManager;
     private String TAG ="Voice Plate Activity";
     private TextToSpeech textToSpeech;
     private RecyclerView recyclerView, suggestionsRecyclerView;
-    private View rootLayout, scrimView, bottomHost, superCollapsedBar, sheetContainer, contentFrame, suggestionsCard, voiceModeSpacer, compactReplyActions;
+    private View rootLayout, scrimView, bottomHost, superCollapsedBar, sheetContainer, contentFrame, suggestionsCard, voiceModeSpacer;
     private MaterialButton btnSuperSearch, btnSuperTranslate;
     private final List<Suggestion> suggestionList = new ArrayList<>();
     private SuggestionAdapter suggestionAdapter;
@@ -91,7 +85,6 @@ public class VoicePlateActivity extends AppCompatActivity {
     private TextView suggestionsEmptyView;
     private View suggestionsSeeAllFooter;
     private MaterialButton btnSuggestionsSeeAll;
-    private MaterialButton btnCompactCopy, btnCompactSendBack, btnCompactMore;
     private View assistUriChip;
     private TextView assistUriChipText;
     private String assistWebUri = null;
@@ -99,8 +92,6 @@ public class VoicePlateActivity extends AppCompatActivity {
     private boolean assistTextOverlayVisible = false;
     private boolean assistTextTranslated = false;
     private int assistTranslateGeneration = 0;
-    private android.widget.ScrollView compactReplyScroll;
-    private TextView compactReplyTv;
     private int streamingMessageIndex = -1;
     private int pendingOcrMessageIndex = -1;
     private boolean isProcessTextCall = false;
@@ -163,8 +154,8 @@ public class VoicePlateActivity extends AppCompatActivity {
                             assistTextTranslated = false;
                             assistTranslateGeneration++;
                             assistTextTestOverlay.setTextNodes(lateNodes);
-                            assistTextTestOverlay.setShowTestLabels(assistTextOverlayVisible && !isExpanded);
-                            if (assistTextOverlayVisible && !isExpanded) {
+                            assistTextTestOverlay.setShowTestLabels(assistTextOverlayVisible && !isFullHeight);
+                            if (assistTextOverlayVisible && !isFullHeight) {
                                 translateScreenNodes();
                             }
                         }
@@ -200,15 +191,15 @@ public class VoicePlateActivity extends AppCompatActivity {
                             Message lastMessage = messageList.get(streamingMessageIndex);
                             lastMessage.setMessage((lastMessage.getMessage() + " " + updatedText).trim());
                             adapter.notifyItemChanged(streamingMessageIndex, "STREAMING_UPDATE");
-                            updateCompactReply(lastMessage.getMessage());
 
                         } else {
-                            // Non-streaming final message
+                            // Non-streaming message; keep loading indicator active if awaiting an external app reply.
+                            boolean keepLoading = intent.getBooleanExtra("KEEP_LOADING", false);
                             addNewReceivedMessage(updatedText);
 
                             // Reset streaming index after a final message
                             streamingMessageIndex = -1;
-                            setRequestInProgress(false);
+                            setRequestInProgress(keepLoading);
                         }
                     }
 
@@ -248,11 +239,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (isExpanded) {
-                    setExpandedMode(false);
-                } else {
-                    finish();
-                }
+                finish();
             }
         });
         handleIntent(getIntent());
@@ -266,7 +253,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         if (adapter != null) {
             adapter.notifyDataSetChanged();
         }
-        clearCompactReply();
     }
 
     @Override
@@ -314,7 +300,7 @@ public class VoicePlateActivity extends AppCompatActivity {
             int minGesturePad = Math.round(14 * getResources().getDisplayMetrics().density);
             int topSheetPad = Math.round(8 * getResources().getDisplayMetrics().density);
             int bottomPad = Math.max(sysBars.bottom, minGesturePad);
-            v.setPadding(sysBars.left, isExpanded ? sysBars.top : 0, sysBars.right, 0);
+            v.setPadding(sysBars.left, isFullHeight ? sysBars.top : 0, sysBars.right, 0);
             if (sheetView != null) {
                 sheetView.setPadding(0, topSheetPad, 0, bottomPad);
             }
@@ -368,7 +354,6 @@ public class VoicePlateActivity extends AppCompatActivity {
                             messageList.set(pendingOcrMessageIndex, new Message(text, false));
                             adapter.notifyItemChanged(pendingOcrMessageIndex);
                             recyclerView.scrollToPosition(pendingOcrMessageIndex);
-                            updateCompactReply(text);
                             pendingOcrMessageIndex = -1;
                         } else {
                             addNewReceivedMessage(text);
@@ -381,7 +366,6 @@ public class VoicePlateActivity extends AppCompatActivity {
                         if (pendingOcrMessageIndex >= 0 && pendingOcrMessageIndex < messageList.size()) {
                             messageList.set(pendingOcrMessageIndex, new Message("Cancelled.", false));
                             adapter.notifyItemChanged(pendingOcrMessageIndex);
-                            updateCompactReply("Cancelled.");
                             pendingOcrMessageIndex = -1;
                         }
                     }
@@ -415,13 +399,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         chipSuggestFiles = findViewById(R.id.chip_suggest_files);
         chipSuggestMessages = findViewById(R.id.chip_suggest_messages);
         voiceModeSpacer = findViewById(R.id.voice_mode_spacer);
-        expandButton = findViewById(R.id.btn_expand_assistant);
-        compactReplyScroll = findViewById(R.id.compact_reply_scroll);
-        compactReplyTv = findViewById(R.id.compact_reply_tv);
-        compactReplyActions = findViewById(R.id.compact_reply_actions);
-        btnCompactCopy = findViewById(R.id.btn_compact_copy);
-        btnCompactSendBack = findViewById(R.id.btn_compact_send_back);
-        btnCompactMore = findViewById(R.id.btn_compact_more);
         assistUriChip = findViewById(R.id.assist_uri_chip);
         assistUriChipText = findViewById(R.id.assist_uri_chip_text);
         if (assistUriChip != null) {
@@ -446,15 +423,12 @@ public class VoicePlateActivity extends AppCompatActivity {
                     voiceMode = false;
                     deCompressSearchView(inputEditText);
                 }
-                setSheetState(SheetState.COLLAPSED);
+                setFullHeightMode(true);
                 addNewReceivedMessage(selectedText);
             });
         }
-        if (expandButton != null) {
-            expandButton.setOnClickListener(v -> setExpandedMode(!isExpanded));
-        }
         if (btnSuperSearch != null) {
-            btnSuperSearch.setOnClickListener(v -> setSheetState(SheetState.COLLAPSED));
+            btnSuperSearch.setOnClickListener(v -> setFullHeightMode(true));
         }
         if (btnSuperTranslate != null) {
             btnSuperTranslate.setOnClickListener(v -> {
@@ -474,9 +448,8 @@ public class VoicePlateActivity extends AppCompatActivity {
         decompressSearchViewButton = findViewById(R.id.decompressSearchViewButton);
         voiceMode = VoiceModePreferenceManager.getVoiceMode(this);
         recyclerView = findViewById(R.id.recycler_view);
-        setupDragHandle();
         setupSuggestions();
-        setSheetState(SheetState.SUPER_COLLAPSED);
+        setFullHeightMode(false);
 
 
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
@@ -488,8 +461,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         adapter.setMessageActionListener(messageActionListener);
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(adapter);
-
-        setupCompactReplyActions(messageActionListener);
 
         decompressSearchViewButton.setVisibility(View.GONE);
         voiceIconButton.setOnClickListener(v -> {
@@ -542,9 +513,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         isProcessTextCall = intent != null && intent.getBooleanExtra(EXTRA_IS_PROCESS_TEXT, false);
         if (adapter != null) {
             adapter.setProcessTextCall(isProcessTextCall);
-        }
-        if (btnCompactSendBack != null) {
-            btnCompactSendBack.setVisibility(isProcessTextCall ? View.VISIBLE : View.GONE);
         }
 
         imageUri = null;
@@ -608,15 +576,7 @@ public class VoicePlateActivity extends AppCompatActivity {
             deCompressSearchView(inputEditText);
         }
 
-        if (isShareIntent || openImagePicker || args != null) {
-            clearCompactReply();
-        }
-
-        if (hasInitialQuery || openImagePicker || isShareIntent || isProcessTextCall || voiceMode) {
-            setSheetState(SheetState.COLLAPSED);
-        } else {
-            setSheetState(SheetState.SUPER_COLLAPSED);
-        }
+        setFullHeightMode(hasInitialQuery || openImagePicker || isShareIntent || isProcessTextCall || voiceMode);
 
         if (hasInitialQuery) {
             intent.removeExtra(EXTRA_INITIAL_QUERY);
@@ -1073,132 +1033,42 @@ public class VoicePlateActivity extends AppCompatActivity {
                 });
     }
 
-    private void setExpandedMode(boolean expanded) {
-        setSheetState(expanded ? SheetState.EXPANDED : SheetState.COLLAPSED);
-    }
-
-    private void setSheetState(@NonNull SheetState targetState) {
-        sheetState = targetState;
-        boolean superCollapsed = (targetState == SheetState.SUPER_COLLAPSED);
-        boolean expanded = (targetState == SheetState.EXPANDED);
-        isExpanded = expanded;
+    private void setFullHeightMode(boolean fullHeight) {
+        isFullHeight = fullHeight;
         if (rootLayout != null) {
-            if (expanded) {
+            if (fullHeight) {
                 rootLayout.setBackgroundResource(R.drawable.bg_voice_plate_screen);
             } else {
                 rootLayout.setBackgroundColor(0x55000000);
             }
         }
         if (scrimView != null) {
-            scrimView.setVisibility(expanded ? View.GONE : View.VISIBLE);
+            scrimView.setVisibility(fullHeight ? View.GONE : View.VISIBLE);
         }
         if (assistTextTestOverlay != null) {
-            assistTextTestOverlay.setVisibility(expanded ? View.GONE : View.VISIBLE);
-            assistTextTestOverlay.setShowTestLabels(!expanded && assistTextOverlayVisible);
+            assistTextTestOverlay.setVisibility(fullHeight ? View.GONE : View.VISIBLE);
+            assistTextTestOverlay.setShowTestLabels(!fullHeight && assistTextOverlayVisible);
         }
         if (bottomHost != null) {
             android.view.ViewGroup.LayoutParams hostLp = bottomHost.getLayoutParams();
-            hostLp.height = expanded
+            hostLp.height = fullHeight
                     ? android.view.ViewGroup.LayoutParams.MATCH_PARENT
                     : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
             bottomHost.setLayoutParams(hostLp);
         }
         if (superCollapsedBar != null) {
-            superCollapsedBar.setVisibility(superCollapsed ? View.VISIBLE : View.GONE);
+            superCollapsedBar.setVisibility(fullHeight ? View.GONE : View.VISIBLE);
         }
         if (sheetContainer != null) {
-            sheetContainer.setVisibility(superCollapsed ? View.GONE : View.VISIBLE);
-            android.view.ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
-            lp.height = expanded
-                    ? android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-            sheetContainer.setLayoutParams(lp);
-            if (expanded) {
-                sheetContainer.setBackground(null);
-            } else {
-                sheetContainer.setBackgroundResource(R.drawable.bg_assistant_sheet);
-            }
+            sheetContainer.setVisibility(fullHeight ? View.VISIBLE : View.GONE);
         }
-        if (contentFrame != null) {
-            android.widget.LinearLayout.LayoutParams frameLp =
-                    (android.widget.LinearLayout.LayoutParams) contentFrame.getLayoutParams();
-            frameLp.height = expanded ? 0 : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-            frameLp.weight = expanded ? 1f : 0f;
-            contentFrame.setLayoutParams(frameLp);
-        }
-        if (recyclerView != null) {
-            recyclerView.setVisibility(expanded ? View.VISIBLE : View.GONE);
-            if (expanded && !messageList.isEmpty()) {
-                recyclerView.scrollToPosition(messageList.size() - 1);
-            }
+        if (recyclerView != null && fullHeight && !messageList.isEmpty()) {
+            recyclerView.scrollToPosition(messageList.size() - 1);
         }
         updateSuggestionsVisibility();
-        if (expandButton != null) {
-            expandButton.setIconResource(expanded ? R.drawable.ic_collapse_sheet : R.drawable.ic_expand_full);
-            expandButton.setContentDescription(expanded ? "Collapse" : "Expand");
-        }
         if (rootLayout != null) {
             androidx.core.view.ViewCompat.requestApplyInsets(rootLayout);
         }
-    }
-
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private void setupDragHandle() {
-        View dragHandle = findViewById(R.id.voice_plate_drag_handle);
-        if (dragHandle == null) {
-            return;
-        }
-        final float density = getResources().getDisplayMetrics().density;
-        final float dragThresholdPx = 44f * density;
-        final float tapSlopPx = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-        final float[] downRawY = new float[1];
-        final float[] lastDeltaY = new float[1];
-        final boolean[] moved = new boolean[1];
-
-        dragHandle.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    downRawY[0] = event.getRawY();
-                    lastDeltaY[0] = 0f;
-                    moved[0] = false;
-                    return true;
-                case android.view.MotionEvent.ACTION_MOVE:
-                    float dy = event.getRawY() - downRawY[0];
-                    lastDeltaY[0] = dy;
-                    if (Math.abs(dy) > tapSlopPx) {
-                        moved[0] = true;
-                    }
-                    if (sheetContainer != null) {
-                        if (!isExpanded && dy > 0f) {
-                            sheetContainer.setTranslationY(dy);
-                        } else if (!isExpanded && dy < 0f) {
-                            sheetContainer.setTranslationY(Math.max(dy * 0.25f, -36f * density));
-                        } else if (isExpanded && dy > 0f) {
-                            sheetContainer.setTranslationY(Math.min(dy * 0.35f, 72f * density));
-                        }
-                    }
-                    return true;
-                case android.view.MotionEvent.ACTION_UP:
-                case android.view.MotionEvent.ACTION_CANCEL:
-                    float totalDy = lastDeltaY[0];
-                    if (sheetContainer != null) {
-                        sheetContainer.animate().translationY(0f).setDuration(150).start();
-                    }
-                    if (!moved[0]) {
-                        setExpandedMode(!isExpanded);
-                    } else if (totalDy < -dragThresholdPx && !isExpanded) {
-                        setExpandedMode(true);
-                    } else if (totalDy > dragThresholdPx) {
-                        if (isExpanded) {
-                            setExpandedMode(false);
-                        } else {
-                            finish();
-                        }
-                    }
-                    return true;
-            }
-            return false;
-        });
     }
 
     private void setupSuggestions() {
@@ -1411,19 +1281,6 @@ public class VoicePlateActivity extends AppCompatActivity {
                 suggestionsCard.post(this::adjustSuggestionsCardHeight);
             }
         }
-
-        if (compactReplyScroll != null) {
-            boolean hasCompactContent = compactReplyTv != null && compactReplyTv.getText() != null
-                    && compactReplyTv.getText().length() > 0;
-            boolean showCompact = !isExpanded && !showSuggestions && hasCompactContent;
-            compactReplyScroll.setVisibility(showCompact ? View.VISIBLE : View.GONE);
-            if (compactReplyActions != null) {
-                compactReplyActions.setVisibility(showCompact ? View.VISIBLE : View.GONE);
-            }
-            if (btnCompactSendBack != null) {
-                btnCompactSendBack.setVisibility(isProcessTextCall ? View.VISIBLE : View.GONE);
-            }
-        }
     }
 
     private void adjustSuggestionsCardHeight() {
@@ -1437,11 +1294,11 @@ public class VoicePlateActivity extends AppCompatActivity {
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
         int marginPx = Math.round(12 * getResources().getDisplayMetrics().density);
         int maxHeight;
-        if (isExpanded && contentFrame != null && contentFrame.getHeight() > marginPx) {
+        if (contentFrame != null && contentFrame.getHeight() > marginPx) {
             int available = contentFrame.getHeight() - marginPx;
             maxHeight = messageList.isEmpty() ? available : Math.round(available * 0.70f);
         } else {
-            maxHeight = Math.round(screenHeight * (isExpanded ? 0.55f : 0.30f));
+            maxHeight = Math.round(screenHeight * 0.55f);
         }
 
         suggestionsCard.measure(
@@ -1465,48 +1322,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         recyclerView.scrollToPosition(messageList.size() - 1);
     }
 
-    private void updateCompactReply(String reply) {
-        if (compactReplyTv == null || compactReplyScroll == null) {
-            return;
-        }
-        compactReplyTv.setText(reply);
-        if (!isExpanded) {
-            compactReplyScroll.setVisibility(View.VISIBLE);
-            if (compactReplyActions != null) {
-                compactReplyActions.setVisibility(View.VISIBLE);
-            }
-            if (btnCompactSendBack != null) {
-                btnCompactSendBack.setVisibility(isProcessTextCall ? View.VISIBLE : View.GONE);
-            }
-            compactReplyScroll.post(() -> {
-                int maxCompactHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.30f);
-                if (compactReplyScroll.getHeight() > maxCompactHeight) {
-                    android.view.ViewGroup.LayoutParams lp = compactReplyScroll.getLayoutParams();
-                    lp.height = maxCompactHeight;
-                    compactReplyScroll.setLayoutParams(lp);
-                }
-                compactReplyScroll.scrollTo(0, compactReplyTv.getBottom());
-            });
-        }
-    }
-
-    private void clearCompactReply() {
-        if (compactReplyTv != null) {
-            compactReplyTv.setText("");
-        }
-        if (compactReplyScroll != null && !isExpanded) {
-            android.view.ViewGroup.LayoutParams lp = compactReplyScroll.getLayoutParams();
-            lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-            compactReplyScroll.setLayoutParams(lp);
-            compactReplyScroll.setVisibility(View.GONE);
-        } else if (compactReplyScroll != null) {
-            compactReplyScroll.setVisibility(View.GONE);
-        }
-        if (compactReplyActions != null) {
-            compactReplyActions.setVisibility(View.GONE);
-        }
-    }
-
     private void addNewSentMessage(String message){
         addNewSentMessage(message, null, null, false);
     }
@@ -1515,47 +1330,11 @@ public class VoicePlateActivity extends AppCompatActivity {
         messageList.add(new Message(message, true, attachmentUri, attachmentName, isImageAttachment)); // Sent
         adapter.notifyItemInserted(messageList.size() - 1);
         recyclerView.scrollToPosition(messageList.size() - 1);
-        clearCompactReply();
     }
     private void addNewReceivedMessage(String message){
         messageList.add(new Message(message, false)); // Received
         adapter.notifyItemInserted(messageList.size() - 1);
         recyclerView.scrollToPosition(messageList.size() - 1);
-        updateCompactReply(message);
-    }
-
-    private void setupCompactReplyActions(ChatAdapter.MessageActionListener listener) {
-        if (btnCompactCopy != null) {
-            btnCompactCopy.setOnClickListener(v -> {
-                String reply = getCompactReplyText();
-                if (!reply.isEmpty()) {
-                    listener.onCopyMessage(reply);
-                }
-            });
-        }
-        if (btnCompactSendBack != null) {
-            btnCompactSendBack.setVisibility(isProcessTextCall ? View.VISIBLE : View.GONE);
-            btnCompactSendBack.setOnClickListener(v -> {
-                String reply = getCompactReplyText();
-                if (!reply.isEmpty()) {
-                    listener.onSendResponseBack(reply);
-                }
-            });
-        }
-        if (btnCompactMore != null) {
-            btnCompactMore.setOnClickListener(v -> {
-                String reply = getCompactReplyText();
-                if (!reply.isEmpty()) {
-                    ChatAdapter.showResponseMenu(this, v, reply, isProcessTextCall, listener);
-                }
-            });
-        }
-    }
-
-    private String getCompactReplyText() {
-        return compactReplyTv != null && compactReplyTv.getText() != null
-                ? compactReplyTv.getText().toString()
-                : "";
     }
 
     private void updateAssistUriChip() {

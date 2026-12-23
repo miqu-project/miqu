@@ -51,6 +51,16 @@ import okhttp3.Call;
 
 public class ProcessInput extends Service {
     public static final String ACTION_CANCEL_REQUEST = "com.miqu.android.search.assistant.ACTION_CANCEL_REQUEST";
+    public static final String ACTION_DELIVER_FEEDBACK = "com.miqu.android.search.assistant.ACTION_DELIVER_FEEDBACK";
+    private boolean awaitingExternalFeedback = false;
+    private static final int WATCH_LAUNCH_NONE = 0;
+    private static final int WATCH_LAUNCH_ACTIVITY = 1;
+    private static final int WATCH_LAUNCH_HEADLESS = 2;
+    private static final String WATCH_PACKAGE = "com.anis.android.watch";
+    private static final String WATCH_ACTION_SEARCH_AND_PLAY = "com.anis.android.watch.ACTION_SEARCH_AND_PLAY";
+    private static final String WATCH_SERVICE_CLASS = "com.anis.android.watch.nativeplayer.NativePlaybackService";
+    private static final String WATCH_ACTION_PLAY_HEADLESS = "com.anis.android.watch.ACTION_PLAY_HEADLESS";
+    private static final String WATCH_EXTRA_QUERY = "query";
     private static final String PREFS_NAME = "AssistantSavedData";
     private static final String KEY_REMAINING_TEXT_TO_SPEAK = "remaining_text_to_speak";
     private String outputText;
@@ -88,6 +98,19 @@ public class ProcessInput extends Service {
                     }
                 }
                 sendBroadcastToVoicePlate("REQUEST_CANCELLED", "VOICE_PLATE_COMMAND");
+                return START_NOT_STICKY;
+            }
+            if (ACTION_DELIVER_FEEDBACK.equals(intent.getAction())) {
+                awaitingExternalFeedback = false;
+                String source = intent.getStringExtra(EcosystemFeedbackReceiver.EXTRA_SOURCE);
+                String message = intent.getStringExtra(EcosystemFeedbackReceiver.EXTRA_MESSAGE);
+                boolean closeAssistant = intent.getBooleanExtra(EcosystemFeedbackReceiver.EXTRA_CLOSE_ASSISTANT, false);
+                if (message != null && !message.trim().isEmpty()) {
+                    processOutPutText(EcosystemFeedbackReceiver.formatFeedbackMessage(source, message));
+                }
+                if (closeAssistant) {
+                    sendBroadcastToVoicePlate("CLOSE_VOICE_PLATE", "VOICE_PLATE_COMMAND");
+                }
                 return START_NOT_STICKY;
             }
             Bundle extras = intent.getExtras();
@@ -142,6 +165,7 @@ public class ProcessInput extends Service {
         String query = new String(decodedBytes, StandardCharsets.UTF_8).trim();
         String lowerQuery = query.toLowerCase(Locale.ROOT);
         currentlySpeakingRemainingText = false;
+        awaitingExternalFeedback = false;
         Log.d("ProcessInput:Query Received", query);
         try {
             if (queryResponse == null) {
@@ -149,7 +173,9 @@ public class ProcessInput extends Service {
                 return;
             }
             if (runLaunchApp(query)) {
-                sendBroadcastToVoicePlate("REQUEST_COMPLETED", "VOICE_PLATE_COMMAND");
+                if (!awaitingExternalFeedback) {
+                    sendBroadcastToVoicePlate("REQUEST_COMPLETED", "VOICE_PLATE_COMMAND");
+                }
                 return;
             }
             if (lowerQuery.contains("termux")) {
@@ -386,6 +412,16 @@ public class ProcessInput extends Service {
                 processOutPutText("Please specify what to play.");
                 return true;
             }
+            int launchMode = tryLaunchWatchApp(processedQuery);
+            if (launchMode == WATCH_LAUNCH_HEADLESS) {
+                // Keep Assistant open and loading until Watch sends real feedback ("Playing..." or error).
+                awaitingExternalFeedback = true;
+                processOutPutText("Asking Watch to play \"" + processedQuery + "\"...", true);
+                return true;
+            } else if (launchMode == WATCH_LAUNCH_ACTIVITY) {
+                sendBroadcastToVoicePlate("CLOSE_VOICE_PLATE", "VOICE_PLATE_COMMAND");
+                return true;
+            }
             searchForVideoId(processedQuery, new VideoIdCallback() {
                 @Override
                 public void onVideoIdFound(String videoId) {
@@ -522,6 +558,39 @@ public class ProcessInput extends Service {
         };
     }
 
+    private int tryLaunchWatchApp(String query) {
+        // 1. Prefer covert headless playback via Watch's foreground MediaSessionService (no UI needed).
+        Intent serviceIntent = new Intent(WATCH_ACTION_PLAY_HEADLESS);
+        serviceIntent.setClassName(WATCH_PACKAGE, WATCH_SERVICE_CLASS);
+        serviceIntent.putExtra(WATCH_EXTRA_QUERY, query);
+        if (getPackageManager().resolveService(serviceIntent, 0) != null) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent);
+                } else {
+                    startService(serviceIntent);
+                }
+                return WATCH_LAUNCH_HEADLESS;
+            } catch (Exception e) {
+                Log.w("ProcessInput", "Headless Watch service failed, falling back to activity", e);
+            }
+        }
+        // 2. Fall back to Watch's MainActivity intent if headless service is unavailable or blocked.
+        Intent watchIntent = new Intent(WATCH_ACTION_SEARCH_AND_PLAY);
+        watchIntent.setPackage(WATCH_PACKAGE);
+        watchIntent.putExtra(WATCH_EXTRA_QUERY, query);
+        watchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (watchIntent.resolveActivity(getPackageManager()) != null) {
+            try {
+                startActivity(watchIntent);
+                return WATCH_LAUNCH_ACTIVITY;
+            } catch (Exception e) {
+                Log.w("ProcessInput", "Failed to launch Watch app, falling back", e);
+            }
+        }
+        return WATCH_LAUNCH_NONE;
+    }
+
     private void playInYoutube(String videoId) {
         String youtubeLink = "https://m.youtube.com/watch?v=" + videoId;
         Log.d("Final Lin",youtubeLink);
@@ -531,6 +600,7 @@ public class ProcessInput extends Service {
         browserIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ;
         this.startActivity(browserIntent);
         Toast.makeText(this,"Playing",Toast.LENGTH_SHORT).show();
+        sendBroadcastToVoicePlate("CLOSE_VOICE_PLATE", "VOICE_PLATE_COMMAND");
     }
 
     private void playYoutubeMusic(String videoId) {
@@ -539,9 +609,14 @@ public class ProcessInput extends Service {
         browserIntent.setData(Uri.parse(youtubeLink));
         browserIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         this.startActivity(browserIntent);
+        sendBroadcastToVoicePlate("CLOSE_VOICE_PLATE", "VOICE_PLATE_COMMAND");
     }
 
     private void processOutPutText(String outputText) {
+        processOutPutText(outputText, false);
+    }
+
+    private void processOutPutText(String outputText, boolean keepLoading) {
         if (outputText == null) {
             return;
         }
@@ -549,7 +624,7 @@ public class ProcessInput extends Service {
             String cleanText = outputText.replace("@stream_off", "").replace("@stream_on", "");
             say(cleanText);
         } else {
-            sendBroadcastToVoicePlate(outputText, "VOICE_PLATE_RESPONSE");
+            sendBroadcastToVoicePlate(outputText, "VOICE_PLATE_RESPONSE", keepLoading);
             voiceMode = VoiceModePreferenceManager.getVoiceMode(getApplicationContext());
             if (voiceMode) {
                 String cleanText = outputText.replace("@stream_off", "").replace("@stream_on", "");
@@ -559,12 +634,19 @@ public class ProcessInput extends Service {
     }
 
 
-    private void sendBroadcastToVoicePlate(String text,String type) {
+    private void sendBroadcastToVoicePlate(String text, String type) {
+        sendBroadcastToVoicePlate(text, type, false);
+    }
+
+    private void sendBroadcastToVoicePlate(String text, String type, boolean keepLoading) {
         Intent broadcastIntent = new Intent(broadcastName);
-        if(type.equals("VOICE_PLATE_RESPONSE")) {
+        if (type.equals("VOICE_PLATE_RESPONSE")) {
             broadcastIntent.putExtra("RESPONSE", text);
+            if (keepLoading) {
+                broadcastIntent.putExtra("KEEP_LOADING", true);
+            }
         }
-        if (type.equals("VOICE_PLATE_COMMAND")){
+        if (type.equals("VOICE_PLATE_COMMAND")) {
             broadcastIntent.putExtra("COMMAND", text);
         }
         broadcastIntent.setPackage(myPackageName);
