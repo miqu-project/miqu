@@ -296,16 +296,38 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     }
 
     private void updateMediaSelectionState(MediaViewHolder h, int position) {
+        if (!isSelectionMode) {
+            if (h.itemCheckBtn.getVisibility() != View.GONE) {
+                h.itemCheckBtn.setVisibility(View.GONE);
+            }
+            if (h.isBoundSelected) {
+                h.isBoundSelected = false;
+                if (h.imageContainerCard.getRadius() != 0f) {
+                    h.imageContainerCard.setRadius(0f);
+                }
+                if (h.imageContainerCard.getScaleX() != 1.0f) {
+                    h.imageContainerCard.setScaleX(1.0f);
+                    h.imageContainerCard.setScaleY(1.0f);
+                }
+                h.itemCheckBtn.setImageDrawable(null);
+                h.itemCheckBtn.setBackgroundResource(R.drawable.bg_selection_not_selected);
+            }
+            return;
+        }
+
         GalleryListItem item = itemList.get(position);
         boolean isSelected = selectedItems.contains(getMediaUri(item.media));
 
-        if (isSelectionMode) {
+        if (h.itemCheckBtn.getVisibility() != View.VISIBLE) {
             h.itemCheckBtn.setVisibility(View.VISIBLE);
-        } else {
-            h.itemCheckBtn.setVisibility(View.GONE);
         }
 
         if (isSelected) {
+            if (!h.isBoundSelected) {
+                h.isBoundSelected = true;
+                h.itemCheckBtn.setImageResource(R.drawable.ic_check);
+                h.itemCheckBtn.setBackgroundResource(R.drawable.bg_selection_selected);
+            }
             if (h.imageContainerCard.getRadius() != 30f) {
                 h.imageContainerCard.setRadius(30f);
             }
@@ -313,9 +335,12 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 h.imageContainerCard.setScaleX(0.90f);
                 h.imageContainerCard.setScaleY(0.90f);
             }
-            h.itemCheckBtn.setImageResource(R.drawable.ic_check);
-            h.itemCheckBtn.setBackgroundResource(R.drawable.bg_selection_selected);
         } else {
+            if (h.isBoundSelected || h.itemCheckBtn.getDrawable() != null) {
+                h.isBoundSelected = false;
+                h.itemCheckBtn.setImageDrawable(null);
+                h.itemCheckBtn.setBackgroundResource(R.drawable.bg_selection_not_selected);
+            }
             if (h.imageContainerCard.getRadius() != 0f) {
                 h.imageContainerCard.setRadius(0f);
             }
@@ -323,8 +348,6 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 h.imageContainerCard.setScaleX(1.0f);
                 h.imageContainerCard.setScaleY(1.0f);
             }
-            h.itemCheckBtn.setImageDrawable(null);
-            h.itemCheckBtn.setBackgroundResource(R.drawable.bg_selection_not_selected);
         }
     }
 
@@ -343,10 +366,10 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             h.lastHeight = newHeight;
         }
 
-        // 2. Transition Mapping
-        String tName = "media_" + item.mediaIndex;
-        if (!tName.equals(ViewCompat.getTransitionName(h.imageView))) {
-            ViewCompat.setTransitionName(h.imageView, tName);
+        // 2. Transition Mapping (skip string allocation when recycled with same mediaIndex)
+        if (h.lastTransitionMediaIndex != item.mediaIndex) {
+            h.lastTransitionMediaIndex = item.mediaIndex;
+            ViewCompat.setTransitionName(h.imageView, "media_" + item.mediaIndex);
         }
 
         // 3. Pre-calculated URI (No object churn)
@@ -366,12 +389,21 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 .into(h.imageView);
 
         // 5. Video Indicator Logic
-        h.videoTag.setVisibility(item.media.isVideo ? View.VISIBLE : View.GONE);
         if (item.media.isVideo) {
-            h.durationText.setVisibility(View.VISIBLE);
-            h.durationText.setText(formatDuration(item.media.duration));
+            if (h.videoTag.getVisibility() != View.VISIBLE) {
+                h.videoTag.setVisibility(View.VISIBLE);
+            }
+            if (h.durationText.getVisibility() != View.VISIBLE) {
+                h.durationText.setVisibility(View.VISIBLE);
+            }
+            if (h.lastDurationMs != item.media.duration) {
+                h.lastDurationMs = item.media.duration;
+                h.durationText.setText(formatDuration(item.media.duration));
+            }
         } else {
-            h.durationText.setVisibility(View.GONE);
+            if (h.videoTag.getVisibility() != View.GONE) {
+                h.videoTag.setVisibility(View.GONE);
+            }
         }
 
         updateMediaSelectionState(h, position);
@@ -455,11 +487,25 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         return -1;
     }
 
+    private final StringBuilder durationSb = new StringBuilder(8);
+
     private String formatDuration(long ms) {
-        long s = (ms / 1000) % 60;
-        long m = (ms / 60000) % 60;
-        long h = ms / 3600000;
-        return h > 0 ? String.format("%d:%02d:%02d", h, m, s) : String.format("%02d:%02d", m, s);
+        long totalSec = ms / 1000;
+        long s = totalSec % 60;
+        long m = (totalSec / 60) % 60;
+        long h = totalSec / 3600;
+        durationSb.setLength(0);
+        if (h > 0) {
+            durationSb.append(h).append(':');
+            if (m < 10) durationSb.append('0');
+            durationSb.append(m).append(':');
+        } else {
+            if (m < 10) durationSb.append('0');
+            durationSb.append(m).append(':');
+        }
+        if (s < 10) durationSb.append('0');
+        durationSb.append(s);
+        return durationSb.toString();
     }
 
     @Override
@@ -483,6 +529,9 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
         public int lastWidth = -1;
         public int lastHeight = -1;
+        public int lastTransitionMediaIndex = -1;
+        public long lastDurationMs = -1L;
+        public boolean isBoundSelected = false;
 
         public MediaViewHolder(View v, OnMediaClickListener listener, GalleryViewAdapter adapter) {
             super(v);
@@ -491,8 +540,6 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             videoTag = v.findViewById(R.id.video_tag);
             itemCheckBtn = v.findViewById(R.id.check_btn);
             imageContainerCard = v.findViewById(R.id.image_container_card);
-
-            imageView.setAdjustViewBounds(true);
 
             v.setOnClickListener(view -> {
                 int pos = getBindingAdapterPosition();

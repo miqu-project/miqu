@@ -20,6 +20,7 @@ import androidx.preference.PreferenceManager;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.galleryview.GalleryPreferences;
 import com.miqu.android.gallery.vault.VaultSetupActivity;
 
 public class SettingsFragment extends Fragment {
@@ -82,22 +83,39 @@ public class SettingsFragment extends Fragment {
         String currentCols = prefs.getString(KEY_COLUMN_COUNT, "3");
         updateGridSummary(textGridDensitySummary, currentCols);
         if ("2".equals(currentCols)) {
-            toggleGridDensity.check(R.id.btnGridSmart);
+            toggleGridDensity.check(R.id.btnGridComfortable);
         } else if ("5".equals(currentCols)) {
-            toggleGridDensity.check(R.id.btnGrid5);
+            toggleGridDensity.check(R.id.btnGridMonth);
         } else {
-            toggleGridDensity.check(R.id.btnGrid3);
+            toggleGridDensity.check(R.id.btnGridDay);
         }
         toggleGridDensity.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
             String value = "3";
-            if (checkedId == R.id.btnGridSmart) {
+            if (checkedId == R.id.btnGridComfortable) {
                 value = "2";
-            } else if (checkedId == R.id.btnGrid5) {
+            } else if (checkedId == R.id.btnGridMonth) {
                 value = "5";
             }
             prefs.edit().putString(KEY_COLUMN_COUNT, value).apply();
             updateGridSummary(textGridDensitySummary, value);
+        });
+
+        // Show Date Headers
+        GalleryPreferences galleryPrefs = new GalleryPreferences(requireContext());
+        MaterialSwitch switchShowDateHeaders = view.findViewById(R.id.switchShowDateHeaders);
+        TextView textShowDateHeadersSummary = view.findViewById(R.id.textShowDateHeadersSummary);
+        boolean showDateHeaders = galleryPrefs.shouldShowDateHeaders();
+        switchShowDateHeaders.setChecked(showDateHeaders);
+        textShowDateHeadersSummary.setText(showDateHeaders
+                ? "Group photos with inline date and month headers"
+                : "Show photos in a continuous grid without date headers");
+        view.findViewById(R.id.rowShowDateHeaders).setOnClickListener(v -> switchShowDateHeaders.toggle());
+        switchShowDateHeaders.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            galleryPrefs.setShowDateHeaders(isChecked);
+            textShowDateHeadersSummary.setText(isChecked
+                    ? "Group photos with inline date and month headers"
+                    : "Show photos in a continuous grid without date headers");
         });
 
         // Show Folders in Search
@@ -125,11 +143,11 @@ public class SettingsFragment extends Fragment {
 
     private void updateGridSummary(TextView summaryView, String colValue) {
         if ("2".equals(colValue)) {
-            summaryView.setText("Smart (Comfortable)");
+            summaryView.setText("Comfortable");
         } else if ("5".equals(colValue)) {
-            summaryView.setText("5 columns");
+            summaryView.setText("Month");
         } else {
-            summaryView.setText("3 columns");
+            summaryView.setText("Day");
         }
     }
 }

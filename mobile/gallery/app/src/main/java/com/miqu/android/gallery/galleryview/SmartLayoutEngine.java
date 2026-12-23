@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class SmartLayoutEngine {
-    public static final int MODE_SMART = 2;
+    public static final int MODE_COMFORTABLE = 2;
     private static final float RATIO_PANORAMA = 1.75f;
     private static final float MAX_HERO_HEIGHT_PCT = 0.85f;
     private static final float MAX_ROW_HEIGHT_PCT = 0.65f;
@@ -51,9 +51,9 @@ public class SmartLayoutEngine {
         int systemMonth = cal.get(Calendar.MONTH);
         int systemDayOfYear = cal.get(Calendar.DAY_OF_YEAR);
 
-        boolean isSmart = (targetColumns == MODE_SMART);
+        boolean isComfortable = (targetColumns == MODE_COMFORTABLE);
         boolean isDense = (targetColumns >= 5);
-        int gridColumns = isSmart ? 3 : Math.max(1, targetColumns);
+        int gridColumns = isComfortable ? 3 : Math.max(1, targetColumns);
         int defaultSpanSize = TOTAL_SPANS / gridColumns;
         int defaultSquareHeight = screenWidth / gridColumns;
         int minRowHeight = Math.round(screenWidth * MIN_ROW_WIDTH_PCT);
@@ -110,7 +110,7 @@ public class SmartLayoutEngine {
             }
 
             // --- 2. Smart Layout (ONLY for Smart mode) ---
-            if (isSmart) {
+            if (isComfortable) {
                 float r1 = item1.getAspectRatio();
 
                 // Panorama / ultra-wide items always get their own full-width hero row.
@@ -121,10 +121,11 @@ public class SmartLayoutEngine {
                     continue;
                 }
 
-                // Find contiguous same-day, non-panorama run so we can plan rows without leaving orphans.
+                // When headers are shown, group contiguous same-day non-panorama runs so rows never leave orphans.
+                // When headers are hidden, collapse day boundaries so items flow continuously across dates.
                 int runEnd = i + 1;
                 while (runEnd < rawMedia.size()
-                        && isSameDay(itemY, itemDayOfYear, runEnd, rawMedia, lookaheadCal)
+                        && (!showHeaders || isSameDay(itemY, itemDayOfYear, runEnd, rawMedia, lookaheadCal))
                         && rawMedia.get(runEnd).getAspectRatio() <= RATIO_PANORAMA) {
                     runEnd++;
                 }

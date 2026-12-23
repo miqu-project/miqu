@@ -57,6 +57,25 @@ public class FoldersFragment extends Fragment {
 
         recyclerAlbums.setAdapter(foldersAdapter);
 
+        final int appBarHeightPx = getResources().getDimensionPixelSize(R.dimen.main_app_bar_height);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
+            androidx.core.graphics.Insets statusBars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars());
+            int topOffset = statusBars.top + appBarHeightPx;
+            recyclerAlbums.setPadding(
+                    recyclerAlbums.getPaddingLeft(),
+                    topOffset,
+                    recyclerAlbums.getPaddingRight(),
+                    recyclerAlbums.getPaddingBottom()
+            );
+            if (progressBar != null && progressBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) progressBar.getLayoutParams();
+                lp.topMargin = topOffset;
+                progressBar.setLayoutParams(lp);
+            }
+            return insets;
+        });
+
         // Load albums
         registerMediaStoreObserver();
         loadAlbums();

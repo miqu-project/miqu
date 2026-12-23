@@ -16,6 +16,10 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 
@@ -35,14 +39,13 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.transition.ChangeBounds;
+import androidx.transition.TransitionManager;
 
-import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.search.SearchBar;
-import com.google.android.material.search.SearchView;
 import com.miqu.android.reader.R;
 import com.miqu.android.reader.about.AboutActivity;
 import com.miqu.android.reader.home.adapters.PdfSearchAdapter;
@@ -69,9 +72,18 @@ public class HomeActivity extends AppCompatActivity {
 
     private View fragmentContainer;
     private View searchBarContainer;
-    private SearchBar searchBar;
-    private SearchView searchView;
-    private BottomNavigationView bottomNav;
+    private View searchOverlay;
+    private View searchOverlayBackButton;
+    private EditText searchOverlayInput;
+    private View searchOverlayClearButton;
+    private RecyclerView recyclerSearchResults;
+    private boolean isSearchOverlayOpen = false;
+    private View bottomNavContainer;
+    private ViewGroup floatingNavPill;
+    private View floatingSearchButton;
+    private View[] navTabs;
+    private View[] navIcons;
+    private TextView[] navLabels;
     private HistoryFragment historyFragment;
     private FilesFragment filesFragment;
     private MoreFragment moreFragment;
@@ -124,33 +136,28 @@ public class HomeActivity extends AppCompatActivity {
             moreFragment = new MoreFragment();
         }
 
-        int initialNavId = currentTabPosition == 1 ? R.id.nav_all_pdfs
-                : (currentTabPosition == 2 ? R.id.nav_more : R.id.nav_history);
-        bottomNav.setSelectedItemId(initialNavId);
         switchToTab(currentTabPosition);
 
-        bottomNav.setOnItemSelectedListener(item -> {
-            int id = item.getItemId();
-            if (id == R.id.nav_history) {
-                switchToTab(0);
-                return true;
-            } else if (id == R.id.nav_all_pdfs) {
-                switchToTab(1);
-                return true;
-            } else if (id == R.id.nav_more) {
-                switchToTab(2);
-                return true;
+        if (navTabs != null) {
+            for (int i = 0; i < navTabs.length; i++) {
+                final int tabIndex = i;
+                if (navTabs[i] != null) {
+                    navTabs[i].setOnClickListener(v -> {
+                        if (currentTabPosition != tabIndex) {
+                            switchToTab(tabIndex);
+                        }
+                    });
+                }
             }
-            return false;
-        });
+        }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (searchView.isShowing()) {
-                    searchView.hide();
+                if (isSearchOverlayOpen) {
+                    hideSearchOverlay();
                 } else if (currentTabPosition > 0) {
-                    bottomNav.setSelectedItemId(R.id.nav_history);
+                    switchToTab(0);
                 } else {
                     finish();
                 }
@@ -177,12 +184,47 @@ public class HomeActivity extends AppCompatActivity {
         }
         tx.commit();
         updateMenuForTab(position);
+        updateFloatingNavSelection(position, true);
         slideUpBottomNav();
     }
 
+    private void updateFloatingNavSelection(int activePosition, boolean animate) {
+        if (navTabs == null || navIcons == null || navLabels == null) return;
+        if (floatingNavPill != null) {
+            TransitionManager.endTransitions(floatingNavPill);
+            if (animate && floatingNavPill.isLaidOut()) {
+                ChangeBounds transition = new ChangeBounds();
+                transition.setDuration(170);
+                transition.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+                TransitionManager.beginDelayedTransition(floatingNavPill, transition);
+            }
+        }
+        int activeTextColor = MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK);
+        int inactiveTextColor = MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
+        for (int i = 0; i < navTabs.length; i++) {
+            boolean isActive = (i == activePosition);
+            if (navTabs[i] != null) {
+                navTabs[i].setBackgroundResource(isActive
+                        ? R.drawable.bg_floating_nav_item_active
+                        : R.drawable.bg_floating_nav_item_ripple);
+                navTabs[i].setSelected(isActive);
+            }
+            if (navIcons[i] != null) {
+                navIcons[i].animate().cancel();
+                navIcons[i].setAlpha(1f);
+                navIcons[i].setVisibility(isActive ? View.VISIBLE : View.GONE);
+            }
+            if (navLabels[i] != null) {
+                navLabels[i].setTextColor(isActive ? activeTextColor : inactiveTextColor);
+            }
+        }
+    }
+
     private void slideUpBottomNav() {
-        if (bottomNav == null) return;
-        ViewGroup.LayoutParams lp = bottomNav.getLayoutParams();
+        if (bottomNavContainer == null) return;
+        ViewGroup.LayoutParams lp = bottomNavContainer.getLayoutParams();
         if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
             androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
                     ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
@@ -190,7 +232,7 @@ public class HomeActivity extends AppCompatActivity {
                 @SuppressWarnings("unchecked")
                 com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View> hideBehavior =
                         (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View>) behavior;
-                hideBehavior.slideUp(bottomNav);
+                hideBehavior.slideUp(bottomNavContainer);
             }
         }
     }
@@ -198,7 +240,6 @@ public class HomeActivity extends AppCompatActivity {
     private void findViews() {
         fragmentContainer = findViewById(R.id.fragment_container);
         searchBarContainer = findViewById(R.id.search_bar_container);
-        searchBar = findViewById(R.id.search_bar);
         btnSort = findViewById(R.id.btn_sort);
         if (btnSort != null) {
             btnSort.setOnClickListener(v -> {
@@ -207,8 +248,29 @@ public class HomeActivity extends AppCompatActivity {
                 }
             });
         }
-        searchView = findViewById(R.id.search_view);
-        bottomNav = findViewById(R.id.bottom_nav);
+        searchOverlay = findViewById(R.id.search_overlay);
+        searchOverlayBackButton = findViewById(R.id.search_overlay_back_button);
+        searchOverlayInput = findViewById(R.id.search_overlay_input);
+        searchOverlayClearButton = findViewById(R.id.search_overlay_clear_button);
+        recyclerSearchResults = findViewById(R.id.recycler_search_results);
+        bottomNavContainer = findViewById(R.id.bottom_nav_container);
+        floatingNavPill = findViewById(R.id.floating_nav_pill);
+        floatingSearchButton = findViewById(R.id.floating_search_button);
+        navTabs = new View[]{
+                findViewById(R.id.nav_tab_history),
+                findViewById(R.id.nav_tab_files),
+                findViewById(R.id.nav_tab_more)
+        };
+        navIcons = new View[]{
+                findViewById(R.id.nav_icon_history),
+                findViewById(R.id.nav_icon_files),
+                findViewById(R.id.nav_icon_more)
+        };
+        navLabels = new TextView[]{
+                findViewById(R.id.nav_label_history),
+                findViewById(R.id.nav_label_files),
+                findViewById(R.id.nav_label_more)
+        };
         textNoResults = findViewById(R.id.text_no_results);
     }
 
@@ -217,7 +279,9 @@ public class HomeActivity extends AppCompatActivity {
     }
 
     private void setupInsets() {
-        final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
+        final int baseSearchMargin = Math.round(4 * getResources().getDisplayMetrics().density);
+        final int baseBottomNavMargin = Math.round(6 * getResources().getDisplayMetrics().density);
+        final int baseListPad = Math.round(8 * getResources().getDisplayMetrics().density);
         final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
 
         View statusBarScrim = findViewById(R.id.status_bar_scrim);
@@ -234,6 +298,7 @@ public class HomeActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
             v.setPadding(systemBars.left, 0, systemBars.right, 0);
 
             if (statusBarScrim != null) {
@@ -248,39 +313,155 @@ public class HomeActivity extends AppCompatActivity {
                 searchBarContainer.setLayoutParams(lp);
             }
 
+            if (bottomNavContainer != null && bottomNavContainer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bottomNavContainer.getLayoutParams();
+                lp.bottomMargin = baseBottomNavMargin + systemBars.bottom;
+                bottomNavContainer.setLayoutParams(lp);
+            }
+
+            if (searchOverlay != null) {
+                searchOverlay.setPadding(0, systemBars.top, 0, 0);
+            }
+
+            if (recyclerSearchResults != null) {
+                recyclerSearchResults.setPadding(
+                        0,
+                        baseListPad,
+                        0,
+                        Math.max(systemBars.bottom, imeInsets.bottom) + baseListPad * 2
+                );
+            }
+
             return insets;
         });
     }
 
     private void setupSearch() {
-        searchView.setupWithSearchBar(searchBar);
-
-        RecyclerView recyclerSearch = findViewById(R.id.recycler_search_results);
         searchAdapter = new PdfSearchAdapter(hit -> hit.onClick.run());
-        recyclerSearch.setLayoutManager(new LinearLayoutManager(this));
-        recyclerSearch.setAdapter(searchAdapter);
+        if (recyclerSearchResults != null) {
+            recyclerSearchResults.setLayoutManager(new LinearLayoutManager(this));
+            recyclerSearchResults.setAdapter(searchAdapter);
+        }
 
-        searchView.getEditText().addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+        if (floatingSearchButton != null) {
+            floatingSearchButton.setOnClickListener(v -> showSearchOverlay());
+        }
+        if (searchOverlayBackButton != null) {
+            searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
+        }
+        if (searchOverlayClearButton != null) {
+            searchOverlayClearButton.setOnClickListener(v -> {
+                if (searchOverlayInput != null) {
+                    searchOverlayInput.setText("");
+                    searchOverlayInput.requestFocus();
+                    showKeyboard(searchOverlayInput);
+                }
+            });
+        }
+        if (searchOverlayInput != null) {
+            searchOverlayInput.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
-            @Override
-            public void afterTextChanged(Editable s) {
-                String q = s != null ? s.toString() : "";
-                if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
-                searchRunnable = () -> executeSearch(q);
-                searchHandler.postDelayed(searchRunnable, 150);
-            }
-        });
+                @Override
+                public void afterTextChanged(Editable s) {
+                    String q = s != null ? s.toString() : "";
+                    if (searchOverlayClearButton != null) {
+                        searchOverlayClearButton.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                    if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
+                    searchRunnable = () -> executeSearch(q);
+                    searchHandler.postDelayed(searchRunnable, 150);
+                }
+            });
+            searchOverlayInput.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                    String q = searchOverlayInput.getText() != null
+                            ? searchOverlayInput.getText().toString()
+                            : "";
+                    if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
+                    executeSearch(q);
+                    hideKeyboard();
+                    return true;
+                }
+                return false;
+            });
+        }
+    }
 
-        searchView.addTransitionListener((sv, previousState, newState) -> {
-            if (newState == SearchView.TransitionState.SHOWN) {
-                executeSearch(searchView.getText().toString());
-            }
-        });
+    private void showSearchOverlay() {
+        if (searchOverlay == null) return;
+        isSearchOverlayOpen = true;
+        String currentText = searchOverlayInput != null && searchOverlayInput.getText() != null
+                ? searchOverlayInput.getText().toString()
+                : "";
+        if (searchOverlayClearButton != null) {
+            searchOverlayClearButton.setVisibility(currentText.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        executeSearch(currentText);
+
+        searchOverlay.animate().cancel();
+        float startX = searchOverlay.getWidth() > 0
+                ? searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        searchOverlay.setTranslationX(startX);
+        searchOverlay.setAlpha(0.92f);
+        searchOverlay.setVisibility(View.VISIBLE);
+        searchOverlay.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240)
+                .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
+                .withEndAction(() -> {
+                    if (isSearchOverlayOpen && searchOverlayInput != null) {
+                        searchOverlayInput.requestFocus();
+                        searchOverlayInput.setSelection(searchOverlayInput.getText().length());
+                        showKeyboard(searchOverlayInput);
+                    }
+                })
+                .start();
+    }
+
+    private void hideSearchOverlay() {
+        if (searchOverlay == null || !isSearchOverlayOpen) return;
+        isSearchOverlayOpen = false;
+        hideKeyboard();
+        searchOverlay.animate().cancel();
+        float endX = searchOverlay.getWidth() > 0
+                ? searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        searchOverlay.animate()
+                .translationX(endX)
+                .alpha(0.9f)
+                .setDuration(190)
+                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    if (!isSearchOverlayOpen && searchOverlay != null) {
+                        searchOverlay.setVisibility(View.GONE);
+                        searchOverlay.setTranslationX(0f);
+                        searchOverlay.setAlpha(1f);
+                    }
+                })
+                .start();
+    }
+
+    private void showKeyboard(View target) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && target != null) {
+            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        View focus = getCurrentFocus();
+        if (imm != null && focus != null) {
+            imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
+        }
     }
 
     private void executeSearch(String rawQuery) {
@@ -441,5 +622,13 @@ public class HomeActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         updateMenuForTab(currentTabPosition);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (searchRunnable != null) {
+            searchHandler.removeCallbacks(searchRunnable);
+        }
     }
 }

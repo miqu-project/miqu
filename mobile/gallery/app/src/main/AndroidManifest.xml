@@ -36,9 +36,6 @@
             android:name=".test.TestActivity"
             android:exported="false" />
         <activity
-            android:name=".searchactivity.SearchActivity"
-            android:exported="false" />
-        <activity
             android:name=".editors.image.EditImageActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustPan" />

@@ -28,22 +28,39 @@
         <LinearLayout
             android:id="@+id/searchBarContainer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginVertical="8dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginVertical="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             app:layout_scrollFlags="scroll|enterAlways">
 
-            <com.google.android.material.search.SearchBar
-                android:id="@+id/searchBar"
+            <TextView
+                android:id="@+id/toolbarTitle"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="0dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:hint="Search Quran"
-                android:minHeight="44dp"
-                app:defaultMarginsEnabled="false" />
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="8dp"
+                android:text="@string/app_name"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/toolbarSearchButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/search"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_search"
+                app:tint="?attr/colorOnSurface" />
 
         </LinearLayout>
 
@@ -58,23 +75,83 @@
         app:layout_behavior="@string/hide_bottom_view_on_scroll_behavior"
         app:menu="@menu/bottom_nav_menu" />
 
-    <com.google.android.material.search.SearchView
-        android:id="@+id/searchView"
+    <LinearLayout
+        android:id="@+id/searchOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:hint="@string/search_hint_unified"
-        app:layout_anchor="@id/searchBar">
+        android:background="?attr/colorSurface"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/searchOverlayBackButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Back"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_arrow_back"
+                app:tint="?attr/colorOnSurface" />
+
+            <EditText
+                android:id="@+id/searchOverlayInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/search_hint_unified"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:singleLine="true"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="16sp" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/searchOverlayClearButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Clear search"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurface" />
+
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="?attr/colorOutlineVariant" />
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerSearchResults"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingVertical="8dp" />
+                android:paddingVertical="8dp"
+                android:scrollbars="vertical" />
 
             <ProgressBar
                 android:id="@+id/progressSearch"
@@ -97,6 +174,6 @@
 
         </FrameLayout>
 
-    </com.google.android.material.search.SearchView>
+    </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

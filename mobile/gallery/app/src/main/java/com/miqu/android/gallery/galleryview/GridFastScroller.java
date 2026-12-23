@@ -20,9 +20,11 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.bumptech.glide.Glide;
 import com.google.android.material.color.MaterialColors;
 
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -35,15 +37,19 @@ import java.util.WeakHashMap;
 public class GridFastScroller extends View {
 
     private static final long HIDE_DELAY_MS = 1200L;
-    private static final long MS_PER_DAY = 86_400_000L;
     private static final float TRACK_TOP_FRACTION = 0.15f;
     private static final float TRACK_BOTTOM_FRACTION = 0.85f;
     private static final WeakHashMap<RecyclerView, GridFastScroller> ATTACHED_SCROLLERS = new WeakHashMap<>();
 
     private final SimpleDateFormat monthYearFmt = new SimpleDateFormat("MMM yyyy", Locale.getDefault());
-    private final LongSparseArray<String> dayLabelCache = new LongSparseArray<>();
+    private final Calendar labelCal = Calendar.getInstance();
+    private final Date labelDate = new Date();
+    private final LongSparseArray<String> monthYearCache = new LongSparseArray<>();
     private int lastResolvedPos = -1;
     private String lastResolvedLabel = "";
+    private float cachedLabelWidth = 0f;
+    private final float cachedTextHeight;
+    private final float cachedTextCenterOffset;
 
     private final RecyclerView recyclerView;
     private final GalleryViewAdapter adapter;
@@ -75,6 +81,7 @@ public class GridFastScroller extends View {
     private float thumbTop = 0f;
     private float currentAlpha = 0f;
     private boolean isDragging = false;
+    private boolean glidePaused = false;
     private String currentLabel = "";
 
     private final Runnable hideRunnable = () -> animateAlpha(0f);
@@ -135,6 +142,9 @@ public class GridFastScroller extends View {
         textPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f,
                 context.getResources().getDisplayMetrics()));
         textPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        this.cachedTextHeight = fm.descent - fm.ascent;
+        this.cachedTextCenterOffset = (fm.ascent + fm.descent) * 0.5f;
 
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -174,6 +184,18 @@ public class GridFastScroller extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(hideRunnable);
+        if (glidePaused) {
+            glidePaused = false;
+            try {
+                Glide.with(recyclerView).resumeRequests();
+            } catch (IllegalArgumentException ignored) {}
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (h > 0 && !isDragging) {
@@ -194,8 +216,11 @@ public class GridFastScroller extends View {
         }
 
         float fraction = Math.max(0f, Math.min(1f, (float) offset / scrollable));
-        thumbTop = trackTop + fraction * getTrackRange();
-        invalidate();
+        float newThumbTop = trackTop + fraction * getTrackRange();
+        if (Math.abs(newThumbTop - thumbTop) >= 0.5f) {
+            thumbTop = newThumbTop;
+            invalidate();
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -211,6 +236,10 @@ public class GridFastScroller extends View {
                         && event.getY() >= thumbTop - 16f * density
                         && event.getY() <= thumbTop + thumbHeight + 16f * density) {
                     isDragging = true;
+                    if (!glidePaused) {
+                        glidePaused = true;
+                        Glide.with(recyclerView).pauseRequests();
+                    }
                     removeCallbacks(hideRunnable);
                     animateAlpha(1f);
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -228,6 +257,10 @@ public class GridFastScroller extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (!isDragging) return false;
                 isDragging = false;
+                if (glidePaused) {
+                    glidePaused = false;
+                    Glide.with(recyclerView).resumeRequests();
+                }
                 getParent().requestDisallowInterceptTouchEvent(false);
                 invalidate();
                 postDelayed(hideRunnable, HIDE_DELAY_MS);
@@ -253,11 +286,13 @@ public class GridFastScroller extends View {
                 recyclerView.scrollToPosition(targetPos);
             }
             String newLabel = resolveDateLabel(items, targetPos);
-            if (!newLabel.isEmpty() && !newLabel.equals(currentLabel)) {
+            if (!newLabel.equals(currentLabel)) {
+                boolean hadDifferentNonEmpty = !newLabel.isEmpty();
                 currentLabel = newLabel;
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            } else {
-                currentLabel = newLabel;
+                cachedLabelWidth = newLabel.isEmpty() ? 0f : textPaint.measureText(newLabel);
+                if (hadDifferentNonEmpty) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                }
             }
         }
         invalidate();
@@ -288,14 +323,16 @@ public class GridFastScroller extends View {
     }
 
     private String formatMonthYearCached(long millis) {
-        long dayKey = millis / MS_PER_DAY;
-        String cached = dayLabelCache.get(dayKey);
+        labelCal.setTimeInMillis(millis);
+        long monthKey = labelCal.get(Calendar.YEAR) * 100L + labelCal.get(Calendar.MONTH);
+        String cached = monthYearCache.get(monthKey);
         if (cached != null) return cached;
-        String formatted = monthYearFmt.format(new Date(millis));
-        if (dayLabelCache.size() > 512) {
-            dayLabelCache.clear();
+        labelDate.setTime(millis);
+        String formatted = monthYearFmt.format(labelDate);
+        if (monthYearCache.size() > 128) {
+            monthYearCache.clear();
         }
-        dayLabelCache.put(dayKey, formatted);
+        monthYearCache.put(monthKey, formatted);
         return formatted;
     }
 
@@ -335,11 +372,8 @@ public class GridFastScroller extends View {
         canvas.drawPath(chevronPath, iconPaint);
 
         if (isDragging && !currentLabel.isEmpty()) {
-            float textWidth = textPaint.measureText(currentLabel);
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            float textHeight = fm.descent - fm.ascent;
-            float bWidth = textWidth + bubblePaddingH * 2f;
-            float bHeight = textHeight + bubblePaddingV * 2f;
+            float bWidth = cachedLabelWidth + bubblePaddingH * 2f;
+            float bHeight = cachedTextHeight + bubblePaddingV * 2f;
 
             float bRight = left - bubbleMarginEnd;
             float bCenterY = thumbRect.centerY();
@@ -352,7 +386,7 @@ public class GridFastScroller extends View {
             canvas.drawRoundRect(bubbleShadowRect, bRadius, bRadius, bubbleShadowPaint);
             canvas.drawRoundRect(bubbleRect, bRadius, bRadius, bubblePaint);
 
-            float textY = bubbleRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            float textY = bubbleRect.centerY() - cachedTextCenterOffset;
             canvas.drawText(currentLabel, bubbleRect.left + bubblePaddingH, textY, textPaint);
         }
     }

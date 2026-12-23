@@ -58,8 +58,8 @@ import java.util.concurrent.Executors;
 public class GalleryActivity extends AppCompatActivity {
 
     private static final int TOTAL_SPANS = 60;
-    private static final int MIN_COLUMNS = GalleryPreferences.MODE_SMART;
-    private static final int MAX_COLUMNS = GalleryPreferences.MODE_COMPACT;
+    private static final int MIN_COLUMNS = GalleryPreferences.MODE_COMFORTABLE;
+    private static final int MAX_COLUMNS = GalleryPreferences.MODE_MONTH;
     private static final int DEFAULT_COLUMNS = GalleryPreferences.DEFAULT_COLUMN_COUNT;
 
     private ImageView zoomOverlayInitial;
@@ -76,6 +76,7 @@ public class GalleryActivity extends AppCompatActivity {
 
     private String albumId, albumName;
     private int currentColumns = DEFAULT_COLUMNS;
+    private boolean lastShowHeaders = GalleryPreferences.DEFAULT_SHOW_DATE_HEADERS;
     private int clickedMediaIndex = -1;
     private long lastLoadedVersion = -1;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -109,7 +110,12 @@ public class GalleryActivity extends AppCompatActivity {
 
     // --- SKELETON URI BUILDER HELPER ---
     private boolean shouldShowDateHeaders() {
-        return !"trash".equals(albumId) && !"restored".equals(albumId);
+        if ("trash".equals(albumId) || "restored".equals(albumId)) {
+            return false;
+        }
+        return galleryPreferences != null
+                ? galleryPreferences.shouldShowDateHeaders()
+                : GalleryPreferences.DEFAULT_SHOW_DATE_HEADERS;
     }
 
     private Uri getUriForSkeleton(GalleryMediaItem item) {
@@ -231,15 +237,16 @@ public class GalleryActivity extends AppCompatActivity {
         recyclerView.setItemViewCacheSize(20); // Keep 20 items in memory ready to go
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
-        pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 80);
         pool.setMaxRecycledViews(GalleryListItem.TYPE_DATE, 20);
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MONTH, 10);
         recyclerView.setRecycledViewPool(pool);
 
         galleryPreferences = new GalleryPreferences(this);
         currentColumns = galleryPreferences.getColumnCount();
+        lastShowHeaders = shouldShowDateHeaders();
         layoutManager = new GridLayoutManager(this, TOTAL_SPANS);
-        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+        GridLayoutManager.SpanSizeLookup spanLookup = new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
                 if (adapter != null && position < adapter.getItemList().size()) {
@@ -247,7 +254,10 @@ public class GalleryActivity extends AppCompatActivity {
                 }
                 return 1;
             }
-        });
+        };
+        spanLookup.setSpanIndexCacheEnabled(true);
+        spanLookup.setSpanGroupIndexCacheEnabled(true);
+        layoutManager.setSpanSizeLookup(spanLookup);
 
         recyclerView.setLayoutManager(layoutManager);
 
@@ -281,6 +291,29 @@ public class GalleryActivity extends AppCompatActivity {
         recyclerView.setAdapter(adapter);
         GridPreloadHelper.attach(recyclerView, adapter);
         GridFastScroller.attach(recyclerView, adapter);
+        View datePillContainer = findViewById(R.id.floating_date_pill_container);
+        android.widget.TextView datePillText = findViewById(R.id.floating_date_pill_text);
+        if (datePillContainer != null && datePillText != null) {
+            FloatingDatePillHelper.attach(
+                    recyclerView,
+                    adapter,
+                    () -> currentColumns >= GalleryPreferences.MODE_MONTH,
+                    new FloatingDatePillHelper.Callback() {
+                private boolean pillVisible = false;
+
+                @Override
+                public void onDateChanged(@NonNull String label) {
+                    datePillText.setText(label);
+                }
+
+                @Override
+                public void onVisibilityChanged(boolean visible) {
+                    if (pillVisible == visible) return;
+                    pillVisible = visible;
+                    FloatingDatePillHelper.animatePill(datePillContainer, visible);
+                }
+            });
+        }
         setupPinchToZoom();
 
         progressBar = findViewById(R.id.progressBar);
@@ -469,6 +502,7 @@ public class GalleryActivity extends AppCompatActivity {
             int sw = getResources().getDisplayMetrics().widthPixels;
             int sh = getResources().getDisplayMetrics().heightPixels;
             boolean showHeaders = shouldShowDateHeaders();
+            lastShowHeaders = showHeaders;
             List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh,showHeaders);
 
             layoutCache.clear();
@@ -554,10 +588,16 @@ public class GalleryActivity extends AppCompatActivity {
         }
         if (galleryPreferences != null) {
             int preferredColumns = galleryPreferences.getColumnCount();
-            if (preferredColumns != currentColumns) {
+            boolean showHeaders = shouldShowDateHeaders();
+            boolean columnsChanged = preferredColumns != currentColumns;
+            boolean headersChanged = showHeaders != lastShowHeaders;
+            if (columnsChanged || headersChanged) {
                 currentColumns = preferredColumns;
+                lastShowHeaders = showHeaders;
+                if (headersChanged) {
+                    layoutCache.clear();
+                }
                 if (adapter != null && !cachedMedia.isEmpty()) {
-                    boolean showHeaders = shouldShowDateHeaders();
                     List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
                     if (activeLayout == null) {
                         int sw = getResources().getDisplayMetrics().widthPixels;
@@ -566,6 +606,17 @@ public class GalleryActivity extends AppCompatActivity {
                         layoutCache.put(currentColumns, activeLayout);
                     }
                     adapter.updateListFast(activeLayout);
+                    if (headersChanged && executorService != null && !executorService.isShutdown()) {
+                        int sw = getResources().getDisplayMetrics().widthPixels;
+                        int sh = getResources().getDisplayMetrics().heightPixels;
+                        executorService.execute(() -> {
+                            for (int cols : GalleryPreferences.COLUMN_MODES) {
+                                if (!layoutCache.containsKey(cols)) {
+                                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh, showHeaders));
+                                }
+                            }
+                        });
+                    }
                 }
             }
         }

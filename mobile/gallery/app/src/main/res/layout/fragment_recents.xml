@@ -8,7 +8,7 @@
 
     <androidx.recyclerview.widget.RecyclerView
         android:layout_width="match_parent"
-        android:id="@+id/recycler_view_all"
+        android:id="@+id/recycler_view_recents"
         android:clipToPadding="false"
         android:paddingBottom="96dp"
         android:layout_marginHorizontal="-1dp"

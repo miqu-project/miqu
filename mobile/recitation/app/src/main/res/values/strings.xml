@@ -14,6 +14,8 @@
     <string name="learn_words_desc">Unique vocabulary, occurrence counts, and contextual meanings</string>
     <string name="learn_grammar_title">Grammar &amp; Morphology</string>
     <string name="learn_grammar_desc">Parts of speech tags, case markers, verb forms, and examples</string>
+    <string name="learn_memorise_title">Memorise</string>
+    <string name="learn_memorise_desc">Sabaq Yaad cumulative repetition and guided pauses</string>
     <string name="search_words_hint">Search Quranic word or meaning...</string>
     <string name="more_settings_title">Settings</string>
     <string name="more_settings_desc">Reciters, translations, fonts, and appearance</string>

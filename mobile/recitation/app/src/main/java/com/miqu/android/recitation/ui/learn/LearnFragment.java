@@ -39,6 +39,9 @@ public class LearnFragment extends Fragment {
 
         binding.cardLearnWords.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), WordsActivity.class)));
+
+        binding.cardLearnMemorise.setOnClickListener(v ->
+                MemoriseBottomSheet.show(requireContext()));
     }
 
     @Override

@@ -1,4 +1,4 @@
-package com.miqu.android.gallery.main.all;
+package com.miqu.android.gallery.main.recents;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -66,11 +66,11 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class AllFragment extends Fragment {
+public class RecentsFragment extends Fragment {
 
     private static final int TOTAL_SPANS = 60;
-    private static final int MIN_COLUMNS = GalleryPreferences.MODE_SMART;
-    private static final int MAX_COLUMNS = GalleryPreferences.MODE_COMPACT;
+    private static final int MIN_COLUMNS = GalleryPreferences.MODE_COMFORTABLE;
+    private static final int MAX_COLUMNS = GalleryPreferences.MODE_MONTH;
     private static final int DEFAULT_COLUMNS = GalleryPreferences.DEFAULT_COLUMN_COUNT;
     private static final String ALBUM_ID = "recents"; // Pool key for the Recents tab
 
@@ -86,6 +86,7 @@ public class AllFragment extends Fragment {
 
     // State Variables
     private int currentColumns = DEFAULT_COLUMNS;
+    private boolean lastShowHeaders = GalleryPreferences.DEFAULT_SHOW_DATE_HEADERS;
     private int clickedMediaIndex = -1;
     private long lastLoadedVersion = -1;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -133,12 +134,13 @@ public class AllFragment extends Fragment {
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
-        View view = inflater.inflate(R.layout.fragment_all, container, false);
+        View view = inflater.inflate(R.layout.fragment_recents, container, false);
 
         galleryPreferences = new GalleryPreferences(requireContext());
         currentColumns = galleryPreferences.getColumnCount();
+        lastShowHeaders = shouldShowDateHeaders();
 
-        recyclerView = view.findViewById(R.id.recycler_view_all);
+        recyclerView = view.findViewById(R.id.recycler_view_recents);
         zoomOverlayInitial = view.findViewById(R.id.zoomOverlayInitial);
 
         recyclerView.setItemAnimator(null);
@@ -146,13 +148,13 @@ public class AllFragment extends Fragment {
         recyclerView.setItemViewCacheSize(20);
 
         RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
-        pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 50);
+        pool.setMaxRecycledViews(GalleryListItem.TYPE_MEDIA, 80);
         pool.setMaxRecycledViews(GalleryListItem.TYPE_DATE, 20);
         pool.setMaxRecycledViews(GalleryListItem.TYPE_MONTH, 10);
         recyclerView.setRecycledViewPool(pool);
 
         layoutManager = new GridLayoutManager(requireContext(), TOTAL_SPANS);
-        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+        GridLayoutManager.SpanSizeLookup spanLookup = new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
                 if (adapter != null && position < adapter.getItemList().size()) {
@@ -160,7 +162,10 @@ public class AllFragment extends Fragment {
                 }
                 return 1;
             }
-        });
+        };
+        spanLookup.setSpanIndexCacheEnabled(true);
+        spanLookup.setSpanGroupIndexCacheEnabled(true);
+        layoutManager.setSpanSizeLookup(spanLookup);
         recyclerView.setLayoutManager(layoutManager);
 
         adapter = new GalleryViewAdapter(requireContext(), new ArrayList<>(),
@@ -196,10 +201,49 @@ public class AllFragment extends Fragment {
         recyclerView.setAdapter(adapter);
         GridPreloadHelper.attach(recyclerView, adapter);
         GridFastScroller.attach(recyclerView, adapter);
+        com.miqu.android.gallery.galleryview.FloatingDatePillHelper.attach(
+                recyclerView,
+                adapter,
+                () -> currentColumns >= GalleryPreferences.MODE_MONTH,
+                new com.miqu.android.gallery.galleryview.FloatingDatePillHelper.Callback() {
+                    @Override
+                    public void onDateChanged(@NonNull String label) {
+                        if (getActivity() instanceof MainActivity) {
+                            ((MainActivity) getActivity()).updateFloatingDatePill(label);
+                        }
+                    }
+
+                    @Override
+                    public void onVisibilityChanged(boolean visible) {
+                        if (getActivity() instanceof MainActivity) {
+                            ((MainActivity) getActivity()).setFloatingDatePillVisible(visible);
+                        }
+                    }
+                });
 
         setupOptionsMenu();
         setupSharedElementCallback();
         setupPinchToZoom();
+
+        View progressBar = view.findViewById(R.id.progressBar);
+        final int appBarHeightPx = getResources().getDimensionPixelSize(R.dimen.main_app_bar_height);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
+            androidx.core.graphics.Insets statusBars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars());
+            int topOffset = statusBars.top + appBarHeightPx;
+            recyclerView.setPadding(
+                    recyclerView.getPaddingLeft(),
+                    topOffset,
+                    recyclerView.getPaddingRight(),
+                    recyclerView.getPaddingBottom()
+            );
+            if (progressBar != null && progressBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) progressBar.getLayoutParams();
+                lp.topMargin = topOffset;
+                progressBar.setLayoutParams(lp);
+            }
+            return insets;
+        });
 
         executorService = Executors.newSingleThreadExecutor();
         registerMediaStoreObserver();
@@ -240,8 +284,10 @@ public class AllFragment extends Fragment {
 
             int sw = getResources().getDisplayMetrics().widthPixels;
             int sh = getResources().getDisplayMetrics().heightPixels;
+            boolean showHeaders = shouldShowDateHeaders();
+            lastShowHeaders = showHeaders;
 
-            List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh);
+            List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, showHeaders);
             layoutCache.clear();
             layoutCache.put(currentColumns, activeLayout);
 
@@ -264,7 +310,7 @@ public class AllFragment extends Fragment {
             for (int cols : GalleryPreferences.COLUMN_MODES) {
                 if (Thread.currentThread().isInterrupted()) break;
                 if (!layoutCache.containsKey(cols)) {
-                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh));
+                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh, showHeaders));
                 }
             }
         });
@@ -275,8 +321,10 @@ public class AllFragment extends Fragment {
                 requireActivity(), recyclerView, layoutManager, adapter, zoomOverlayInitial,
                 galleryPreferences, new GridPinchZoomHelper.Host() {
                     @Override public int getCurrentColumns() { return currentColumns; }
-                    @Override public void setCurrentColumns(int columns) { currentColumns = columns; }
-                    @Override public boolean shouldShowHeaders() { return true; }
+                    @Override public void setCurrentColumns(int columns) {
+                        currentColumns = columns;
+                    }
+                    @Override public boolean shouldShowHeaders() { return shouldShowDateHeaders(); }
                     @Override public List<GalleryMediaItem> getCachedMedia() { return cachedMedia; }
                     @Override public Map<Integer, List<GalleryListItem>> getLayoutCache() { return layoutCache; }
                     @Override public void onFocalPunchLaunch(int mediaIndex, long mediaId, @NonNull ImageView focalPunchView) {
@@ -293,6 +341,50 @@ public class AllFragment extends Fragment {
                     }
                 }, MIN_COLUMNS, MAX_COLUMNS);
         pinchZoomHelper.attach();
+    }
+
+    public int getColumnCount() {
+        return currentColumns;
+    }
+
+    public void setColumnCount(int newColumns) {
+        if (currentColumns == newColumns || adapter == null) return;
+
+        int anchorMediaIndex = -1;
+        if (layoutManager != null) {
+            int firstVisible = layoutManager.findFirstVisibleItemPosition();
+            List<GalleryListItem> items = adapter.getItemList();
+            if (firstVisible >= 0 && firstVisible < items.size()) {
+                for (int i = firstVisible; i < items.size(); i++) {
+                    GalleryListItem item = items.get(i);
+                    if (item.isMedia() && item.mediaIndex >= 0) {
+                        anchorMediaIndex = item.mediaIndex;
+                        break;
+                    }
+                }
+            }
+        }
+
+        currentColumns = newColumns;
+        if (galleryPreferences != null) {
+            galleryPreferences.saveColumnCount(newColumns);
+        }
+        if (cachedMedia != null && !cachedMedia.isEmpty()) {
+            List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
+            if (activeLayout == null) {
+                int sw = getResources().getDisplayMetrics().widthPixels;
+                int sh = getResources().getDisplayMetrics().heightPixels;
+                activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, shouldShowDateHeaders());
+                layoutCache.put(currentColumns, activeLayout);
+            }
+            adapter.updateListFast(activeLayout);
+            if (anchorMediaIndex >= 0 && layoutManager != null) {
+                int newPos = adapter.getAdapterPositionForMediaIndex(anchorMediaIndex);
+                if (newPos != -1) {
+                    layoutManager.scrollToPositionWithOffset(newPos, 0);
+                }
+            }
+        }
     }
 
     public int getCurrentPosition() {
@@ -319,12 +411,18 @@ public class AllFragment extends Fragment {
                 ALBUM_ID,
                 cachedMedia,
                 currentColumns,
-                true,
+                shouldShowDateHeaders(),
                 layoutCache,
                 adapter,
                 recyclerView,
                 () -> { if (pinchZoomHelper != null) pinchZoomHelper.clearFocalPunch(); }
         );
+    }
+
+    private boolean shouldShowDateHeaders() {
+        return galleryPreferences != null
+                ? galleryPreferences.shouldShowDateHeaders()
+                : GalleryPreferences.DEFAULT_SHOW_DATE_HEADERS;
     }
 
     @Override
@@ -335,17 +433,35 @@ public class AllFragment extends Fragment {
         }
         if (galleryPreferences != null) {
             int preferredColumns = galleryPreferences.getColumnCount();
-            if (preferredColumns != currentColumns) {
+            boolean showHeaders = shouldShowDateHeaders();
+            boolean columnsChanged = preferredColumns != currentColumns;
+            boolean headersChanged = showHeaders != lastShowHeaders;
+            if (columnsChanged || headersChanged) {
                 currentColumns = preferredColumns;
+                lastShowHeaders = showHeaders;
+                if (headersChanged) {
+                    layoutCache.clear();
+                }
                 if (adapter != null && !cachedMedia.isEmpty()) {
                     List<GalleryListItem> activeLayout = layoutCache.get(currentColumns);
                     if (activeLayout == null) {
                         int sw = getResources().getDisplayMetrics().widthPixels;
                         int sh = getResources().getDisplayMetrics().heightPixels;
-                        activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh);
+                        activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, showHeaders);
                         layoutCache.put(currentColumns, activeLayout);
                     }
                     adapter.updateListFast(activeLayout);
+                    if (headersChanged && executorService != null && !executorService.isShutdown()) {
+                        int sw = getResources().getDisplayMetrics().widthPixels;
+                        int sh = getResources().getDisplayMetrics().heightPixels;
+                        executorService.execute(() -> {
+                            for (int cols : GalleryPreferences.COLUMN_MODES) {
+                                if (!layoutCache.containsKey(cols)) {
+                                    layoutCache.put(cols, SmartLayoutEngine.process(cachedMedia, cols, sw, sh, showHeaders));
+                                }
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -446,7 +562,7 @@ public class AllFragment extends Fragment {
         executorService.execute(() -> {
             int sw = getResources().getDisplayMetrics().widthPixels;
             int sh = getResources().getDisplayMetrics().heightPixels;
-            List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh);
+            List<GalleryListItem> activeLayout = SmartLayoutEngine.process(cachedMedia, currentColumns, sw, sh, shouldShowDateHeaders());
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
                 layoutCache.clear();

@@ -45,6 +45,10 @@ public class QuranAudioPlayer {
         void onError(String message);
     }
 
+    public interface OnMemoriseVerseCompletedListener {
+        void onMemoriseVerseCompleted(int surahId, int verseNumber, long durationMs);
+    }
+
     private static final String TAG = "QuranAudioPlayer";
     private static final long PREPARE_TIMEOUT_MS = 25_000L;
 
@@ -130,6 +134,10 @@ public class QuranAudioPlayer {
     private boolean isSubSegmentTranslation = false;
     private boolean isPrepared = false;
     private boolean pauseRequested = false;
+    private boolean forceArabicOnly = false;
+    private boolean memoriseMode = false;
+    private long segmentStartElapsedMs = 0L;
+    private int lastPreparedDurationMs = -1;
     private int playbackGeneration = 0;
     private Runnable prepareTimeoutRunnable;
 
@@ -144,6 +152,7 @@ public class QuranAudioPlayer {
     public OnStateChangedListener onStateChanged;
     public OnPlaybackCompletedListener onPlaybackCompleted;
     public OnErrorListener onError;
+    public OnMemoriseVerseCompletedListener onMemoriseVerseCompleted;
 
     public QuranAudioPlayer(Context context, UserSettings userSettings) {
         this.context = context;
@@ -179,10 +188,12 @@ public class QuranAudioPlayer {
     }
 
     public void playSingleVerse(int surahNumber, int verseNumber) {
-        if (currentSurah == surahNumber && currentVerse == verseNumber && isPlaying()) {
+        if (currentSurah == surahNumber && currentVerse == verseNumber && isPlaying() && !memoriseMode) {
             pause();
             return;
         }
+        memoriseMode = false;
+        forceArabicOnly = false;
         safeReleasePlayer();
         playbackGeneration++;
         pauseRequested = false;
@@ -194,6 +205,8 @@ public class QuranAudioPlayer {
     }
 
     public void playFullSurah(int surahNumber, int startVerse) {
+        memoriseMode = false;
+        forceArabicOnly = false;
         safeReleasePlayer();
         playbackGeneration++;
         pauseRequested = false;
@@ -202,6 +215,81 @@ public class QuranAudioPlayer {
         currentVerse = startVerse;
         isSubSegmentTranslation = (userSettings.getAudioRecitationMode() == MODE_TRANSLATION_ONLY);
         playCurrentVerseAudio();
+    }
+
+    public void setMemoriseMode(boolean enabled) {
+        this.memoriseMode = enabled;
+        this.forceArabicOnly = enabled;
+    }
+
+    public void playVerseForMemorise(int surahNumber, int verseNumber) {
+        this.memoriseMode = true;
+        this.forceArabicOnly = true;
+        this.isPlayingContinuous = false;
+        this.pauseRequested = false;
+        this.isSubSegmentTranslation = false;
+
+        if (standbyPlayer != null
+                && standbySpec != null
+                && standbyGeneration == playbackGeneration
+                && standbySpec.surah == surahNumber
+                && standbySpec.verse == verseNumber
+                && !standbySpec.isTranslation) {
+            promoteStandbyPlayer(standbySpec);
+            return;
+        }
+
+        safeReleasePlayer();
+        playbackGeneration++;
+        currentSurah = surahNumber;
+        currentVerse = verseNumber;
+        playCurrentVerseAudio();
+    }
+
+    public void prewarmVerseForMemorise(int surahNumber, int verseNumber) {
+        if (!memoriseMode || pauseRequested) return;
+        int expectedGen = playbackGeneration;
+        AudioSourceSpec source = resolveAudioSource(surahNumber, verseNumber, false, -1);
+        NextSegmentSpec spec = new NextSegmentSpec(surahNumber, verseNumber, false, source);
+        if (standbyPlayer != null
+                && standbySpec != null
+                && standbyGeneration == expectedGen
+                && source.url.equals(standbySpec.source.url)) {
+            return;
+        }
+
+        releaseStandbyPlayer();
+        MediaPlayer nextMp = null;
+        try {
+            nextMp = createConfiguredPlayer(source.url);
+            final MediaPlayer candidate = nextMp;
+            nextMp.setOnPreparedListener(preparedMp -> {
+                if (expectedGen != playbackGeneration || candidate != standbyPlayer) {
+                    releaseMediaPlayerSafely(preparedMp);
+                    return;
+                }
+                standbyPrepared = true;
+                Log.d(TAG, "Prewarmed memorise audio: " + source.url);
+            });
+            nextMp.setOnErrorListener((errorMp, what, extra) -> {
+                if (candidate == standbyPlayer) {
+                    releaseStandbyPlayer();
+                } else {
+                    releaseMediaPlayerSafely(errorMp);
+                }
+                return true;
+            });
+            standbyPlayer = nextMp;
+            standbySpec = spec;
+            standbyPrepared = false;
+            standbyGeneration = expectedGen;
+            nextMp.prepareAsync();
+        } catch (Exception e) {
+            if (nextMp != null && nextMp != standbyPlayer) {
+                releaseMediaPlayerSafely(nextMp);
+            }
+            releaseStandbyPlayer();
+        }
     }
 
     public void pause() {
@@ -366,9 +454,11 @@ public class QuranAudioPlayer {
         onStateChanged = null;
         onPlaybackCompleted = null;
         onError = null;
+        onMemoriseVerseCompleted = null;
     }
 
     private boolean isTranslationSegment(boolean isTranslation) {
+        if (forceArabicOnly) return false;
         int mode = userSettings.getAudioRecitationMode();
         return (mode == MODE_TRANSLATION_ONLY) || (mode == MODE_BOTH && isTranslation);
     }
@@ -501,9 +591,17 @@ public class QuranAudioPlayer {
                 postStateChanged(gen, false, false);
                 return;
             }
+            try {
+                lastPreparedDurationMs = preparedMp.getDuration();
+            } catch (Exception ignored) {
+                lastPreparedDurationMs = -1;
+            }
+            segmentStartElapsedMs = android.os.SystemClock.elapsedRealtime();
             preparedMp.start();
             postStateChanged(gen, true, false);
-            prewarmNextSegment(gen);
+            if (!memoriseMode) {
+                prewarmNextSegment(gen);
+            }
         });
         mp.setOnInfoListener((infoMp, what, extra) -> {
             if (gen != playbackGeneration) return false;
@@ -658,9 +756,17 @@ public class QuranAudioPlayer {
                     postStateChanged(gen, false, false);
                     return;
                 }
+                try {
+                    lastPreparedDurationMs = promoted.getDuration();
+                } catch (Exception ignored) {
+                    lastPreparedDurationMs = -1;
+                }
+                segmentStartElapsedMs = android.os.SystemClock.elapsedRealtime();
                 promoted.start();
                 postStateChanged(gen, true, false);
-                prewarmNextSegment(gen);
+                if (!memoriseMode) {
+                    prewarmNextSegment(gen);
+                }
             } else {
                 isPrepared = false;
                 postStateChanged(gen, false, true);
@@ -731,6 +837,18 @@ public class QuranAudioPlayer {
     }
 
     private void handleVerseCompleted() {
+        if (memoriseMode && onMemoriseVerseCompleted != null) {
+            long durationMs = lastPreparedDurationMs > 0
+                    ? lastPreparedDurationMs
+                    : Math.max(0L, android.os.SystemClock.elapsedRealtime() - segmentStartElapsedMs);
+            lastPreparedDurationMs = -1;
+            int completedSurah = currentSurah;
+            int completedVerse = currentVerse;
+            releaseActivePlayerOnly();
+            onMemoriseVerseCompleted.onMemoriseVerseCompleted(completedSurah, completedVerse, durationMs);
+            return;
+        }
+
         NextSegmentSpec spec = resolveNextSegmentSpec();
         if (spec == null) {
             stop();

@@ -67,6 +67,12 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_SURAH_ID = "extra_surah_id";
     public static final String EXTRA_VERSE_NUMBER = "extra_verse_number";
     public static final String EXTRA_AUTO_PLAY = "extra_auto_play";
+    public static final String EXTRA_MEMORISE_MODE = "extra_memorise_mode";
+    public static final String EXTRA_MEM_START_SURAH = "extra_mem_start_surah";
+    public static final String EXTRA_MEM_START_VERSE = "extra_mem_start_verse";
+    public static final String EXTRA_MEM_END_SURAH = "extra_mem_end_surah";
+    public static final String EXTRA_MEM_END_VERSE = "extra_mem_end_verse";
+    public static final String EXTRA_MEM_INTERACTIVE = "extra_mem_interactive";
 
     private ActivityPlayerBinding binding;
     private UserSettings userSettings;
@@ -81,6 +87,7 @@ public class PlayerActivity extends AppCompatActivity {
     private List<Verse> verses = new ArrayList<>();
     private int loadGeneration = 0;
     private int pendingSwitchSurahId = -1;
+    private boolean memoriseLaunchPending = false;
     private boolean deckVisible = true;
     private BottomSheetDialog activeSurahSheet;
     private androidx.appcompat.app.AlertDialog activeJumpDialog;
@@ -93,6 +100,14 @@ public class PlayerActivity extends AppCompatActivity {
             String err = intent.getStringExtra(PlaybackService.EXTRA_ERROR);
             if (err != null && !err.isEmpty()) {
                 Toast.makeText(PlayerActivity.this, err, Toast.LENGTH_SHORT).show();
+            }
+            if (intent.getBooleanExtra(PlaybackService.EXTRA_MEMORISE_COMPLETED, false)) {
+                memoriseLaunchPending = false;
+                Toast.makeText(PlayerActivity.this, "Sabaq Yaad session completed!", Toast.LENGTH_LONG).show();
+            }
+            if (intent.hasExtra(PlaybackService.EXTRA_MEMORISE_ACTIVE)
+                    && intent.getBooleanExtra(PlaybackService.EXTRA_MEMORISE_ACTIVE, false)) {
+                memoriseLaunchPending = false;
             }
             int serviceSurah = intent.getIntExtra(PlaybackService.EXTRA_SURAH_ID, PlaybackService.sSurahId);
             if (pendingSwitchSurahId > 0) {
@@ -134,6 +149,7 @@ public class PlayerActivity extends AppCompatActivity {
         int initialSurah = getIntent().getIntExtra(EXTRA_SURAH_ID, -1);
         int initialVerse = getIntent().getIntExtra(EXTRA_VERSE_NUMBER, -1);
         boolean autoPlay = getIntent().getBooleanExtra(EXTRA_AUTO_PLAY, false);
+        boolean memoriseRequested = getIntent().getBooleanExtra(EXTRA_MEMORISE_MODE, false);
 
         if (initialSurah <= 0) {
             initialSurah = PlaybackService.sSurahId > 0 ? PlaybackService.sSurahId : 1;
@@ -144,7 +160,19 @@ public class PlayerActivity extends AppCompatActivity {
                     : 1;
         }
 
-        loadSurah(initialSurah, initialVerse, autoPlay);
+        if (memoriseRequested) {
+            int memStartSurah = getIntent().getIntExtra(EXTRA_MEM_START_SURAH, initialSurah);
+            int memStartVerse = getIntent().getIntExtra(EXTRA_MEM_START_VERSE, initialVerse);
+            int memEndSurah = getIntent().getIntExtra(EXTRA_MEM_END_SURAH, memStartSurah);
+            int memEndVerse = getIntent().getIntExtra(EXTRA_MEM_END_VERSE, memStartVerse);
+            boolean interactive = getIntent().getBooleanExtra(EXTRA_MEM_INTERACTIVE, true);
+            memoriseLaunchPending = true;
+            loadSurah(memStartSurah, memStartVerse, false);
+            sendStartMemorise(memStartSurah, memStartVerse, memEndSurah, memEndVerse, interactive);
+        } else {
+            memoriseLaunchPending = false;
+            loadSurah(initialSurah, initialVerse, autoPlay);
+        }
     }
 
     private void applyWindowInsets() {
@@ -185,6 +213,17 @@ public class PlayerActivity extends AppCompatActivity {
     private void setupTransportControls() {
         binding.btnFullPlayPause.setOnClickListener(v -> {
             pendingSwitchSurahId = -1;
+            if (PlaybackService.sMemoriseActive) {
+                boolean activeNow = PlaybackService.sIsPlaying
+                        || PlaybackService.sIsBuffering
+                        || (PlaybackService.sMemoriseWaitActive && !PlaybackService.sMemorisePaused);
+                if (activeNow) {
+                    sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, currentVerseNumber);
+                } else {
+                    sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, currentVerseNumber);
+                }
+                return;
+            }
             boolean sameSurah = PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0;
             if (sameSurah && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
                 sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, currentVerseNumber);
@@ -196,7 +235,9 @@ public class PlayerActivity extends AppCompatActivity {
         });
 
         binding.btnNextVerse.setOnClickListener(v -> {
-            if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
+            if (PlaybackService.sMemoriseActive) {
+                sendPlaybackAction(PlaybackService.ACTION_NEXT, surahId, currentVerseNumber);
+            } else if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
                 sendPlaybackAction(PlaybackService.ACTION_NEXT, surahId, currentVerseNumber);
             } else if (!verses.isEmpty()) {
                 int next = Math.min(verses.size(), currentVerseNumber + 1);
@@ -205,7 +246,9 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
         binding.btnPrevVerse.setOnClickListener(v -> {
-            if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
+            if (PlaybackService.sMemoriseActive) {
+                sendPlaybackAction(PlaybackService.ACTION_PREV, surahId, currentVerseNumber);
+            } else if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
                 sendPlaybackAction(PlaybackService.ACTION_PREV, surahId, currentVerseNumber);
             } else if (!verses.isEmpty()) {
                 int prev = Math.max(1, currentVerseNumber - 1);
@@ -450,6 +493,9 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void loadSurah(int targetSurahId, int targetVerseNumber, boolean autoPlay) {
+        if (autoPlay) {
+            memoriseLaunchPending = false;
+        }
         final int gen = ++loadGeneration;
         this.surahId = targetSurahId;
         this.currentVerseNumber = Math.max(1, targetVerseNumber);
@@ -477,7 +523,13 @@ public class PlayerActivity extends AppCompatActivity {
         if (PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0) {
             currentVerseNumber = PlaybackService.sVerseNumber;
         }
-        boolean isPlayingHere = PlaybackService.sSurahId == surahId && PlaybackService.sIsPlaying;
+        boolean memoriseActive = PlaybackService.sMemoriseActive;
+        boolean memoriseWaitActive = memoriseActive && PlaybackService.sMemoriseWaitActive;
+        boolean memorisePaused = memoriseActive && PlaybackService.sMemorisePaused;
+
+        boolean isPlayingHere = memoriseActive
+                ? (PlaybackService.sIsPlaying || (memoriseWaitActive && !memorisePaused))
+                : (PlaybackService.sSurahId == surahId && PlaybackService.sIsPlaying);
         boolean isBufferingHere = PlaybackService.sSurahId == surahId && PlaybackService.sIsBuffering;
 
         binding.btnFullPlayPause.setImageResource(isPlayingHere ? R.drawable.ic_pause : R.drawable.ic_play_arrow);
@@ -488,13 +540,37 @@ public class PlayerActivity extends AppCompatActivity {
         int total = Math.max(verses.size(), 1);
         binding.textFullReciter.setText(statusLabel);
         binding.textAyahProgress.setText("Ayah " + currentVerseNumber + " of " + total);
-        binding.progressSurah.setMax(total);
-        binding.progressSurah.setProgress(Math.min(currentVerseNumber, total), true);
+
+        if (memoriseActive) {
+            binding.cardMemoriseBanner.setVisibility(View.VISIBLE);
+            binding.textMemoriseStatus.setText(PlaybackService.sMemoriseStatus);
+            if (memoriseWaitActive && PlaybackService.sMemoriseWaitTotalMs > 0) {
+                long remMs = Math.max(0L, PlaybackService.sMemoriseWaitRemainingMs);
+                long totalMs = Math.max(1L, PlaybackService.sMemoriseWaitTotalMs);
+                String secText = String.format(Locale.US, "%.1fs", remMs / 1000.0);
+                binding.textMemoriseCountdown.setText(memorisePaused ? ("Paused • " + secText) : secText);
+                binding.textMemoriseCountdown.setVisibility(View.VISIBLE);
+                binding.progressSurah.setMax((int) Math.min(Integer.MAX_VALUE, totalMs));
+                binding.progressSurah.setProgress((int) Math.min(totalMs, totalMs - remMs), false);
+            } else {
+                binding.textMemoriseCountdown.setVisibility(View.GONE);
+                int sessTotal = Math.max(1, PlaybackService.sMemoriseTotalVerses);
+                int sessPos = Math.max(1, Math.min(sessTotal, PlaybackService.sMemoriseGlobalPos));
+                binding.progressSurah.setMax(sessTotal);
+                binding.progressSurah.setProgress(sessPos, true);
+            }
+        } else {
+            binding.cardMemoriseBanner.setVisibility(View.GONE);
+            binding.textMemoriseCountdown.setVisibility(View.GONE);
+            binding.progressSurah.setMax(total);
+            binding.progressSurah.setProgress(Math.min(currentVerseNumber, total), true);
+        }
 
         Verse activeVerse = findVerse(currentVerseNumber);
         if (activeVerse != null) {
-            boolean showArabic = userSettings.isShowArabic();
-            boolean showTranslation = userSettings.isShowTranslation();
+            boolean arabicOnlyForMemorise = memoriseActive || memoriseLaunchPending;
+            boolean showArabic = arabicOnlyForMemorise || userSettings.isShowArabic();
+            boolean showTranslation = !arabicOnlyForMemorise && userSettings.isShowTranslation();
             binding.textFullArabic.setVisibility(showArabic ? View.VISIBLE : View.GONE);
             binding.textFullTranslation.setVisibility(showTranslation ? View.VISIBLE : View.GONE);
             if (showArabic) {
@@ -519,6 +595,9 @@ public class PlayerActivity extends AppCompatActivity {
 
     private String buildReciterLabel() {
         Reciter arabicReciter = ReciterCatalogRepository.findReciterById(this, userSettings.getReciterIdentifier());
+        if (PlaybackService.sMemoriseActive) {
+            return arabicReciter.name;
+        }
         Reciter transReciter = ReciterCatalogRepository.findReciterById(this, userSettings.getTranslationReciterIdentifier());
         int mode = userSettings.getAudioRecitationMode();
         if (mode == QuranAudioPlayer.MODE_TRANSLATION_ONLY) {
@@ -529,6 +608,22 @@ public class PlayerActivity extends AppCompatActivity {
                     : arabicReciter.name + " (Arabic)";
         }
         return arabicReciter.name;
+    }
+
+    private void sendStartMemorise(
+            int startSurah,
+            int startVerse,
+            int endSurah,
+            int endVerse,
+            boolean interactive) {
+        Intent intent = new Intent(this, PlaybackService.class);
+        intent.setAction(PlaybackService.ACTION_START_MEMORISE);
+        intent.putExtra(PlaybackService.EXTRA_MEM_START_SURAH, startSurah);
+        intent.putExtra(PlaybackService.EXTRA_MEM_START_VERSE, startVerse);
+        intent.putExtra(PlaybackService.EXTRA_MEM_END_SURAH, endSurah);
+        intent.putExtra(PlaybackService.EXTRA_MEM_END_VERSE, endVerse);
+        intent.putExtra(PlaybackService.EXTRA_MEM_INTERACTIVE, interactive);
+        ContextCompat.startForegroundService(this, intent);
     }
 
     private void sendPlaybackAction(String action, int sId, int vNum) {
@@ -550,6 +645,19 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        boolean memoriseRequested = intent.getBooleanExtra(EXTRA_MEMORISE_MODE, false);
+        if (memoriseRequested) {
+            int memStartSurah = intent.getIntExtra(EXTRA_MEM_START_SURAH, 1);
+            int memStartVerse = intent.getIntExtra(EXTRA_MEM_START_VERSE, 1);
+            int memEndSurah = intent.getIntExtra(EXTRA_MEM_END_SURAH, memStartSurah);
+            int memEndVerse = intent.getIntExtra(EXTRA_MEM_END_VERSE, memStartVerse);
+            boolean interactive = intent.getBooleanExtra(EXTRA_MEM_INTERACTIVE, true);
+            memoriseLaunchPending = true;
+            loadSurah(memStartSurah, memStartVerse, false);
+            sendStartMemorise(memStartSurah, memStartVerse, memEndSurah, memEndVerse, interactive);
+            return;
+        }
+        memoriseLaunchPending = false;
         int targetSurah = intent.getIntExtra(EXTRA_SURAH_ID, -1);
         int targetVerse = intent.getIntExtra(EXTRA_VERSE_NUMBER, -1);
         boolean autoPlay = intent.getBooleanExtra(EXTRA_AUTO_PLAY, false);

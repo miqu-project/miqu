@@ -12,9 +12,9 @@
     </string-array>
 
     <string-array name="column_count_entries">
-        <item>Smart (Comfortable)</item>
-        <item>3 columns</item>
-        <item>5 columns</item>
+        <item>Comfortable</item>
+        <item>Day</item>
+        <item>Month</item>
     </string-array>
 
     <string-array name="column_count_values">

@@ -10,7 +10,9 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -26,7 +28,6 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
-import com.google.android.material.search.SearchView;
 import com.miqu.android.recitation.data.UnifiedSearchRepository;
 import com.miqu.android.recitation.databinding.ActivityMainBinding;
 import com.miqu.android.recitation.model.SearchSuggestion;
@@ -52,6 +53,7 @@ public class MainActivity extends AppCompatActivity {
 
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
+    private boolean isSearchOverlayOpen = false;
 
     private Fragment surahListFragment;
     private Fragment favoritesFragment;
@@ -78,7 +80,8 @@ public class MainActivity extends AppCompatActivity {
 
         searchRepo = new UnifiedSearchRepository(this);
 
-        final int baseSearchMargin = Math.round(8 * getResources().getDisplayMetrics().density);
+        final int baseSearchMargin = Math.round(4 * getResources().getDisplayMetrics().density);
+        final int baseListPad = Math.round(8 * getResources().getDisplayMetrics().density);
         final int scrimFadePx = Math.round(14 * getResources().getDisplayMetrics().density);
         int bgColor = com.google.android.material.color.MaterialColors.getColor(
                 binding.statusBarScrim, com.google.android.material.R.attr.colorSurface, android.graphics.Color.BLACK);
@@ -91,6 +94,7 @@ public class MainActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.coordinatorLayout, (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
             v.setPadding(systemBars.left, 0, systemBars.right, 0);
             android.view.ViewGroup.LayoutParams scrimLp = binding.statusBarScrim.getLayoutParams();
             scrimLp.height = systemBars.top + scrimFadePx;
@@ -101,6 +105,13 @@ public class MainActivity extends AppCompatActivity {
                 lp.topMargin = baseSearchMargin + systemBars.top;
                 binding.searchBarContainer.setLayoutParams(lp);
             }
+            binding.searchOverlay.setPadding(0, systemBars.top, 0, 0);
+            binding.recyclerSearchResults.setPadding(
+                    0,
+                    baseListPad,
+                    0,
+                    Math.max(systemBars.bottom, imeInsets.bottom) + baseListPad * 2
+            );
             return insets;
         });
 
@@ -115,8 +126,8 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (binding.searchView.isShowing()) {
-                    binding.searchView.hide();
+                if (isSearchOverlayOpen) {
+                    hideSearchOverlay();
                 } else {
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
@@ -196,21 +207,27 @@ public class MainActivity extends AppCompatActivity {
         if (intent == null) return;
         String query = intent.getStringExtra("search_query");
         if (query == null) return;
-        binding.searchBar.post(() -> {
-            binding.searchView.show();
-            binding.searchView.setText(query);
-            binding.searchView.getEditText().setSelection(query.length());
+        binding.searchOverlay.post(() -> {
+            binding.searchOverlayInput.setText(query);
+            binding.searchOverlayInput.setSelection(query.length());
+            showSearchOverlay();
         });
     }
 
     private void setupSearch() {
-        binding.searchView.setupWithSearchBar(binding.searchBar);
-
         searchAdapter = new SearchSuggestionAdapter(this::handleSuggestionClick);
         binding.recyclerSearchResults.setLayoutManager(new LinearLayoutManager(this));
         binding.recyclerSearchResults.setAdapter(searchAdapter);
 
-        binding.searchView.getEditText().addTextChangedListener(new TextWatcher() {
+        binding.toolbarSearchButton.setOnClickListener(v -> showSearchOverlay());
+        binding.searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
+        binding.searchOverlayClearButton.setOnClickListener(v -> {
+            binding.searchOverlayInput.setText("");
+            binding.searchOverlayInput.requestFocus();
+            showKeyboard(binding.searchOverlayInput);
+        });
+
+        binding.searchOverlayInput.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
@@ -220,6 +237,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void afterTextChanged(Editable s) {
                 String q = s != null ? s.toString() : "";
+                binding.searchOverlayClearButton.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
                 if (searchRunnable != null) {
                     searchHandler.removeCallbacks(searchRunnable);
                 }
@@ -228,17 +246,13 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        binding.searchView.addTransitionListener((searchView, previousState, newState) -> {
-            if (newState == SearchView.TransitionState.SHOWN) {
-                executeSearch(binding.searchView.getText().toString());
-            }
-        });
-
-        binding.searchView.getEditText().setOnEditorActionListener((v, actionId, event) -> {
+        binding.searchOverlayInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                String q = binding.searchView.getText().toString().trim();
+                String q = binding.searchOverlayInput.getText() != null
+                        ? binding.searchOverlayInput.getText().toString().trim()
+                        : "";
                 if (!q.isEmpty()) {
-                    binding.searchView.hide();
+                    hideSearchOverlay();
                     Intent intent = new Intent(this, SemanticSearchActivity.class);
                     intent.putExtra(SemanticSearchActivity.EXTRA_QUERY, q);
                     startActivity(intent);
@@ -247,6 +261,76 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
+    }
+
+    private void showSearchOverlay() {
+        if (binding == null) return;
+        isSearchOverlayOpen = true;
+        String currentText = binding.searchOverlayInput.getText() != null
+                ? binding.searchOverlayInput.getText().toString()
+                : "";
+        binding.searchOverlayClearButton.setVisibility(currentText.isEmpty() ? View.GONE : View.VISIBLE);
+        executeSearch(currentText);
+
+        binding.searchOverlay.animate().cancel();
+        float startX = binding.searchOverlay.getWidth() > 0
+                ? binding.searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        binding.searchOverlay.setTranslationX(startX);
+        binding.searchOverlay.setAlpha(0.92f);
+        binding.searchOverlay.setVisibility(View.VISIBLE);
+        binding.searchOverlay.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240)
+                .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
+                .withEndAction(() -> {
+                    if (isSearchOverlayOpen && binding != null) {
+                        binding.searchOverlayInput.requestFocus();
+                        binding.searchOverlayInput.setSelection(binding.searchOverlayInput.getText().length());
+                        showKeyboard(binding.searchOverlayInput);
+                    }
+                })
+                .start();
+    }
+
+    private void hideSearchOverlay() {
+        if (binding == null || !isSearchOverlayOpen) return;
+        isSearchOverlayOpen = false;
+        hideKeyboard();
+        binding.searchOverlay.animate().cancel();
+        float endX = binding.searchOverlay.getWidth() > 0
+                ? binding.searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        binding.searchOverlay.animate()
+                .translationX(endX)
+                .alpha(0.9f)
+                .setDuration(190)
+                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    if (!isSearchOverlayOpen && binding != null) {
+                        binding.searchOverlay.setVisibility(View.GONE);
+                        binding.searchOverlay.setTranslationX(0f);
+                        binding.searchOverlay.setAlpha(1f);
+                    }
+                })
+                .start();
+    }
+
+    private void showKeyboard(View target) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && target != null) {
+            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        View focus = getCurrentFocus();
+        if (imm != null && focus != null) {
+            imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
+        }
     }
 
     private void executeSearch(String query) {
@@ -273,7 +357,7 @@ public class MainActivity extends AppCompatActivity {
             intent.putExtra(ReaderActivity.EXTRA_SURAH_NAME, surahItem.surah.name);
             intent.putExtra(ReaderActivity.EXTRA_SURAH_TRANSLITERATION, surahItem.surah.transliteration);
             intent.putExtra(ReaderActivity.EXTRA_TOTAL_VERSES, surahItem.surah.totalVerses);
-            binding.searchView.hide();
+            hideSearchOverlay();
             startActivity(intent);
         } else if (item instanceof SearchSuggestion.AyahJumpItem) {
             SearchSuggestion.AyahJumpItem jump = (SearchSuggestion.AyahJumpItem) item;
@@ -283,7 +367,7 @@ public class MainActivity extends AppCompatActivity {
             intent.putExtra(ReaderActivity.EXTRA_SURAH_TRANSLITERATION, jump.surahName);
             intent.putExtra(ReaderActivity.EXTRA_TOTAL_VERSES, jump.totalVerses);
             intent.putExtra(ReaderActivity.EXTRA_TARGET_VERSE, jump.ayahNumber);
-            binding.searchView.hide();
+            hideSearchOverlay();
             startActivity(intent);
         } else if (item instanceof SearchSuggestion.VerseTextItem) {
             SearchSuggestion.VerseTextItem vt = (SearchSuggestion.VerseTextItem) item;
@@ -299,14 +383,14 @@ public class MainActivity extends AppCompatActivity {
             } else if ("Arabic".equals(vt.translationMarker)) {
                 intent.putExtra(ReaderActivity.EXTRA_FORCE_SHOW_ARABIC, true);
             }
-            binding.searchView.hide();
+            hideSearchOverlay();
             startActivity(intent);
         } else if (item instanceof SearchSuggestion.RootItem) {
             SearchSuggestion.RootItem ri = (SearchSuggestion.RootItem) item;
             Intent intent = new Intent(this, RootDetailActivity.class);
             intent.putExtra(RootDetailActivity.EXTRA_ROOT, ri.rootEntry.root);
             intent.putExtra(RootDetailActivity.EXTRA_DEFINITION, ri.rootEntry.definition);
-            binding.searchView.hide();
+            hideSearchOverlay();
             startActivity(intent);
         }
     }
@@ -329,5 +413,13 @@ public class MainActivity extends AppCompatActivity {
         }
         tx.commit();
         activeFragment = fragment;
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (searchRunnable != null) {
+            searchHandler.removeCallbacks(searchRunnable);
+        }
     }
 }

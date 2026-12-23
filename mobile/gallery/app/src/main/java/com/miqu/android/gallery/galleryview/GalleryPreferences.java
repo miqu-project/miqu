@@ -8,13 +8,15 @@ import androidx.preference.PreferenceManager;
 
 public class GalleryPreferences {
 
-    public static final int MODE_SMART = SmartLayoutEngine.MODE_SMART;
-    public static final int MODE_MEDIUM = 3;
-    public static final int MODE_COMPACT = 5;
-    public static final int DEFAULT_COLUMN_COUNT = MODE_MEDIUM;
-    public static final int[] COLUMN_MODES = { MODE_SMART, MODE_MEDIUM, MODE_COMPACT };
+    public static final int MODE_COMFORTABLE = SmartLayoutEngine.MODE_COMFORTABLE;
+    public static final int MODE_DAY = 3;
+    public static final int MODE_MONTH = 5;
+    public static final int DEFAULT_COLUMN_COUNT = MODE_DAY;
+    public static final int[] COLUMN_MODES = { MODE_COMFORTABLE, MODE_DAY, MODE_MONTH };
+    public static final boolean DEFAULT_SHOW_DATE_HEADERS = true;
 
     private static final String KEY_COLUMN_COUNT = "gallery_column_count";
+    private static final String KEY_SHOW_DATE_HEADERS = "pref_show_date_headers";
 
     private final Context context;
 
@@ -38,12 +40,24 @@ public class GalleryPreferences {
 
         try {
             int parsed = Integer.parseInt(value);
-            if (parsed == MODE_SMART || parsed == MODE_MEDIUM || parsed == MODE_COMPACT) {
+            if (parsed == MODE_COMFORTABLE || parsed == MODE_DAY || parsed == MODE_MONTH) {
                 return parsed;
             }
             return DEFAULT_COLUMN_COUNT;
         } catch (Exception e) {
             return DEFAULT_COLUMN_COUNT; // safety fallback
         }
+    }
+
+    public boolean shouldShowDateHeaders() {
+        return PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean(KEY_SHOW_DATE_HEADERS, DEFAULT_SHOW_DATE_HEADERS);
+    }
+
+    public void setShowDateHeaders(boolean show) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+                .edit()
+                .putBoolean(KEY_SHOW_DATE_HEADERS, show)
+                .apply();
     }
 }

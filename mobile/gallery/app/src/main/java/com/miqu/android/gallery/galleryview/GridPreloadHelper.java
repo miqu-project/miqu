@@ -26,6 +26,7 @@ public final class GridPreloadHelper {
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             private int lastPreloadStart = -1;
             private int lastPreloadEnd = -1;
+            private boolean lastDirectionDown = true;
 
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
@@ -37,9 +38,10 @@ public final class GridPreloadHelper {
                 List<GalleryListItem> items = adapter.getItemList();
                 if (items.isEmpty()) return;
 
+                boolean scrollingDown = dy > 0;
                 int start;
                 int end;
-                if (dy > 0) {
+                if (scrollingDown) {
                     int lastVisible = glm.findLastVisibleItemPosition();
                     if (lastVisible == RecyclerView.NO_POSITION) return;
                     start = lastVisible + 1;
@@ -51,12 +53,30 @@ public final class GridPreloadHelper {
                     start = Math.max(0, end - PRELOAD_AHEAD);
                 }
 
-                if (start == lastPreloadStart && end == lastPreloadEnd) return;
+                if (start >= end) return;
+                if (scrollingDown == lastDirectionDown && start == lastPreloadStart && end == lastPreloadEnd) {
+                    return;
+                }
+
+                // Only preload the newly entered slice to avoid re-submitting duplicate Glide requests every frame.
+                int preloadStart = start;
+                int preloadEnd = end;
+                if (scrollingDown == lastDirectionDown && lastPreloadStart != -1 && lastPreloadEnd != -1) {
+                    if (scrollingDown && start >= lastPreloadStart && start < lastPreloadEnd) {
+                        preloadStart = lastPreloadEnd;
+                    } else if (!scrollingDown && end <= lastPreloadEnd && end > lastPreloadStart) {
+                        preloadEnd = lastPreloadStart;
+                    }
+                }
+
+                lastDirectionDown = scrollingDown;
                 lastPreloadStart = start;
                 lastPreloadEnd = end;
 
+                if (preloadStart >= preloadEnd) return;
+
                 RequestManager glide = Glide.with(rv);
-                for (int i = start; i < end; i++) {
+                for (int i = preloadStart; i < preloadEnd; i++) {
                     GalleryListItem item = items.get(i);
                     if (!item.isMedia() || item.targetWidth <= 0 || item.targetHeight <= 0) continue;
                     glide.load(item.media.getUri())

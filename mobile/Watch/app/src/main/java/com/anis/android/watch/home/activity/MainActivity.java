@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -96,8 +95,6 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
-import com.google.android.material.search.SearchBar;
-import com.google.android.material.search.SearchView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -128,11 +125,14 @@ public class MainActivity extends AppCompatActivity {
     private View libraryContainer;
     private View moreContainer;
     private View searchBarContainer;
-    private View idleToolbar;
+    private AppCompatImageButton toolbarBackButton;
     private TextView toolbarTitle;
     private AppCompatImageButton toolbarSearchButton;
-    private SearchBar searchBar;
-    private SearchView materialSearchView;
+    private View searchOverlay;
+    private AppCompatImageButton searchOverlayBackButton;
+    private android.widget.EditText searchOverlayInput;
+    private AppCompatImageButton searchOverlayClearButton;
+    private boolean isSearchOverlayOpen = false;
     private RecyclerView searchSuggestionsRecycler;
     private SearchSuggestionAdapter searchSuggestionAdapter;
     private final List<String> cachedSearchHistoryQueries = new ArrayList<>();
@@ -252,7 +252,6 @@ public class MainActivity extends AppCompatActivity {
     private boolean hasMorePage = true;
     private SharedPreferences defaultPreferences;
 
-    private Drawable defaultSearchNavIcon;
     private boolean isShowingSearchResults = false;
     private String currentSearchQuery;
     private List<FeedItem> savedFeedItems;
@@ -358,10 +357,8 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (materialSearchView != null && (materialSearchView.isShowing()
-                        || materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWING
-                        || materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWN)) {
-                    materialSearchView.hide();
+                if (isSearchOverlayOpen) {
+                    hideSearchOverlay();
                 } else if (iframeCustomView != null) {
                     exitIframeCustomFullscreen();
                 } else if (bottomSheetLayout != null
@@ -911,55 +908,58 @@ public class MainActivity extends AppCompatActivity {
         libraryContainer = findViewById(R.id.library_container);
         moreContainer = findViewById(R.id.more_container);
         searchBarContainer = findViewById(R.id.search_bar_container);
-        idleToolbar = findViewById(R.id.idle_toolbar);
+        toolbarBackButton = findViewById(R.id.toolbar_back_button);
         toolbarTitle = findViewById(R.id.toolbar_title);
         toolbarSearchButton = findViewById(R.id.toolbar_search_button);
-        searchBar = findViewById(R.id.search_bar);
-        materialSearchView = findViewById(R.id.search_view);
+        searchOverlay = findViewById(R.id.search_overlay);
+        searchOverlayBackButton = findViewById(R.id.search_overlay_back_button);
+        searchOverlayInput = findViewById(R.id.search_overlay_input);
+        searchOverlayClearButton = findViewById(R.id.search_overlay_clear_button);
         searchSuggestionsRecycler = findViewById(R.id.search_suggestions_recycler);
         setupSearchSuggestions();
-        defaultSearchNavIcon = searchBar.getNavigationIcon();
-        if (toolbarSearchButton != null) {
-            toolbarSearchButton.setOnClickListener(v -> materialSearchView.show());
+        if (toolbarBackButton != null) {
+            toolbarBackButton.setOnClickListener(v -> exitSearchResults());
         }
-        materialSearchView.addTransitionListener((searchView, previousState, newState) -> {
-            if (newState == SearchView.TransitionState.SHOWING) {
-                if (idleToolbar != null) idleToolbar.setVisibility(View.GONE);
-                refreshSearchHistoryCache();
-                filterSearchSuggestions(materialSearchView.getText().toString());
-            } else if (newState == SearchView.TransitionState.SHOWN) {
-                if (idleToolbar != null) idleToolbar.setVisibility(View.GONE);
-            } else if (newState == SearchView.TransitionState.HIDING) {
-                if (!isShowingSearchResults && idleToolbar != null) {
-                    idleToolbar.setVisibility(View.VISIBLE);
+        if (toolbarSearchButton != null) {
+            toolbarSearchButton.setOnClickListener(v -> showSearchOverlay());
+        }
+        if (searchOverlayBackButton != null) {
+            searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
+        }
+        if (searchOverlayClearButton != null) {
+            searchOverlayClearButton.setOnClickListener(v -> {
+                if (searchOverlayInput != null) {
+                    searchOverlayInput.setText("");
+                    searchOverlayInput.requestFocus();
+                    showKeyboard(searchOverlayInput);
                 }
-            } else if (newState == SearchView.TransitionState.HIDDEN) {
-                updateToolbarSearchState();
-                // Run once more after SearchViewAnimationHelper finishes toggling anchor visibility.
-                if (searchBar != null) {
-                    searchBar.post(this::updateToolbarSearchState);
+            });
+        }
+        if (searchOverlayInput != null) {
+            searchOverlayInput.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    String text = s != null ? s.toString() : "";
+                    if (searchOverlayClearButton != null) {
+                        searchOverlayClearButton.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                    filterSearchSuggestions(text);
                 }
-            }
-        });
-        materialSearchView.getEditText().addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                filterSearchSuggestions(s != null ? s.toString() : "");
-            }
-        });
-        materialSearchView.getEditText().setOnEditorActionListener((v, actionId, event) -> {
-            String query = materialSearchView.getText().toString().trim();
-            if (!query.isEmpty()) {
-                performSearch(query);
-            }
-            return true;
-        });
+            });
+            searchOverlayInput.setOnEditorActionListener((v, actionId, event) -> {
+                String query = searchOverlayInput.getText().toString().trim();
+                if (!query.isEmpty()) {
+                    performSearch(query);
+                }
+                return true;
+            });
+        }
         updateToolbarSearchState();
         updateToolbarPipeMode();
         setupFeedFilterChips();
@@ -977,17 +977,15 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onQueryInsertClick(String query) {
-                if (materialSearchView == null || query == null) return;
-                materialSearchView.setText(query);
-                materialSearchView.getEditText().setSelection(query.length());
+                if (searchOverlayInput == null || query == null) return;
+                searchOverlayInput.setText(query);
+                searchOverlayInput.setSelection(query.length());
             }
 
             @Override
             public void onWatchItemClick(WatchHistoryItem item) {
                 if (item == null || item.videoId == null || item.videoId.trim().isEmpty()) return;
-                if (materialSearchView != null) {
-                    materialSearchView.hide();
-                }
+                hideSearchOverlay();
                 MediaItem seed = new MediaItem();
                 seed.id = item.videoId;
                 seed.title = item.title;
@@ -1337,19 +1335,98 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateToolbarPipeMode() {
-        if (toolbarTitle == null) return;
+        if (toolbarTitle == null || isShowingSearchResults) return;
         toolbarTitle.setText(PipeRegistry.resolveMode(defaultPreferences).getShortTitle());
     }
 
     private void updateToolbarSearchState() {
-        boolean searchViewOpen = materialSearchView != null
-                && (materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWING
-                || materialSearchView.getCurrentTransitionState() == SearchView.TransitionState.SHOWN);
-        if (idleToolbar != null) {
-            idleToolbar.setVisibility((isShowingSearchResults || searchViewOpen) ? View.GONE : View.VISIBLE);
+        if (toolbarBackButton != null) {
+            toolbarBackButton.setVisibility(isShowingSearchResults ? View.VISIBLE : View.GONE);
         }
-        if (searchBar != null) {
-            searchBar.setVisibility(isShowingSearchResults ? View.VISIBLE : View.INVISIBLE);
+        if (toolbarTitle != null) {
+            if (isShowingSearchResults) {
+                toolbarTitle.setText(currentSearchQuery != null ? currentSearchQuery : "");
+                toolbarTitle.setOnClickListener(v -> showSearchOverlay());
+            } else {
+                toolbarTitle.setText(PipeRegistry.resolveMode(defaultPreferences).getShortTitle());
+                toolbarTitle.setOnClickListener(null);
+                toolbarTitle.setClickable(false);
+            }
+        }
+    }
+
+    private void showSearchOverlay() {
+        if (searchOverlay == null) return;
+        isSearchOverlayOpen = true;
+        refreshSearchHistoryCache();
+        String currentText = searchOverlayInput != null && searchOverlayInput.getText() != null
+                ? searchOverlayInput.getText().toString()
+                : "";
+        if (searchOverlayClearButton != null) {
+            searchOverlayClearButton.setVisibility(currentText.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        filterSearchSuggestions(currentText);
+
+        searchOverlay.animate().cancel();
+        float startX = searchOverlay.getWidth() > 0
+                ? searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        searchOverlay.setTranslationX(startX);
+        searchOverlay.setAlpha(0.92f);
+        searchOverlay.setVisibility(View.VISIBLE);
+        searchOverlay.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+                .withEndAction(() -> {
+                    if (isSearchOverlayOpen && searchOverlayInput != null) {
+                        searchOverlayInput.requestFocus();
+                        searchOverlayInput.setSelection(searchOverlayInput.getText().length());
+                        showKeyboard(searchOverlayInput);
+                    }
+                })
+                .start();
+    }
+
+    private void hideSearchOverlay() {
+        if (searchOverlay == null || !isSearchOverlayOpen) return;
+        isSearchOverlayOpen = false;
+        hideKeyboard();
+        searchOverlay.animate().cancel();
+        float endX = searchOverlay.getWidth() > 0
+                ? searchOverlay.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        searchOverlay.animate()
+                .translationX(endX)
+                .alpha(0.9f)
+                .setDuration(190)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    if (!isSearchOverlayOpen && searchOverlay != null) {
+                        searchOverlay.setVisibility(View.GONE);
+                        searchOverlay.setTranslationX(0f);
+                        searchOverlay.setAlpha(1f);
+                    }
+                })
+                .start();
+    }
+
+    private void showKeyboard(View target) {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && target != null) {
+            imm.showSoftInput(target, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        View focus = getCurrentFocus();
+        if (imm != null && focus != null) {
+            imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
         }
     }
 
@@ -1669,17 +1746,8 @@ public class MainActivity extends AppCompatActivity {
     private void setSearchResultsMode(boolean active, @Nullable String query) {
         isShowingSearchResults = active;
         currentSearchQuery = active ? query : null;
-        if (active) {
-            searchBar.setText(query != null ? query : "");
-            searchBar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
-            searchBar.setNavigationContentDescription("Back");
-            searchBar.setNavigationOnClickListener(v -> exitSearchResults());
-        } else {
-            searchBar.setText("");
-            materialSearchView.setText("");
-            searchBar.setNavigationIcon(defaultSearchNavIcon);
-            searchBar.setNavigationContentDescription(null);
-            searchBar.setNavigationOnClickListener(v -> materialSearchView.show());
+        if (!active && searchOverlayInput != null) {
+            searchOverlayInput.setText("");
         }
         updateToolbarSearchState();
         updateHomeFeedHints();
@@ -1810,7 +1878,7 @@ public class MainActivity extends AppCompatActivity {
             historyManager.saveSearchHistory(query);
         }
         setSearchResultsMode(true, query);
-        materialSearchView.hide();
+        hideSearchOverlay();
         executeFeedQuery(query, true, false);
     }
 
@@ -2725,6 +2793,13 @@ public class MainActivity extends AppCompatActivity {
                 int baseMargin = dpToPx(4);
                 lp.topMargin = baseMargin + systemBars.top;
                 searchBarContainer.setLayoutParams(lp);
+            }
+            if (searchOverlay != null) {
+                searchOverlay.setPadding(0, systemBars.top, 0, 0);
+            }
+            if (searchSuggestionsRecycler != null) {
+                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
+                searchSuggestionsRecycler.setPadding(0, 0, 0, Math.max(systemBars.bottom, imeInsets.bottom) + dpToPx(16));
             }
             navBarBottomPx = systemBars.bottom;
             if (videoRecyclerView != null) {

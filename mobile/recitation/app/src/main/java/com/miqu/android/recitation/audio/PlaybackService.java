@@ -15,6 +15,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.MediaMetadataCompat;
@@ -61,6 +62,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     public static final String ACTION_PLAY_SURAH = "com.miqu.android.recitation.action.PLAY_SURAH";
     public static final String ACTION_PLAY_SINGLE = "com.miqu.android.recitation.action.PLAY_SINGLE";
+    public static final String ACTION_START_MEMORISE = "com.miqu.android.recitation.action.START_MEMORISE";
     public static final String ACTION_PAUSE = "com.miqu.android.recitation.action.PAUSE";
     public static final String ACTION_RESUME = "com.miqu.android.recitation.action.RESUME";
     public static final String ACTION_NEXT = "com.miqu.android.recitation.action.NEXT";
@@ -78,8 +80,29 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     public static final String EXTRA_IS_TRANSLATION = "is_translation";
     public static final String EXTRA_ERROR = "error";
 
+    public static final String EXTRA_MEM_START_SURAH = "mem_start_surah";
+    public static final String EXTRA_MEM_START_VERSE = "mem_start_verse";
+    public static final String EXTRA_MEM_END_SURAH = "mem_end_surah";
+    public static final String EXTRA_MEM_END_VERSE = "mem_end_verse";
+    public static final String EXTRA_MEM_INTERACTIVE = "mem_interactive";
+
+    public static final String EXTRA_MEMORISE_ACTIVE = "mem_active";
+    public static final String EXTRA_MEMORISE_PHASE = "mem_phase";
+    public static final String EXTRA_MEMORISE_STATUS = "mem_status";
+    public static final String EXTRA_MEMORISE_WAIT_REMAINING_MS = "mem_wait_remaining_ms";
+    public static final String EXTRA_MEMORISE_WAIT_TOTAL_MS = "mem_wait_total_ms";
+    public static final String EXTRA_MEMORISE_REPEAT = "mem_repeat";
+    public static final String EXTRA_MEMORISE_REPEATS_TOTAL = "mem_repeats_total";
+    public static final String EXTRA_MEMORISE_BLOCK_INDEX = "mem_block_index";
+    public static final String EXTRA_MEMORISE_TOTAL_BLOCKS = "mem_total_blocks";
+    public static final String EXTRA_MEMORISE_GLOBAL_POS = "mem_global_pos";
+    public static final String EXTRA_MEMORISE_TOTAL_VERSES = "mem_total_verses";
+    public static final String EXTRA_MEMORISE_COMPLETED = "mem_completed";
+    public static final String EXTRA_MEMORISE_PAUSED = "mem_paused";
+
     private static final String CHANNEL_ID = "recitation_playback_channel";
     private static final int NOTIFICATION_ID = 4101;
+    private static final long MEMORISE_WAIT_TICK_MS = 120L;
 
     public static volatile boolean sIsPlaying = false;
     public static volatile boolean sIsBuffering = false;
@@ -87,6 +110,21 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     public static volatile int sVerseNumber = -1;
     public static volatile String sSurahName = "";
     public static volatile boolean sIsTranslation = false;
+
+    public static volatile boolean sMemoriseActive = false;
+    public static volatile boolean sMemoriseInteractive = true;
+    public static volatile boolean sMemoriseWaitActive = false;
+    public static volatile boolean sMemorisePaused = false;
+    public static volatile String sMemorisePhase = "";
+    public static volatile String sMemoriseStatus = "";
+    public static volatile long sMemoriseWaitRemainingMs = 0L;
+    public static volatile long sMemoriseWaitTotalMs = 0L;
+    public static volatile int sMemoriseRepeat = 0;
+    public static volatile int sMemoriseRepeatsTotal = SabaqYaadEngine.DEFAULT_REPEATS;
+    public static volatile int sMemoriseBlockIndex = 0;
+    public static volatile int sMemoriseTotalBlocks = 0;
+    public static volatile int sMemoriseGlobalPos = 0;
+    public static volatile int sMemoriseTotalVerses = 0;
 
     private UserSettings userSettings;
     private SurahRepository surahRepo;
@@ -109,20 +147,47 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private boolean lastNotifiedPlaying = false;
     private int lastNotifiedSurahId = -1;
     private String lastNotifiedArtist = "";
+    private String lastNotifiedMemoriseStatus = "";
     private String lastMetadataKey = "";
+    private SabaqYaadEngine memoriseEngine;
+    private long memoriseWaitEndElapsedMs = 0L;
+    private final Runnable memoriseWaitTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!sMemoriseActive || !sMemoriseWaitActive || sMemorisePaused || memoriseEngine == null) {
+                return;
+            }
+            long remaining = memoriseWaitEndElapsedMs - SystemClock.elapsedRealtime();
+            if (remaining <= 0L) {
+                sMemoriseWaitRemainingMs = 0L;
+                sMemoriseWaitActive = false;
+                memoriseEngine.onWaitCompleted();
+                applyMemoriseEngineState();
+            } else {
+                sMemoriseWaitRemainingMs = remaining;
+                updateNotificationAndBroadcast();
+                mainHandler.postDelayed(this, Math.min(MEMORISE_WAIT_TICK_MS, remaining));
+            }
+        }
+    };
     private final Runnable notifyRunnable = () -> {
         notifyPending = false;
         updateMediaSessionState();
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        String artistName = getCurrentArtistLabel();
-        boolean notificationChanged = (lastNotifiedPlaying != sIsPlaying)
+        String artistName = sMemoriseActive && !sMemoriseStatus.isEmpty()
+                ? sMemoriseStatus
+                : getCurrentArtistLabel();
+        boolean effectivePlaying = isEffectivelyActivePlayback();
+        boolean notificationChanged = (lastNotifiedPlaying != effectivePlaying)
                 || (lastNotifiedSurahId != sSurahId)
-                || !artistName.equals(lastNotifiedArtist);
-        if (nm != null && isForeground && notificationChanged && (sIsPlaying || sIsBuffering || sVerseNumber > 0)) {
-            nm.notify(NOTIFICATION_ID, buildNotification(sIsPlaying));
-            lastNotifiedPlaying = sIsPlaying;
+                || !artistName.equals(lastNotifiedArtist)
+                || !sMemoriseStatus.equals(lastNotifiedMemoriseStatus);
+        if (nm != null && isForeground && notificationChanged && (effectivePlaying || sIsBuffering || sVerseNumber > 0 || sMemoriseActive)) {
+            nm.notify(NOTIFICATION_ID, buildNotification(effectivePlaying));
+            lastNotifiedPlaying = effectivePlaying;
             lastNotifiedSurahId = sSurahId;
             lastNotifiedArtist = artistName;
+            lastNotifiedMemoriseStatus = sMemoriseStatus;
         }
 
         Intent intent = new Intent(ACTION_STATE_CHANGED);
@@ -133,6 +198,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         intent.putExtra(EXTRA_IS_PLAYING, sIsPlaying);
         intent.putExtra(EXTRA_IS_BUFFERING, sIsBuffering);
         intent.putExtra(EXTRA_IS_TRANSLATION, sIsTranslation);
+        putMemoriseExtras(intent);
         sendBroadcast(intent);
     };
 
@@ -216,9 +282,21 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         audioPlayer.onStateChanged = (isPlaying, isBuffering) -> {
             sIsPlaying = isPlaying;
             sIsBuffering = isBuffering;
+            if (isPlaying && sMemoriseActive && memoriseEngine != null && !sMemoriseWaitActive) {
+                SabaqYaadEngine.VerseRef next = memoriseEngine.getNextVerseToPrewarm();
+                if (next != null) {
+                    audioPlayer.prewarmVerseForMemorise(next.surahId, next.verseNumber);
+                }
+            }
             updateNotificationAndBroadcast();
         };
+        audioPlayer.onMemoriseVerseCompleted = (surahId, verseNumber, durationMs) -> {
+            if (!sMemoriseActive || memoriseEngine == null) return;
+            memoriseEngine.onVerseCompleted(surahId, verseNumber, durationMs);
+            applyMemoriseEngineState();
+        };
         audioPlayer.onPlaybackCompleted = () -> {
+            if (sMemoriseActive) return;
             if (continuousRequested && userSettings.isAutoplayNextSurah() && sSurahId > 0 && sSurahId < 114) {
                 int nextSurah = sSurahId + 1;
                 Surah s = surahRepo.getSurahById(nextSurah);
@@ -232,8 +310,12 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         };
         audioPlayer.onError = msg -> {
             cancelPendingNotificationUpdate();
+            cancelMemoriseWait();
             sIsPlaying = false;
             sIsBuffering = false;
+            if (sMemoriseActive) {
+                sMemorisePaused = true;
+            }
             Intent intent = new Intent(ACTION_STATE_CHANGED);
             intent.setPackage(getPackageName());
             intent.putExtra(EXTRA_SURAH_ID, sSurahId);
@@ -242,6 +324,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             intent.putExtra(EXTRA_IS_PLAYING, false);
             intent.putExtra(EXTRA_IS_BUFFERING, false);
             intent.putExtra(EXTRA_ERROR, msg);
+            putMemoriseExtras(intent);
             sendBroadcast(intent);
             stopForeground(STOP_FOREGROUND_REMOVE);
             isForeground = false;
@@ -281,8 +364,17 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 startPlay(surah, verse, name, false);
                 break;
             }
+            case ACTION_START_MEMORISE: {
+                int startSurah = intent.getIntExtra(EXTRA_MEM_START_SURAH, 1);
+                int startVerse = intent.getIntExtra(EXTRA_MEM_START_VERSE, 1);
+                int endSurah = intent.getIntExtra(EXTRA_MEM_END_SURAH, startSurah);
+                int endVerse = intent.getIntExtra(EXTRA_MEM_END_VERSE, startVerse);
+                boolean interactive = intent.getBooleanExtra(EXTRA_MEM_INTERACTIVE, true);
+                startMemorise(startSurah, startVerse, endSurah, endVerse, interactive);
+                break;
+            }
             case ACTION_PAUSE:
-                if (!isForeground && sVerseNumber <= 0) {
+                if (!isForeground && sVerseNumber <= 0 && !sMemoriseActive) {
                     ensureForeground(false);
                     handleStop();
                 } else {
@@ -291,7 +383,10 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 }
                 break;
             case ACTION_RESUME:
-                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                if (sMemoriseActive && memoriseEngine != null) {
+                    ensureForeground(true);
+                    handleResume();
+                } else if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
                     int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
                     int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
                     String name = intent.getStringExtra(EXTRA_SURAH_NAME);
@@ -303,7 +398,15 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 }
                 break;
             case ACTION_NEXT:
-                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                if (sMemoriseActive && memoriseEngine != null) {
+                    ensureForeground(true);
+                    if (requestAudioFocus()) {
+                        cancelMemoriseWait();
+                        sMemorisePaused = false;
+                        memoriseEngine.skipNextVerse();
+                        applyMemoriseEngineState();
+                    }
+                } else if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
                     int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
                     int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
                     String name = intent.getStringExtra(EXTRA_SURAH_NAME);
@@ -315,7 +418,15 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 }
                 break;
             case ACTION_PREV:
-                if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
+                if (sMemoriseActive && memoriseEngine != null) {
+                    ensureForeground(true);
+                    if (requestAudioFocus()) {
+                        cancelMemoriseWait();
+                        sMemorisePaused = false;
+                        memoriseEngine.skipPreviousVerse();
+                        applyMemoriseEngineState();
+                    }
+                } else if (sSurahId <= 0 && intent.getIntExtra(EXTRA_SURAH_ID, -1) > 0) {
                     int surah = intent.getIntExtra(EXTRA_SURAH_ID, 1);
                     int verse = Math.max(1, intent.getIntExtra(EXTRA_VERSE_NUMBER, 1));
                     String name = intent.getStringExtra(EXTRA_SURAH_NAME);
@@ -343,6 +454,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     }
 
     private void startPlay(int surah, int verse, String name, boolean fullSurah) {
+        exitMemoriseMode();
         resumeOnAudioFocusGain = false;
         if (!requestAudioFocus()) {
             ensureForeground(false);
@@ -368,8 +480,199 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         }
     }
 
+    private void startMemorise(
+            int startSurah,
+            int startVerse,
+            int endSurah,
+            int endVerse,
+            boolean interactive) {
+        exitMemoriseMode();
+        resumeOnAudioFocusGain = false;
+        if (!requestAudioFocus()) {
+            ensureForeground(false);
+            handleStop();
+            return;
+        }
+        List<SabaqYaadEngine.VerseRef> queue = SabaqYaadEngine.buildContinuousQueue(
+                startSurah, startVerse, endSurah, endVerse);
+        if (queue.isEmpty()) {
+            ensureForeground(false);
+            handleStop();
+            return;
+        }
+        continuousRequested = false;
+        memoriseEngine = new SabaqYaadEngine(
+                queue,
+                interactive,
+                SabaqYaadEngine.DEFAULT_REPEATS,
+                SabaqYaadEngine.DEFAULT_BLOCK_SIZE);
+        sMemoriseActive = true;
+        sMemoriseInteractive = interactive;
+        sMemoriseWaitActive = false;
+        sMemorisePaused = false;
+        sMemoriseWaitRemainingMs = 0L;
+        sMemoriseWaitTotalMs = 0L;
+        sMemoriseRepeatsTotal = memoriseEngine.getRepeatsPerStep();
+        sMemoriseTotalBlocks = memoriseEngine.getTotalBlocks();
+        sMemoriseTotalVerses = memoriseEngine.getTotalVerses();
+        audioPlayer.setMemoriseMode(true);
+
+        SabaqYaadEngine.VerseRef first = memoriseEngine.getActiveVerse();
+        if (first != null) {
+            sSurahId = first.surahId;
+            sVerseNumber = first.verseNumber;
+            Surah s = surahRepo.getSurahById(first.surahId);
+            sSurahName = s != null ? s.transliteration : ("Surah " + first.surahId);
+        }
+        sIsTranslation = false;
+        startForeground(NOTIFICATION_ID, buildNotification(true));
+        isForeground = true;
+        applyMemoriseEngineState();
+    }
+
+    private void applyMemoriseEngineState() {
+        if (memoriseEngine == null) return;
+        syncMemoriseStaticSnapshot();
+
+        if (memoriseEngine.isCompleted()) {
+            cancelPendingNotificationUpdate();
+            cancelMemoriseWait();
+            audioPlayer.setMemoriseMode(false);
+            audioPlayer.stop();
+            abandonAudioFocus();
+            sIsPlaying = false;
+            sIsBuffering = false;
+            sMemoriseActive = false;
+            sMemorisePaused = false;
+            sMemoriseStatus = memoriseEngine.getStatusLabel();
+            memoriseEngine = null;
+
+            Intent intent = new Intent(ACTION_STATE_CHANGED);
+            intent.setPackage(getPackageName());
+            intent.putExtra(EXTRA_SURAH_ID, sSurahId);
+            intent.putExtra(EXTRA_VERSE_NUMBER, sVerseNumber);
+            intent.putExtra(EXTRA_SURAH_NAME, sSurahName);
+            intent.putExtra(EXTRA_IS_PLAYING, false);
+            intent.putExtra(EXTRA_IS_BUFFERING, false);
+            intent.putExtra(EXTRA_MEMORISE_COMPLETED, true);
+            putMemoriseExtras(intent);
+            sendBroadcast(intent);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            isForeground = false;
+            stopSelf();
+            return;
+        }
+
+        if (memoriseEngine.isWaitingPhase()) {
+            cancelMemoriseWait();
+            long waitMs = Math.max(500L, memoriseEngine.getLastWaitDurationMs());
+            sMemoriseWaitTotalMs = waitMs;
+            sMemoriseWaitRemainingMs = waitMs;
+            sMemoriseWaitActive = true;
+            sMemorisePaused = false;
+            sIsPlaying = false;
+            sIsBuffering = false;
+            memoriseWaitEndElapsedMs = SystemClock.elapsedRealtime() + waitMs;
+            mainHandler.post(memoriseWaitTickRunnable);
+            updateNotificationAndBroadcast();
+            return;
+        }
+
+        cancelMemoriseWait();
+        sMemoriseWaitActive = false;
+        sMemoriseWaitTotalMs = 0L;
+        sMemoriseWaitRemainingMs = 0L;
+        sMemorisePaused = false;
+        SabaqYaadEngine.VerseRef ref = memoriseEngine.getActiveVerse();
+        if (ref == null) {
+            handleStop();
+            return;
+        }
+        sSurahId = ref.surahId;
+        sVerseNumber = ref.verseNumber;
+        sIsTranslation = false;
+        Surah s = surahRepo.getSurahById(ref.surahId);
+        if (s != null) sSurahName = s.transliteration;
+        sIsPlaying = false;
+        sIsBuffering = true;
+        updateNotificationAndBroadcast();
+        audioPlayer.playVerseForMemorise(ref.surahId, ref.verseNumber);
+    }
+
+    private void syncMemoriseStaticSnapshot() {
+        if (memoriseEngine == null) return;
+        sMemorisePhase = memoriseEngine.getPhase();
+        sMemoriseStatus = memoriseEngine.getStatusLabel();
+        sMemoriseRepeat = memoriseEngine.getRepeatIndex();
+        sMemoriseRepeatsTotal = memoriseEngine.getRepeatsPerStep();
+        sMemoriseBlockIndex = memoriseEngine.getBlockIndex();
+        sMemoriseTotalBlocks = memoriseEngine.getTotalBlocks();
+        sMemoriseGlobalPos = memoriseEngine.getGlobalLearningPosition();
+        sMemoriseTotalVerses = memoriseEngine.getTotalVerses();
+    }
+
+    private void cancelMemoriseWait() {
+        mainHandler.removeCallbacks(memoriseWaitTickRunnable);
+    }
+
+    private void exitMemoriseMode() {
+        cancelMemoriseWait();
+        memoriseEngine = null;
+        sMemoriseActive = false;
+        sMemoriseWaitActive = false;
+        sMemorisePaused = false;
+        sMemorisePhase = "";
+        sMemoriseStatus = "";
+        sMemoriseWaitRemainingMs = 0L;
+        sMemoriseWaitTotalMs = 0L;
+        sMemoriseRepeat = 0;
+        sMemoriseBlockIndex = 0;
+        sMemoriseTotalBlocks = 0;
+        sMemoriseGlobalPos = 0;
+        sMemoriseTotalVerses = 0;
+        lastNotifiedMemoriseStatus = "";
+        if (audioPlayer != null) {
+            audioPlayer.setMemoriseMode(false);
+        }
+    }
+
+    private boolean isEffectivelyActivePlayback() {
+        if (sMemoriseActive && sMemoriseWaitActive) {
+            return !sMemorisePaused;
+        }
+        return sIsPlaying;
+    }
+
+    private void putMemoriseExtras(Intent intent) {
+        intent.putExtra(EXTRA_MEMORISE_ACTIVE, sMemoriseActive);
+        intent.putExtra(EXTRA_MEMORISE_PHASE, sMemorisePhase);
+        intent.putExtra(EXTRA_MEMORISE_STATUS, sMemoriseStatus);
+        intent.putExtra(EXTRA_MEMORISE_WAIT_REMAINING_MS, sMemoriseWaitRemainingMs);
+        intent.putExtra(EXTRA_MEMORISE_WAIT_TOTAL_MS, sMemoriseWaitTotalMs);
+        intent.putExtra(EXTRA_MEMORISE_REPEAT, sMemoriseRepeat);
+        intent.putExtra(EXTRA_MEMORISE_REPEATS_TOTAL, sMemoriseRepeatsTotal);
+        intent.putExtra(EXTRA_MEMORISE_BLOCK_INDEX, sMemoriseBlockIndex);
+        intent.putExtra(EXTRA_MEMORISE_TOTAL_BLOCKS, sMemoriseTotalBlocks);
+        intent.putExtra(EXTRA_MEMORISE_GLOBAL_POS, sMemoriseGlobalPos);
+        intent.putExtra(EXTRA_MEMORISE_TOTAL_VERSES, sMemoriseTotalVerses);
+        intent.putExtra(EXTRA_MEMORISE_PAUSED, sMemorisePaused);
+        intent.putExtra(EXTRA_MEM_INTERACTIVE, sMemoriseInteractive);
+    }
+
     private void handlePause() {
         resumeOnAudioFocusGain = false;
+        if (sMemoriseActive && sMemoriseWaitActive) {
+            sMemoriseWaitRemainingMs = Math.max(0L, memoriseWaitEndElapsedMs - SystemClock.elapsedRealtime());
+            cancelMemoriseWait();
+            sMemorisePaused = true;
+            sIsPlaying = false;
+            sIsBuffering = false;
+            updateNotificationAndBroadcast();
+            return;
+        }
+        if (sMemoriseActive) {
+            sMemorisePaused = true;
+        }
         pausePlaybackOnly();
     }
 
@@ -383,6 +686,22 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private void handleResume() {
         resumeOnAudioFocusGain = false;
         if (!requestAudioFocus()) return;
+        if (sMemoriseActive && memoriseEngine != null) {
+            if (sMemoriseWaitActive && sMemorisePaused) {
+                sMemorisePaused = false;
+                memoriseWaitEndElapsedMs = SystemClock.elapsedRealtime() + Math.max(0L, sMemoriseWaitRemainingMs);
+                mainHandler.post(memoriseWaitTickRunnable);
+                updateNotificationAndBroadcast();
+                return;
+            }
+            if (sMemorisePaused) {
+                sMemorisePaused = false;
+                if (audioPlayer.getCurrentlyPlayingVerse() == null) {
+                    applyMemoriseEngineState();
+                    return;
+                }
+            }
+        }
         audioPlayer.resume();
     }
 
@@ -403,6 +722,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private void handleStop() {
         resumeOnAudioFocusGain = false;
         cancelPendingNotificationUpdate();
+        exitMemoriseMode();
         continuousRequested = false;
         audioPlayer.stop();
         abandonAudioFocus();
@@ -419,6 +739,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         intent.putExtra(EXTRA_SURAH_NAME, sSurahName);
         intent.putExtra(EXTRA_IS_PLAYING, false);
         intent.putExtra(EXTRA_IS_BUFFERING, false);
+        putMemoriseExtras(intent);
         sendBroadcast(intent);
         stopForeground(STOP_FOREGROUND_REMOVE);
         isForeground = false;
@@ -436,17 +757,17 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                     .setOnAudioFocusChangeListener(focusChange -> {
                         if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
                             resumeOnAudioFocusGain = false;
-                            pausePlaybackOnly();
+                            handlePause();
                         } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                            if (sIsPlaying || sIsBuffering) {
+                            if (sIsPlaying || sIsBuffering || (sMemoriseActive && sMemoriseWaitActive && !sMemorisePaused)) {
                                 resumeOnAudioFocusGain = true;
-                                pausePlaybackOnly();
+                                handlePause();
                             }
                         } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                             if (resumeOnAudioFocusGain) {
                                 resumeOnAudioFocusGain = false;
                                 ensureForeground(true);
-                                audioPlayer.resume();
+                                handleResume();
                             }
                         }
                     })
@@ -488,7 +809,9 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
                 .build());
 
-        String artistName = getCurrentArtistLabel();
+        String artistName = sMemoriseActive && !sMemoriseStatus.isEmpty()
+                ? sMemoriseStatus
+                : getCurrentArtistLabel();
         boolean carMode = isCarModeActive();
 
         String displayTitle;
@@ -508,8 +831,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         } else {
             String surahTitle = (sSurahName.isEmpty() ? "Surah " + sSurahId : sSurahName)
                     + (sVerseNumber > 0 ? " • Ayah " + sVerseNumber : "");
-            boolean showArabic = userSettings.isShowArabic();
-            boolean showTranslation = userSettings.isShowTranslation();
+            boolean showArabic = sMemoriseActive || userSettings.isShowArabic();
+            boolean showTranslation = !sMemoriseActive && userSettings.isShowTranslation();
             Verse verse = getCurrentVerse(sSurahId, sVerseNumber);
             String arabicText = (verse != null && verse.arabic != null) ? verse.arabic.trim() : "";
             String translationKey = userSettings.getTranslation();
@@ -582,12 +905,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         PendingIntent contentIntent = PendingIntent.getActivity(
                 this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        PendingIntent prevIntent = serviceActionIntent(ACTION_PREV_SURAH, 1);
+        PendingIntent prevIntent = serviceActionIntent(sMemoriseActive ? ACTION_PREV : ACTION_PREV_SURAH, 1);
         PendingIntent toggleIntent = serviceActionIntent(isPlaying ? ACTION_PAUSE : ACTION_RESUME, 2);
-        PendingIntent nextIntent = serviceActionIntent(ACTION_NEXT_SURAH, 3);
+        PendingIntent nextIntent = serviceActionIntent(sMemoriseActive ? ACTION_NEXT : ACTION_NEXT_SURAH, 3);
         PendingIntent stopIntent = serviceActionIntent(ACTION_STOP, 4);
 
-        String artistName = getCurrentArtistLabel();
+        String artistName = sMemoriseActive && !sMemoriseStatus.isEmpty()
+                ? sMemoriseStatus
+                : getCurrentArtistLabel();
         Surah surah = surahRepo.getSurahById(sSurahId);
         String title = surah != null
                 ? (surah.id + ". " + surah.transliteration)
@@ -958,6 +1283,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        exitMemoriseMode();
         mainHandler.removeCallbacksAndMessages(null);
         audioPlayer.release();
         mediaSession.release();

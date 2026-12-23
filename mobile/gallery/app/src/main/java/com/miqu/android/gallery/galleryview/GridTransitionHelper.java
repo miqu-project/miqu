@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Shared element transition helper used by both {@link com.miqu.android.gallery.main.all.AllFragment}
+ * Shared element transition helper used by both {@link com.miqu.android.gallery.main.recents.RecentsFragment}
  * and {@link GalleryActivity} so grid-to-viewer entry, exit mapping, and re-enter scroll synchronization
  * behave identically.
  */

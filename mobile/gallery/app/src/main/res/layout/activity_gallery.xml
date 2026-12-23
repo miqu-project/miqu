@@ -15,6 +15,7 @@
         app:layout_behavior="com.google.android.material.appbar.AppBarLayout$Behavior"
         android:layout_height="?attr/actionBarSize"
         app:liftOnScroll="true"
+        app:liftOnScrollTargetViewId="@id/recyclerGallery"
         app:liftOnScrollColor="?attr/colorSurfaceContainer">
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
@@ -68,6 +69,47 @@
             android:layout_marginHorizontal="-1dp"
             android:visibility="gone"
             android:background="?attr/colorSurface" />
+
+        <FrameLayout
+            android:id="@+id/floating_date_pill_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:elevation="4dp"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="3dp"
+                app:cardUseCompatPadding="false"
+                app:strokeWidth="0dp">
+
+                <TextView
+                    android:id="@+id/floating_date_pill_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingHorizontal="14dp"
+                    android:singleLine="true"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="13sp"
+                    tools:text="Mon, 14 Dec" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </FrameLayout>
 
     </FrameLayout>
 

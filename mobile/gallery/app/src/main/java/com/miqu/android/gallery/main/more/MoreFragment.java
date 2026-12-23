@@ -28,6 +28,17 @@ public class MoreFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        View scrollView = view.findViewById(R.id.more_scroll_view);
+        if (scrollView != null) {
+            final int appBarHeightPx = getResources().getDimensionPixelSize(R.dimen.main_app_bar_height);
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scrollView, (v, insets) -> {
+                androidx.core.graphics.Insets statusBars = insets.getInsets(
+                        androidx.core.view.WindowInsetsCompat.Type.statusBars());
+                v.setPadding(v.getPaddingLeft(), statusBars.top + appBarHeightPx, v.getPaddingRight(), v.getPaddingBottom());
+                return insets;
+            });
+        }
+
         View settings = view.findViewById(R.id.settings);
         if (settings != null) {
             settings.setOnClickListener(v -> startActivity(new Intent(requireContext(), SettingsActivity.class)));
