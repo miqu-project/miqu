@@ -24,10 +24,12 @@ import androidx.preference.PreferenceManager;
 import com.anis.android.watch.R;
 import com.anis.android.watch.home.activity.MainActivity;
 import com.anis.android.watch.home.homeutils.FileUtils;
+import com.anis.android.watch.home.model.MediaItem;
 import com.anis.android.watch.iframeplayer.CustomWebView;
 import com.anis.android.watch.iframeplayer.IframeMediaPlayerAdapter;
 import com.anis.android.watch.iframeplayer.PlayerBridgeInterface;
 import com.anis.android.watch.iframeplayer.PlayerListener;
+import com.anis.android.watch.pipes.PipeMetadataHelper;
 import com.anis.android.watch.pipes.PipeMode;
 import com.anis.android.watch.pipes.PipeRegistry;
 import com.anis.android.watch.scrappers.dataapi.YouTubeDataApiClient;
@@ -47,6 +49,7 @@ public class NativePlaybackService extends MediaSessionService {
 
     private static final String TAG = "NativePlaybackService";
     public static final String ACTION_PLAY_HEADLESS = "com.anis.android.watch.ACTION_PLAY_HEADLESS";
+    public static final String ACTION_OPEN_FROM_NOTIFICATION = "com.anis.android.watch.ACTION_OPEN_FROM_NOTIFICATION";
     public static final String EXTRA_QUERY = "query";
     private static final String SEARCH_PACKAGE = "com.miqu.android.search";
     private static final String SEARCH_FEEDBACK_ACTION = "com.miqu.android.search.assistant.ACTION_ECOSYSTEM_FEEDBACK";
@@ -57,12 +60,60 @@ public class NativePlaybackService extends MediaSessionService {
         final String title;
         final String channel;
         final String thumbnailUrl;
+        final String channelThumbnail;
+        final MediaItem mediaItem;
+        final JSONObject details;
 
-        HeadlessResult(String videoId, String title, String channel, String thumbnailUrl) {
+        HeadlessResult(
+                String videoId,
+                String title,
+                String channel,
+                String thumbnailUrl,
+                String channelThumbnail,
+                MediaItem mediaItem,
+                JSONObject details
+        ) {
             this.videoId = videoId;
             this.title = title;
             this.channel = channel;
             this.thumbnailUrl = thumbnailUrl;
+            this.channelThumbnail = channelThumbnail;
+            this.mediaItem = mediaItem;
+            this.details = details;
+        }
+    }
+
+    public static final class HeadlessIframeSnapshot {
+        public final String videoId;
+        public final String title;
+        public final String channelName;
+        public final String thumbnailUrl;
+        public final String channelThumbnail;
+        public final MediaItem mediaItem;
+        public final JSONObject videoDetails;
+        public final double positionSec;
+        public final double durationSec;
+
+        public HeadlessIframeSnapshot(
+                String videoId,
+                String title,
+                String channelName,
+                String thumbnailUrl,
+                String channelThumbnail,
+                MediaItem mediaItem,
+                JSONObject videoDetails,
+                double positionSec,
+                double durationSec
+        ) {
+            this.videoId = videoId;
+            this.title = title;
+            this.channelName = channelName;
+            this.thumbnailUrl = thumbnailUrl;
+            this.channelThumbnail = channelThumbnail;
+            this.mediaItem = mediaItem;
+            this.videoDetails = videoDetails;
+            this.positionSec = positionSec;
+            this.durationSec = durationSec;
         }
     }
 
@@ -71,6 +122,7 @@ public class NativePlaybackService extends MediaSessionService {
         public String title = "";
         public String channelName = "";
         public String thumbnailUrl = "";
+        public String channelThumbnail = "";
         public JSONObject videoDetails = null;
         public boolean openMiniPlayerOnReturn = false;
         public boolean restoreVideoOnExpand = false;
@@ -126,6 +178,46 @@ public class NativePlaybackService extends MediaSessionService {
                 && !sessionSnapshot.videoId.isEmpty();
     }
 
+    public static synchronized boolean hasActiveHeadlessIframeSession() {
+        NativePlaybackService instance = runningInstance;
+        return instance != null
+                && instance.activeIframeTarget != null
+                && instance.activeIframeTarget.videoId != null
+                && !instance.activeIframeTarget.videoId.isEmpty()
+                && instance.headlessWebView != null;
+    }
+
+    @Nullable
+    public static synchronized HeadlessIframeSnapshot consumeHeadlessIframeSession(@NonNull Context context) {
+        NativePlaybackService instance = runningInstance;
+        if (instance == null || instance.activeIframeTarget == null
+                || instance.activeIframeTarget.videoId == null
+                || instance.activeIframeTarget.videoId.isEmpty()) {
+            return null;
+        }
+        HeadlessResult target = instance.activeIframeTarget;
+        HeadlessIframeSnapshot snapshot = new HeadlessIframeSnapshot(
+                target.videoId,
+                target.title != null ? target.title : "",
+                target.channel != null ? target.channel : "",
+                target.thumbnailUrl != null ? target.thumbnailUrl : "",
+                target.channelThumbnail != null ? target.channelThumbnail : "",
+                target.mediaItem,
+                target.details,
+                Math.max(0.0, instance.headlessCurrentSec),
+                Math.max(0.0, instance.headlessDurationSec)
+        );
+        instance.activeIframeTarget = null;
+        instance.activeIframeReqGen = 0L;
+        instance.headlessCurrentSec = 0.0;
+        instance.headlessDurationSec = 0.0;
+        instance.releaseHeadlessWebView();
+        if (activePlayer == instance.headlessIframeAdapter) {
+            detachAndStop(context);
+        }
+        return snapshot;
+    }
+
     public static synchronized boolean shouldPreserveControllerOnDestroy(@NonNull SharedPreferences prefs) {
         if (!hasRecoverableMainSession()) return false;
         boolean bgAllowed = sessionSnapshot.openMiniPlayerOnReturn
@@ -147,6 +239,12 @@ public class NativePlaybackService extends MediaSessionService {
         if (details != null) sessionSnapshot.videoDetails = details;
     }
 
+    public static synchronized void updateMainSessionChannelThumbnail(@Nullable String channelThumbnail) {
+        if (channelThumbnail != null && !channelThumbnail.isEmpty()) {
+            sessionSnapshot.channelThumbnail = channelThumbnail;
+        }
+    }
+
     public static synchronized void markPipAudioHandoff(boolean restoreVideoOnExpand) {
         sessionSnapshot.openMiniPlayerOnReturn = true;
         sessionSnapshot.restoreVideoOnExpand = restoreVideoOnExpand;
@@ -162,6 +260,7 @@ public class NativePlaybackService extends MediaSessionService {
         sessionSnapshot.title = "";
         sessionSnapshot.channelName = "";
         sessionSnapshot.thumbnailUrl = "";
+        sessionSnapshot.channelThumbnail = "";
         sessionSnapshot.videoDetails = null;
         sessionSnapshot.openMiniPlayerOnReturn = false;
         sessionSnapshot.restoreVideoOnExpand = false;
@@ -174,6 +273,7 @@ public class NativePlaybackService extends MediaSessionService {
         copy.title = sessionSnapshot.title;
         copy.channelName = sessionSnapshot.channelName;
         copy.thumbnailUrl = sessionSnapshot.thumbnailUrl;
+        copy.channelThumbnail = sessionSnapshot.channelThumbnail;
         copy.videoDetails = sessionSnapshot.videoDetails;
         copy.openMiniPlayerOnReturn = sessionSnapshot.openMiniPlayerOnReturn;
         copy.restoreVideoOnExpand = sessionSnapshot.restoreVideoOnExpand;
@@ -417,13 +517,18 @@ public class NativePlaybackService extends MediaSessionService {
                             controller.setAllowAudioOnly(true);
                             controller.setTransientAudioOnlyMode(true);
                             controller.setMediaSessionEnabled(true);
+                            JSONObject mergedDetails = PipeMetadataHelper.mergePreferringPrimary(
+                                    streamResult.videoDetails,
+                                    target.details
+                            );
                             updateMainSessionMetadata(
                                     target.videoId,
                                     target.title,
                                     target.channel,
                                     target.thumbnailUrl,
-                                    streamResult.videoDetails
+                                    mergedDetails
                             );
+                            updateMainSessionChannelThumbnail(target.channelThumbnail);
                             controller.setMediaMetadata(target.title, target.channel, target.thumbnailUrl);
                             exoLoadStarted[0] = true;
                             controller.loadStream(streamResult);
@@ -618,6 +723,10 @@ public class NativePlaybackService extends MediaSessionService {
 
             @Override
             public void onStop() {
+                activeIframeTarget = null;
+                activeIframeReqGen = 0L;
+                headlessCurrentSec = 0.0;
+                headlessDurationSec = 0.0;
                 releaseHeadlessWebView();
                 detachAndStop(NativePlaybackService.this);
             }
@@ -704,12 +813,41 @@ public class NativePlaybackService extends MediaSessionService {
         if (v == null) return null;
         String id = v.optString("videoId", "");
         if (id.isEmpty()) return null;
-        return new HeadlessResult(
-                id,
-                v.optString("title", "Playing video"),
-                v.optString("channel", ""),
-                v.optString("thumbnail", "")
-        );
+        String title = v.optString("title", "Playing video");
+        String channel = v.optString("channel", "");
+        String thumbnail = v.optString("thumbnail", "");
+        String channelThumbnail = v.optString("channelThumbnail", "");
+        String duration = v.optString("duration", "");
+        String views = v.optString("views", "");
+        String publishedTime = v.optString("publishedTime", "");
+        boolean isReel = v.optBoolean("isReel", false);
+
+        MediaItem item = new MediaItem();
+        item.id = id;
+        item.title = title;
+        item.channelName = channel;
+        item.thumbnailUrl = thumbnail;
+        item.channelThumbnail = channelThumbnail;
+        item.duration = duration;
+        item.views = views;
+        item.publishedTime = publishedTime;
+        item.isReel = isReel;
+
+        JSONObject details = PipeMetadataHelper.fromMediaItem(id, item);
+        copyExtraIfPresent(v, details, "likeCount");
+        copyExtraIfPresent(v, details, "description");
+        copyExtraIfPresent(v, details, "ownerProfileUrl");
+        return new HeadlessResult(id, title, channel, thumbnail, channelThumbnail, item, details);
+    }
+
+    private static void copyExtraIfPresent(@NonNull JSONObject src, @NonNull JSONObject dst, @NonNull String key) {
+        String val = src.optString(key, "");
+        if (!val.isEmpty() && dst.optString(key, "").isEmpty()) {
+            try {
+                dst.put(key, val);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void ensureSession() {
@@ -720,6 +858,7 @@ public class NativePlaybackService extends MediaSessionService {
         boolean sessionChanged = false;
         if (mediaSession == null) {
             Intent launchIntent = new Intent(this, MainActivity.class);
+            launchIntent.setAction(ACTION_OPEN_FROM_NOTIFICATION);
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);

@@ -369,7 +369,8 @@ public class MainActivity extends AppCompatActivity {
         setupPlayer();
         configureBottomSheet(savedInstanceState);
         applyWindowInsets();
-        restoreActiveBackgroundPlaybackIfAny();
+        boolean openedFromNotification = consumeNotificationOpenIntent(getIntent());
+        restoreActiveBackgroundPlaybackIfAny(openedFromNotification);
         setupBackHandling();
         setupButton();
         setupRecyclerView();
@@ -456,9 +457,22 @@ public class MainActivity extends AppCompatActivity {
         if (handleSearchAndPlayIntent(intent)) {
             return;
         }
+        if (consumeNotificationOpenIntent(intent)) {
+            keepAudioInBackgroundFromPip = false;
+            restoreActiveBackgroundPlaybackIfAny(true);
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode()) {
             restoreFromBackgroundAudioHandoffIfNeeded();
         }
+    }
+
+    private boolean consumeNotificationOpenIntent(@Nullable Intent intent) {
+        if (intent == null || !NativePlaybackService.ACTION_OPEN_FROM_NOTIFICATION.equals(intent.getAction())) {
+            return false;
+        }
+        intent.setAction(null);
+        return true;
     }
 
     private boolean handleSearchAndPlayIntent(@Nullable Intent intent) {
@@ -679,6 +693,9 @@ public class MainActivity extends AppCompatActivity {
     private void restoreFromBackgroundAudioHandoffIfNeeded() {
         keepAudioInBackgroundFromPip = false;
         stopIframeMediaSession();
+        if (restoreHeadlessIframeIfAny(false)) {
+            return;
+        }
         boolean shouldOpenMiniPlayer = NativePlaybackService.consumeOpenMiniPlayerOnReturn();
         if (shouldOpenMiniPlayer && bottomSheetLayout != null && bottomSheetBehavior != null) {
             wasCollapsedBeforePip = false;
@@ -704,7 +721,89 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void restoreActiveBackgroundPlaybackIfAny() {
+    private boolean restoreHeadlessIframeIfAny(boolean expandSheet) {
+        if (!NativePlaybackService.hasActiveHeadlessIframeSession()) {
+            return false;
+        }
+        NativePlaybackService.HeadlessIframeSnapshot snap =
+                NativePlaybackService.consumeHeadlessIframeSession(this);
+        if (snap == null || snap.videoId == null || snap.videoId.isEmpty()) {
+            return false;
+        }
+        setPlayerControlsLocked(false);
+        isOfflinePlayback = false;
+        currentOfflineQualityLabel = "";
+        updateOfflineButtonsVisibility(false);
+        currentVideoId = snap.videoId;
+        currentVideoTitle = snap.title != null ? snap.title : "";
+        currentChannelName = snap.channelName != null ? snap.channelName : "";
+        currentVideoThumbnailUrl = snap.thumbnailUrl != null ? snap.thumbnailUrl : "";
+        currentVideoDetails = snap.videoDetails;
+        currentVideoDetailsComplete = false;
+        currentSecond = snap.positionSec;
+        totalDuration = snap.durationSec;
+        keepAudioInBackgroundFromPip = false;
+        restoreVideoAfterPipBackground = false;
+        NativePlaybackService.clearPipReturnFlags();
+        activeChapters = java.util.Collections.emptyList();
+        lastChapterIdx = -1;
+        if (chapterPillCard != null) {
+            chapterPillCard.setVisibility(View.GONE);
+        }
+        if (miniPlayerProgress != null) {
+            int progress = (totalDuration > 0.0)
+                    ? (int) Math.min(1000, Math.max(0, (currentSecond / totalDuration) * 1000.0))
+                    : 0;
+            miniPlayerProgress.setProgressCompat(progress, false);
+        }
+        updateMiniPlayerMetadata();
+        updatePortraitDeckStatus();
+        String channelThumb = snap.channelThumbnail != null ? snap.channelThumbnail : "";
+        activePlaybackPipe = PipeRegistry.getPipe(defaultPreferences);
+        activePipeRequest = new PipePlayRequest(
+                MainActivity.this,
+                snap.videoId,
+                channelThumb,
+                snap.mediaItem,
+                innerTubeContext,
+                innerTubeApiKey
+        );
+        if (snap.videoDetails != null) {
+            View descSection = findViewById(R.id.description_section);
+            DescriptionUtils descriptionUtils = new DescriptionUtils(MainActivity.this, getLayoutInflater());
+            descriptionUtils.updateSingleDescription(
+                    descSection,
+                    snap.videoDetails,
+                    channelThumb,
+                    com.anis.android.watch.pipes.PipeMetadataHelper.hasUsableLikes(snap.videoDetails),
+                    v -> {
+                        if (activePlaybackPipe != null && activePipeRequest != null) {
+                            activePlaybackPipe.onMoreClicked(activePipeRequest, pipeHost);
+                        }
+                    }
+            );
+            activeChapters = ChapterParser.parseFromDescription(snap.videoDetails.optString("description", ""));
+            if (chapterPillCard != null && chapterPillLabel != null && !activeChapters.isEmpty()) {
+                chapterPillCard.setVisibility(View.VISIBLE);
+                updateCurrentChapterPill((long) (snap.positionSec * 1000.0));
+            }
+        }
+        showIframeSurface(snap.videoId, snap.positionSec);
+        if (!expandSheet && bottomSheetLayout != null && bottomSheetBehavior != null) {
+            bottomSheetLayout.post(() -> {
+                if (bottomSheetBehavior != null) {
+                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+                    applySlideState(0f);
+                }
+            });
+        }
+        return true;
+    }
+
+    private void restoreActiveBackgroundPlaybackIfAny(boolean expandSheet) {
+        if (restoreHeadlessIframeIfAny(expandSheet)) {
+            return;
+        }
         if (!NativePlaybackService.hasRecoverableMainSession() || nativePlayerController == null) {
             return;
         }
@@ -718,6 +817,11 @@ public class MainActivity extends AppCompatActivity {
         currentVideoDetailsComplete = snap.videoDetails != null;
         restoreVideoAfterPipBackground = snap.restoreVideoOnExpand;
         NativePlaybackService.consumeOpenMiniPlayerOnReturn();
+        if (expandSheet) {
+            restoreVideoAfterPipBackground = false;
+            NativePlaybackService.consumeRestoreVideoOnExpand();
+            nativePlayerController.setTransientAudioOnlyMode(false);
+        }
 
         if (webView != null) {
             webView.setVisibility(View.GONE);
@@ -755,11 +859,12 @@ public class MainActivity extends AppCompatActivity {
         applyVideoResizeMode();
 
         if (snap.videoDetails != null) {
+            String channelThumb = snap.channelThumbnail != null ? snap.channelThumbnail : "";
             activePlaybackPipe = PipeRegistry.getPipe(com.anis.android.watch.pipes.PipeMode.NERDY_EXOPLAYER);
             activePipeRequest = new PipePlayRequest(
                     MainActivity.this,
                     snap.videoId,
-                    "",
+                    channelThumb,
                     null,
                     innerTubeContext,
                     innerTubeApiKey
@@ -769,7 +874,7 @@ public class MainActivity extends AppCompatActivity {
             descriptionUtils.updateSingleDescription(
                     descSection,
                     snap.videoDetails,
-                    "",
+                    channelThumb,
                     false,
                     v -> {
                         if (activePlaybackPipe != null && activePipeRequest != null) {
@@ -787,11 +892,15 @@ public class MainActivity extends AppCompatActivity {
 
         bottomSheetLayout.setVisibility(View.VISIBLE);
         resetFloatingMiniPlayerPosition();
-        applySlideState(0f);
+        final int targetState = expandSheet
+                ? BottomSheetBehavior.STATE_EXPANDED
+                : BottomSheetBehavior.STATE_COLLAPSED;
+        final float targetSlide = expandSheet ? 1f : 0f;
+        applySlideState(targetSlide);
         bottomSheetLayout.post(() -> {
             if (bottomSheetBehavior != null) {
-                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
-                applySlideState(0f);
+                bottomSheetBehavior.setState(targetState);
+                applySlideState(targetSlide);
             }
         });
     }
@@ -4554,6 +4663,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadIframePlayerHtml(boolean nativeControls, boolean includeOrigin, String initialVideoId) {
+        loadIframePlayerHtml(nativeControls, includeOrigin, initialVideoId, 0.0);
+    }
+
+    private void loadIframePlayerHtml(boolean nativeControls, boolean includeOrigin, String initialVideoId, double startSec) {
         if (webView == null) return;
         String baseUrl = "https://" + getPackageName();
         StringBuilder vars = new StringBuilder();
@@ -4568,6 +4681,10 @@ public class MainActivity extends AppCompatActivity {
                 .append("'cc_load_policy': 0,")
                 .append("'playsinline': 1,")
                 .append("'enablejsapi': 1");
+        int startInt = (int) Math.floor(Math.max(0.0, startSec));
+        if (startInt > 0) {
+            vars.append(",'start': ").append(startInt);
+        }
         if (includeOrigin) {
             vars.append(",'origin': '").append(baseUrl).append("'");
         }
@@ -4582,6 +4699,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showIframeSurface(String videoId) {
+        showIframeSurface(videoId, 0.0);
+    }
+
+    private void showIframeSurface(String videoId, double startSec) {
         isNativeModeActive = false;
         isLandscapeZoomed = false;
         applyVideoResizeMode();
@@ -4611,9 +4732,9 @@ public class MainActivity extends AppCompatActivity {
         webView.setBackGroundPlayback(bgAllowed);
         webView.setWebviewInteraction(needNativeControls);
         if (loadedIframeControlsVisible != needNativeControls || loadedIframeHasOrigin != goodCitizen) {
-            loadIframePlayerHtml(needNativeControls, goodCitizen, videoId);
+            loadIframePlayerHtml(needNativeControls, goodCitizen, videoId, startSec);
         } else {
-            webView.loadVideo(videoId, 0);
+            webView.loadVideo(videoId, Math.max(0.0, startSec));
         }
         configureControlsAndExpandSheet(useCustomControls);
     }
