@@ -36,7 +36,6 @@ import com.miqu.android.recitation.ui.lexicon.RootDetailActivity;
 import com.miqu.android.recitation.ui.more.AboutActivity;
 import com.miqu.android.recitation.ui.learn.LearnFragment;
 import com.miqu.android.recitation.ui.more.MoreFragment;
-import com.miqu.android.recitation.ui.more.SpecialFragment;
 import com.miqu.android.recitation.ui.reader.ReaderActivity;
 import com.miqu.android.recitation.ui.settings.SettingsActivity;
 import com.miqu.android.recitation.ui.search.SemanticSearchActivity;
@@ -54,13 +53,18 @@ public class MainActivity extends AppCompatActivity {
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
     private boolean isSearchOverlayOpen = false;
+    private OnBackPressedCallback backCallback;
 
     private Fragment surahListFragment;
     private Fragment favoritesFragment;
-    private Fragment specialFragment;
     private Fragment learnFragment;
     private Fragment moreFragment;
     private Fragment activeFragment;
+
+    private View[] navTabs;
+    private android.widget.ImageView[] navIcons;
+    private android.widget.TextView[] navLabels;
+    private int[] navTabIds;
 
     private final ActivityResultLauncher<String> notificationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> { });
@@ -115,37 +119,26 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
 
+        final int baseNavBottomPad = Math.round(12 * getResources().getDisplayMetrics().density);
         ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNavigation, (v, insets) -> {
             Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), navBars.bottom);
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), baseNavBottomPad + navBars.bottom);
             return insets;
         });
 
         setupSearch();
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (isSearchOverlayOpen) {
-                    hideSearchOverlay();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                }
-            }
-        });
+        setupBackHandling();
 
         if (savedInstanceState == null) {
             surahListFragment = new SurahListFragment();
             favoritesFragment = new FavoritesFragment();
-            specialFragment = new SpecialFragment();
             learnFragment = new LearnFragment();
             moreFragment = new MoreFragment();
             switchFragment(surahListFragment, "SURAHS");
         } else {
             surahListFragment = getOrCreateFragment("SURAHS", SurahListFragment::new);
             favoritesFragment = getOrCreateFragment("FAVORITES", FavoritesFragment::new);
-            specialFragment = getOrCreateFragment("SPECIAL", SpecialFragment::new);
             learnFragment = getOrCreateFragment("LEARN", LearnFragment::new);
             moreFragment = getOrCreateFragment("MORE", MoreFragment::new);
             for (Fragment f : getSupportFragmentManager().getFragments()) {
@@ -156,29 +149,124 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        binding.bottomNavigation.setOnItemSelectedListener(item -> {
-            slideUpBottomNav();
-            int id = item.getItemId();
-            if (id == R.id.nav_surahs) {
-                switchFragment(surahListFragment, "SURAHS");
-                return true;
-            } else if (id == R.id.nav_favorites) {
-                switchFragment(favoritesFragment, "FAVORITES");
-                return true;
-            } else if (id == R.id.nav_special) {
-                switchFragment(specialFragment, "SPECIAL");
-                return true;
-            } else if (id == R.id.nav_learn) {
-                switchFragment(learnFragment, "LEARN");
-                return true;
-            } else if (id == R.id.nav_more) {
-                switchFragment(moreFragment, "MORE");
-                return true;
-            }
-            return false;
-        });
+        setupFloatingNav();
+        int initialTabId = R.id.nav_tab_surahs;
+        if (activeFragment == favoritesFragment) {
+            initialTabId = R.id.nav_tab_favorites;
+        } else if (activeFragment == learnFragment) {
+            initialTabId = R.id.nav_tab_learn;
+        } else if (activeFragment == moreFragment) {
+            initialTabId = R.id.nav_tab_more;
+        }
+        updateFloatingNavSelection(initialTabId, false);
+        updateBackCallback();
 
         handleSearchIntent(getIntent());
+    }
+
+    private void setupBackHandling() {
+        backCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                if (isSearchOverlayOpen) {
+                    hideSearchOverlay();
+                    return;
+                }
+                if (activeFragment != null && activeFragment != surahListFragment) {
+                    selectNavTab(R.id.nav_tab_surahs, true);
+                    return;
+                }
+                updateBackCallback();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        updateBackCallback();
+    }
+
+    private void updateBackCallback() {
+        if (backCallback == null) return;
+        boolean notOnHome = activeFragment != null && activeFragment != surahListFragment;
+        backCallback.setEnabled(isSearchOverlayOpen || notOnHome);
+    }
+
+    private void setupFloatingNav() {
+        navTabs = new View[]{
+                binding.navTabSurahs,
+                binding.navTabFavorites,
+                binding.navTabLearn,
+                binding.navTabMore
+        };
+        navIcons = new android.widget.ImageView[]{
+                binding.navIconSurahs,
+                binding.navIconFavorites,
+                binding.navIconLearn,
+                binding.navIconMore
+        };
+        navLabels = new android.widget.TextView[]{
+                binding.navLabelSurahs,
+                binding.navLabelFavorites,
+                binding.navLabelLearn,
+                binding.navLabelMore
+        };
+        navTabIds = new int[]{
+                R.id.nav_tab_surahs,
+                R.id.nav_tab_favorites,
+                R.id.nav_tab_learn,
+                R.id.nav_tab_more
+        };
+
+        for (int i = 0; i < navTabs.length; i++) {
+            final int tabId = navTabIds[i];
+            navTabs[i].setOnClickListener(v -> selectNavTab(tabId, true));
+        }
+    }
+
+    private void selectNavTab(int id, boolean animate) {
+        slideUpBottomNav();
+        if (id == R.id.nav_tab_surahs) {
+            switchFragment(surahListFragment, "SURAHS");
+        } else if (id == R.id.nav_tab_favorites) {
+            switchFragment(favoritesFragment, "FAVORITES");
+        } else if (id == R.id.nav_tab_learn) {
+            switchFragment(learnFragment, "LEARN");
+        } else if (id == R.id.nav_tab_more) {
+            switchFragment(moreFragment, "MORE");
+        }
+        updateFloatingNavSelection(id, animate);
+    }
+
+    private void updateFloatingNavSelection(int activeTabId, boolean animate) {
+        if (navTabs == null || navIcons == null || navLabels == null) return;
+        if (binding != null && binding.floatingNavPill != null) {
+            androidx.transition.TransitionManager.endTransitions(binding.floatingNavPill);
+            if (animate && binding.floatingNavPill.isLaidOut()) {
+                androidx.transition.ChangeBounds transition = new androidx.transition.ChangeBounds();
+                transition.setDuration(170);
+                transition.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+                androidx.transition.TransitionManager.beginDelayedTransition(binding.floatingNavPill, transition);
+            }
+        }
+        int activeTextColor = com.google.android.material.color.MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSecondaryContainer, android.graphics.Color.BLACK);
+        int inactiveTextColor = com.google.android.material.color.MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY);
+        for (int i = 0; i < navTabs.length; i++) {
+            boolean isActive = (navTabIds[i] == activeTabId);
+            if (navTabs[i] != null) {
+                navTabs[i].setBackgroundResource(isActive
+                        ? R.drawable.bg_floating_nav_item_active
+                        : R.drawable.bg_floating_nav_item_ripple);
+                navTabs[i].setSelected(isActive);
+            }
+            if (navIcons[i] != null) {
+                navIcons[i].animate().cancel();
+                navIcons[i].setAlpha(1f);
+                navIcons[i].setVisibility(isActive ? View.VISIBLE : View.GONE);
+            }
+            if (navLabels[i] != null) {
+                navLabels[i].setTextColor(isActive ? activeTextColor : inactiveTextColor);
+            }
+        }
     }
 
     @Override
@@ -219,7 +307,7 @@ public class MainActivity extends AppCompatActivity {
         binding.recyclerSearchResults.setLayoutManager(new LinearLayoutManager(this));
         binding.recyclerSearchResults.setAdapter(searchAdapter);
 
-        binding.toolbarSearchButton.setOnClickListener(v -> showSearchOverlay());
+        binding.floatingSearchButton.setOnClickListener(v -> showSearchOverlay());
         binding.searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
         binding.searchOverlayClearButton.setOnClickListener(v -> {
             binding.searchOverlayInput.setText("");
@@ -266,6 +354,7 @@ public class MainActivity extends AppCompatActivity {
     private void showSearchOverlay() {
         if (binding == null) return;
         isSearchOverlayOpen = true;
+        updateBackCallback();
         String currentText = binding.searchOverlayInput.getText() != null
                 ? binding.searchOverlayInput.getText().toString()
                 : "";
@@ -297,6 +386,7 @@ public class MainActivity extends AppCompatActivity {
     private void hideSearchOverlay() {
         if (binding == null || !isSearchOverlayOpen) return;
         isSearchOverlayOpen = false;
+        updateBackCallback();
         hideKeyboard();
         binding.searchOverlay.animate().cancel();
         float endX = binding.searchOverlay.getWidth() > 0
@@ -413,6 +503,7 @@ public class MainActivity extends AppCompatActivity {
         }
         tx.commit();
         activeFragment = fragment;
+        updateBackCallback();
     }
 
     @Override

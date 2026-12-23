@@ -26,7 +26,6 @@ import com.miqu.android.gallery.vault.VaultSetupActivity;
 public class SettingsFragment extends Fragment {
 
     private static final String KEY_DARK_THEME = "pref_dark_theme";
-    private static final String KEY_FOLDERS_ON_START = "pref_folders_on_start";
     private static final String KEY_SHOW_FOLDERS_IN_SEARCH = "pref_show_folders_in_search";
     private static final String KEY_COLUMN_COUNT = "gallery_column_count";
 
@@ -69,13 +68,6 @@ public class SettingsFragment extends Fragment {
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
             }
         });
-
-        // Initial Screen (Folders on start)
-        MaterialSwitch switchFoldersOnStart = view.findViewById(R.id.switchFoldersOnStart);
-        switchFoldersOnStart.setChecked(prefs.getBoolean(KEY_FOLDERS_ON_START, false));
-        view.findViewById(R.id.rowFoldersOnStart).setOnClickListener(v -> switchFoldersOnStart.toggle());
-        switchFoldersOnStart.setOnCheckedChangeListener((buttonView, isChecked) ->
-                prefs.edit().putBoolean(KEY_FOLDERS_ON_START, isChecked).apply());
 
         // Grid Density segmented toggle
         MaterialButtonToggleGroup toggleGridDensity = view.findViewById(R.id.toggleGridDensity);

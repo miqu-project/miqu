@@ -35,8 +35,10 @@
         android:src="@drawable/ic_check"
         android:id="@+id/check_btn"
         android:scaleType="fitCenter"
+        android:clickable="false"
+        android:focusable="false"
         android:visibility="gone"
-       android:layout_margin="5dp"
+        android:layout_margin="5dp"
         android:layout_gravity="top|start"
         android:background="@drawable/bg_selection_selected"
         android:layout_height="24dp"/>

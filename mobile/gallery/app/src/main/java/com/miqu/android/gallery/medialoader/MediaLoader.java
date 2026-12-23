@@ -10,7 +10,9 @@ import android.provider.MediaStore;
 
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.db.FavoritesDatabase;
+import com.miqu.android.gallery.db.PlacesDatabase;
 import com.miqu.android.gallery.db.RestoredDatabase;
+import com.miqu.android.gallery.db.UserAlbumsDatabase;
 import com.miqu.android.gallery.vault.VaultDatabase;
 import com.miqu.android.gallery.vault.VaultItem;
 
@@ -37,6 +39,16 @@ public class MediaLoader {
             MediaStore.MediaColumns.DATE_ADDED + " * 1000) DESC";
 
     public List<GalleryMediaItem> getMediaForAlbum(Context context, String albumId) {
+        if (UserAlbumsDatabase.isUserAlbumId(albumId)) {
+            long userAlbumId = UserAlbumsDatabase.parseUserAlbumId(albumId);
+            List<Long> orderedIds = UserAlbumsDatabase.getInstance(context).getMediaIdsOrdered(userAlbumId);
+            return loadMediaByOrderedIds(context, orderedIds);
+        }
+        if (PlacesDatabase.isPlaceAlbumId(albumId)) {
+            String cellKey = PlacesDatabase.parseCellKey(albumId);
+            List<Long> ids = PlacesDatabase.getInstance(context).getMediaIdsForCell(cellKey);
+            return loadMediaByOrderedIds(context, ids);
+        }
         switch (albumId) {
             case "recents":   return loadRecentMediaFast(context);
             case "all":       return loadAllMediaFast(context);
@@ -307,7 +319,11 @@ public class MediaLoader {
 
     private List<GalleryMediaItem> loadRestoredUnified(Context context) {
         List<Long> orderedIds = RestoredDatabase.getInstance(context).getRestoredOrderedIds();
-        if (orderedIds.isEmpty()) return new ArrayList<>();
+        return loadMediaByOrderedIds(context, orderedIds);
+    }
+
+    private List<GalleryMediaItem> loadMediaByOrderedIds(Context context, List<Long> orderedIds) {
+        if (orderedIds == null || orderedIds.isEmpty()) return new ArrayList<>();
 
         java.util.Map<Long, GalleryMediaItem> itemById = new java.util.HashMap<>();
         Uri uri = MediaStore.Files.getContentUri(VOLUME_EXTERNAL);

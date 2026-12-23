@@ -1,6 +1,6 @@
 package com.miqu.android.gallery.searchactivity;
 
-import com.miqu.android.gallery.main.foldersfragment.Album;
+import com.miqu.android.gallery.main.library.Album;
 
 import java.util.ArrayList;
 import java.util.List;

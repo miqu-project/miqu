@@ -38,6 +38,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
+import com.miqu.android.gallery.utils.MediaConfirmDialogs;
 import com.miqu.android.gallery.utils.SharedMediaPool;
 import com.miqu.android.gallery.viewers.ViewerActivity;
 
@@ -78,6 +79,7 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
     private TextView textEmpty;
     private View selectionBar;
     private TextView textSelectionSummary;
+    private OnBackPressedCallback selectionBackCallback;
     private View btnTrashSelected;
 
     private StorageManagerAdapter adapter;
@@ -220,7 +222,7 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
     }
 
     private void setupBackHandling() {
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        selectionBackCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (adapter.isSelectionMode()) {
@@ -228,10 +230,10 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
                     updateSelectionUi();
                 } else {
                     setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
                 }
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, selectionBackCallback);
     }
 
     @Override
@@ -391,6 +393,9 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
 
     private void updateSelectionUi() {
         int count = adapter.getSelectedCount();
+        if (selectionBackCallback != null) {
+            selectionBackCallback.setEnabled(adapter.isSelectionMode());
+        }
         if (count > 0) {
             selectionBar.setVisibility(View.VISIBLE);
             String sizeStr = Formatter.formatFileSize(this, adapter.getSelectedBytes());
@@ -492,8 +497,10 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
         if (uris.isEmpty()) return;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            PendingIntent req = MediaStore.createTrashRequest(getContentResolver(), uris, true);
-            mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+            MediaConfirmDialogs.confirmTrash(this, uris.size(), () -> {
+                PendingIntent req = MediaStore.createTrashRequest(getContentResolver(), uris, true);
+                mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+            });
         }
     }
 
@@ -502,8 +509,10 @@ public class StorageManagerActivity extends AppCompatActivity implements Storage
         if (uris.isEmpty()) return;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            PendingIntent req = MediaStore.createDeleteRequest(getContentResolver(), uris);
-            mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+            MediaConfirmDialogs.confirmPermanentDelete(this, uris.size(), () -> {
+                PendingIntent req = MediaStore.createDeleteRequest(getContentResolver(), uris);
+                mediaActionLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+            });
         } else {
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Delete permanently?")

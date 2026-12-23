@@ -1,4 +1,4 @@
-package com.miqu.android.gallery.main.foldersfragment;
+package com.miqu.android.gallery.main.library;
 
 import android.content.ContentUris;
 import android.content.Context;
@@ -7,9 +7,13 @@ import android.net.Uri;
 import android.provider.MediaStore;
 import android.util.Log;
 
+import com.miqu.android.gallery.db.UserAlbumsDatabase;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 public class AlbumLoader {
     private static final String TAG = "AlbumLoader";
@@ -27,7 +31,7 @@ public class AlbumLoader {
         return albums;
     }
 
-    private List<Album> getSpecialAlbums() {
+    public List<Album> getSpecialAlbums() {
         List<Album> specialAlbums = new ArrayList<>();
 
         // Size and count are 0 here. Calculating these globally takes too long.
@@ -79,10 +83,16 @@ public class AlbumLoader {
 
                 while (cursor.moveToNext()) {
                     String bucketId = cursor.getString(bucketIdCol);
+                    if (bucketId == null) {
+                        continue;
+                    }
 
                     if (!albumMap.containsKey(bucketId)) {
                         // FIRST TIME seeing this folder -> Grab the cover and start count at 1
                         String bucketName = cursor.getString(bucketNameCol);
+                        if (bucketName == null || bucketName.trim().isEmpty()) {
+                            bucketName = "Unknown folder";
+                        }
                         long id = cursor.getLong(idCol);
 
                         Uri coverUri = ContentUris.withAppendedId(
@@ -108,5 +118,60 @@ public class AlbumLoader {
 
         // Convert the map values back to a standard List
         return new ArrayList<>(albumMap.values());
+    }
+
+    public List<Album> getUserAlbums(Context context) {
+        List<Album> result = new ArrayList<>();
+        UserAlbumsDatabase db = UserAlbumsDatabase.getInstance(context);
+        List<UserAlbumsDatabase.UserAlbumRecord> records = db.getAllAlbums();
+        if (records.isEmpty()) return result;
+
+        Uri filesUri = MediaStore.Files.getContentUri("external");
+        String[] idProjection = { MediaStore.Files.FileColumns._ID };
+
+        for (UserAlbumsDatabase.UserAlbumRecord record : records) {
+            List<Long> orderedIds = db.getMediaIdsOrdered(record.id);
+            Uri coverUri = null;
+            int validCount = 0;
+
+            if (!orderedIds.isEmpty()) {
+                Set<Long> existingIds = new HashSet<>();
+                int chunkSize = 500;
+                for (int start = 0; start < orderedIds.size(); start += chunkSize) {
+                    int end = Math.min(start + chunkSize, orderedIds.size());
+                    StringBuilder idList = new StringBuilder();
+                    for (int i = start; i < end; i++) {
+                        if (idList.length() > 0) idList.append(",");
+                        idList.append(orderedIds.get(i));
+                    }
+                    String selection = MediaStore.Files.FileColumns._ID + " IN (" + idList + ") AND " +
+                            MediaStore.Files.FileColumns.MEDIA_TYPE + " IN (" +
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE + "," +
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")";
+                    try (Cursor cursor = context.getContentResolver().query(
+                            filesUri, idProjection, selection, null, null)) {
+                        if (cursor != null) {
+                            while (cursor.moveToNext()) {
+                                existingIds.add(cursor.getLong(0));
+                            }
+                        }
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error resolving user album media", e);
+                    }
+                }
+
+                validCount = existingIds.size();
+                for (Long mediaId : orderedIds) {
+                    if (existingIds.contains(mediaId)) {
+                        coverUri = ContentUris.withAppendedId(filesUri, mediaId);
+                        break;
+                    }
+                }
+            }
+
+            result.add(new Album(record.getAlbumKey(), record.name, coverUri, validCount, false));
+        }
+
+        return result;
     }
 }

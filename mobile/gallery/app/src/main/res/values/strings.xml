@@ -5,12 +5,12 @@
 
 
     <string-array name="start_screen_entries">
-        <item>Folders</item>
+        <item>Library</item>
         <item>All items</item>
     </string-array>
 
     <string-array name="start_screen_values">
-        <item>folders</item>
+        <item>library</item>
         <item>all</item>
     </string-array>
     <string name="vault_info_message">

@@ -21,6 +21,15 @@
         android:title="Add to favorites"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_add_to_album"
+        android:title="Add to album"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_remove_from_album"
+        android:title="Remove from album"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_move_to_vault"
         android:title="Move to Vault"
         app:showAsAction="never" />

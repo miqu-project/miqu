@@ -53,6 +53,7 @@ public class MainActivity extends AppCompatActivity {
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
     private UnifiedSearchAdapter searchAdapter;
+    private OnBackPressedCallback backCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -134,18 +135,27 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        setupBackHandling();
+    }
+
+    private void setupBackHandling() {
+        backCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (binding.searchView.isShowing()) {
                     binding.searchView.hide();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                    setEnabled(true);
+                    return;
                 }
+                updateBackCallback();
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        updateBackCallback();
+    }
+
+    private void updateBackCallback() {
+        if (backCallback == null || binding == null) return;
+        backCallback.setEnabled(binding.searchView.isShowing());
     }
 
     private void slideUpBottomNav() {
@@ -187,6 +197,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         binding.searchView.addTransitionListener((searchView, previousState, newState) -> {
+            updateBackCallback();
             if (newState == SearchView.TransitionState.SHOWN) {
                 executeSearch(binding.searchView.getText().toString(), navController);
             }

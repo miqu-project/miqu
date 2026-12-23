@@ -121,18 +121,29 @@ public class MainActivity extends AppCompatActivity {
     private boolean currentVideoDetailsComplete = false;
     private PlaybackPipe activePlaybackPipe;
     private PipePlayRequest activePipeRequest;
-    private com.google.android.material.bottomnavigation.BottomNavigationView bottomNav;
+    private View bottomNav;
+    private ViewGroup floatingNavPill;
+    private View floatingSearchButton;
+    private View[] navTabs;
+    private ImageView[] navIcons;
+    private TextView[] navLabels;
+    private final int[] navTabIds = new int[]{
+            R.id.nav_home,
+            R.id.nav_shorts,
+            R.id.nav_library,
+            R.id.nav_more
+    };
     private View libraryContainer;
     private View moreContainer;
     private View searchBarContainer;
     private AppCompatImageButton toolbarBackButton;
     private TextView toolbarTitle;
-    private AppCompatImageButton toolbarSearchButton;
     private View searchOverlay;
     private AppCompatImageButton searchOverlayBackButton;
     private android.widget.EditText searchOverlayInput;
     private AppCompatImageButton searchOverlayClearButton;
     private boolean isSearchOverlayOpen = false;
+    private androidx.activity.OnBackPressedCallback backCallback;
     private RecyclerView searchSuggestionsRecycler;
     private SearchSuggestionAdapter searchSuggestionAdapter;
     private final List<String> cachedSearchHistoryQueries = new ArrayList<>();
@@ -354,36 +365,63 @@ public class MainActivity extends AppCompatActivity {
         configureBottomSheet(savedInstanceState);
         applyWindowInsets();
         restoreActiveBackgroundPlaybackIfAny();
-        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+        setupBackHandling();
+        setupButton();
+        setupRecyclerView();
+        loadHomeFeedIfEnabled();
+    }
+
+    private void setupBackHandling() {
+        backCallback = new androidx.activity.OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (isSearchOverlayOpen) {
                     hideSearchOverlay();
-                } else if (iframeCustomView != null) {
+                    return;
+                }
+                if (iframeCustomView != null) {
                     exitIframeCustomFullscreen();
-                } else if (bottomSheetLayout != null
-                        && bottomSheetLayout.getVisibility() == View.VISIBLE
-                        && bottomSheetBehavior != null
-                        && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
+                    return;
+                }
+                if (isBottomSheetExpanded()) {
                     if (isLandscapeMode()) {
                         exitLandscapeFullscreen();
                     } else {
                         bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
                     }
-                } else if (bottomNav != null && (bottomNav.getSelectedItemId() == R.id.nav_more
-                        || bottomNav.getSelectedItemId() == R.id.nav_library)) {
-                    bottomNav.setSelectedItemId(R.id.nav_home);
-                } else if (isShowingSearchResults) {
-                    exitSearchResults();
-                } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
+                    return;
                 }
+                if (activeNavTabId != R.id.nav_home) {
+                    selectNavTab(R.id.nav_home, true);
+                    return;
+                }
+                if (isShowingSearchResults) {
+                    exitSearchResults();
+                    return;
+                }
+                updateBackCallback();
             }
-        });
-        setupButton();
-        setupRecyclerView();
-        loadHomeFeedIfEnabled();
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        updateBackCallback();
+    }
+
+    private boolean isBottomSheetExpanded() {
+        return bottomSheetLayout != null
+                && bottomSheetLayout.getVisibility() == View.VISIBLE
+                && bottomSheetBehavior != null
+                && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED;
+    }
+
+    private void updateBackCallback() {
+        if (backCallback == null) return;
+        backCallback.setEnabled(
+                isSearchOverlayOpen
+                        || iframeCustomView != null
+                        || isBottomSheetExpanded()
+                        || activeNavTabId != R.id.nav_home
+                        || isShowingSearchResults
+        );
     }
 
 
@@ -391,7 +429,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putInt("active_tab", bottomNav != null ? bottomNav.getSelectedItemId() : activeNavTabId);
+        outState.putInt("active_tab", activeNavTabId);
         outState.putInt("BOTTOM_SHEET_STATE", bottomSheetBehavior.getState());
 
         // Save API key
@@ -905,12 +943,31 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupToolbar() {
         bottomNav = findViewById(R.id.bottom_nav);
+        floatingNavPill = findViewById(R.id.floating_nav_pill);
+        floatingSearchButton = findViewById(R.id.floating_search_button);
+        navTabs = new View[]{
+                findViewById(R.id.nav_tab_home),
+                findViewById(R.id.nav_tab_shorts),
+                findViewById(R.id.nav_tab_library),
+                findViewById(R.id.nav_tab_more)
+        };
+        navIcons = new ImageView[]{
+                findViewById(R.id.nav_icon_home),
+                findViewById(R.id.nav_icon_shorts),
+                findViewById(R.id.nav_icon_library),
+                findViewById(R.id.nav_icon_more)
+        };
+        navLabels = new TextView[]{
+                findViewById(R.id.nav_label_home),
+                findViewById(R.id.nav_label_shorts),
+                findViewById(R.id.nav_label_library),
+                findViewById(R.id.nav_label_more)
+        };
         libraryContainer = findViewById(R.id.library_container);
         moreContainer = findViewById(R.id.more_container);
         searchBarContainer = findViewById(R.id.search_bar_container);
         toolbarBackButton = findViewById(R.id.toolbar_back_button);
         toolbarTitle = findViewById(R.id.toolbar_title);
-        toolbarSearchButton = findViewById(R.id.toolbar_search_button);
         searchOverlay = findViewById(R.id.search_overlay);
         searchOverlayBackButton = findViewById(R.id.search_overlay_back_button);
         searchOverlayInput = findViewById(R.id.search_overlay_input);
@@ -920,8 +977,8 @@ public class MainActivity extends AppCompatActivity {
         if (toolbarBackButton != null) {
             toolbarBackButton.setOnClickListener(v -> exitSearchResults());
         }
-        if (toolbarSearchButton != null) {
-            toolbarSearchButton.setOnClickListener(v -> showSearchOverlay());
+        if (floatingSearchButton != null) {
+            floatingSearchButton.setOnClickListener(v -> showSearchOverlay());
         }
         if (searchOverlayBackButton != null) {
             searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
@@ -1172,11 +1229,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateFeedFilterVisibility() {
         boolean shortsEnabled = !"hidden".equals(defaultPreferences.getString("pref_shorts_mode", "shelf"));
-        if (bottomNav != null) {
-            android.view.MenuItem shortsNavItem = bottomNav.getMenu().findItem(R.id.nav_shorts);
-            if (shortsNavItem != null) {
-                shortsNavItem.setVisible(shortsEnabled);
-            }
+        if (navTabs != null && navTabs.length > 1 && navTabs[1] != null) {
+            navTabs[1].setVisibility(shortsEnabled ? View.VISIBLE : View.GONE);
         }
         if (feedFilterContainer == null) return;
         boolean showMore = activeNavTabId == R.id.nav_more;
@@ -1358,6 +1412,7 @@ public class MainActivity extends AppCompatActivity {
     private void showSearchOverlay() {
         if (searchOverlay == null) return;
         isSearchOverlayOpen = true;
+        updateBackCallback();
         refreshSearchHistoryCache();
         String currentText = searchOverlayInput != null && searchOverlayInput.getText() != null
                 ? searchOverlayInput.getText().toString()
@@ -1392,6 +1447,7 @@ public class MainActivity extends AppCompatActivity {
     private void hideSearchOverlay() {
         if (searchOverlay == null || !isSearchOverlayOpen) return;
         isSearchOverlayOpen = false;
+        updateBackCallback();
         hideKeyboard();
         searchOverlay.animate().cancel();
         float endX = searchOverlay.getWidth() > 0
@@ -1439,7 +1495,7 @@ public class MainActivity extends AppCompatActivity {
         com.anis.android.watch.offline.OfflineManager.getInstance(this).addListener(libraryOfflineListener);
         if (bottomNav != null) {
             bottomNav.post(() -> {
-                int h = bottomNav.getHeight();
+                int h = getBottomNavOccupiedHeight();
                 if (videoRecyclerView != null) {
                     videoRecyclerView.setPadding(
                             videoRecyclerView.getPaddingLeft(),
@@ -1454,39 +1510,16 @@ public class MainActivity extends AppCompatActivity {
                     moreContainer.setPadding(0, 0, 0, h);
                 }
             });
-            bottomNav.setOnItemSelectedListener(item -> {
-                int id = item.getItemId();
-                if (id == R.id.nav_shorts) {
-                    List<MediaItem> merged = collectMergedReels(allFeedItems);
-                    if (merged.isEmpty()) {
-                        Toast.makeText(MainActivity.this, "No shorts loaded yet", Toast.LENGTH_SHORT).show();
-                    } else {
-                        launchQuickWatch(merged, 0, true);
-                    }
-                    return false;
-                }
-                activeNavTabId = id;
-                boolean showMore = id == R.id.nav_more;
-                boolean showLibrary = id == R.id.nav_library;
-                if (swipeRefresh != null) {
-                    swipeRefresh.setVisibility((showMore || showLibrary) ? View.GONE : View.VISIBLE);
-                }
-                if (libraryContainer != null) {
-                    libraryContainer.setVisibility(showLibrary ? View.VISIBLE : View.GONE);
-                }
-                if (moreContainer != null) {
-                    moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
-                }
-                if (showLibrary) {
-                    refreshLibraryOverview();
-                }
-                updateFeedFilterVisibility();
-                if (appBarLayout != null) appBarLayout.setExpanded(true, false);
-                slideUpBottomNav();
-                return id == R.id.nav_home || id == R.id.nav_library || id == R.id.nav_more;
-            });
-            bottomNav.setSelectedItemId(activeNavTabId);
         }
+        if (navTabs != null) {
+            for (int i = 0; i < navTabs.length; i++) {
+                final int tabId = navTabIds[i];
+                if (navTabs[i] != null) {
+                    navTabs[i].setOnClickListener(v -> selectNavTab(tabId, true));
+                }
+            }
+        }
+        selectNavTab(activeNavTabId, false);
 
         TextView versionText = findViewById(R.id.drawer_app_version);
         if (versionText != null) {
@@ -1751,6 +1784,7 @@ public class MainActivity extends AppCompatActivity {
         }
         updateToolbarSearchState();
         updateHomeFeedHints();
+        updateBackCallback();
     }
 
     private void exitSearchResults() {
@@ -1863,8 +1897,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void performSearch(String query) {
-        if (bottomNav != null && bottomNav.getSelectedItemId() != R.id.nav_home) {
-            bottomNav.setSelectedItemId(R.id.nav_home);
+        if (activeNavTabId != R.id.nav_home) {
+            selectNavTab(R.id.nav_home, true);
         }
         if (activeFeedFilter == FEED_FILTER_SHORTS) {
             activeFeedFilter = FEED_FILTER_ALL;
@@ -2802,8 +2836,13 @@ public class MainActivity extends AppCompatActivity {
                 searchSuggestionsRecycler.setPadding(0, 0, 0, Math.max(systemBars.bottom, imeInsets.bottom) + dpToPx(16));
             }
             navBarBottomPx = systemBars.bottom;
+            if (bottomNav != null && bottomNav.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bottomNav.getLayoutParams();
+                lp.bottomMargin = dpToPx(6) + systemBars.bottom;
+                bottomNav.setLayoutParams(lp);
+            }
             if (videoRecyclerView != null) {
-                int bottomNavH = bottomNav != null ? bottomNav.getHeight() : 0;
+                int bottomNavH = getBottomNavOccupiedHeight();
                 videoRecyclerView.setPadding(0, 0, 0, Math.max(systemBars.bottom, bottomNavH));
             }
             if (descSection != null) {
@@ -2874,10 +2913,89 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void selectNavTab(int id, boolean animate) {
+        if (id == R.id.nav_shorts) {
+            List<MediaItem> merged = collectMergedReels(allFeedItems);
+            if (merged.isEmpty()) {
+                Toast.makeText(MainActivity.this, "No shorts loaded yet", Toast.LENGTH_SHORT).show();
+            } else {
+                launchQuickWatch(merged, 0, true);
+            }
+            return;
+        }
+        if (id != R.id.nav_home && id != R.id.nav_library && id != R.id.nav_more) {
+            id = R.id.nav_home;
+        }
+        activeNavTabId = id;
+        View swipeRefresh = findViewById(R.id.swipe_refresh_layout);
+        boolean showMore = id == R.id.nav_more;
+        boolean showLibrary = id == R.id.nav_library;
+        if (swipeRefresh != null) {
+            swipeRefresh.setVisibility((showMore || showLibrary) ? View.GONE : View.VISIBLE);
+        }
+        if (libraryContainer != null) {
+            libraryContainer.setVisibility(showLibrary ? View.VISIBLE : View.GONE);
+        }
+        if (moreContainer != null) {
+            moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
+        }
+        if (showLibrary) {
+            refreshLibraryOverview();
+        }
+        updateFloatingNavSelection(id, animate);
+        updateFeedFilterVisibility();
+        updateBackCallback();
+        if (appBarLayout != null) appBarLayout.setExpanded(true, false);
+        slideUpBottomNav();
+    }
+
+    private void updateFloatingNavSelection(int activeTabId, boolean animate) {
+        if (navTabs == null || navIcons == null || navLabels == null) return;
+        if (floatingNavPill != null) {
+            androidx.transition.TransitionManager.endTransitions(floatingNavPill);
+            if (animate && floatingNavPill.isLaidOut()) {
+                androidx.transition.ChangeBounds transition = new androidx.transition.ChangeBounds();
+                transition.setDuration(170);
+                transition.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+                androidx.transition.TransitionManager.beginDelayedTransition(floatingNavPill, transition);
+            }
+        }
+        int activeTextColor = com.google.android.material.color.MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSecondaryContainer, android.graphics.Color.BLACK);
+        int inactiveTextColor = com.google.android.material.color.MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY);
+        for (int i = 0; i < navTabs.length; i++) {
+            boolean isActive = (navTabIds[i] == activeTabId);
+            if (navTabs[i] != null) {
+                navTabs[i].setBackgroundResource(isActive
+                        ? R.drawable.bg_floating_nav_item_active
+                        : R.drawable.bg_floating_nav_item_ripple);
+                navTabs[i].setSelected(isActive);
+            }
+            if (navIcons[i] != null) {
+                navIcons[i].animate().cancel();
+                navIcons[i].setAlpha(1f);
+                navIcons[i].setVisibility(isActive ? View.VISIBLE : View.GONE);
+            }
+            if (navLabels[i] != null) {
+                navLabels[i].setTextColor(isActive ? activeTextColor : inactiveTextColor);
+            }
+        }
+    }
+
+    private int getBottomNavOccupiedHeight() {
+        if (bottomNav == null || bottomNav.getVisibility() != View.VISIBLE || bottomNav.getHeight() <= 0) {
+            return Math.max(navBarBottomPx, cutoutBottomPx);
+        }
+        int bottomMargin = 0;
+        if (bottomNav.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            bottomMargin = ((ViewGroup.MarginLayoutParams) bottomNav.getLayoutParams()).bottomMargin;
+        }
+        return bottomNav.getHeight() + bottomMargin;
+    }
+
     private int computeMiniPlayerPeekHeight() {
-        int bottomNavH = (bottomNav != null && bottomNav.getVisibility() == View.VISIBLE && bottomNav.getHeight() > 0)
-                ? bottomNav.getHeight()
-                : Math.max(navBarBottomPx, cutoutBottomPx);
+        int bottomNavH = getBottomNavOccupiedHeight();
         return computeMiniPlayerHeightPx() + dpToPx(MINI_PLAYER_BOTTOM_GAP_DP) + bottomNavH;
     }
 
@@ -3032,6 +3150,7 @@ public class MainActivity extends AppCompatActivity {
         bottomSheetBehavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
             @Override
             public void onStateChanged(@NonNull View bottomSheet, int newState) {
+                updateBackCallback();
                 boolean sliding = newState == BottomSheetBehavior.STATE_DRAGGING
                         || newState == BottomSheetBehavior.STATE_SETTLING;
                 setSlideHardwareLayersEnabled(sliding);
@@ -4323,6 +4442,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 iframeCustomView = view;
                 iframeCustomViewCallback = callback;
+                updateBackCallback();
                 ViewGroup contentParent = findViewById(android.R.id.content);
                 if (contentParent != null) {
                     if (iframeFullscreenContainer == null) {
@@ -4359,6 +4479,7 @@ public class MainActivity extends AppCompatActivity {
         android.webkit.WebChromeClient.CustomViewCallback callback = iframeCustomViewCallback;
         iframeCustomView = null;
         iframeCustomViewCallback = null;
+        updateBackCallback();
         if (iframeFullscreenContainer != null) {
             if (viewToRemove != null) {
                 iframeFullscreenContainer.removeView(viewToRemove);

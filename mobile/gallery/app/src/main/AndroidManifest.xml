@@ -13,6 +13,10 @@
         android:name="android.permission.READ_MEDIA_VIDEO"
         tools:ignore="PhotoAndVideoPolicy" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <queries>
@@ -62,6 +66,12 @@
             android:exported="false" />
         <activity
             android:name=".galleryview.GalleryActivity"
+            android:exported="false" />
+        <activity
+            android:name=".main.library.LibrarySectionActivity"
+            android:exported="false" />
+        <activity
+            android:name=".main.library.PlacesActivity"
             android:exported="false" />
         <activity
             android:name=".main.mainactivity.MainActivity"

@@ -583,6 +583,15 @@ public class GalleryViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                         adapter.toggleHeaderSelection(pos);
                     }
                 });
+                if (v instanceof ViewGroup) {
+                    int extraPx = Math.round(12f * v.getResources().getDisplayMetrics().density);
+                    v.post(() -> {
+                        android.graphics.Rect hitRect = new android.graphics.Rect();
+                        headerCheckBtn.getHitRect(hitRect);
+                        hitRect.inset(-extraPx, -extraPx);
+                        v.setTouchDelegate(new android.view.TouchDelegate(hitRect, headerCheckBtn));
+                    });
+                }
             }
         }
 

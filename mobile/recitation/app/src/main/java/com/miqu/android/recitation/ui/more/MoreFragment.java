@@ -31,6 +31,9 @@ public class MoreFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        binding.cardMoreSpecialRecitations.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), SpecialRecitationsActivity.class)));
+
         binding.cardMoreSettings.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), SettingsActivity.class)));
 

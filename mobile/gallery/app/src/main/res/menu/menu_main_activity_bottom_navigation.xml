@@ -7,9 +7,9 @@
         android:title="Recents" />
 
     <item
-        android:id="@+id/nav_folders"
+        android:id="@+id/nav_library"
         android:icon="@drawable/ic_folder"
-        android:title="Folders" />
+        android:title="Library" />
 
     <item
         android:id="@+id/nav_more"

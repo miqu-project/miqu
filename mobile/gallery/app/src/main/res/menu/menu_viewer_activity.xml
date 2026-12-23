@@ -16,6 +16,15 @@
             android:title="Delete from device"
             app:showAsAction="never" />
         <item
+            android:id="@+id/add_to_album"
+            android:title="Add to album"
+            app:showAsAction="never" />
+        <item
+            android:id="@+id/remove_from_album"
+            android:title="Remove from album"
+            android:visible="false"
+            app:showAsAction="never" />
+        <item
             android:id="@+id/move_to_folder"
             android:title="Move to folder"
             app:showAsAction="never" />

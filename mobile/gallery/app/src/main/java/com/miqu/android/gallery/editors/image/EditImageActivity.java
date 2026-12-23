@@ -76,6 +76,7 @@ public class EditImageActivity extends AppCompatActivity {
 
     // ==================== STATE MANAGEMENT ====================
     private UIState currentUIState = UIState.ACTIONS;
+    private OnBackPressedCallback subActionBackCallback;
     private Mode currentMode;
     private int selectedFilterIndex = -1;
     private int selectedCropIndex = -1;
@@ -147,17 +148,17 @@ public class EditImageActivity extends AppCompatActivity {
         setupEditText();
         loadImageFromIntent();
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        subActionBackCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (currentUIState == UIState.SUBACTIONS) {
                     discardChanges();
                 } else {
                     setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
                 }
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, subActionBackCallback);
 
         imageView.getController().addOnStateChangeListener(new GestureController.OnStateChangeListener() {
             @Override
@@ -541,6 +542,7 @@ public class EditImageActivity extends AppCompatActivity {
     private void openFilterMode() {
         currentMode = Mode.FILTER;
         currentUIState = UIState.SUBACTIONS;
+        if (subActionBackCallback != null) subActionBackCallback.setEnabled(true);
         selectedFilterIndex = -1;
 
         slider.setVisibility(View.GONE);
@@ -557,6 +559,7 @@ public class EditImageActivity extends AppCompatActivity {
     private void openAdjustMode() {
         currentMode = Mode.ADJUST;
         currentUIState = UIState.SUBACTIONS;
+        if (subActionBackCallback != null) subActionBackCallback.setEnabled(true);
         selectedAdjustmentIndex = -1;
         currentAdjustmentType = AdjustmentType.NONE;
 
@@ -573,6 +576,7 @@ public class EditImageActivity extends AppCompatActivity {
     private void openCropMode() {
         currentMode = Mode.CROP;
         currentUIState = UIState.SUBACTIONS;
+        if (subActionBackCallback != null) subActionBackCallback.setEnabled(true);
         isCropModeActive = true;
         selectedCropIndex = -1;
         currentStraightenAngle = 0f;
@@ -598,6 +602,7 @@ public class EditImageActivity extends AppCompatActivity {
     private void openTextMode() {
         currentMode = Mode.TEXT;
         currentUIState = UIState.SUBACTIONS;
+        if (subActionBackCallback != null) subActionBackCallback.setEnabled(true);
         selectedTextItemIndex = -1;
 
         slider.setVisibility(View.GONE);
@@ -1231,6 +1236,7 @@ public class EditImageActivity extends AppCompatActivity {
 
     private void showActionPanel() {
         currentUIState = UIState.ACTIONS;
+        if (subActionBackCallback != null) subActionBackCallback.setEnabled(false);
         actionPanel.setVisibility(View.VISIBLE);
         subActionPanel.setVisibility(View.GONE);
         slider.setVisibility(View.GONE);

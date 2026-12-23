@@ -78,6 +78,7 @@ public class HomeActivity extends AppCompatActivity {
     private View searchOverlayClearButton;
     private RecyclerView recyclerSearchResults;
     private boolean isSearchOverlayOpen = false;
+    private OnBackPressedCallback backCallback;
     private View bottomNavContainer;
     private ViewGroup floatingNavPill;
     private View floatingSearchButton;
@@ -151,18 +152,31 @@ public class HomeActivity extends AppCompatActivity {
             }
         }
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        setupBackHandling();
+    }
+
+    private void setupBackHandling() {
+        backCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (isSearchOverlayOpen) {
                     hideSearchOverlay();
-                } else if (currentTabPosition > 0) {
-                    switchToTab(0);
-                } else {
-                    finish();
+                    return;
                 }
+                if (currentTabPosition > 0) {
+                    switchToTab(0);
+                    return;
+                }
+                updateBackCallback();
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        updateBackCallback();
+    }
+
+    private void updateBackCallback() {
+        if (backCallback == null) return;
+        backCallback.setEnabled(isSearchOverlayOpen || currentTabPosition > 0);
     }
 
     private void switchToTab(int position) {
@@ -186,6 +200,7 @@ public class HomeActivity extends AppCompatActivity {
         updateMenuForTab(position);
         updateFloatingNavSelection(position, true);
         slideUpBottomNav();
+        updateBackCallback();
     }
 
     private void updateFloatingNavSelection(int activePosition, boolean animate) {
@@ -395,6 +410,7 @@ public class HomeActivity extends AppCompatActivity {
     private void showSearchOverlay() {
         if (searchOverlay == null) return;
         isSearchOverlayOpen = true;
+        updateBackCallback();
         String currentText = searchOverlayInput != null && searchOverlayInput.getText() != null
                 ? searchOverlayInput.getText().toString()
                 : "";
@@ -428,6 +444,7 @@ public class HomeActivity extends AppCompatActivity {
     private void hideSearchOverlay() {
         if (searchOverlay == null || !isSearchOverlayOpen) return;
         isSearchOverlayOpen = false;
+        updateBackCallback();
         hideKeyboard();
         searchOverlay.animate().cancel();
         float endX = searchOverlay.getWidth() > 0

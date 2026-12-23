@@ -13,21 +13,6 @@
                     />
 
         </PreferenceCategory>
-        <PreferenceCategory
-            app:title="Home">
-
-                <SwitchPreferenceCompat
-                    app:title="Initial Screen"
-                    app:key="pref_folders_on_start"
-                    app:defaultValue="false"
-                    app:summary="Show folders as initial screen"
-                    />
-
-        </PreferenceCategory>
-
-
-
-
 
         <PreferenceCategory
             app:title="Privacy">

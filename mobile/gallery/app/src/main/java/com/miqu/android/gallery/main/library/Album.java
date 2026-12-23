@@ -1,4 +1,4 @@
-package com.miqu.android.gallery.main.foldersfragment;
+package com.miqu.android.gallery.main.library;
 
 import android.net.Uri;
 

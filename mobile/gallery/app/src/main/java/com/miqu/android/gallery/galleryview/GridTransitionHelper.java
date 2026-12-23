@@ -7,6 +7,7 @@ import android.view.ViewTreeObserver;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.miqu.android.gallery.utils.SharedMediaPool;
@@ -76,10 +77,10 @@ public final class GridTransitionHelper {
             @Nullable Runnable clearFocalPunch) {
         if (returnPosition == -1 || adapter == null || recyclerView == null) return;
 
-        activity.supportPostponeEnterTransition();
         if (clearFocalPunch != null) clearFocalPunch.run();
 
         List<GalleryMediaItem> pool = SharedMediaPool.getPool(albumId);
+        boolean listChanged = false;
         if (!cachedMedia.isEmpty() && pool.size() < cachedMedia.size()) {
             cachedMedia.clear();
             cachedMedia.addAll(pool);
@@ -91,22 +92,44 @@ public final class GridTransitionHelper {
             layoutCache.clear();
             layoutCache.put(currentColumns, activeLayout);
             adapter.updateListFast(activeLayout);
+            listChanged = true;
         }
 
         int adapterPos = adapter.getAdapterPositionForMediaIndex(returnPosition);
-        if (adapterPos != -1) {
-            recyclerView.scrollToPosition(adapterPos);
-            recyclerView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-                @Override
-                public boolean onPreDraw() {
-                    recyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
-                    activity.supportStartPostponedEnterTransition();
-                    return true;
-                }
-            });
-        } else {
-            activity.supportStartPostponedEnterTransition();
+        if (adapterPos == -1) return;
+
+        if (!listChanged && isItemFullyVisible(recyclerView, adapterPos)) {
+            return;
         }
+
+        activity.supportPostponeEnterTransition();
+        recyclerView.stopScroll();
+
+        RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+        if (lm instanceof GridLayoutManager) {
+            int visibleHeight = recyclerView.getHeight() - recyclerView.getPaddingTop() - recyclerView.getPaddingBottom();
+            int offset = visibleHeight > 0 ? visibleHeight / 3 : 0;
+            ((GridLayoutManager) lm).scrollToPositionWithOffset(adapterPos, offset);
+        } else {
+            recyclerView.scrollToPosition(adapterPos);
+        }
+
+        recyclerView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                recyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
+                activity.supportStartPostponedEnterTransition();
+                return true;
+            }
+        });
+        recyclerView.invalidate();
+    }
+
+    private static boolean isItemFullyVisible(@NonNull RecyclerView recyclerView, int adapterPos) {
+        RecyclerView.ViewHolder vh = recyclerView.findViewHolderForAdapterPosition(adapterPos);
+        if (vh == null) return false;
+        View itemView = vh.itemView;
+        return itemView.getTop() >= 0 && itemView.getBottom() <= recyclerView.getHeight();
     }
 
     /**

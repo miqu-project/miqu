@@ -16,6 +16,8 @@ public class SuggestionMediaItem {
 
     public final String albumId;
     public final String albumName;
+    public final long dateAddedSec;
+    public final long durationMs;
 
     public SuggestionMediaItem(
             int type,
@@ -25,11 +27,26 @@ public class SuggestionMediaItem {
             String albumId,
             String albumName
     ) {
+        this(type, mediaId, mediaUri, fileName, albumId, albumName, 0L, 0L);
+    }
+
+    public SuggestionMediaItem(
+            int type,
+            String mediaId,
+            Uri mediaUri,
+            String fileName,
+            String albumId,
+            String albumName,
+            long dateAddedSec,
+            long durationMs
+    ) {
         this.type = type;
         this.mediaId = mediaId;
         this.mediaUri = mediaUri;
         this.fileName = fileName;
         this.albumId = albumId;
         this.albumName = albumName;
+        this.dateAddedSec = dateAddedSec;
+        this.durationMs = durationMs;
     }
 }

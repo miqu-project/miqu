@@ -54,11 +54,14 @@ import androidx.fragment.app.Fragment;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.miqu.android.gallery.R;
+import com.miqu.android.gallery.db.UserAlbumsDatabase;
+import com.miqu.android.gallery.main.library.UserAlbumDialogs;
 import com.miqu.android.gallery.db.FavoritesDatabase;
 import com.miqu.android.gallery.editors.image.EditImageActivity;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.medialoader.MediaLoader;
 import com.miqu.android.gallery.utils.ImageSetAs;
+import com.miqu.android.gallery.utils.MediaConfirmDialogs;
 import com.miqu.android.gallery.utils.MediaPrintUtils;
 import com.miqu.android.gallery.utils.MediaShareUtils;
 import com.miqu.android.gallery.utils.MediaTransferManager;
@@ -491,6 +494,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
 
         boolean isTrashed = "trash".equals(albumId);
         boolean isVault = "vault".equals(albumId);
+        boolean isUserAlbum = UserAlbumsDatabase.isUserAlbumId(albumId);
         MenuItem favoriteItem = menu.findItem(R.id.action_favourite);
 
         if (favoriteItem != null) {
@@ -505,14 +509,18 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
 
         for (int i = 0; i < menu.size(); i++) {
             MenuItem mi = menu.getItem(i);
+            int itemId = mi.getItemId();
             if (isTrashed) {
                 mi.setVisible(false);
             } else if (isVault) {
-                int itemId = mi.getItemId();
                 boolean hideInVault = itemId == R.id.action_favourite
+                        || itemId == R.id.add_to_album
+                        || itemId == R.id.remove_from_album
                         || itemId == R.id.move_to_folder
                         || itemId == R.id.copy_to_folder;
                 mi.setVisible(!hideInVault);
+            } else if (itemId == R.id.remove_from_album) {
+                mi.setVisible(isUserAlbum);
             } else {
                 mi.setVisible(true);
             }
@@ -547,8 +555,10 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             if ("vault".equals(albumId)) {
                 confirmDeleteVaultItem(current);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                PendingIntent req = MediaStore.createDeleteRequest(getContentResolver(), List.of(currentUri));
-                deleteLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+                MediaConfirmDialogs.confirmPermanentDelete(this, 1, () -> {
+                    PendingIntent req = MediaStore.createDeleteRequest(getContentResolver(), List.of(currentUri));
+                    deleteLauncher.launch(new IntentSenderRequest.Builder(req.getIntentSender()).build());
+                });
             } else {
                 permanentlyDeleteOriginal(currentUri);
             }
@@ -562,6 +572,16 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
                     runOnUiThread(() -> MediaPrintUtils.printImage(this, shareableUri, displayName));
                 });
             }
+        } else if (id == R.id.add_to_album) {
+            UserAlbumDialogs.showPickAlbumDialog(this, executorService, (targetAlbumId, targetName) ->
+                    executorService.execute(() -> {
+                        UserAlbumsDatabase.getInstance(this).addMedia(targetAlbumId, List.of(current.id));
+                        SharedMediaPool.notifyMediaChanged();
+                        runOnUiThread(() ->
+                                Toast.makeText(this, "Added to " + targetName, Toast.LENGTH_SHORT).show());
+                    }));
+        } else if (id == R.id.remove_from_album) {
+            removeCurrentItemFromUserAlbum(current);
         } else if (id == R.id.move_to_folder) {
             startMediaTransfer(current, true);
         } else if (id == R.id.copy_to_folder) {
@@ -589,13 +609,27 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             public void onTransferComplete() {}
 
             @Override
-            public void onTransferFailed(String error) {}
+            public void onTransferFailed(String error) {
+                if (isFinishing() || isDestroyed()) return;
+                String msg = (error != null && !error.trim().isEmpty()) ? error : "Transfer failed.";
+                if (msg.startsWith("Cancelled")) {
+                    Toast.makeText(ViewerActivity.this, msg, Toast.LENGTH_SHORT).show();
+                } else {
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(ViewerActivity.this)
+                            .setTitle("Transfer Failed")
+                            .setMessage(msg)
+                            .setPositiveButton("OK", null)
+                            .show();
+                }
+            }
 
             @Override
             public void onRequiresDeletion(List<Uri> urisToDelete) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), urisToDelete);
-                    deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                    MediaConfirmDialogs.confirmDeleteAfterMove(ViewerActivity.this, urisToDelete.size(), () -> {
+                        PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), urisToDelete);
+                        deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                    });
                 } else {
                     for (Uri uri : urisToDelete) permanentlyDeleteOriginal(uri);
                 }
@@ -630,23 +664,34 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
                 confirmDeleteVaultItem(mediaList.get(viewPager.getCurrentItem()));
             });
         } else {
-            addToVaultBtn.setOnClickListener(v -> addCurrentItemToVault());
+            addToVaultBtn.setOnClickListener(v -> {
+                if (mediaList.isEmpty()) return;
+                GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
+                if (UserAlbumsDatabase.isUserAlbumId(albumId)) {
+                    UserAlbumDialogs.showVaultFromAlbumDialog(
+                            this,
+                            1,
+                            () -> removeCurrentItemFromUserAlbum(item),
+                            () -> addCurrentItemToVault(true)
+                    );
+                } else {
+                    addCurrentItemToVault(false);
+                }
+            });
 
             trashBtn.setOnClickListener(v -> {
                 if (mediaList.isEmpty()) return;
                 GalleryMediaItem item = mediaList.get(viewPager.getCurrentItem());
-                Uri itemUri = getUriForSkeleton(item);
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    List<Uri> uris = new ArrayList<>();
-                    uris.add(itemUri);
-                    PendingIntent trashRequest = MediaStore.createTrashRequest(getContentResolver(), uris, true);
-                    trashLauncher.launch(new IntentSenderRequest.Builder(trashRequest.getIntentSender()).build());
+                Runnable trashAction = () -> trashCurrentItem(item);
+                if (UserAlbumsDatabase.isUserAlbumId(albumId)) {
+                    UserAlbumDialogs.showTrashFromAlbumDialog(
+                            this,
+                            1,
+                            () -> removeCurrentItemFromUserAlbum(item),
+                            trashAction
+                    );
                 } else {
-                    executorService.execute(() -> {
-                        String displayName = getDisplayNameJIT(itemUri);
-                        moveToCustomTrash(itemUri, displayName);
-                    });
+                    MediaConfirmDialogs.confirmTrash(this, 1, trashAction);
                 }
             });
         }
@@ -655,7 +700,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         View deletePermBtn = findViewById(R.id.delete_forever_btn);
 
         if (vaultTrashBtn != null) {
-            vaultTrashBtn.setOnClickListener(v -> addCurrentItemToVault());
+            vaultTrashBtn.setOnClickListener(v -> addCurrentItemToVault(false));
         }
 
         if (restoreBtn != null) {
@@ -683,10 +728,12 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
                 Uri itemUri = getUriForSkeleton(item);
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    List<Uri> uris = new ArrayList<>();
-                    uris.add(itemUri);
-                    PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
-                    deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                    MediaConfirmDialogs.confirmPermanentDelete(this, 1, () -> {
+                        List<Uri> uris = new ArrayList<>();
+                        uris.add(itemUri);
+                        PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
+                        deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+                    });
                 } else {
                     permanentlyDeleteOriginal(itemUri);
                 }
@@ -824,7 +871,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         }
     }
 
-    private void addCurrentItemToVault() {
+    private void addCurrentItemToVault(boolean alreadyConfirmed) {
         if (mediaList.isEmpty() || isMovingToVault) return;
         int position = viewPager.getCurrentItem();
         if (position < 0 || position >= mediaList.size()) return;
@@ -856,7 +903,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
                 runOnUiThread(() -> {
                     if (progressDialog.isShowing()) progressDialog.dismiss();
                     pendingVaultItem = vaultItem;
-                    deleteOriginalAfterVault(itemUri);
+                    deleteOriginalAfterVault(itemUri, alreadyConfirmed);
                 });
             } catch (Exception e) {
                 Log.e(TAG, "Vault error", e);
@@ -894,12 +941,24 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         executorService.execute(() -> VaultManager.deleteVaultFile(itemToRollback.vaultPath));
     }
 
-    private void deleteOriginalAfterVault(Uri uri) {
+    private void deleteOriginalAfterVault(Uri uri, boolean alreadyConfirmed) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            List<Uri> uris = new ArrayList<>();
-            uris.add(uri);
-            PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
-            deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+            Runnable launchDeleteRequest = () -> {
+                List<Uri> uris = new ArrayList<>();
+                uris.add(uri);
+                PendingIntent deleteRequest = MediaStore.createDeleteRequest(getContentResolver(), uris);
+                deleteLauncher.launch(new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build());
+            };
+            if (alreadyConfirmed) {
+                launchDeleteRequest.run();
+            } else {
+                MediaConfirmDialogs.confirmDeleteAfterVault(
+                        this,
+                        1,
+                        launchDeleteRequest,
+                        this::rollbackPendingVaultMove
+                );
+            }
         } else {
             permanentlyDeleteOriginal(uri);
         }
@@ -939,6 +998,34 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
                     runOnUiThread(this::rollbackPendingVaultMove);
                 }
             }
+        });
+    }
+
+    private void trashCurrentItem(GalleryMediaItem item) {
+        Uri itemUri = getUriForSkeleton(item);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            List<Uri> uris = new ArrayList<>();
+            uris.add(itemUri);
+            PendingIntent trashRequest = MediaStore.createTrashRequest(getContentResolver(), uris, true);
+            trashLauncher.launch(new IntentSenderRequest.Builder(trashRequest.getIntentSender()).build());
+        } else {
+            executorService.execute(() -> {
+                String displayName = getDisplayNameJIT(itemUri);
+                moveToCustomTrash(itemUri, displayName);
+            });
+        }
+    }
+
+    private void removeCurrentItemFromUserAlbum(GalleryMediaItem item) {
+        long userAlbumId = UserAlbumsDatabase.parseUserAlbumId(albumId);
+        if (userAlbumId <= 0) return;
+        executorService.execute(() -> {
+            UserAlbumsDatabase.getInstance(this).removeMedia(userAlbumId, List.of(item.id));
+            SharedMediaPool.notifyMediaChanged();
+            runOnUiThread(() -> {
+                Toast.makeText(this, "Removed from album", Toast.LENGTH_SHORT).show();
+                removeCurrentItemFromViewer();
+            });
         });
     }
 
@@ -1045,9 +1132,35 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
             mediaList.addAll(recoveredMedia);
         }
         pagerAdapter.notifyDataSetChanged();
-        returnPosition = getIntent().getIntExtra("clicked_position", 0);
+        returnPosition = resolveInitialPosition(getIntent());
         Log.d(TAG, "loadAlbumMedia: Loaded " + mediaList.size() + " items. Initial position: " + returnPosition);
         viewPager.setCurrentItem(returnPosition, false);
+    }
+
+    private int resolveInitialPosition(Intent intent) {
+        if (intent == null || mediaList.isEmpty()) return 0;
+
+        String clickedUriStr = intent.getStringExtra("clicked_uri");
+        if (clickedUriStr != null && !clickedUriStr.isEmpty()) {
+            for (int i = 0; i < mediaList.size(); i++) {
+                Uri itemUri = mediaList.get(i).getUri();
+                if (itemUri != null && clickedUriStr.equals(itemUri.toString())) {
+                    return i;
+                }
+            }
+        }
+
+        long clickedId = intent.getLongExtra("clicked_id", -1);
+        if (clickedId != -1) {
+            for (int i = 0; i < mediaList.size(); i++) {
+                if (mediaList.get(i).id == clickedId) {
+                    return i;
+                }
+            }
+        }
+
+        int pos = intent.getIntExtra("clicked_position", 0);
+        return Math.max(0, Math.min(pos, mediaList.size() - 1));
     }
 
 
@@ -1204,7 +1317,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
     private void setupSharedElementTransitions() {
         getWindow().setSharedElementEnterTransition(buildSharedElementTransition(true));
         getWindow().setSharedElementReturnTransition(buildSharedElementTransition(false));
-        getWindow().setTransitionBackgroundFadeDuration(150L);
+        getWindow().setTransitionBackgroundFadeDuration(100L);
     }
 
     private TransitionSet buildSharedElementTransition(boolean entering) {
@@ -1213,7 +1326,7 @@ public class ViewerActivity extends AppCompatActivity implements ViewerInteracti
         set.addTransition(new ChangeTransform());
         set.addTransition(new ChangeClipBounds());
         set.addTransition(new CenterCropChangeImageTransform(entering));
-        set.setDuration(entering ? 200L : 185L);
+        set.setDuration(entering ? 175L : 120L);
         set.setInterpolator(new androidx.interpolator.view.animation.FastOutSlowInInterpolator());
         return set;
     }

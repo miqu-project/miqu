@@ -1,64 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:orientation="vertical"
-    android:padding="0.5dp"
     android:layout_marginBottom="10dp"
+    android:orientation="vertical"
+    android:padding="1dp">
 
-   >
-
-    <!-- Image container -->
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="140dp">
+        android:layout_height="136dp">
 
-        <androidx.appcompat.widget.AppCompatImageView
-            android:id="@+id/icon"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/thumb_card"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
+            app:cardCornerRadius="2dp"
+            app:cardElevation="0dp"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:strokeWidth="0dp">
 
-            android:src="@drawable/ic_folder" />
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
 
-        <androidx.appcompat.widget.AppCompatImageView
-            android:layout_width="40dp"
-            app:srcCompat="@drawable/ic_play"
-            android:tint="@color/black"
-            android:id="@+id/indicator"
-            android:layout_gravity="top|end"
-            android:layout_margin="10dp"
-            android:padding="10dp"
-            android:background="@drawable/bg_white_for_play_icon_gallery_view"
-            android:layout_marginEnd="10dp"
-            android:layout_height="40dp"/>
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_folder" />
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/folder_badge"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="bottom|start"
+                    android:layout_margin="6dp"
+                    android:background="@drawable/bg_white_for_play_icon_gallery_view"
+                    android:backgroundTint="?attr/colorSecondaryContainer"
+                    android:contentDescription="@null"
+                    android:padding="5dp"
+                    android:visibility="gone"
+                    app:srcCompat="@drawable/ic_folder"
+                    app:tint="?attr/colorOnSecondaryContainer" />
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/indicator"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="top|end"
+                    android:layout_margin="6dp"
+                    android:background="@drawable/bg_white_for_play_icon_gallery_view"
+                    android:contentDescription="@null"
+                    android:padding="6dp"
+                    android:visibility="gone"
+                    app:srcCompat="@drawable/ic_play"
+                    app:tint="@color/black" />
+
+            </FrameLayout>
+
+        </com.google.android.material.card.MaterialCardView>
 
     </FrameLayout>
 
-    <!-- Text container -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="6dp"
-        android:paddingTop="2dp">
+        android:paddingTop="4dp">
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxLines="1"
             android:ellipsize="end"
+            android:maxLines="1"
             android:text="File Name"
-            android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
-
+            android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Camera"
-            android:textStyle="italic"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </LinearLayout>
 

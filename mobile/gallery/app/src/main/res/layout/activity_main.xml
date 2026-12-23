@@ -19,23 +19,42 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <FrameLayout
+        <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/main_app_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
             android:background="?attr/colorSurface"
-            android:elevation="2dp">
+            app:elevation="0dp">
 
-            <com.google.android.material.appbar.MaterialToolbar
+            <LinearLayout
                 android:id="@+id/main_toolbar"
                 android:layout_width="match_parent"
-                android:layout_height="@dimen/main_app_bar_height"
-                app:contentInsetStart="16dp"
-                app:title="@string/app_name"
-                app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge" />
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="14dp"
+                android:layout_marginVertical="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        </FrameLayout>
+                <TextView
+                    android:id="@+id/toolbar_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.02"
+                    android:maxLines="1"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/app_name"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+        </com.google.android.material.appbar.AppBarLayout>
 
         <View
             android:id="@+id/status_bar_scrim"
@@ -110,7 +129,7 @@
                     </LinearLayout>
 
                     <LinearLayout
-                        android:id="@+id/nav_tab_folders"
+                        android:id="@+id/nav_tab_library"
                         android:layout_width="wrap_content"
                         android:layout_height="46dp"
                         android:background="@drawable/bg_floating_nav_item_ripple"
@@ -121,7 +140,7 @@
                         android:paddingHorizontal="14dp">
 
                         <ImageView
-                            android:id="@+id/nav_icon_folders"
+                            android:id="@+id/nav_icon_library"
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:layout_marginEnd="6dp"
@@ -131,14 +150,14 @@
                             app:tint="?attr/colorOnSecondaryContainer" />
 
                         <TextView
-                            android:id="@+id/nav_label_folders"
+                            android:id="@+id/nav_label_library"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
                             android:includeFontPadding="false"
                             android:maxLines="1"
                             android:singleLine="true"
-                            android:text="Folders"
+                            android:text="Library"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
 
@@ -546,6 +565,22 @@
                 android:paddingVertical="6dp">
 
                 <TextView
+                    android:id="@+id/selection_action_add_to_album"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:drawablePadding="16dp"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="20dp"
+                    android:text="Add to album"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="15sp"
+                    app:drawableStartCompat="@drawable/ic_add"
+                    app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                <TextView
                     android:id="@+id/selection_action_move_to_folder"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
@@ -675,14 +710,100 @@
                 android:layout_height="1dp"
                 android:background="?attr/colorOutlineVariant" />
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/search_suggestions_recycler"
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToPadding="false"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/search_filter_chip_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="8dp"
+                    app:selectionRequired="true"
+                    app:singleLine="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_filter_all"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="All" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_filter_folders"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Folders" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_filter_photos"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Photos" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_filter_videos"
+                        style="@style/Widget.Material3.Chip.Filter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Videos" />
+
+                </com.google.android.material.chip.ChipGroup>
+
+            </HorizontalScrollView>
+
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:padding="10dp"
-                android:scrollbars="vertical" />
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/search_suggestions_recycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="2dp"
+                    android:paddingBottom="16dp"
+                    android:scrollbars="vertical" />
+
+                <LinearLayout
+                    android:id="@+id/search_empty_state"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="32dp"
+                    android:visibility="gone">
+
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:alpha="0.55"
+                        android:contentDescription="@null"
+                        app:srcCompat="@drawable/ic_search"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:id="@+id/search_empty_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
+                        android:text="Search folders, photos, and videos"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                </LinearLayout>
+
+            </FrameLayout>
 
         </LinearLayout>
 

@@ -56,7 +56,7 @@ public class MoreFragment extends Fragment {
 
         View exit = view.findViewById(R.id.exit);
         if (exit != null) {
-            exit.setOnClickListener(v -> requireActivity().finishAffinity());
+            exit.setOnClickListener(v -> requireActivity().finishAndRemoveTask());
         }
     }
 }

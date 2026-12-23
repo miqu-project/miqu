@@ -21,7 +21,6 @@ import android.widget.FrameLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.window.OnBackInvokedDispatcher;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -49,9 +48,9 @@ import com.miqu.android.gallery.galleryview.GalleryActivity;
 import com.miqu.android.gallery.storage.StorageManagerActivity;
 import com.miqu.android.gallery.main.more.MoreFragment;
 import com.miqu.android.gallery.main.recents.RecentsFragment;
-import com.miqu.android.gallery.main.foldersfragment.Album;
-import com.miqu.android.gallery.main.foldersfragment.AlbumLoader;
-import com.miqu.android.gallery.main.foldersfragment.FoldersFragment;
+import com.miqu.android.gallery.main.library.Album;
+import com.miqu.android.gallery.main.library.AlbumLoader;
+import com.miqu.android.gallery.main.library.LibraryFragment;
 import com.miqu.android.gallery.searchactivity.MediaSearch;
 import com.miqu.android.gallery.searchactivity.SuggestionAdapter;
 import com.miqu.android.gallery.searchactivity.SuggestionAlbumItem;
@@ -72,7 +71,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
     private Fragment recentsFragment = new RecentsFragment();
-    private Fragment foldersFragment = new FoldersFragment();
+    private Fragment libraryFragment = new LibraryFragment();
     private Fragment moreFragment = new MoreFragment();
 
     private boolean isFragmentsAdded = false;
@@ -81,38 +80,18 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout fragmentContainer;
     private static final int REQUEST_PERMISSION = 100;
 
-    private static final long SEARCH_DEBOUNCE_MS = 300;
-
-    private View searchOverlay;
-    private View searchOverlayBackButton;
-    private EditText searchOverlayInput;
-    private View searchOverlayClearButton;
-    private RecyclerView searchSuggestionsRecycler;
-    private boolean isSearchOverlayOpen = false;
-    private final Handler searchHandler = new Handler(Looper.getMainLooper());
-    private Runnable searchRunnable;
-    private SuggestionAdapter suggestionAdapter;
-    private List<SuggestionAlbumItem> allAlbumSuggestions = new ArrayList<>();
-    private ExecutorService searchExecutor;
-    private boolean albumSuggestionsLoaded = false;
-    private View selectionTopPillContainer;
-    private View selectionCloseButton;
-    private TextView selectionCountText;
+    private SearchOverlayController searchOverlayController;
+    private SelectionSheetController selectionSheetController;
+    private OnBackPressedCallback backCallback;
     private View topFloatingPillsRow;
     private View floatingPillsContent;
     private TextView floatingDatePillText;
     private View viewModePill;
     private boolean isDatePillVisible = false;
-    private View selectionBottomSheet;
-    private View selectionSheetPeekContainer;
-    private BottomSheetBehavior<View> selectionSheetBehavior;
     private int topSystemBarInset = 0;
-    private int bottomSystemBarInset = 0;
-    private PopupMenu selectionActionMenuHolder;
     private View mainAppBar;
     private ScrollHideTopBarBehavior appBarBehavior;
     private View statusBarScrim;
-    private SelectionToolbarCallbacks selectionCallbacks;
 
     public interface SelectionToolbarCallbacks {
         void onConfigureMenu(Menu menu);
@@ -147,17 +126,17 @@ public class MainActivity extends AppCompatActivity {
         floatingSearchButton = findViewById(R.id.floating_search_button);
         navTabs = new View[]{
                 findViewById(R.id.nav_tab_recents),
-                findViewById(R.id.nav_tab_folders),
+                findViewById(R.id.nav_tab_library),
                 findViewById(R.id.nav_tab_more)
         };
         navIcons = new View[]{
                 findViewById(R.id.nav_icon_recents),
-                findViewById(R.id.nav_icon_folders),
+                findViewById(R.id.nav_icon_library),
                 findViewById(R.id.nav_icon_more)
         };
         navLabels = new TextView[]{
                 findViewById(R.id.nav_label_recents),
-                findViewById(R.id.nav_label_folders),
+                findViewById(R.id.nav_label_library),
                 findViewById(R.id.nav_label_more)
         };
         setupBottomNav(savedInstanceState);
@@ -176,35 +155,26 @@ public class MainActivity extends AppCompatActivity {
     private void setupBottomNav(Bundle savedInstanceState) {
 
         if (savedInstanceState == null) {
-            boolean openFoldersOnStart =
-                    PreferenceManager.getDefaultSharedPreferences(this)
-                            .getBoolean("pref_folders_on_start", false);
-
             androidx.fragment.app.FragmentTransaction transaction =
                     getSupportFragmentManager().beginTransaction();
 
-            // Lazy-load only the start tab on cold launch; the other tab is added on first switch.
-            if (openFoldersOnStart) {
-                transaction.add(R.id.fragment_container, foldersFragment, "FOLDERS");
-                currentFragment = foldersFragment;
-            } else {
-                transaction.add(R.id.fragment_container, recentsFragment, "RECENTS");
-                currentFragment = recentsFragment;
-            }
+            // Lazy-load only the start tab (Recents) on cold launch; other tabs are added on first switch.
+            transaction.add(R.id.fragment_container, recentsFragment, "RECENTS");
+            currentFragment = recentsFragment;
 
             transaction.commit();
 
-            updateFloatingNavSelection(openFoldersOnStart ? 1 : 0, false);
+            updateFloatingNavSelection(0, false);
             isFragmentsAdded = true;
 
         } else {
             // ✅ SAFE restore from saved state
             Fragment f1 = getSupportFragmentManager().findFragmentByTag("RECENTS");
-            Fragment f2 = getSupportFragmentManager().findFragmentByTag("FOLDERS");
+            Fragment f2 = getSupportFragmentManager().findFragmentByTag("LIBRARY");
             Fragment f3 = getSupportFragmentManager().findFragmentByTag("MORE");
 
             if (f1 != null) recentsFragment = f1;
-            if (f2 != null) foldersFragment = f2;
+            if (f2 != null) libraryFragment = f2;
             if (f3 != null) moreFragment = f3;
 
             // Find currently visible fragment
@@ -213,7 +183,7 @@ public class MainActivity extends AppCompatActivity {
             // ✅ Sync bottom nav UI with visible fragment
             if (currentFragment instanceof RecentsFragment) {
                 updateFloatingNavSelection(0, false);
-            } else if (currentFragment instanceof FoldersFragment) {
+            } else if (currentFragment instanceof LibraryFragment) {
                 updateFloatingNavSelection(1, false);
             } else if (currentFragment instanceof MoreFragment) {
                 updateFloatingNavSelection(2, false);
@@ -227,7 +197,7 @@ public class MainActivity extends AppCompatActivity {
                 final int tabIndex = i;
                 if (navTabs[i] != null) {
                     navTabs[i].setOnClickListener(v -> {
-                        Fragment target = tabIndex == 1 ? foldersFragment
+                        Fragment target = tabIndex == 1 ? libraryFragment
                                 : (tabIndex == 2 ? moreFragment : recentsFragment);
                         switchFragment(target);
                         updateFloatingNavSelection(tabIndex, true);
@@ -344,11 +314,12 @@ public class MainActivity extends AppCompatActivity {
                 lp.topMargin = baseSelectionTopMargin + systemBars.top;
                 selectionTopPillView.setLayoutParams(lp);
             }
-            bottomSystemBarInset = systemBars.bottom;
             if (selectionBottomSheetView != null) {
                 int baseBottomPad = Math.round(8 * getResources().getDisplayMetrics().density);
                 selectionBottomSheetView.setPadding(0, 0, 0, systemBars.bottom + baseBottomPad);
-                updateSelectionSheetPeekHeight();
+            }
+            if (selectionSheetController != null) {
+                selectionSheetController.setBottomSystemBarInset(systemBars.bottom);
             }
             if (searchOverlayView != null) {
                 searchOverlayView.setPadding(0, systemBars.top, 0, 0);
@@ -395,7 +366,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (!targetFragment.isAdded()) {
-            String tag = targetFragment == foldersFragment ? "FOLDERS"
+            String tag = targetFragment == libraryFragment ? "LIBRARY"
                     : (targetFragment == moreFragment ? "MORE" : "RECENTS");
             transaction.add(R.id.fragment_container, targetFragment, tag);
         } else {
@@ -408,6 +379,7 @@ public class MainActivity extends AppCompatActivity {
         if (!(targetFragment instanceof RecentsFragment)) {
             setFloatingDatePillVisible(false);
         }
+        updateBackCallback();
     }
     private Fragment getVisibleFragment() {
         // Note: during onCreate() after recreation, fragment.isVisible() is false because
@@ -467,253 +439,45 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (searchRunnable != null) {
-            searchHandler.removeCallbacks(searchRunnable);
-        }
-        if (searchExecutor != null && !searchExecutor.isShutdown()) {
-            searchExecutor.shutdown();
+        if (searchOverlayController != null) {
+            searchOverlayController.release();
         }
     }
 
     private void setupSearchOverlay() {
-        searchOverlay = findViewById(R.id.search_overlay);
-        searchOverlayBackButton = findViewById(R.id.search_overlay_back_button);
-        searchOverlayInput = findViewById(R.id.search_overlay_input);
-        searchOverlayClearButton = findViewById(R.id.search_overlay_clear_button);
-        searchSuggestionsRecycler = findViewById(R.id.search_suggestions_recycler);
-        searchExecutor = Executors.newSingleThreadExecutor();
-
-        if (searchSuggestionsRecycler != null) {
-            searchSuggestionsRecycler.setLayoutManager(new GridLayoutManager(this, 3));
-            suggestionAdapter = new SuggestionAdapter(this);
-            suggestionAdapter.setOnSuggestionClickListener(item -> {
-                if (item instanceof SuggestionAlbumItem) {
-                    SuggestionAlbumItem album = (SuggestionAlbumItem) item;
-                    Intent intent = new Intent(this, GalleryActivity.class);
-                    intent.putExtra("album_id", album.albumId);
-                    intent.putExtra("album_name", album.albumName);
-                    startActivity(intent);
-                } else if (item instanceof SuggestionMediaItem) {
-                    SuggestionMediaItem media = (SuggestionMediaItem) item;
-                    Intent intent = new Intent(this, ViewerActivity.class);
-                    intent.putExtra("clicked_uri", media.mediaUri.toString());
-                    intent.putExtra("album_id", media.albumId);
-                    startActivity(intent);
-                }
-            });
-            searchSuggestionsRecycler.setAdapter(suggestionAdapter);
-        }
-
-        if (floatingSearchButton != null) {
-            floatingSearchButton.setOnClickListener(v -> showSearchOverlay());
-        }
-        if (searchOverlayBackButton != null) {
-            searchOverlayBackButton.setOnClickListener(v -> hideSearchOverlay());
-        }
-        if (searchOverlayClearButton != null) {
-            searchOverlayClearButton.setOnClickListener(v -> {
-                if (searchOverlayInput != null) {
-                    searchOverlayInput.setText("");
-                    searchOverlayInput.requestFocus();
-                    showKeyboard(searchOverlayInput);
-                }
-            });
-        }
-        if (searchOverlayInput != null) {
-            searchOverlayInput.addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    String query = s != null ? s.toString().trim() : "";
-                    if (searchOverlayClearButton != null) {
-                        searchOverlayClearButton.setVisibility(
-                                s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
-                    }
-                    if (searchRunnable != null) {
-                        searchHandler.removeCallbacks(searchRunnable);
-                    }
-                    searchRunnable = () -> performSearch(query);
-                    searchHandler.postDelayed(searchRunnable, SEARCH_DEBOUNCE_MS);
-                }
-
-                @Override
-                public void afterTextChanged(Editable s) {}
-            });
-            searchOverlayInput.setOnEditorActionListener((v, actionId, event) -> {
-                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                    String query = searchOverlayInput.getText() != null
-                            ? searchOverlayInput.getText().toString().trim()
-                            : "";
-                    if (searchRunnable != null) {
-                        searchHandler.removeCallbacks(searchRunnable);
-                    }
-                    performSearch(query);
-                    hideKeyboard();
-                    return true;
-                }
-                return false;
-            });
-        }
-    }
-
-    private void showSearchOverlay() {
-        if (searchOverlay == null) return;
-        isSearchOverlayOpen = true;
-        String currentText = searchOverlayInput != null && searchOverlayInput.getText() != null
-                ? searchOverlayInput.getText().toString()
-                : "";
-        if (searchOverlayClearButton != null) {
-            searchOverlayClearButton.setVisibility(currentText.isEmpty() ? View.GONE : View.VISIBLE);
-        }
-        loadAlbumSuggestionsIfNeeded();
-
-        searchOverlay.animate().cancel();
-        float startX = searchOverlay.getWidth() > 0
-                ? searchOverlay.getWidth()
-                : getResources().getDisplayMetrics().widthPixels;
-        searchOverlay.setTranslationX(startX);
-        searchOverlay.setAlpha(0.92f);
-        searchOverlay.setVisibility(View.VISIBLE);
-        searchOverlay.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(240)
-                .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
-                .withEndAction(() -> {
-                    if (isSearchOverlayOpen && searchOverlayInput != null) {
-                        searchOverlayInput.requestFocus();
-                        searchOverlayInput.setSelection(searchOverlayInput.getText().length());
-                        showKeyboard(searchOverlayInput);
-                    }
-                })
-                .start();
-    }
-
-    private void hideSearchOverlay() {
-        if (searchOverlay == null || !isSearchOverlayOpen) return;
-        isSearchOverlayOpen = false;
-        hideKeyboard();
-        searchOverlay.animate().cancel();
-        float endX = searchOverlay.getWidth() > 0
-                ? searchOverlay.getWidth()
-                : getResources().getDisplayMetrics().widthPixels;
-        searchOverlay.animate()
-                .translationX(endX)
-                .alpha(0.9f)
-                .setDuration(190)
-                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
-                .withEndAction(() -> {
-                    if (!isSearchOverlayOpen && searchOverlay != null) {
-                        searchOverlay.setVisibility(View.GONE);
-                        searchOverlay.setTranslationX(0f);
-                        searchOverlay.setAlpha(1f);
-                    }
-                })
-                .start();
-    }
-
-    private void loadAlbumSuggestionsIfNeeded() {
-        if (albumSuggestionsLoaded || searchExecutor == null || searchExecutor.isShutdown()) return;
-        albumSuggestionsLoaded = true;
-        searchExecutor.execute(() -> {
-            boolean showFolders = PreferenceManager.getDefaultSharedPreferences(this)
-                    .getBoolean("pref_show_folders_in_search", false);
-            if (!showFolders) return;
-
-            List<Album> albums = new AlbumLoader().getRegularAlbums(this);
-            List<SuggestionAlbumItem> suggestions = SuggestionMapper.fromAlbums(albums);
-            allAlbumSuggestions = suggestions;
-
-            runOnUiThread(() -> {
-                String query = searchOverlayInput != null && searchOverlayInput.getText() != null
-                        ? searchOverlayInput.getText().toString().trim()
-                        : "";
-                if (query.isEmpty() && suggestionAdapter != null) {
-                    suggestionAdapter.submitList(new ArrayList<>(allAlbumSuggestions));
-                }
-            });
-        });
-    }
-
-    private void performSearch(String query) {
-        if (suggestionAdapter == null) return;
-        if (query.isEmpty()) {
-            suggestionAdapter.submitList(new ArrayList<>(allAlbumSuggestions));
-            return;
-        }
-        if (searchExecutor == null || searchExecutor.isShutdown()) return;
-        searchExecutor.execute(() -> {
-            List<Object> results = new ArrayList<>();
-            String lower = query.toLowerCase();
-            for (SuggestionAlbumItem item : allAlbumSuggestions) {
-                if (item.albumName != null && item.albumName.toLowerCase().contains(lower)) {
-                    results.add(item);
-                }
-            }
-            results.addAll(MediaSearch.searchImages(this, query));
-            results.addAll(MediaSearch.searchVideos(this, query));
-            runOnUiThread(() -> {
-                if (suggestionAdapter != null) {
-                    suggestionAdapter.submitList(results);
-                }
-            });
-        });
-    }
-
-    private void showKeyboard(View target) {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null && target != null) {
-            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
-        }
-    }
-
-    private void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        View focus = getCurrentFocus();
-        if (imm != null && focus != null) {
-            imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
-            focus.clearFocus();
-        }
+        searchOverlayController = new SearchOverlayController(this, floatingSearchButton);
+        searchOverlayController.setOnStateChangedListener(this::updateBackCallback);
     }
 
     private void setupBackHandling() {
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    this::handleBack
-            );
-
-        } else {
-
-            getOnBackPressedDispatcher().addCallback(this,
-                    new OnBackPressedCallback(true) {
-                        @Override
-                        public void handleOnBackPressed() {
-                            handleBack();
-                        }
-                    });
-        }
-    }
-    private void handleBack() {
-        if (isSearchOverlayOpen) {
-            hideSearchOverlay();
-            return;
-        }
-        if (isSelectionModeActive()) {
-            if (selectionSheetBehavior != null
-                    && selectionSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
-                selectionSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
-                return;
+        backCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                if (searchOverlayController != null && searchOverlayController.isOpen()) {
+                    searchOverlayController.hide();
+                    return;
+                }
+                if (selectionSheetController != null && selectionSheetController.handleBack()) {
+                    return;
+                }
+                if (currentFragment != null && !(currentFragment instanceof RecentsFragment)) {
+                    switchFragment(recentsFragment);
+                    updateFloatingNavSelection(0, true);
+                    return;
+                }
+                updateBackCallback();
             }
-            finishSelectionMode();
-            return;
-        }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        updateBackCallback();
+    }
 
-        finish(); // normal back behavior
+    private void updateBackCallback() {
+        if (backCallback == null) return;
+        boolean searchOpen = searchOverlayController != null && searchOverlayController.isOpen();
+        boolean selectionActive = selectionSheetController != null && selectionSheetController.isActive();
+        boolean notOnRecents = currentFragment != null && !(currentFragment instanceof RecentsFragment);
+        backCallback.setEnabled(searchOpen || selectionActive || notOnRecents);
     }
 
     @Override
@@ -735,8 +499,8 @@ public class MainActivity extends AppCompatActivity {
                 if (recentsFragment instanceof RecentsFragment && recentsFragment.isAdded()) {
                     ((RecentsFragment) recentsFragment).reloadMedia();
                 }
-                if (foldersFragment instanceof FoldersFragment && foldersFragment.isAdded()) {
-                    ((FoldersFragment) foldersFragment).reloadAlbums();
+                if (libraryFragment instanceof LibraryFragment && libraryFragment.isAdded()) {
+                    ((LibraryFragment) libraryFragment).reloadLibrary();
                 }
             }
             // Fragments will refresh when they become visible
@@ -772,108 +536,88 @@ public class MainActivity extends AppCompatActivity {
         if (viewModePill != null) {
             viewModePill.setOnClickListener(this::showViewModeMenu);
         }
-        selectionTopPillContainer = findViewById(R.id.selection_top_pill_container);
-        selectionCountText = findViewById(R.id.selection_count_text);
-        selectionBottomSheet = findViewById(R.id.selection_bottom_sheet);
-        selectionSheetPeekContainer = findViewById(R.id.selection_sheet_peek_container);
-
-        if (selectionBottomSheet != null) {
-            selectionSheetBehavior = BottomSheetBehavior.from(selectionBottomSheet);
-            selectionSheetBehavior.setHideable(true);
-            selectionSheetBehavior.setFitToContents(true);
-            selectionSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
-            selectionSheetBehavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
-                @Override
-                public void onStateChanged(@NonNull View bottomSheet, int newState) {
-                    if (newState == BottomSheetBehavior.STATE_HIDDEN && isSelectionModeActive()) {
-                        finishSelectionMode();
-                    }
+        selectionSheetController = new SelectionSheetController(this, new SelectionSheetController.Host() {
+            @Override
+            public void onSelectionStarted(float offsetPx, @NonNull PathInterpolator enterInterp) {
+                updateBackCallback();
+                if (mainAppBar != null) {
+                    if (appBarBehavior != null) appBarBehavior.setLockedHidden(true);
+                    mainAppBar.animate().cancel();
+                    mainAppBar.animate()
+                            .translationY(-Math.max(offsetPx, mainAppBar.getHeight()))
+                            .alpha(0f)
+                            .setDuration(130)
+                            .withEndAction(() -> {
+                                if (isSelectionModeActive() && mainAppBar != null) {
+                                    mainAppBar.setVisibility(View.GONE);
+                                }
+                            })
+                            .start();
                 }
-
-                @Override
-                public void onSlide(@NonNull View bottomSheet, float slideOffset) {}
-            });
-            updateSelectionSheetPeekHeight();
-        }
-
-        selectionCloseButton = findViewById(R.id.selection_close_button);
-        if (selectionCloseButton != null) {
-            selectionCloseButton.setOnClickListener(v -> finishSelectionMode());
-        }
-        bindSelectionAction(R.id.selection_action_share, R.id.action_share);
-        bindSelectionAction(R.id.selection_action_favourite, R.id.action_favourite);
-        bindSelectionAction(R.id.selection_action_vault, R.id.action_move_to_vault);
-        bindSelectionAction(R.id.selection_action_trash, R.id.action_trash);
-        bindSelectionAction(R.id.selection_action_move_to_folder, R.id.action_move_to_folder);
-        bindSelectionAction(R.id.selection_action_copy_to_folder, R.id.action_copy_to_folder);
-        bindSelectionAction(R.id.selection_action_select_all, R.id.action_select_all);
-        bindSelectionAction(R.id.selection_action_delete_from_device, R.id.action_delete_from_device);
-    }
-
-    private void bindSelectionAction(int viewId, int menuItemId) {
-        View v = findViewById(viewId);
-        if (v != null) {
-            v.setOnClickListener(view -> dispatchSelectionAction(menuItemId));
-        }
-    }
-
-    private void updateSelectionSheetPeekHeight() {
-        if (selectionSheetBehavior == null || selectionSheetPeekContainer == null) return;
-        selectionSheetPeekContainer.post(() -> {
-            if (selectionSheetBehavior == null || selectionSheetPeekContainer == null) return;
-            int peek = selectionSheetPeekContainer.getHeight();
-            if (peek <= 0) {
-                selectionSheetPeekContainer.measure(
-                        View.MeasureSpec.makeMeasureSpec(
-                                selectionBottomSheet != null && selectionBottomSheet.getWidth() > 0
-                                        ? selectionBottomSheet.getWidth()
-                                        : getResources().getDisplayMetrics().widthPixels,
-                                View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                );
-                peek = selectionSheetPeekContainer.getMeasuredHeight();
+                if (topFloatingPillsRow != null) {
+                    topFloatingPillsRow.animate().cancel();
+                    topFloatingPillsRow.animate()
+                            .translationY(0f)
+                            .setDuration(160)
+                            .setInterpolator(enterInterp)
+                            .start();
+                }
+                if (bottomNavContainer != null) {
+                    bottomNavContainer.animate().cancel();
+                    bottomNavContainer.animate()
+                            .translationY(offsetPx)
+                            .alpha(0f)
+                            .setDuration(130)
+                            .withEndAction(() -> {
+                                if (isSelectionModeActive() && bottomNavContainer != null) {
+                                    bottomNavContainer.setVisibility(View.GONE);
+                                }
+                            })
+                            .start();
+                }
             }
-            if (peek > 0) {
-                selectionSheetBehavior.setPeekHeight(peek + bottomSystemBarInset, false);
+
+            @Override
+            public void onSelectionFinished(float offsetPx, @NonNull PathInterpolator exitInterp) {
+                updateBackCallback();
+                PathInterpolator enterInterp = new PathInterpolator(0.2f, 0f, 0f, 1f);
+                if (mainAppBar != null) {
+                    if (appBarBehavior != null) appBarBehavior.setLockedHidden(false);
+                    mainAppBar.animate().cancel();
+                    mainAppBar.setVisibility(View.VISIBLE);
+                    mainAppBar.setTranslationY(-offsetPx);
+                    mainAppBar.setAlpha(0f);
+                    mainAppBar.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .setDuration(180)
+                            .setInterpolator(enterInterp)
+                            .start();
+                }
+                if (topFloatingPillsRow != null) {
+                    float targetY = getExpandedBarContentHeight();
+                    topFloatingPillsRow.animate().cancel();
+                    topFloatingPillsRow.animate()
+                            .translationY(targetY)
+                            .setDuration(180)
+                            .setInterpolator(enterInterp)
+                            .start();
+                }
+                if (bottomNavContainer != null) {
+                    bottomNavContainer.animate().cancel();
+                    bottomNavContainer.setVisibility(View.VISIBLE);
+                    bottomNavContainer.setTranslationY(offsetPx);
+                    bottomNavContainer.setAlpha(0f);
+                    slideUpBottomNav();
+                    bottomNavContainer.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .setDuration(180)
+                            .setInterpolator(enterInterp)
+                            .start();
+                }
             }
         });
-    }
-
-    private void rebuildSelectionActionMenu() {
-        if (selectionBottomSheet == null) return;
-        PopupMenu holder = new PopupMenu(this, selectionBottomSheet);
-        holder.getMenuInflater().inflate(R.menu.menu_gallery_activity_action_mode, holder.getMenu());
-        if (selectionCallbacks != null) {
-            selectionCallbacks.onConfigureMenu(holder.getMenu());
-        }
-        selectionActionMenuHolder = holder;
-        syncActionVisibility(R.id.selection_action_share, R.id.action_share);
-        syncActionVisibility(R.id.selection_action_favourite, R.id.action_favourite);
-        syncActionVisibility(R.id.selection_action_vault, R.id.action_move_to_vault);
-        syncActionVisibility(R.id.selection_action_trash, R.id.action_trash);
-        syncActionVisibility(R.id.selection_action_move_to_folder, R.id.action_move_to_folder);
-        syncActionVisibility(R.id.selection_action_copy_to_folder, R.id.action_copy_to_folder);
-        syncActionVisibility(R.id.selection_action_select_all, R.id.action_select_all);
-        syncActionVisibility(R.id.selection_action_delete_from_device, R.id.action_delete_from_device);
-    }
-
-    private void syncActionVisibility(int viewId, int menuItemId) {
-        View view = findViewById(viewId);
-        if (view == null || selectionActionMenuHolder == null) return;
-        MenuItem item = selectionActionMenuHolder.getMenu().findItem(menuItemId);
-        view.setVisibility(item != null && item.isVisible() ? View.VISIBLE : View.GONE);
-    }
-
-    private void dispatchSelectionAction(int itemId) {
-        if (selectionCallbacks == null) return;
-        if (selectionActionMenuHolder == null) {
-            rebuildSelectionActionMenu();
-        }
-        if (selectionActionMenuHolder == null) return;
-        MenuItem item = selectionActionMenuHolder.getMenu().findItem(itemId);
-        if (item != null) {
-            selectionCallbacks.onMenuItemClicked(item);
-        }
     }
 
     private void showViewModeMenu(View anchor) {
@@ -936,150 +680,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public boolean isSelectionModeActive() {
-        return selectionCallbacks != null;
+        return selectionSheetController != null && selectionSheetController.isActive();
     }
 
     public void startSelectionMode(@NonNull String title, @NonNull SelectionToolbarCallbacks callbacks) {
-        selectionCallbacks = callbacks;
-        if (selectionCountText != null) {
-            selectionCountText.setText(title);
-        }
-        rebuildSelectionActionMenu();
-        updateSelectionSheetPeekHeight();
-
-        float offsetPx = 20 * getResources().getDisplayMetrics().density;
-        PathInterpolator enterInterp = new PathInterpolator(0.2f, 0f, 0f, 1f);
-
-        if (selectionTopPillContainer != null) {
-            selectionTopPillContainer.animate().cancel();
-            selectionTopPillContainer.setTranslationY(-offsetPx);
-            selectionTopPillContainer.setAlpha(0f);
-            selectionTopPillContainer.setVisibility(View.VISIBLE);
-            selectionTopPillContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(180)
-                    .setInterpolator(enterInterp)
-                    .start();
-        }
-
-        if (mainAppBar != null) {
-            if (appBarBehavior != null) appBarBehavior.setLockedHidden(true);
-            mainAppBar.animate().cancel();
-            mainAppBar.animate()
-                    .translationY(-Math.max(offsetPx, mainAppBar.getHeight()))
-                    .alpha(0f)
-                    .setDuration(130)
-                    .withEndAction(() -> {
-                        if (isSelectionModeActive() && mainAppBar != null) {
-                            mainAppBar.setVisibility(View.GONE);
-                        }
-                    })
-                    .start();
-        }
-        if (topFloatingPillsRow != null) {
-            topFloatingPillsRow.animate().cancel();
-            topFloatingPillsRow.animate()
-                    .translationY(0f)
-                    .setDuration(160)
-                    .setInterpolator(enterInterp)
-                    .start();
-        }
-
-        if (bottomNavContainer != null) {
-            bottomNavContainer.animate().cancel();
-            bottomNavContainer.animate()
-                    .translationY(offsetPx)
-                    .alpha(0f)
-                    .setDuration(130)
-                    .withEndAction(() -> {
-                        if (isSelectionModeActive() && bottomNavContainer != null) {
-                            bottomNavContainer.setVisibility(View.GONE);
-                        }
-                    })
-                    .start();
-        }
-
-        if (selectionSheetBehavior != null) {
-            selectionSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+        if (selectionSheetController != null) {
+            selectionSheetController.start(title, callbacks);
         }
     }
 
     public void updateSelectionTitle(@NonNull String title) {
-        if (selectionCountText != null) {
-            selectionCountText.setText(title);
+        if (selectionSheetController != null) {
+            selectionSheetController.updateTitle(title);
         }
     }
 
     public void finishSelectionMode() {
-        if (selectionCallbacks == null) return;
-        SelectionToolbarCallbacks cb = selectionCallbacks;
-        selectionCallbacks = null;
-        selectionActionMenuHolder = null;
-
-        float offsetPx = 20 * getResources().getDisplayMetrics().density;
-        PathInterpolator exitInterp = new PathInterpolator(0.4f, 0f, 1f, 1f);
-
-        if (selectionTopPillContainer != null) {
-            selectionTopPillContainer.animate().cancel();
-            selectionTopPillContainer.animate()
-                    .translationY(-offsetPx)
-                    .alpha(0f)
-                    .setDuration(140)
-                    .setInterpolator(exitInterp)
-                    .withEndAction(() -> {
-                        if (!isSelectionModeActive() && selectionTopPillContainer != null) {
-                            selectionTopPillContainer.setVisibility(View.GONE);
-                            selectionTopPillContainer.setTranslationY(0f);
-                            selectionTopPillContainer.setAlpha(1f);
-                        }
-                    })
-                    .start();
+        if (selectionSheetController != null) {
+            selectionSheetController.finish();
         }
-
-        if (mainAppBar != null) {
-            if (appBarBehavior != null) appBarBehavior.setLockedHidden(false);
-            mainAppBar.animate().cancel();
-            mainAppBar.setVisibility(View.VISIBLE);
-            mainAppBar.setTranslationY(-offsetPx);
-            mainAppBar.setAlpha(0f);
-            mainAppBar.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(180)
-                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
-                    .start();
-        }
-        if (topFloatingPillsRow != null) {
-            float targetY = getExpandedBarContentHeight();
-            topFloatingPillsRow.animate().cancel();
-            topFloatingPillsRow.animate()
-                    .translationY(targetY)
-                    .setDuration(180)
-                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
-                    .start();
-        }
-
-        if (selectionSheetBehavior != null
-                && selectionSheetBehavior.getState() != BottomSheetBehavior.STATE_HIDDEN) {
-            selectionSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
-        }
-
-        if (bottomNavContainer != null) {
-            bottomNavContainer.animate().cancel();
-            bottomNavContainer.setVisibility(View.VISIBLE);
-            bottomNavContainer.setTranslationY(offsetPx);
-            bottomNavContainer.setAlpha(0f);
-            slideUpBottomNav();
-            bottomNavContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(180)
-                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
-                    .start();
-        }
-
-        cb.onSelectionClosed();
     }
 
     /**

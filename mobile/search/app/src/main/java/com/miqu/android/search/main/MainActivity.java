@@ -139,6 +139,7 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String KEY_ACTIVE_TAB = "active_tab";
     private int activeNavTabId = R.id.nav_home;
+    private OnBackPressedCallback backCallback;
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
@@ -250,20 +251,7 @@ public class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        OnBackPressedCallback onBackPressedCallback = new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (searchView.isShowing()) {
-                    searchView.hide();
-                } else if (bottomNav != null && bottomNav.getSelectedItemId() == R.id.nav_more) {
-                    bottomNav.setSelectedItemId(R.id.nav_home);
-                } else {
-                    finish();
-                }
-            }
-        };
-
-        getOnBackPressedDispatcher().addCallback(this, onBackPressedCallback);
+        setupBackHandling();
         loadSettingsPreferences();
         loadFilterPreferences();
         setupFilterChips();
@@ -275,6 +263,35 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleLaunchIntent(intent);
+    }
+
+    private void setupBackHandling() {
+        backCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                if (searchView != null && searchView.isShowing()) {
+                    searchView.hide();
+                    return;
+                }
+                if (bottomNav != null && activeNavTabId != R.id.nav_home) {
+                    bottomNav.setSelectedItemId(R.id.nav_home);
+                    return;
+                }
+                updateBackCallback();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+        if (searchView != null) {
+            searchView.addTransitionListener((sv, previousState, newState) -> updateBackCallback());
+        }
+        updateBackCallback();
+    }
+
+    private void updateBackCallback() {
+        if (backCallback == null) return;
+        boolean searchOpen = searchView != null && searchView.isShowing();
+        boolean notOnHome = activeNavTabId != R.id.nav_home;
+        backCallback.setEnabled(searchOpen || notOnHome);
     }
 
     private void handleLaunchIntent(Intent intent) {
@@ -399,6 +416,7 @@ public class MainActivity extends AppCompatActivity {
                     moreContainer.setVisibility(showMore ? View.VISIBLE : View.GONE);
                 }
                 slideUpBottomNav();
+                updateBackCallback();
                 return id == R.id.nav_home || id == R.id.nav_more;
             });
             bottomNav.setSelectedItemId(activeNavTabId);
