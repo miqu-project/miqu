@@ -1,9 +1,13 @@
 package com.anis.android.watch.nativeplayer;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -14,6 +18,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import androidx.core.app.NotificationCompat;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.session.DefaultMediaNotificationProvider;
@@ -54,6 +59,8 @@ public class NativePlaybackService extends MediaSessionService {
     private static final String SEARCH_PACKAGE = "com.miqu.android.search";
     private static final String SEARCH_FEEDBACK_ACTION = "com.miqu.android.search.assistant.ACTION_ECOSYSTEM_FEEDBACK";
     private static final String SEARCH_FEEDBACK_SOURCE = "Watch";
+    private static final String HEADLESS_CHANNEL_ID = "watch_headless_playback";
+    private static final int HEADLESS_NOTIFICATION_ID = 1001;
 
     private static final class HeadlessResult {
         final String videoId;
@@ -568,7 +575,7 @@ public class NativePlaybackService extends MediaSessionService {
         activePlayer = headlessIframeAdapter;
         ensureSession();
         if (mediaSession != null) {
-            onUpdateNotification(mediaSession, true);
+            safeUpdateNotification(mediaSession, false);
         }
 
         if (headlessWebView == null) {
@@ -684,6 +691,7 @@ public class NativePlaybackService extends MediaSessionService {
     }
 
     private void ensureHeadlessForegroundPlaceholder(@NonNull String title) {
+        promoteHeadlessForegroundImmediately(title);
         if (activePlayer == null) {
             ensureHeadlessIframeAdapter();
             headlessIframeAdapter.updateMetadata("headless_pending", title, "Watch", "");
@@ -692,7 +700,64 @@ public class NativePlaybackService extends MediaSessionService {
         }
         ensureSession();
         if (mediaSession != null) {
-            onUpdateNotification(mediaSession, true);
+            safeUpdateNotification(mediaSession, false);
+        }
+    }
+
+    private void promoteHeadlessForegroundImmediately(@NonNull String title) {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = nm.getNotificationChannel(HEADLESS_CHANNEL_ID);
+                if (channel == null) {
+                    channel = new NotificationChannel(
+                            HEADLESS_CHANNEL_ID,
+                            "Background Playback",
+                            NotificationManager.IMPORTANCE_LOW
+                    );
+                    channel.setShowBadge(false);
+                    nm.createNotificationChannel(channel);
+                }
+            }
+
+            Intent launchIntent = new Intent(this, MainActivity.class);
+            launchIntent.setAction(ACTION_OPEN_FROM_NOTIFICATION);
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent contentIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags);
+
+            Notification notification = new NotificationCompat.Builder(this, HEADLESS_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_headphones)
+                    .setContentTitle(title)
+                    .setContentText("Watch")
+                    .setContentIntent(contentIntent)
+                    .setOngoing(true)
+                    .setSilent(true)
+                    .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .build();
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                        HEADLESS_NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                );
+            } else {
+                startForeground(HEADLESS_NOTIFICATION_ID, notification);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to promote headless service to foreground: " + e.getMessage());
+        }
+    }
+
+    private void safeUpdateNotification(@NonNull MediaSession session, boolean startInForegroundRequired) {
+        try {
+            onUpdateNotification(session, startInForegroundRequired);
+        } catch (IllegalStateException e) {
+            // Includes ForegroundServiceStartNotAllowedException on API 31+
+            Log.w(TAG, "Unable to update media notification: " + e.getMessage());
         }
     }
 
@@ -867,7 +932,11 @@ public class NativePlaybackService extends MediaSessionService {
             mediaSession = new MediaSession.Builder(this, player)
                     .setSessionActivity(sessionActivity)
                     .build();
-            addSession(mediaSession);
+            try {
+                addSession(mediaSession);
+            } catch (IllegalStateException e) {
+                Log.w(TAG, "Unable to register media session: " + e.getMessage());
+            }
             sessionChanged = true;
         } else if (mediaSession.getPlayer() != player) {
             mediaSession.setPlayer(player);
@@ -877,7 +946,7 @@ public class NativePlaybackService extends MediaSessionService {
         // calling onUpdateNotification inside every onStartCommand loops because Media3's
         // startForeground() itself dispatches startForegroundService -> onStartCommand.
         if (sessionChanged && (player.isPlaying() || player.getPlayWhenReady())) {
-            onUpdateNotification(mediaSession, true);
+            safeUpdateNotification(mediaSession, false);
         }
     }
 
