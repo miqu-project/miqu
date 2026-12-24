@@ -6,7 +6,7 @@ import android.os.Bundle;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.miqu.android.thalamus.assistant.AssistantTextRouter;
+import com.miqu.android.thalamus.assistant.command.AssistantTextRouter;
 
 public class AiProcess extends AppCompatActivity {
 

@@ -60,9 +60,9 @@ public class ThalamusWidgetProvider extends AppWidgetProvider {
         intent.putExtra("WIDGET_ACTION", widgetActionExtra);
         intent.putExtra(ThalamusContract.EXTRA_FROM_WIDGET, true);
         if ("WIDGET_ACTION_LENS".equals(widgetActionExtra)) {
-            intent.putExtra(VoicePlateActivity.EXTRA_OPEN_IMAGE_PICKER, true);
+            intent.putExtra(ThalamusContract.EXTRA_OPEN_IMAGE_PICKER, true);
         } else if ("WIDGET_ACTION_SEARCH".equals(widgetActionExtra)) {
-            intent.putExtra(VoicePlateActivity.EXTRA_OPEN_SEARCH, true);
+            intent.putExtra(ThalamusContract.EXTRA_OPEN_SEARCH, true);
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(

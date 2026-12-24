@@ -20,7 +20,7 @@ import com.google.android.material.button.MaterialButton;
 import com.miqu.android.thalamus.R;
 import com.miqu.android.thalamus.assistant.vision.CircleSelectDialog;
 import com.miqu.android.thalamus.assistant.vision.ImageDecodeUtils;
-import com.miqu.android.thalamus.assistant.vision.OCRProcessor;
+import com.miqu.android.thalamus.assistant.vision.OcrProcessor;
 import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 
 import java.util.concurrent.ExecutorService;
@@ -71,7 +71,7 @@ public final class VoicePlateAttachmentController {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final CircleSelectDialog cropDialog;
     @Nullable
-    private OCRProcessor ocrProcessor;
+    private OcrProcessor ocrProcessor;
     @Nullable
     private Future<?> activeOcrFuture;
     private volatile long activeOcrToken = 0L;
@@ -343,7 +343,7 @@ public final class VoicePlateAttachmentController {
 
     private void ensureOcrProcessor() {
         if (ocrProcessor == null) {
-            ocrProcessor = new OCRProcessor(activity, extractedText -> activity.runOnUiThread(() -> {
+            ocrProcessor = new OcrProcessor(activity, extractedText -> activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed() || runningOcrToken != activeOcrToken) {
                     return;
                 }

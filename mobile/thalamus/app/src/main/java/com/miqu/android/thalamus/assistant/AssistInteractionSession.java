@@ -39,21 +39,20 @@ public class AssistInteractionSession extends VoiceInteractionSession {
     public static final String EXTRA_ASSIST_WEB_URI = "EXTRA_ASSIST_WEB_URI";
     public static final String EXTRA_ASSIST_TEXT_NODES = "EXTRA_ASSIST_TEXT_NODES";
 
+    private static final String TAG = "AssistInteractionSess";
     private static final String SCREENSHOT_DIR = "images";
     private static final String SCREENSHOT_PREFIX = "assist_capture_";
     private static final String SCREENSHOT_EXT = ".jpg";
 
-    public AssistInteractionSession(Context context) {
-        super(context);
-    } //Constructor
-
-
-    private String TAG = "Assist Interaction Session";
     private volatile Uri screenShotUri = null;
     private volatile long currentSessionToken = 0L;
     private volatile long launchedSessionToken = 0L;
     private final ArrayList<AssistTextNode> currentSessionTextNodes = new ArrayList<>();
     private final ExecutorService screenshotExecutor = Executors.newSingleThreadExecutor();
+
+    public AssistInteractionSession(Context context) {
+        super(context);
+    }
 
     public static File getScreenshotFile(Context context, long sessionToken) {
         File cachePath = new File(context.getCacheDir(), SCREENSHOT_DIR);

@@ -8,7 +8,7 @@ import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.miqu.android.thalamus.HttpClientProvider;
+import com.miqu.android.thalamus.core.HttpClientProvider;
 
 import java.io.File;
 import java.io.FileInputStream;

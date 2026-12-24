@@ -4,7 +4,7 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 
-import com.miqu.android.thalamus.HttpClientProvider;
+import com.miqu.android.thalamus.core.HttpClientProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

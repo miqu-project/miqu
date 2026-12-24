@@ -9,13 +9,9 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.activity.EdgeToEdge;
 import androidx.annotation.AttrRes;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
@@ -23,9 +19,10 @@ import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.divider.MaterialDivider;
 import com.miqu.android.thalamus.R;
 import com.miqu.android.thalamus.assistant.VoicePlateActivity;
+import com.miqu.android.thalamus.core.EdgeToEdgeHelper;
 
 /**
- * Documents Assistant voice/text commands, pure Search capabilities, and Lens/text tools.
+ * Documents Assistant voice/text commands, local search capabilities, and Lens/text tools.
  */
 public class CommandsFeaturesActivity extends AppCompatActivity {
 
@@ -43,25 +40,15 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_commands_features);
-
-        View appBarLayout = findViewById(R.id.appBarLayout);
-        View scrollView = findViewById(R.id.scrollView);
-
-        ViewCompat.setOnApplyWindowInsetsListener(appBarLayout, (v, insets) -> {
-            Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-            v.setPadding(v.getPaddingLeft(), statusBars.top, v.getPaddingRight(), v.getPaddingBottom());
-            return insets;
-        });
-
-        ViewCompat.setOnApplyWindowInsetsListener(scrollView, (v, insets) -> {
-            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            int pad = dp(16);
-            v.setPadding(pad, dp(8), pad, pad + navBars.bottom);
-            return insets;
-        });
+        EdgeToEdgeHelper.applyToolbarScreen(
+                this,
+                findViewById(R.id.root),
+                findViewById(R.id.appBarLayout),
+                findViewById(R.id.scrollView),
+                null
+        );
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
@@ -72,7 +59,19 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
 
         LinearLayout container = findViewById(R.id.contentContainer);
         addHeroCard(container);
+        populateSections(container);
+    }
 
+    @Override
+    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void populateSections(LinearLayout container) {
         addSection(container, "Thalamus Commands", new DocItem[]{
                 new DocItem("Phone Calls",
                         "call <name or number>",
@@ -118,7 +117,7 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
                         "Typing digits offers quick calling; arithmetic expressions evaluate inline."),
                 new DocItem("Web Search",
                         "<any query>",
-                        "Tap the web search suggestion to open results in your chosen browser, in-app view, or custom URL.")
+                        "Tap the web search suggestion to open results in your chosen browser or custom URL.")
         });
 
         addSection(container, "Vision, Screen & Text Selection", new DocItem[]{
@@ -274,14 +273,5 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
     }
 }

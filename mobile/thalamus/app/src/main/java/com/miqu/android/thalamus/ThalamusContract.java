@@ -37,7 +37,7 @@ public final class ThalamusContract {
     public static final String EXTRA_OPEN_SEARCH = PACKAGE_NAME + ".EXTRA_OPEN_SEARCH";
     public static final String EXTRA_FROM_WIDGET = PACKAGE_NAME + ".EXTRA_FROM_WIDGET";
 
-    // ProcessInput service extras
+    // ProcessInputService extras
     public static final String EXTRA_MAIN_QUERY = "MAIN_QUERY";
     public static final String EXTRA_USER_REPLY = "USER_REPLY";
     public static final String EXTRA_QUESTION_TO_USER = "QUESTION_TO_USER";
@@ -85,14 +85,18 @@ public final class ThalamusContract {
     public static final String KEY_OPEN_SEARCH_IN_DEFAULT_BROWSER = "open_search_in_default_browser";
     public static final String KEY_CREATE_CUSTOM_LINK_FOR_SEARCH = "create_custom_link_for_search";
     public static final String KEY_SELECTED_SEARCH_ENGINE_BROWSER = "selected_search_engine_browser";
-    public static final String KEY_API_KEY = "api_key";
-    public static final String KEY_ENGINE_KEY = "engine_key";
     public static final String KEY_CUSTOM_URL_TEMPLATE = "custom_url_template";
 
     // AI provider & local Ollama settings
     public static final String KEY_SELECTED_AI_PROVIDER = "selected_ai_provider";
     public static final String KEY_API_KEY_CHAT_GPT = "api_key_chat_gpt";
     public static final String KEY_API_KEY_MISTRAL = "api_key_mistral";
+    public static final String KEY_API_KEY_GEMINI = "api_key_gemini";
+    public static final String KEY_API_KEY_DEEPSEEK = "api_key_deepseek";
+    public static final String KEY_MODEL_CHAT_GPT = "ai_model_chat_gpt";
+    public static final String KEY_MODEL_MISTRAL = "ai_model_mistral";
+    public static final String KEY_MODEL_GEMINI = "ai_model_gemini";
+    public static final String KEY_MODEL_DEEPSEEK = "ai_model_deepseek";
     public static final String KEY_AI_BRIEF_ANSWERS = "ai_brief_answers";
     public static final String KEY_OLLAMA_URL = "ollama_url";
     public static final String KEY_OLLAMA_MODEL = "ollama_default_model";
@@ -110,7 +114,17 @@ public final class ThalamusContract {
     public static final String KEY_TTS_CUTOFF_CHARS = "tts_cutoff_chars";
     public static final String KEY_TERMUX_SCRIPT_DIR = "termux_script_dir";
 
+    // Location & Sun Times settings
+    public static final String KEY_USE_GPS_LOCATION = "use_gps_location";
+    public static final String KEY_MANUAL_LATITUDE = "manual_latitude";
+    public static final String KEY_MANUAL_LONGITUDE = "manual_longitude";
+    public static final String KEY_MANUAL_TIMEZONE = "manual_timezone";
+
     // Defaults
+    public static final String DEFAULT_MODEL_CHAT_GPT = "gpt-4o-mini";
+    public static final String DEFAULT_MODEL_MISTRAL = "mistral-small-latest";
+    public static final String DEFAULT_MODEL_GEMINI = "gemini-2.5-flash";
+    public static final String DEFAULT_MODEL_DEEPSEEK = "deepseek-flash";
     public static final String DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/api/generate";
     public static final String DEFAULT_OLLAMA_MODEL = "tinydolphin";
     public static final String DEFAULT_VOICE_RECOGNITION_LANG = "en-US";

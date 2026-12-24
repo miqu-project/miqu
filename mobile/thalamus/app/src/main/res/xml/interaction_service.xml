@@ -6,6 +6,6 @@
     android:supportsLocalInteraction="true"
     android:name="Assist"
     android:icon="@drawable/ic_launcher_foreground"
-    android:settingsActivity="com.miqu.android.thalamus.main.SettingsActivity"
+    android:settingsActivity="com.miqu.android.thalamus.settings.SettingsActivity"
     android:supportsLaunchVoiceAssistFromKeyguard="true">
 </voice-interaction-service>

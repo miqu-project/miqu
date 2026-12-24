@@ -148,10 +148,10 @@
         </activity>
 
         <service
-            android:name=".assistant.ProcessInput"
+            android:name=".assistant.service.ProcessInputService"
             android:enabled="true" />
         <service
-            android:name=".assistant.GetVoice"
+            android:name=".assistant.service.VoiceInputService"
             android:enabled="true" />
         <service
             android:name=".assistant.AssistInteractionService"
@@ -190,7 +190,7 @@
         </service>
 
         <activity
-            android:name=".main.SettingsActivity"
+            android:name=".settings.SettingsActivity"
             android:exported="false" />
         <activity
             android:name=".assistant.VoicePlateActivity"

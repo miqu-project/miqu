@@ -12,7 +12,7 @@
         android:layout_height="match_parent"
         android:layout_above="@+id/assistant_bottom_host" />
 
-    <com.miqu.android.thalamus.assistant.AssistTextTestOverlayView
+    <com.miqu.android.thalamus.assistant.AssistTextOverlayView
         android:id="@+id/assist_text_test_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

@@ -5,7 +5,7 @@ import android.os.Bundle;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.miqu.android.thalamus.assistant.AssistantTextRouter;
+import com.miqu.android.thalamus.assistant.command.AssistantTextRouter;
 
 /**
  * Routes incoming PROCESS_TEXT / VIEW definition intents directly into the Assistant UI.

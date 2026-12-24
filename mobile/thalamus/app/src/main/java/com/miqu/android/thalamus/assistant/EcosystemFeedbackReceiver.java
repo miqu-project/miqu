@@ -6,11 +6,12 @@ import android.content.Intent;
 import android.util.Log;
 
 import com.miqu.android.thalamus.ThalamusContract;
+import com.miqu.android.thalamus.assistant.service.ProcessInputService;
 
 /**
  * Receives structured status/feedback broadcasts from other Miqu ecosystem apps
  * (e.g. Watch, Reader, Gallery, Recitation) and routes them into Thalamus's
- * chat UI and TTS pipeline via {@link ProcessInput}.
+ * chat UI and TTS pipeline via {@link ProcessInputService}.
  *
  * <p>Contract:
  * <ul>
@@ -44,7 +45,7 @@ public class EcosystemFeedbackReceiver extends BroadcastReceiver {
 
         Log.d(TAG, "Feedback from " + source + " [" + status + "]: " + message);
 
-        Intent processIntent = new Intent(context, ProcessInput.class);
+        Intent processIntent = new Intent(context, ProcessInputService.class);
         processIntent.setAction(ThalamusContract.ACTION_DELIVER_FEEDBACK);
         processIntent.putExtra(EXTRA_SOURCE, source != null ? source.trim() : "");
         processIntent.putExtra(EXTRA_STATUS, status != null ? status.trim() : "info");
@@ -53,7 +54,7 @@ public class EcosystemFeedbackReceiver extends BroadcastReceiver {
         try {
             context.startService(processIntent);
         } catch (Exception e) {
-            Log.w(TAG, "Unable to start ProcessInput for feedback; broadcasting directly to UI", e);
+            Log.w(TAG, "Unable to start ProcessInputService for feedback; broadcasting directly to UI", e);
             Intent uiBroadcast = new Intent(ThalamusContract.ACTION_RESPONSE_TO_ASSIST);
             uiBroadcast.putExtra(ThalamusContract.EXTRA_RESPONSE, formatFeedbackMessage(source, message));
             uiBroadcast.setPackage(context.getPackageName());
@@ -67,7 +68,7 @@ public class EcosystemFeedbackReceiver extends BroadcastReceiver {
         }
     }
 
-    static String formatFeedbackMessage(String source, String message) {
+    public static String formatFeedbackMessage(String source, String message) {
         String cleanMsg = message != null ? message.trim() : "";
         String cleanSource = source != null ? source.trim() : "";
         if (cleanSource.isEmpty() || cleanMsg.toLowerCase().startsWith(cleanSource.toLowerCase())) {

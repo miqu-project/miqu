@@ -1,15 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string-array name="web_search_mode_entries">
-        <item>Open in default browser</item>
-        <item>Open in-app (Google Custom Search API)</item>
-        <item>Custom URL template</item>
-    </string-array>
-    <string-array name="web_search_mode_values">
-        <item>browser</item>
-        <item>activity</item>
-        <item>custom</item>
-    </string-array>
     <string-array name="web_search_engine_values">
         <item>google</item>
         <item>duck</item>
@@ -17,10 +7,14 @@
     <string-array name="ai_provider_entries">
         <item>OpenAI (ChatGPT)</item>
         <item>Mistral AI</item>
+        <item>Google Gemini</item>
+        <item>DeepSeek</item>
     </string-array>
     <string-array name="ai_provider_values">
         <item>CHAT_GPT</item>
         <item>MISTRAL</item>
+        <item>GEMINI</item>
+        <item>DEEPSEEK</item>
     </string-array>
     <string-array name="translation_engine_entries">
         <item>Google</item>
