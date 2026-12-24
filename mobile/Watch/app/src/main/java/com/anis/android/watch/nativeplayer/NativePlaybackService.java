@@ -56,9 +56,9 @@ public class NativePlaybackService extends MediaSessionService {
     public static final String ACTION_PLAY_HEADLESS = "com.anis.android.watch.ACTION_PLAY_HEADLESS";
     public static final String ACTION_OPEN_FROM_NOTIFICATION = "com.anis.android.watch.ACTION_OPEN_FROM_NOTIFICATION";
     public static final String EXTRA_QUERY = "query";
-    private static final String SEARCH_PACKAGE = "com.miqu.android.search";
-    private static final String SEARCH_FEEDBACK_ACTION = "com.miqu.android.search.assistant.ACTION_ECOSYSTEM_FEEDBACK";
-    private static final String SEARCH_FEEDBACK_SOURCE = "Watch";
+    private static final String THALAMUS_PACKAGE = "com.miqu.android.thalamus";
+    private static final String THALAMUS_FEEDBACK_ACTION = "com.miqu.android.thalamus.assistant.ACTION_ECOSYSTEM_FEEDBACK";
+    private static final String THALAMUS_FEEDBACK_SOURCE = "Watch";
     private static final String HEADLESS_CHANNEL_ID = "watch_headless_playback";
     private static final int HEADLESS_NOTIFICATION_ID = 1001;
 
@@ -823,15 +823,15 @@ public class NativePlaybackService extends MediaSessionService {
 
     private void sendAssistantFeedback(@NonNull String status, @NonNull String message) {
         try {
-            Intent feedback = new Intent(SEARCH_FEEDBACK_ACTION);
-            feedback.setPackage(SEARCH_PACKAGE);
-            feedback.putExtra("source", SEARCH_FEEDBACK_SOURCE);
+            Intent feedback = new Intent(THALAMUS_FEEDBACK_ACTION);
+            feedback.setPackage(THALAMUS_PACKAGE);
+            feedback.putExtra("source", THALAMUS_FEEDBACK_SOURCE);
             feedback.putExtra("status", status);
             feedback.putExtra("message", message);
             feedback.putExtra("close_assistant", false);
             sendBroadcast(feedback);
         } catch (Exception e) {
-            Log.w(TAG, "Failed to send ecosystem feedback to Search", e);
+            Log.w(TAG, "Failed to send ecosystem feedback to Thalamus", e);
         }
     }
 
