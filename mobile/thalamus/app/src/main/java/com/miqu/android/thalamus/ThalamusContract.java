@@ -39,6 +39,7 @@ public final class ThalamusContract {
 
     // ProcessInputService extras
     public static final String EXTRA_MAIN_QUERY = "MAIN_QUERY";
+    public static final String EXTRA_IMAGE_URI = "IMAGE_URI";
     public static final String EXTRA_USER_REPLY = "USER_REPLY";
     public static final String EXTRA_QUESTION_TO_USER = "QUESTION_TO_USER";
 
@@ -68,6 +69,15 @@ public final class ThalamusContract {
     public static final String WATCH_ACTION_SEARCH_AND_PLAY =
             "com.anis.android.watch.ACTION_SEARCH_AND_PLAY";
     public static final String WATCH_EXTRA_QUERY = "query";
+
+    // News ecosystem briefing contract
+    public static final String NEWS_PACKAGE = "com.miqu.android.news";
+    public static final String NEWS_BRIEFING_SERVICE_CLASS =
+            "com.miqu.android.news.NewsBriefingService";
+    public static final String NEWS_ACTION_GET_BRIEFING =
+            "com.miqu.android.news.ACTION_GET_BRIEFING";
+    public static final String NEWS_ACTION_BRIEFING_SETTINGS =
+            "com.miqu.android.news.ACTION_BRIEFING_SETTINGS";
 
     // SharedPreferences files
     public static final String PREFS_SETTINGS = "SettingsPrefs";

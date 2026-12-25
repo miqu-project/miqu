@@ -4,6 +4,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -18,8 +20,14 @@ import com.miqu.android.thalamus.ai.AiApiClient;
 import com.miqu.android.thalamus.ai.OllamaStreamer;
 import com.miqu.android.thalamus.assistant.EcosystemFeedbackReceiver;
 import com.miqu.android.thalamus.assistant.command.InputCommandRouter;
+import com.miqu.android.thalamus.assistant.vision.ImageDecodeUtils;
+import com.miqu.android.thalamus.assistant.vision.OcrProcessor;
+import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import okhttp3.Call;
 
@@ -35,6 +43,11 @@ public class ProcessInputService extends Service {
     private PowerManager powerManager;
     private InputCommandRouter commandRouter;
     private AssistantTtsController ttsController;
+    private final Object ocrLock = new Object();
+    private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
+    @Nullable private OcrProcessor ocrProcessor;
+    @Nullable private Future<?> activeOcrFuture;
+    private volatile boolean serviceDestroyed = false;
     private Call activeCall;
     private volatile long activeRequestToken = 0L;
 
@@ -77,8 +90,12 @@ public class ProcessInputService extends Service {
         }
 
         String query = intent.getStringExtra(ThalamusContract.EXTRA_MAIN_QUERY);
+        String imageUriStr = intent.getStringExtra(ThalamusContract.EXTRA_IMAGE_URI);
+        Uri imageUri = (imageUriStr != null && !imageUriStr.trim().isEmpty())
+                ? Uri.parse(imageUriStr)
+                : null;
         if (query != null && !query.isEmpty()) {
-            processQuery(query);
+            processQuery(query, imageUri);
         }
 
         return START_NOT_STICKY;
@@ -87,7 +104,9 @@ public class ProcessInputService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        serviceDestroyed = true;
         cancelActiveCall();
+        ocrExecutor.shutdownNow();
         if (ttsController != null) {
             ttsController.shutdown();
         }
@@ -99,6 +118,10 @@ public class ProcessInputService extends Service {
     }
 
     public void processQuery(@NonNull String encodedQuery) {
+        processQuery(encodedQuery, null);
+    }
+
+    public void processQuery(@NonNull String encodedQuery, @Nullable Uri imageUri) {
         cancelActiveCall();
         final long requestToken = activeRequestToken;
         ttsController.resetContinuationFlag();
@@ -106,7 +129,7 @@ public class ProcessInputService extends Service {
         String query = decodeQuery(encodedQuery);
         Log.d(TAG, "Query received: " + query);
 
-        commandRouter.route(query, requestToken, new InputCommandRouter.Delegate() {
+        commandRouter.route(query, imageUri, requestToken, new InputCommandRouter.Delegate() {
             @Override
             public void onOutputText(@NonNull String text) {
                 if (requestToken != activeRequestToken) return;
@@ -123,6 +146,11 @@ public class ProcessInputService extends Service {
             public void onCommand(@NonNull String command) {
                 if (requestToken != activeRequestToken) return;
                 sendBroadcastToVoicePlate(command, true);
+            }
+
+            @Override
+            public void onRunOcr(@NonNull Uri uri, long token) {
+                runOcr(uri, token);
             }
 
             @Override
@@ -175,6 +203,74 @@ public class ProcessInputService extends Service {
             processOutputText(stderr, false, null);
         } else {
             processOutputText("Termux command finished with no output.", false, null);
+        }
+    }
+
+    private void runOcr(@NonNull Uri imageUri, long requestToken) {
+        if (!TessDataManager.isInstalled(this)) {
+            if (requestToken == activeRequestToken) {
+                processOutputText("Please set up offline OCR in Settings → Lens Settings first.", false, null);
+            }
+            return;
+        }
+        processOutputText("Extracting text...", true, null);
+        synchronized (ocrLock) {
+            if (serviceDestroyed || requestToken != activeRequestToken) {
+                return;
+            }
+            try {
+                activeOcrFuture = ocrExecutor.submit(() -> executeOcrTask(imageUri, requestToken));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void executeOcrTask(@NonNull Uri imageUri, long requestToken) {
+        if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
+            return;
+        }
+        Bitmap bitmap = ImageDecodeUtils.decodeOrientedBitmap(this, imageUri);
+        if (bitmap == null) {
+            if (!serviceDestroyed && requestToken == activeRequestToken) {
+                processOutputText("Could not read attached image.", false, null);
+            }
+            return;
+        }
+        OcrProcessor processor = null;
+        try {
+            if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            OcrProcessor previous;
+            OcrProcessor created = new OcrProcessor(this, extractedText -> {
+                if (serviceDestroyed || requestToken != activeRequestToken) {
+                    return;
+                }
+                String cleaned = extractedText != null ? extractedText.trim() : "";
+                processOutputText(cleaned.isEmpty() ? "No text found in the image." : cleaned, false, null);
+            });
+            synchronized (ocrLock) {
+                if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
+                    created.recycle();
+                    return;
+                }
+                previous = ocrProcessor;
+                ocrProcessor = created;
+                processor = created;
+            }
+            if (previous != null) {
+                previous.recycle();
+            }
+            processor.processImage(bitmap);
+        } finally {
+            if (!bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+            synchronized (ocrLock) {
+                if (requestToken == activeRequestToken) {
+                    activeOcrFuture = null;
+                }
+            }
         }
     }
 
@@ -250,7 +346,7 @@ public class ProcessInputService extends Service {
             }
             activeCall = null;
             processOutputText(
-                    "No LLM is configured yet. Open Settings → AI Provider to choose a provider and add your API key — or tap the Search chip to search the web.",
+                    "No LLM is configured yet. Open Settings → AI Provider to choose a provider and add your API key — or use \"search <query>\" to search the web.",
                     false,
                     ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS);
             return;
@@ -299,6 +395,20 @@ public class ProcessInputService extends Service {
         if (activeCall != null) {
             activeCall.cancel();
             activeCall = null;
+        }
+        final OcrProcessor processorToStop;
+        synchronized (ocrLock) {
+            if (activeOcrFuture != null) {
+                activeOcrFuture.cancel(true);
+                activeOcrFuture = null;
+            }
+            processorToStop = ocrProcessor;
+            ocrProcessor = null;
+        }
+        if (processorToStop != null) {
+            // Abort native Tesseract immediately without blocking the main thread on tessLock.
+            processorToStop.cancel();
+            new Thread(processorToStop::recycle, "ocr-recycle").start();
         }
     }
 

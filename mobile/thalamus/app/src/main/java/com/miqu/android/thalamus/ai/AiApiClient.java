@@ -75,7 +75,7 @@ public class AiApiClient {
                 ThalamusContract.PREFS_SETTINGS, Context.MODE_PRIVATE);
         String selectedProvider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, null);
         if (selectedProvider == null || selectedProvider.trim().isEmpty()) {
-            callback.onError("No LLM is configured. Open Settings > AI Provider to pick a provider and add your API key — or select the Search chip to search the web.");
+            callback.onError("No LLM is configured. Open Settings > AI Provider to pick a provider and add your API key — or use \"search <query>\" to search the web.");
             return null;
         }
 

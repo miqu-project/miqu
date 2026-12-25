@@ -1,5 +1,6 @@
 package com.miqu.android.thalamus.assistant.chat;
 
+import android.graphics.RectF;
 import android.net.Uri;
 
 import androidx.annotation.Nullable;
@@ -12,8 +13,12 @@ public class Message {
     private String message;
     private final boolean isSent;
     @Nullable private final Uri attachmentUri;
+    @Nullable private Uri originalAttachmentUri;
     @Nullable private final String attachmentName;
     private final boolean isImageAttachment;
+    private boolean isAssistScreenshot;
+    private long assistSessionToken = -1L;
+    @Nullable private RectF normalizedCropRect;
     private boolean openAiSettingsAction;
 
     public Message(String message, boolean isSent) {
@@ -57,6 +62,37 @@ public class Message {
 
     public boolean isImageAttachment() {
         return isImageAttachment;
+    }
+
+    public boolean isAssistScreenshot() {
+        return isAssistScreenshot;
+    }
+
+    public void setAssistScreenshotMetadata(boolean isAssistScreenshot, @Nullable RectF normalizedCropRect) {
+        this.isAssistScreenshot = isAssistScreenshot;
+        this.normalizedCropRect = normalizedCropRect != null ? new RectF(normalizedCropRect) : null;
+    }
+
+    public void setAssistSessionToken(long assistSessionToken) {
+        this.assistSessionToken = assistSessionToken;
+    }
+
+    public long getAssistSessionToken() {
+        return assistSessionToken;
+    }
+
+    @Nullable
+    public Uri getOriginalAttachmentUri() {
+        return originalAttachmentUri;
+    }
+
+    public void setOriginalAttachmentUri(@Nullable Uri originalAttachmentUri) {
+        this.originalAttachmentUri = originalAttachmentUri;
+    }
+
+    @Nullable
+    public RectF getNormalizedCropRect() {
+        return normalizedCropRect != null ? new RectF(normalizedCropRect) : null;
     }
 
     public boolean hasOpenAiSettingsAction() {

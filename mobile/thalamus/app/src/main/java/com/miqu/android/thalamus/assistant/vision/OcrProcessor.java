@@ -28,12 +28,13 @@ public class OcrProcessor {
     private static final float CONTRAST_BOOST = 1.25f;
 
     private final Object tessLock = new Object();
+    private final Object stopLock = new Object();
     private final Context appContext;
     private final OcrCallback callback;
 
     private TessBaseAPI tessBaseAPI;
     private boolean initialized = false;
-    private boolean recycled = false;
+    private volatile boolean recycled = false;
     private long loadedFileTimestamp = -1L;
     private long loadedFileLength = -1L;
 
@@ -72,7 +73,13 @@ public class OcrProcessor {
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
             api.setVariable("user_defined_dpi", "300");
             api.setVariable(TessBaseAPI.VAR_SAVE_BLOB_CHOICES, TessBaseAPI.VAR_FALSE);
-            tessBaseAPI = api;
+            synchronized (stopLock) {
+                if (recycled) {
+                    api.recycle();
+                    return false;
+                }
+                tessBaseAPI = api;
+            }
             initialized = true;
             loadedFileTimestamp = currentTimestamp;
             loadedFileLength = currentLength;
@@ -223,20 +230,39 @@ public class OcrProcessor {
     }
 
     private void releaseTessLocked() {
-        if (tessBaseAPI != null) {
-            try {
-                tessBaseAPI.stop();
-            } catch (Exception ignored) {
-            }
-            try {
-                tessBaseAPI.recycle();
-            } catch (Exception ignored) {
-            }
+        TessBaseAPI api;
+        synchronized (stopLock) {
+            api = tessBaseAPI;
             tessBaseAPI = null;
+            if (api != null) {
+                try {
+                    api.stop();
+                } catch (Exception ignored) {
+                }
+                try {
+                    api.recycle();
+                } catch (Exception ignored) {
+                }
+            }
         }
         initialized = false;
         loadedFileTimestamp = -1L;
         loadedFileLength = -1L;
+    }
+
+    /**
+     * Signals an in-flight Tesseract recognition to abort without blocking on {@code tessLock}.
+     * Safe to call from the main thread.
+     */
+    public void cancel() {
+        synchronized (stopLock) {
+            if (!recycled && tessBaseAPI != null) {
+                try {
+                    tessBaseAPI.stop();
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 
     public void recycle() {

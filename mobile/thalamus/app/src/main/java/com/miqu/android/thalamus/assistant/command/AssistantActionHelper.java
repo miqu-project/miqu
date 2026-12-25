@@ -70,7 +70,7 @@ public final class AssistantActionHelper {
         String target = rawTarget != null ? rawTarget.trim() : "";
         String message = rawMessage != null ? rawMessage.trim() : "";
         if (target.isEmpty() || message.isEmpty()) {
-            callback.onMessage("Format: send whatsapp message to <name or number> saying <message>");
+            callback.onMessage("Usage: whatsapp <contact> <message>");
             return;
         }
 

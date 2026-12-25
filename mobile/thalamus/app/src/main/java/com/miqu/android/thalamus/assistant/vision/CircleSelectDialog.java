@@ -3,6 +3,7 @@ package com.miqu.android.thalamus.assistant.vision;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Bitmap;
+import android.graphics.RectF;
 import android.net.Uri;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -21,7 +22,12 @@ import java.util.concurrent.ExecutorService;
 public final class CircleSelectDialog {
 
     public interface OnSelectionCompleteListener {
-        void onSelectionComplete(@NonNull Uri croppedUri, @NonNull Uri sourceUri, @Nullable String originalName);
+        void onSelectionComplete(
+                @NonNull Uri croppedUri,
+                @NonNull Uri sourceUri,
+                @Nullable String originalName,
+                @Nullable RectF normalizedCropRect
+        );
     }
 
     private final Activity activity;
@@ -75,12 +81,12 @@ public final class CircleSelectDialog {
             }
         };
 
-        DrawingView drawingView = new DrawingView(activity, bitmap, extractedBitmap -> {
+        DrawingView drawingView = new DrawingView(activity, bitmap, (extractedBitmap, normalizedCropRect) -> {
             if (promptView != null) {
                 promptView.removeCallbacks(resetPrompt);
             }
             dismiss();
-            persistAndNotify(extractedBitmap, sourceUri, originalName, listener);
+            persistAndNotify(extractedBitmap, sourceUri, originalName, normalizedCropRect, listener);
         });
         drawingView.setOnHintListener(message -> {
             if (promptView != null) {
@@ -106,7 +112,7 @@ public final class CircleSelectDialog {
             Bitmap full = drawingView.extractFullBitmap();
             dismiss();
             if (full != null) {
-                persistAndNotify(full, sourceUri, originalName, listener);
+                persistAndNotify(full, sourceUri, originalName, null, listener);
             }
         });
 
@@ -123,6 +129,7 @@ public final class CircleSelectDialog {
             @NonNull Bitmap croppedBitmap,
             @NonNull Uri sourceUri,
             @Nullable String originalName,
+            @Nullable RectF normalizedCropRect,
             @NonNull OnSelectionCompleteListener listener
     ) {
         executor.submit(() -> {
@@ -138,7 +145,7 @@ public final class CircleSelectDialog {
                     Toast.makeText(activity, "Could not save selection", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                listener.onSelectionComplete(savedUri, sourceUri, originalName);
+                listener.onSelectionComplete(savedUri, sourceUri, originalName, normalizedCropRect);
             });
         });
     }

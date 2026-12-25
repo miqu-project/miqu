@@ -102,7 +102,6 @@ final class VoicePlateVoiceController {
 
     void disableVoiceMode() {
         if (voiceMode) {
-            VoiceModePreferences.setVoiceMode(activity, false);
             activity.stopService(new Intent(activity, VoiceInputService.class));
             voiceMode = false;
         }

@@ -43,6 +43,7 @@
     <queries>
         <package android:name="com.termux" />
         <package android:name="com.anis.android.watch" />
+        <package android:name="com.miqu.android.news" />
     </queries>
 
     <application

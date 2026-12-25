@@ -11,11 +11,9 @@ constraintlayout = "2.2.1"
 preference = "1.2.1"
 swiperefreshlayout = "1.1.0"
 volley = "1.2.1"
-onnxruntime = "1.20.0"
 
 
 [libraries]
-onnxruntime = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 tesseract4android = { module = "cz.adaptech.tesseract4android:tesseract4android", version.ref = "tesseract4android" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

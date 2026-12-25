@@ -32,10 +32,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-
-    androidResources {
-        noCompress.addAll(listOf("onnx", "txt", "json"))
-    }
 }
 
 dependencies {
@@ -46,7 +42,6 @@ dependencies {
     implementation(libs.constraintlayout)
     implementation(libs.preference)
     implementation(libs.swiperefreshlayout)
-    implementation(libs.onnxruntime)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)

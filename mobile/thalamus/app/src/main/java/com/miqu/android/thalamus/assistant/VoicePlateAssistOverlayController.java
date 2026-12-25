@@ -6,9 +6,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.net.Uri;
+import android.util.DisplayMetrics;
 import android.view.Menu;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,6 +49,7 @@ final class VoicePlateAssistOverlayController {
     @Nullable private final TextView assistUriChipText;
 
     @Nullable private String assistWebUri = null;
+    private final List<AssistTextNode> assistTextNodes = new ArrayList<>();
     private boolean overlayVisible = false;
     private boolean textTranslated = false;
     private int translateGeneration = 0;
@@ -92,6 +96,10 @@ final class VoicePlateAssistOverlayController {
     void updateForIntent(@Nullable String webUri, @Nullable ArrayList<AssistTextNode> textNodes) {
         this.assistWebUri = (webUri != null && !webUri.trim().isEmpty()) ? webUri.trim() : null;
         updateAssistUriChip();
+        assistTextNodes.clear();
+        if (textNodes != null) {
+            assistTextNodes.addAll(textNodes);
+        }
         overlayVisible = false;
         textTranslated = false;
         translateGeneration++;
@@ -105,6 +113,8 @@ final class VoicePlateAssistOverlayController {
         if (overlayView == null || lateNodes == null || lateNodes.isEmpty()) {
             return;
         }
+        assistTextNodes.clear();
+        assistTextNodes.addAll(lateNodes);
         textTranslated = false;
         translateGeneration++;
         overlayView.setTextNodes(lateNodes);
@@ -112,6 +122,53 @@ final class VoicePlateAssistOverlayController {
         if (overlayVisible && !isFullHeight) {
             translateScreenNodes();
         }
+    }
+
+    /**
+     * Extracts text directly from the current session's AssistStructure nodes.
+     * When {@code normalizedCropRect} is non-null, only nodes intersecting that region are returned.
+     */
+    @NonNull
+    String extractAssistText(@Nullable RectF normalizedCropRect) {
+        if (assistTextNodes.isEmpty()) {
+            return "";
+        }
+        Rect cropScreenRect = null;
+        if (normalizedCropRect != null) {
+            DisplayMetrics realMetrics = new DisplayMetrics();
+            WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null && wm.getDefaultDisplay() != null) {
+                wm.getDefaultDisplay().getRealMetrics(realMetrics);
+            } else {
+                realMetrics = activity.getResources().getDisplayMetrics();
+            }
+            int displayW = Math.max(1, realMetrics.widthPixels);
+            int displayH = Math.max(1, realMetrics.heightPixels);
+            cropScreenRect = new Rect(
+                    Math.round(normalizedCropRect.left * displayW),
+                    Math.round(normalizedCropRect.top * displayH),
+                    Math.round(normalizedCropRect.right * displayW),
+                    Math.round(normalizedCropRect.bottom * displayH)
+            );
+        }
+        StringBuilder sb = new StringBuilder();
+        for (AssistTextNode node : assistTextNodes) {
+            if (node == null || node.text == null) {
+                continue;
+            }
+            if (cropScreenRect != null && !Rect.intersects(cropScreenRect, node.bounds)) {
+                continue;
+            }
+            String trimmed = node.text.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(trimmed);
+        }
+        return sb.toString();
     }
 
     void setFullHeight(boolean fullHeight) {

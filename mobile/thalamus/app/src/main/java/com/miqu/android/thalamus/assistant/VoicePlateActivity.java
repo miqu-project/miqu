@@ -45,7 +45,6 @@ import com.miqu.android.thalamus.about.CommandsFeaturesActivity;
 import com.miqu.android.thalamus.assistant.chat.ChatAdapter;
 import com.miqu.android.thalamus.assistant.chat.Message;
 import com.miqu.android.thalamus.assistant.service.ProcessInputService;
-import com.miqu.android.thalamus.assistant.service.VoiceModePreferences;
 import com.miqu.android.thalamus.core.CoreUtils;
 import com.miqu.android.thalamus.settings.SettingsActivity;
 
@@ -211,6 +210,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                 return;
             }
             if (updatedText.contains("@stream_on")) {
+                pendingOcrMessageIndex = -1;
                 updatedText = updatedText.replace("@stream_on", "").trim();
                 if (streamingMessageIndex < 0 || streamingMessageIndex >= messageList.size()) {
                     Message streamingMessage = new Message("Local LLM:\n", false);
@@ -225,7 +225,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                 boolean keepLoading = intent.getBooleanExtra(ThalamusContract.EXTRA_KEEP_LOADING, false);
                 String messageAction = intent.getStringExtra(ThalamusContract.EXTRA_MESSAGE_ACTION);
                 boolean openAiSettings = ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS.equals(messageAction);
-                addNewReceivedMessage(updatedText, openAiSettings);
+                replaceOrAddPendingMessage(updatedText, openAiSettings, keepLoading);
                 streamingMessageIndex = -1;
                 voiceController.setRequestInProgress(keepLoading);
             }
@@ -248,6 +248,11 @@ public class VoicePlateActivity extends AppCompatActivity {
             voiceController.setRequestInProgress(false);
         } else if (command.equals(ThalamusContract.CMD_REQUEST_CANCELLED)) {
             streamingMessageIndex = -1;
+            if (pendingOcrMessageIndex >= 0 && pendingOcrMessageIndex < messageList.size()) {
+                messageList.set(pendingOcrMessageIndex, new Message("Cancelled.", false));
+                adapter.notifyItemChanged(pendingOcrMessageIndex);
+                pendingOcrMessageIndex = -1;
+            }
             voiceController.setRequestInProgress(false);
         }
     }
@@ -314,9 +319,19 @@ public class VoicePlateActivity extends AppCompatActivity {
 
         initControllers();
 
-        MaterialButton btnSuperSearch = findViewById(R.id.btn_super_search);
-        if (btnSuperSearch != null) {
-            btnSuperSearch.setOnClickListener(v -> setFullHeightMode(true));
+        MaterialButton btnSuperChat = findViewById(R.id.btn_super_chat);
+        if (btnSuperChat != null) {
+            btnSuperChat.setOnClickListener(v -> {
+                setFullHeightMode(true);
+                voiceController.exitVoiceMode(true);
+            });
+        }
+        MaterialButton btnSuperMic = findViewById(R.id.btn_super_mic);
+        if (btnSuperMic != null) {
+            btnSuperMic.setOnClickListener(v -> {
+                setFullHeightMode(true);
+                voiceController.requestVoiceListening();
+            });
         }
         MaterialButton btnSuperTranslate = findViewById(R.id.btn_super_translate);
         if (btnSuperTranslate != null) {
@@ -376,7 +391,7 @@ public class VoicePlateActivity extends AppCompatActivity {
                     @Override
                     public void onAttachmentRequiresKeyboardMode() {
                         if (voiceController.isVoiceMode()) {
-                            VoiceModePreferences.setVoiceMode(VoicePlateActivity.this, false);
+                            voiceController.disableVoiceMode();
                             voiceController.deCompressSearchView();
                         }
                     }
@@ -439,19 +454,7 @@ public class VoicePlateActivity extends AppCompatActivity {
 
         toolModeController = new VoicePlateToolModeController(
                 this,
-                new VoicePlateToolModeController.Host() {
-                    @Override
-                    public boolean isImageAttached() {
-                        return attachmentController != null && attachmentController.isImageAttached();
-                    }
-
-                    @Override
-                    public void onToolModeActivated() {
-                        if (suggestionsController != null) {
-                            suggestionsController.clear();
-                        }
-                    }
-                },
+                findViewById(R.id.tool_mode_chips_scroll),
                 findViewById(R.id.tool_mode_chip_group),
                 inputEditText
         );
@@ -466,7 +469,7 @@ public class VoicePlateActivity extends AppCompatActivity {
 
                     @Override
                     public boolean isInputSuppressed() {
-                        return voiceController.isVoiceMode() || toolModeController.isToolActive();
+                        return voiceController.isVoiceMode();
                     }
 
                     @Override
@@ -565,9 +568,6 @@ public class VoicePlateActivity extends AppCompatActivity {
         }
         String query = inputEditText.getText() != null ? inputEditText.getText().toString().trim() : "";
         if (query.isEmpty() && !attachmentController.hasAttachment()) {
-            if (toolModeController.isOcrMode()) {
-                launchOcrImagePicker();
-            }
             return;
         }
         if (inputEditText.getText() != null) {
@@ -693,53 +693,53 @@ public class VoicePlateActivity extends AppCompatActivity {
 
     private void dispatchQuery(String query) {
         suggestionsController.clear();
-        if (toolModeController.isOcrMode()
-                && (attachmentController == null || !attachmentController.isImageAttached())) {
-            launchOcrImagePicker();
-            return;
-        }
         VoicePlateAttachmentController.PendingAttachment pending =
                 attachmentController != null ? attachmentController.consumeForSend() : null;
         String trimmedQuery = query != null ? query.trim() : "";
-        boolean hasQueryText = !trimmedQuery.isEmpty();
-        boolean isExplicitOcrPrompt = "extract text".equalsIgnoreCase(trimmedQuery)
-                || "ocr".equalsIgnoreCase(trimmedQuery);
-        boolean runOcrOnSend = pending != null && pending.isImage
-                && (toolModeController.isOcrMode() || !hasQueryText || isExplicitOcrPrompt);
+        boolean isOcrCommand = stripTrailingPunctuation(trimmedQuery).equalsIgnoreCase("ocr");
+        long assistSessionForMessage = (pending != null && pending.isAssistScreenshot) ? currentSessionToken : -1L;
 
         addNewSentMessage(
                 query,
                 pending != null ? pending.uri : null,
+                pending != null ? pending.originalUri : null,
                 pending != null ? pending.name : null,
-                pending != null && pending.isImage
+                pending != null && pending.isImage,
+                pending != null && pending.isAssistScreenshot,
+                assistSessionForMessage,
+                pending != null ? pending.normalizedCropRect : null
         );
         voiceController.setRequestInProgress(true);
 
-        if (runOcrOnSend) {
-            attachmentController.runOcr(pending.uri);
-            return;
+        // Try in-memory AssistStructure text first for assist screenshots; fall back to Tesseract OCR if empty.
+        if (isOcrCommand && pending != null && pending.isImage && pending.isAssistScreenshot
+                && assistOverlayController != null) {
+            String extracted = assistOverlayController.extractAssistText(pending.normalizedCropRect);
+            if (!extracted.isEmpty()) {
+                voiceController.setRequestInProgress(false);
+                addNewReceivedMessage(extracted);
+                return;
+            }
         }
 
-        if (toolModeController.isSearchMode() && hasQueryText) {
-            toolModeController.startWebSearch(trimmedQuery);
+        if (trimmedQuery.isEmpty() && pending != null) {
             voiceController.setRequestInProgress(false);
-            VoiceModePreferences.setVoiceMode(this, false);
+            addNewReceivedMessage(pending.isImage ? "You have shared an image." : "You have shared a file.");
             return;
         }
 
-        String effectiveQuery = toolModeController.applyActiveToolPrefix(query);
-        if ((effectiveQuery == null || effectiveQuery.isEmpty()) && pending != null) {
-            String label = pending.name != null && !pending.name.isEmpty()
-                    ? pending.name
-                    : (pending.isImage ? "image" : "file");
-            effectiveQuery = "[Attachment: " + label + "]";
+        if (!isOcrCommand && pending != null && pending.isImage && !pending.isAssistScreenshot) {
+            addNewStatusMessage("Note: attached image wasn't sent — send \"ocr\" to extract text.");
         }
-        Log.d("Sent query:", effectiveQuery);
-        String encodedQuery = Base64.encodeToString(effectiveQuery.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+
+        Log.d("Sent query:", trimmedQuery);
+        String encodedQuery = Base64.encodeToString(trimmedQuery.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         Intent serviceIntent = new Intent(this, ProcessInputService.class);
         serviceIntent.putExtra(ThalamusContract.EXTRA_MAIN_QUERY, encodedQuery);
+        if (isOcrCommand && pending != null && pending.isImage) {
+            serviceIntent.putExtra(ThalamusContract.EXTRA_IMAGE_URI, pending.uri.toString());
+        }
         startService(serviceIntent);
-        VoiceModePreferences.setVoiceMode(this, false);
     }
 
     private void cancelCurrentRequest() {
@@ -823,7 +823,57 @@ public class VoicePlateActivity extends AppCompatActivity {
     }
 
     private void addNewSentMessage(String message, @Nullable Uri attachmentUri, @Nullable String attachmentName, boolean isImageAttachment) {
-        addMessage(new Message(message, true, attachmentUri, attachmentName, isImageAttachment));
+        addNewSentMessage(message, attachmentUri, attachmentUri, attachmentName, isImageAttachment, false, -1L, null);
+    }
+
+    private void addNewSentMessage(
+            String message,
+            @Nullable Uri attachmentUri,
+            @Nullable Uri originalAttachmentUri,
+            @Nullable String attachmentName,
+            boolean isImageAttachment,
+            boolean isAssistScreenshot,
+            long assistSessionToken,
+            @Nullable android.graphics.RectF normalizedCropRect
+    ) {
+        pendingOcrMessageIndex = -1;
+        Message msg = new Message(message, true, attachmentUri, attachmentName, isImageAttachment);
+        msg.setOriginalAttachmentUri(originalAttachmentUri);
+        msg.setAssistScreenshotMetadata(isAssistScreenshot, normalizedCropRect);
+        msg.setAssistSessionToken(assistSessionToken);
+        addMessage(msg);
+    }
+
+    private void replaceOrAddPendingMessage(@NonNull String message, boolean openAiSettingsAction, boolean keepPending) {
+        Message msg = new Message(message, false);
+        msg.setOpenAiSettingsAction(openAiSettingsAction);
+        if (pendingOcrMessageIndex >= 0 && pendingOcrMessageIndex < messageList.size()) {
+            messageList.set(pendingOcrMessageIndex, msg);
+            adapter.notifyItemChanged(pendingOcrMessageIndex);
+            recyclerView.scrollToPosition(pendingOcrMessageIndex);
+            if (!keepPending) {
+                pendingOcrMessageIndex = -1;
+            }
+        } else {
+            addMessage(msg);
+            if (keepPending) {
+                pendingOcrMessageIndex = messageList.size() - 1;
+            }
+        }
+    }
+
+    @NonNull
+    private static String stripTrailingPunctuation(@NonNull String value) {
+        int end = value.length();
+        while (end > 0) {
+            char c = value.charAt(end - 1);
+            if (c == '.' || c == '?' || c == '!' || Character.isWhitespace(c)) {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return value.substring(0, end).trim();
     }
 
     private void addNewReceivedMessage(String message) {
@@ -860,11 +910,19 @@ public class VoicePlateActivity extends AppCompatActivity {
                 inputEditText.setText(text);
                 inputEditText.setSelection(text.length());
                 if (message.getAttachmentUri() != null && attachmentController != null) {
-                    attachmentController.stageAttachment(
+                    Uri originalUri = message.getOriginalAttachmentUri() != null
+                            ? message.getOriginalAttachmentUri()
+                            : message.getAttachmentUri();
+                    boolean sameAssistSession = message.isAssistScreenshot()
+                            && message.getAssistSessionToken() > 0
+                            && message.getAssistSessionToken() == currentSessionToken;
+                    attachmentController.restageAttachment(
                             message.getAttachmentUri(),
                             message.isImageAttachment(),
-                            message.getAttachmentUri(),
-                            message.getAttachmentName()
+                            originalUri,
+                            message.getAttachmentName(),
+                            sameAssistSession,
+                            sameAssistSession ? message.getNormalizedCropRect() : null
                     );
                 } else if (attachmentController != null) {
                     attachmentController.clear();
@@ -954,15 +1012,6 @@ public class VoicePlateActivity extends AppCompatActivity {
             return false;
         });
         popup.show();
-    }
-
-    private void launchOcrImagePicker() {
-        try {
-            pickImageLauncher.launch("image/*");
-        } catch (SecurityException e) {
-            Log.e(TAG, "Cannot open image picker in voice mode", e);
-            Toast.makeText(this, "Cannot open image picker in voice mode", Toast.LENGTH_SHORT).show();
-        }
     }
 
     private void focusInputAndShowKeyboard() {

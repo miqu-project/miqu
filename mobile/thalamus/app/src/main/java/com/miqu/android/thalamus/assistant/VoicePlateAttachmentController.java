@@ -5,6 +5,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.DisplayMetrics;
@@ -34,20 +35,29 @@ public final class VoicePlateAttachmentController {
 
     public static final class PendingAttachment {
         @NonNull public final Uri uri;
+        @Nullable public final Uri originalUri;
         @Nullable public final String name;
         @Nullable public final String mime;
         public final boolean isImage;
+        public final boolean isAssistScreenshot;
+        @Nullable public final RectF normalizedCropRect;
 
         PendingAttachment(
                 @NonNull Uri uri,
+                @Nullable Uri originalUri,
                 @Nullable String name,
                 @Nullable String mime,
-                boolean isImage
+                boolean isImage,
+                boolean isAssistScreenshot,
+                @Nullable RectF normalizedCropRect
         ) {
             this.uri = uri;
+            this.originalUri = originalUri;
             this.name = name;
             this.mime = mime;
             this.isImage = isImage;
+            this.isAssistScreenshot = isAssistScreenshot;
+            this.normalizedCropRect = normalizedCropRect;
         }
     }
 
@@ -86,6 +96,9 @@ public final class VoicePlateAttachmentController {
     @Nullable
     private String attachedMime;
     private boolean attachedIsImage;
+    private boolean attachedIsAssistScreenshot;
+    @Nullable
+    private RectF attachedCropRect;
     private boolean screenshotDismissedByUser;
 
     public VoicePlateAttachmentController(
@@ -114,7 +127,7 @@ public final class VoicePlateAttachmentController {
     private void wireListeners() {
         View.OnClickListener reselectClick = v -> {
             if (attachedIsImage && attachedOriginalImageUri != null) {
-                openCropDialog(attachedOriginalImageUri);
+                openCropDialog(attachedOriginalImageUri, attachedIsAssistScreenshot);
             }
         };
         if (btnReselect != null) {
@@ -155,27 +168,39 @@ public final class VoicePlateAttachmentController {
 
     public void attachAssistScreenshotIfAvailable(@Nullable Uri screenshotUri) {
         if (screenshotUri != null && attachedUri == null && !screenshotDismissedByUser) {
-            stageAttachment(screenshotUri, true, screenshotUri, "Screen capture");
+            stageAttachment(screenshotUri, true, screenshotUri, "Screen capture", false, true, null);
         }
     }
 
     public void handlePickedUri(@NonNull Uri uri, boolean fromImagePicker) {
         if (fromImagePicker) {
-            openCropDialog(uri);
+            openCropDialog(uri, false);
             return;
         }
         String mime = safeGetMimeType(uri);
         if (mime != null && mime.startsWith("image/")) {
-            openCropDialog(uri);
+            openCropDialog(uri, false);
         } else {
             stageAttachment(uri, false, null, null);
         }
     }
 
     public void openCropDialog(@NonNull Uri sourceUri) {
+        openCropDialog(sourceUri, false);
+    }
+
+    private void openCropDialog(@NonNull Uri sourceUri, boolean isAssistScreenshot) {
         cropDialog.show(sourceUri, resolveAttachmentName(sourceUri),
-                (croppedUri, srcUri, originalName) ->
-                        stageAttachment(croppedUri, true, srcUri, originalName));
+                (croppedUri, srcUri, originalName, normalizedCropRect) ->
+                        stageAttachment(
+                                croppedUri,
+                                true,
+                                srcUri,
+                                originalName,
+                                true,
+                                isAssistScreenshot,
+                                normalizedCropRect
+                        ));
     }
 
     public void stageAttachment(
@@ -183,6 +208,29 @@ public final class VoicePlateAttachmentController {
             boolean fromImagePicker,
             @Nullable Uri originalImageUri,
             @Nullable String overrideName
+    ) {
+        stageAttachment(uri, fromImagePicker, originalImageUri, overrideName, true, false, null);
+    }
+
+    public void restageAttachment(
+            @NonNull Uri uri,
+            boolean isImage,
+            @Nullable Uri originalImageUri,
+            @Nullable String overrideName,
+            boolean isAssistScreenshot,
+            @Nullable RectF normalizedCropRect
+    ) {
+        stageAttachment(uri, isImage, originalImageUri, overrideName, true, isAssistScreenshot, normalizedCropRect);
+    }
+
+    private void stageAttachment(
+            @NonNull Uri uri,
+            boolean fromImagePicker,
+            @Nullable Uri originalImageUri,
+            @Nullable String overrideName,
+            boolean switchToKeyboardMode,
+            boolean isAssistScreenshot,
+            @Nullable RectF normalizedCropRect
     ) {
         String mime = safeGetMimeType(uri);
         if (mime == null && fromImagePicker) {
@@ -198,9 +246,15 @@ public final class VoicePlateAttachmentController {
         attachedName = name;
         attachedMime = mime;
         attachedIsImage = isImage;
+        attachedIsAssistScreenshot = isImage && isAssistScreenshot;
+        attachedCropRect = (isImage && isAssistScreenshot && normalizedCropRect != null)
+                ? new RectF(normalizedCropRect)
+                : null;
         screenshotDismissedByUser = false;
 
-        host.onAttachmentRequiresKeyboardMode();
+        if (switchToKeyboardMode) {
+            host.onAttachmentRequiresKeyboardMode();
+        }
 
         if (previewStrip != null) {
             previewStrip.setVisibility(View.VISIBLE);
@@ -209,7 +263,7 @@ public final class VoicePlateAttachmentController {
             previewName.setText(name);
         }
         if (previewType != null) {
-            previewType.setText(isImage ? "Image attached • Send to OCR or ask" : (mime != null ? mime : "File attached"));
+            previewType.setText(isImage ? "Image attached • Send \"ocr\" to extract text" : (mime != null ? mime : "File attached"));
         }
         if (previewThumb != null) {
             if (isImage) {
@@ -237,9 +291,12 @@ public final class VoicePlateAttachmentController {
         }
         PendingAttachment pending = new PendingAttachment(
                 attachedUri,
+                attachedOriginalImageUri,
                 attachedName,
                 attachedMime,
-                attachedIsImage
+                attachedIsImage,
+                attachedIsAssistScreenshot,
+                attachedCropRect != null ? new RectF(attachedCropRect) : null
         );
         clear();
         return pending;
@@ -251,6 +308,8 @@ public final class VoicePlateAttachmentController {
         attachedName = null;
         attachedMime = null;
         attachedIsImage = false;
+        attachedIsAssistScreenshot = false;
+        attachedCropRect = null;
         if (previewThumb != null) {
             previewThumb.setImageDrawable(null);
         }
@@ -351,40 +410,6 @@ public final class VoicePlateAttachmentController {
                 host.onOcrResult(cleaned.isEmpty() ? "No text found in the selected area." : cleaned);
             }));
         }
-    }
-
-    public void runOcr(@NonNull Uri targetUri) {
-        if (!TessDataManager.isInstalled(activity)) {
-            host.onOcrResult("Please set up offline OCR in Settings → Lens Settings first.");
-            return;
-        }
-        final long ocrToken = ++activeOcrToken;
-        runningOcrToken = ocrToken;
-        host.onOcrStarted();
-        ensureOcrProcessor();
-        activeOcrFuture = executor.submit(() -> {
-            if (ocrToken != activeOcrToken || Thread.currentThread().isInterrupted()) {
-                return;
-            }
-            Bitmap bitmap = ImageDecodeUtils.decodeOrientedBitmap(activity, targetUri);
-            if (bitmap == null) {
-                activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed() && ocrToken == activeOcrToken) {
-                        host.onOcrResult("Could not read attached image.");
-                    }
-                });
-                return;
-            }
-            try {
-                if (ocrToken == activeOcrToken && !Thread.currentThread().isInterrupted() && ocrProcessor != null) {
-                    ocrProcessor.processImage(bitmap);
-                }
-            } finally {
-                if (!bitmap.isRecycled()) {
-                    bitmap.recycle();
-                }
-            }
-        });
     }
 
     public void cancelOcr() {

@@ -176,6 +176,29 @@ final class SettingsSystemSections {
         watchRow.setStatusBadge(watchReady);
         SettingsUiHelper.addDivider(ecoCard, true);
 
+        Intent newsBriefingIntent = new Intent(ThalamusContract.NEWS_ACTION_BRIEFING_SETTINGS);
+        newsBriefingIntent.setPackage(ThalamusContract.NEWS_PACKAGE);
+        boolean newsReady = ctx.getPackageManager().resolveActivity(newsBriefingIntent, 0) != null;
+        SettingsUiHelper.RowHolder newsRow = SettingsUiHelper.addRow(ecoCard, R.drawable.ic_app,
+                "News briefing settings",
+                newsReady
+                        ? "Open briefing settings in Miqu News"
+                        : "Miqu News is not installed",
+                R.drawable.ic_chevron_right,
+                v -> {
+                    if (newsReady) {
+                        try {
+                            fragment.startActivity(newsBriefingIntent);
+                        } catch (ActivityNotFoundException e) {
+                            Toast.makeText(ctx, "Unable to open News briefing settings", Toast.LENGTH_SHORT).show();
+                        }
+                    } else {
+                        Toast.makeText(ctx, "Miqu News is not installed", Toast.LENGTH_SHORT).show();
+                    }
+                });
+        newsRow.setStatusBadge(newsReady);
+        SettingsUiHelper.addDivider(ecoCard, true);
+
         String currentTermuxDir = prefs.getString(
                 ThalamusContract.KEY_TERMUX_SCRIPT_DIR,
                 ThalamusContract.DEFAULT_TERMUX_SCRIPT_DIR);

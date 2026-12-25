@@ -39,7 +39,7 @@ public class DrawingView extends View {
     private boolean isDragging = false;
 
     public interface OnDrawingFinishedListener {
-        void onDrawingFinished(Bitmap extractedBitmap);
+        void onDrawingFinished(Bitmap extractedBitmap, @Nullable RectF normalizedCropRect);
     }
 
     public interface OnHintListener {
@@ -157,13 +157,14 @@ public class DrawingView extends View {
                     return true;
                 }
 
+                RectF normalizedCropRect = computeNormalizedCropRect();
                 Bitmap extractedBitmap = getDrawingAreaBitmap();
                 path.reset();
                 resetBounds();
                 invalidate();
 
                 if (extractedBitmap != null && drawingFinishedListener != null) {
-                    drawingFinishedListener.onDrawingFinished(extractedBitmap);
+                    drawingFinishedListener.onDrawingFinished(extractedBitmap, normalizedCropRect);
                 }
                 return true;
         }
@@ -175,6 +176,40 @@ public class DrawingView extends View {
         maxX = Math.max(maxX, x);
         minY = Math.min(minY, y);
         maxY = Math.max(maxY, y);
+    }
+
+    @Nullable
+    private RectF computeNormalizedCropRect() {
+        if (sourceBitmap == null || sourceBitmap.isRecycled() || displayRect.isEmpty()) {
+            return null;
+        }
+        if (maxX <= minX || maxY <= minY) {
+            return null;
+        }
+        float bmpW = sourceBitmap.getWidth();
+        float bmpH = sourceBitmap.getHeight();
+        if (bmpW <= 0f || bmpH <= 0f) {
+            return null;
+        }
+        float scaleX = bmpW / displayRect.width();
+        float scaleY = bmpH / displayRect.height();
+
+        int rawLeft = Math.round((minX - displayRect.left) * scaleX);
+        int rawTop = Math.round((minY - displayRect.top) * scaleY);
+        int rawRight = Math.round((maxX - displayRect.left) * scaleX);
+        int rawBottom = Math.round((maxY - displayRect.top) * scaleY);
+
+        int padX = Math.round((rawRight - rawLeft) * CROP_PADDING_FRACTION);
+        int padY = Math.round((rawBottom - rawTop) * CROP_PADDING_FRACTION);
+
+        float left = Math.max(0, rawLeft - padX) / bmpW;
+        float top = Math.max(0, rawTop - padY) / bmpH;
+        float right = Math.min(bmpW, rawRight + padX) / bmpW;
+        float bottom = Math.min(bmpH, rawBottom + padY) / bmpH;
+        if (right <= left || bottom <= top) {
+            return null;
+        }
+        return new RectF(left, top, right, bottom);
     }
 
     @Nullable

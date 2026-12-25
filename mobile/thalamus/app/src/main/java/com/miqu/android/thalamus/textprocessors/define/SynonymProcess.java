@@ -15,12 +15,12 @@ public class SynonymProcess extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        AssistantTextRouter.forwardToAssistant(this, "synonym of", getIntent());
+        AssistantTextRouter.forwardToAssistant(this, "synonyms", getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        AssistantTextRouter.forwardToAssistant(this, "synonym of", intent);
+        AssistantTextRouter.forwardToAssistant(this, "synonyms", intent);
     }
 }
