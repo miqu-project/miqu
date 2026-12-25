@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:allowBackup="true"
@@ -26,6 +28,24 @@
         <activity
             android:name=".SourcesActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".BriefingSettingsActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.miqu.android.news.ACTION_BRIEFING_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".NewsBriefingService"
+            android:exported="true"
+            android:foregroundServiceType="dataSync">
+            <intent-filter>
+                <action android:name="com.miqu.android.news.ACTION_GET_BRIEFING" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

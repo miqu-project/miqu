@@ -41,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView emptyView;
     private View moreContainer;
     private TextView sourcesSummary;
+    private TextView briefingSummary;
     private TextView cacheSummary;
     private BottomNavigationView bottomNav;
 
@@ -77,6 +78,7 @@ public class MainActivity extends AppCompatActivity {
         emptyView = findViewById(R.id.news_empty_view);
         moreContainer = findViewById(R.id.more_container);
         sourcesSummary = findViewById(R.id.more_sources_summary);
+        briefingSummary = findViewById(R.id.more_briefing_summary);
         cacheSummary = findViewById(R.id.more_cache_summary);
         bottomNav = findViewById(R.id.bottom_nav);
 
@@ -121,6 +123,9 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.more_sources).setOnClickListener(
                 v -> startActivity(new Intent(this, SourcesActivity.class)));
 
+        findViewById(R.id.more_briefing).setOnClickListener(
+                v -> startActivity(new Intent(this, BriefingSettingsActivity.class)));
+
         findViewById(R.id.more_clear_cache).setOnClickListener(v -> {
             File cacheFile = new File(getCacheDir(), CACHE_FILE_NAME);
             if (cacheFile.exists() && cacheFile.delete()) {
@@ -148,6 +153,12 @@ public class MainActivity extends AppCompatActivity {
         if (sourcesSummary != null) {
             int count = NewsFetcher.getEnabledSourceCount(this);
             sourcesSummary.setText(count + (count == 1 ? " source enabled" : " sources enabled"));
+        }
+        if (briefingSummary != null) {
+            String src = NewsFetcher.getBriefingSourceLabel(this);
+            int n = NewsFetcher.getBriefingCount(this);
+            String len = NewsFetcher.isBriefingIncludeSummary(this) ? "With summary" : "Headlines only";
+            briefingSummary.setText(src + " • " + n + " headlines • " + len);
         }
         if (cacheSummary != null) {
             File cacheFile = new File(getCacheDir(), CACHE_FILE_NAME);

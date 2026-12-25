@@ -43,7 +43,18 @@ public class NewsFetcher {
         void onError(String message);
     }
 
+    public interface BriefingCallback {
+        void onBriefingReady(List<NewsArticle> articles, String sourceLabel, boolean includeSummary);
+        void onError(String message);
+    }
+
     private static final String SETTINGS_PREFS_NAME = "SettingsPrefs";
+    public static final String KEY_BRIEFING_SOURCE_ID = "news_briefing_source_id";
+    public static final String KEY_BRIEFING_COUNT = "news_briefing_count";
+    public static final String KEY_BRIEFING_INCLUDE_SUMMARY = "news_briefing_include_summary";
+    public static final String BRIEFING_SOURCE_ALL = "all";
+    public static final int DEFAULT_BRIEFING_COUNT = 5;
+    public static final boolean DEFAULT_BRIEFING_INCLUDE_SUMMARY = false;
     public static final String KEY_SOURCE_DD_NEWS = "news_source_dd_news";
     public static final String KEY_SOURCE_BBC_NEWS = "news_source_bbc_news";
     public static final String KEY_SOURCE_AL_JAZEERA = "news_source_al_jazeera";
@@ -207,6 +218,111 @@ public class NewsFetcher {
             }
         }
         return sb.toString();
+    }
+
+    public static NewsSource findSourceById(String id) {
+        if (id == null || id.isEmpty() || BRIEFING_SOURCE_ALL.equals(id)) {
+            return null;
+        }
+        for (NewsSource source : ALL_SOURCES) {
+            if (source.id.equals(id)) {
+                return source;
+            }
+        }
+        return null;
+    }
+
+    public static String getBriefingSourceId(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
+        String id = prefs.getString(KEY_BRIEFING_SOURCE_ID, BRIEFING_SOURCE_ALL);
+        if (BRIEFING_SOURCE_ALL.equals(id) || findSourceById(id) != null) {
+            return id;
+        }
+        return BRIEFING_SOURCE_ALL;
+    }
+
+    public static String getBriefingSourceLabel(Context context) {
+        String id = getBriefingSourceId(context);
+        NewsSource source = findSourceById(id);
+        return source != null ? source.label : "All enabled sources";
+    }
+
+    public static int getBriefingCount(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
+        int count = prefs.getInt(KEY_BRIEFING_COUNT, DEFAULT_BRIEFING_COUNT);
+        return Math.max(1, Math.min(20, count));
+    }
+
+    public static boolean isBriefingIncludeSummary(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_BRIEFING_INCLUDE_SUMMARY, DEFAULT_BRIEFING_INCLUDE_SUMMARY);
+    }
+
+    public void fetchBriefingAsync(BriefingCallback callback) {
+        final String sourceId = getBriefingSourceId(appContext);
+        final int maxCount = getBriefingCount(appContext);
+        final boolean includeSummary = isBriefingIncludeSummary(appContext);
+        final NewsSource singleSource = findSourceById(sourceId);
+
+        if (singleSource != null) {
+            executorService.execute(() -> {
+                try {
+                    List<NewsArticle> result = singleSource.isDdNews
+                            ? fetchDdNewsWithFallback(1)
+                            : fetchRssFeed(singleSource.url, singleSource.label);
+                    if (result == null || result.isEmpty()) {
+                        mainHandler.post(() -> {
+                            if (callback != null) {
+                                callback.onError("No headlines available from " + singleSource.label + " right now.");
+                            }
+                        });
+                        return;
+                    }
+                    List<NewsArticle> trimmed = result.size() > maxCount
+                            ? new ArrayList<>(result.subList(0, maxCount))
+                            : result;
+                    mainHandler.post(() -> {
+                        if (callback != null) {
+                            callback.onBriefingReady(trimmed, singleSource.label, includeSummary);
+                        }
+                    });
+                } catch (IOException e) {
+                    mainHandler.post(() -> {
+                        if (callback != null) {
+                            callback.onError("Could not fetch headlines from " + singleSource.label + ".");
+                        }
+                    });
+                }
+            });
+            return;
+        }
+
+        fetchNewsAsync(1, false, new NewsFetchCallback() {
+            @Override
+            public void onNewsFetched(List<NewsArticle> articles, boolean hasMore, boolean fromCache) {
+                if (articles == null || articles.isEmpty()) {
+                    if (callback != null) {
+                        callback.onError("No news articles available right now. Check your enabled sources.");
+                    }
+                    return;
+                }
+                List<NewsArticle> trimmed = articles.size() > maxCount
+                        ? new ArrayList<>(articles.subList(0, maxCount))
+                        : articles;
+                if (callback != null) {
+                    callback.onBriefingReady(trimmed, "All enabled sources", includeSummary);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if (callback != null) {
+                    callback.onError(message != null && !message.isEmpty()
+                            ? message
+                            : "Could not load news briefing.");
+                }
+            }
+        });
     }
 
     public void fetchNewsAsync(int page, boolean forceRefresh, NewsFetchCallback callback) {
