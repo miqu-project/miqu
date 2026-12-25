@@ -74,8 +74,8 @@ public class VoicePlateActivity extends AppCompatActivity {
     private boolean isFullHeight = false;
     private boolean uiInitialized = false;
     private boolean isProcessTextCall = false;
-    private int streamingMessageIndex = -1;
     private int pendingOcrMessageIndex = -1;
+    private int activeStreamMessageIndex = -1;
 
     private KeyguardManager keyguardManager;
     private PowerManager powerManager;
@@ -204,29 +204,33 @@ public class VoicePlateActivity extends AppCompatActivity {
         }
 
         if (updatedText != null) {
-            if (updatedText.contains("@stream_off")) {
-                streamingMessageIndex = -1;
-                voiceController.setRequestInProgress(false);
-                return;
-            }
-            if (updatedText.contains("@stream_on")) {
+            boolean streamStart = intent.getBooleanExtra(ThalamusContract.EXTRA_STREAM_START, false);
+            boolean streamDone = intent.getBooleanExtra(ThalamusContract.EXTRA_STREAM_DONE, false);
+            boolean keepLoading = intent.getBooleanExtra(ThalamusContract.EXTRA_KEEP_LOADING, false);
+            String messageAction = intent.getStringExtra(ThalamusContract.EXTRA_MESSAGE_ACTION);
+            boolean openAiSettings = ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS.equals(messageAction);
+
+            if (streamStart) {
                 pendingOcrMessageIndex = -1;
-                updatedText = updatedText.replace("@stream_on", "").trim();
-                if (streamingMessageIndex < 0 || streamingMessageIndex >= messageList.size()) {
-                    Message streamingMessage = new Message("Local LLM:\n", false);
-                    messageList.add(streamingMessage);
-                    streamingMessageIndex = messageList.size() - 1;
-                    adapter.notifyItemInserted(streamingMessageIndex);
+                Message msg = new Message(updatedText, false);
+                messageList.add(msg);
+                activeStreamMessageIndex = messageList.size() - 1;
+                adapter.notifyItemInserted(activeStreamMessageIndex);
+                recyclerView.scrollToPosition(activeStreamMessageIndex);
+                updateEmptyStateVisibility();
+                voiceController.setRequestInProgress(true);
+            } else if (activeStreamMessageIndex >= 0 && activeStreamMessageIndex < messageList.size()
+                    && (keepLoading || streamDone)) {
+                messageList.get(activeStreamMessageIndex).setMessage(updatedText);
+                adapter.notifyItemChanged(activeStreamMessageIndex);
+                recyclerView.scrollToPosition(activeStreamMessageIndex);
+                if (streamDone) {
+                    activeStreamMessageIndex = -1;
                 }
-                Message lastMessage = messageList.get(streamingMessageIndex);
-                lastMessage.setMessage((lastMessage.getMessage() + " " + updatedText).trim());
-                adapter.notifyItemChanged(streamingMessageIndex, "STREAMING_UPDATE");
+                voiceController.setRequestInProgress(keepLoading);
             } else {
-                boolean keepLoading = intent.getBooleanExtra(ThalamusContract.EXTRA_KEEP_LOADING, false);
-                String messageAction = intent.getStringExtra(ThalamusContract.EXTRA_MESSAGE_ACTION);
-                boolean openAiSettings = ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS.equals(messageAction);
+                activeStreamMessageIndex = -1;
                 replaceOrAddPendingMessage(updatedText, openAiSettings, keepLoading);
-                streamingMessageIndex = -1;
                 voiceController.setRequestInProgress(keepLoading);
             }
         }
@@ -247,7 +251,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         } else if (command.equals(ThalamusContract.CMD_REQUEST_COMPLETED)) {
             voiceController.setRequestInProgress(false);
         } else if (command.equals(ThalamusContract.CMD_REQUEST_CANCELLED)) {
-            streamingMessageIndex = -1;
+            activeStreamMessageIndex = -1;
             if (pendingOcrMessageIndex >= 0 && pendingOcrMessageIndex < messageList.size()) {
                 messageList.set(pendingOcrMessageIndex, new Message("Cancelled.", false));
                 adapter.notifyItemChanged(pendingOcrMessageIndex);
@@ -750,7 +754,7 @@ public class VoicePlateActivity extends AppCompatActivity {
         cancelIntent.setAction(ThalamusContract.ACTION_CANCEL_REQUEST);
         startService(cancelIntent);
         voiceController.stopVoiceAndTts();
-        streamingMessageIndex = -1;
+        activeStreamMessageIndex = -1;
         voiceController.setRequestInProgress(false);
     }
 
@@ -796,7 +800,7 @@ public class VoicePlateActivity extends AppCompatActivity {
 
     private void clearChat() {
         messageList.clear();
-        streamingMessageIndex = -1;
+        activeStreamMessageIndex = -1;
         pendingOcrMessageIndex = -1;
         voiceController.setRequestInProgress(false);
         if (adapter != null) {

@@ -49,6 +49,8 @@ public final class ThalamusContract {
     public static final String EXTRA_VOICE_QUERY = "VOICE_QUERY";
     public static final String EXTRA_KEEP_LOADING = "KEEP_LOADING";
     public static final String EXTRA_MESSAGE_ACTION = "MESSAGE_ACTION";
+    public static final String EXTRA_STREAM_START = "STREAM_START";
+    public static final String EXTRA_STREAM_DONE = "STREAM_DONE";
 
     public static final String MESSAGE_ACTION_OPEN_AI_SETTINGS = "OPEN_AI_SETTINGS";
 
@@ -97,19 +99,21 @@ public final class ThalamusContract {
     public static final String KEY_SELECTED_SEARCH_ENGINE_BROWSER = "selected_search_engine_browser";
     public static final String KEY_CUSTOM_URL_TEMPLATE = "custom_url_template";
 
-    // AI provider & local Ollama settings
+    // AI provider settings
     public static final String KEY_SELECTED_AI_PROVIDER = "selected_ai_provider";
     public static final String KEY_API_KEY_CHAT_GPT = "api_key_chat_gpt";
     public static final String KEY_API_KEY_MISTRAL = "api_key_mistral";
     public static final String KEY_API_KEY_GEMINI = "api_key_gemini";
     public static final String KEY_API_KEY_DEEPSEEK = "api_key_deepseek";
+    public static final String KEY_API_KEY_LOCAL = "api_key_local";
     public static final String KEY_MODEL_CHAT_GPT = "ai_model_chat_gpt";
     public static final String KEY_MODEL_MISTRAL = "ai_model_mistral";
     public static final String KEY_MODEL_GEMINI = "ai_model_gemini";
     public static final String KEY_MODEL_DEEPSEEK = "ai_model_deepseek";
+    public static final String KEY_MODEL_LOCAL = "ai_model_local";
+    public static final String KEY_MODEL_LOCAL_HISTORY = "ai_model_local_history";
+    public static final String KEY_LOCAL_AI_URL = "local_ai_url";
     public static final String KEY_AI_BRIEF_ANSWERS = "ai_brief_answers";
-    public static final String KEY_OLLAMA_URL = "ollama_url";
-    public static final String KEY_OLLAMA_MODEL = "ollama_default_model";
 
     // Translation & Dictionary settings
     public static final String KEY_SAVED_TRANSLATION_ENGINE = "saved_translation_engine";
@@ -135,11 +139,10 @@ public final class ThalamusContract {
     public static final String DEFAULT_MODEL_MISTRAL = "mistral-small-latest";
     public static final String DEFAULT_MODEL_GEMINI = "gemini-2.5-flash";
     public static final String DEFAULT_MODEL_DEEPSEEK = "deepseek-flash";
-    public static final String DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/api/generate";
-    public static final String DEFAULT_OLLAMA_MODEL = "tinydolphin";
+    public static final String DEFAULT_LOCAL_AI_URL = "http://127.0.0.1:11434/v1/chat/completions";
     public static final String DEFAULT_VOICE_RECOGNITION_LANG = "en-US";
     public static final int DEFAULT_TTS_CUTOFF_CHARS = 200;
-    public static final String DEFAULT_TERMUX_SCRIPT_DIR = "search";
+    public static final String DEFAULT_TERMUX_SCRIPT_DIR = "thalamus";
 
     // Assistant saved state keys
     public static final String KEY_REMAINING_TEXT_TO_SPEAK = "remaining_text_to_speak";

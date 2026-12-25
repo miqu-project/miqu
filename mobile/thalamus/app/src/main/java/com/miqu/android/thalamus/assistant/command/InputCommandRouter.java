@@ -29,7 +29,7 @@ import okhttp3.Call;
  * Strict, deterministic command routing pipeline for Thalamus.
  *
  * <p>Matches exact no-arg commands and canonical leading-prefix commands only.
- * Everything else falls straight through to {@link Delegate#onRunCloudAi(String, long)}.
+ * Everything else falls straight through to {@link Delegate#onRunAi(String, long)}.
  */
 public final class InputCommandRouter {
 
@@ -63,8 +63,7 @@ public final class InputCommandRouter {
         void onAwaitingExternalFeedback(@NonNull String message);
         void onCommand(@NonNull String command);
         void onRunOcr(@NonNull Uri imageUri, long requestToken);
-        void onRunOllama(@NonNull String aiQuery, long requestToken);
-        void onRunCloudAi(@NonNull String prompt, long requestToken);
+        void onRunAi(@NonNull String prompt, long requestToken);
         void onTrackActiveCall(@Nullable Call call);
     }
 
@@ -229,15 +228,9 @@ public final class InputCommandRouter {
             return;
         }
 
-        if ((arg = stripPrefix(query, lower, "dolphin ")) != null) {
-            Log.d(TAG, "route=OLLAMA");
-            delegate.onRunOllama(arg, requestToken);
-            return;
-        }
-
-        // Everything else goes straight to cloud AI as plain text.
-        Log.d(TAG, "route=CLOUD_AI");
-        delegate.onRunCloudAi(query, requestToken);
+        // Everything else goes straight to the configured AI provider as plain text.
+        Log.d(TAG, "route=AI");
+        delegate.onRunAi(query, requestToken);
     }
 
     @NonNull

@@ -17,7 +17,6 @@ import androidx.annotation.Nullable;
 
 import com.miqu.android.thalamus.ThalamusContract;
 import com.miqu.android.thalamus.ai.AiApiClient;
-import com.miqu.android.thalamus.ai.OllamaStreamer;
 import com.miqu.android.thalamus.assistant.EcosystemFeedbackReceiver;
 import com.miqu.android.thalamus.assistant.command.InputCommandRouter;
 import com.miqu.android.thalamus.assistant.vision.ImageDecodeUtils;
@@ -33,8 +32,8 @@ import okhttp3.Call;
 
 /**
  * Orchestrates incoming voice/text queries, Termux results, and Miqu ecosystem feedback.
- * Delegates classification and execution to {@link InputCommandRouter}, {@link OllamaStreamer},
- * {@link AiApiClient}, and {@link AssistantTtsController}.
+ * Delegates classification and execution to {@link InputCommandRouter}, {@link AiApiClient},
+ * and {@link AssistantTtsController}.
  */
 public class ProcessInputService extends Service {
 
@@ -154,13 +153,8 @@ public class ProcessInputService extends Service {
             }
 
             @Override
-            public void onRunOllama(@NonNull String aiQuery, long token) {
-                runOllama(aiQuery, token);
-            }
-
-            @Override
-            public void onRunCloudAi(@NonNull String prompt, long token) {
-                runCloudAi(prompt, token);
+            public void onRunAi(@NonNull String prompt, long token) {
+                runAi(prompt, token);
             }
 
             @Override
@@ -274,79 +268,14 @@ public class ProcessInputService extends Service {
         }
     }
 
-    private void runOllama(@NonNull String aiQuery, long requestToken) {
-        SharedPreferences prefs = getSharedPreferences(ThalamusContract.PREFS_SETTINGS, MODE_PRIVATE);
-        String endpointUrl = prefs.getString(ThalamusContract.KEY_OLLAMA_URL, ThalamusContract.DEFAULT_OLLAMA_URL);
-        String modelName = prefs.getString(ThalamusContract.KEY_OLLAMA_MODEL, ThalamusContract.DEFAULT_OLLAMA_MODEL);
-        if (modelName == null || modelName.trim().isEmpty()) {
-            modelName = ThalamusContract.DEFAULT_OLLAMA_MODEL;
-        }
-        String processedQuery = aiQuery.trim();
-
-        // Allow inline "@model_name <prompt>" override.
-        if (processedQuery.startsWith("@")) {
-            String[] parts = processedQuery.split("\\s+", 2);
-            if (parts.length > 0 && parts[0].length() > 1) {
-                modelName = parts[0].substring(1);
-                processedQuery = parts.length > 1 ? parts[1] : "";
-            }
-        }
-
-        StringBuilder fullReply = new StringBuilder();
-        activeCall = OllamaStreamer.streamResponse(
-                endpointUrl,
-                modelName,
-                processedQuery,
-                new OllamaStreamer.OllamaCallback() {
-                    @Override
-                    public void onChunkReceived(String chunk) {
-                        if (requestToken != activeRequestToken || chunk == null) {
-                            return;
-                        }
-                        if (fullReply.length() > 0) {
-                            fullReply.append(" ");
-                        }
-                        fullReply.append(chunk.trim());
-                        if (isScreenInteractive()) {
-                            sendBroadcastToVoicePlate(chunk + "@stream_on", false);
-                        }
-                    }
-
-                    @Override
-                    public void onError(String error) {
-                        if (requestToken != activeRequestToken) {
-                            return;
-                        }
-                        activeCall = null;
-                        processOutputText("Error: " + error, false, null);
-                    }
-
-                    @Override
-                    public void onDone() {
-                        if (requestToken != activeRequestToken) {
-                            return;
-                        }
-                        activeCall = null;
-                        if (isScreenInteractive()) {
-                            sendBroadcastToVoicePlate("@stream_off", false);
-                        }
-                        String text = fullReply.toString().trim();
-                        if (!text.isEmpty() && (!isScreenInteractive()
-                                || VoiceModePreferences.getVoiceMode(getApplicationContext()))) {
-                            ttsController.speak(text);
-                        }
-                    }
-                });
-    }
-
-    private void runCloudAi(@NonNull String rawPrompt, long requestToken) {
-        if (!AiApiClient.isCloudConfigured(this)) {
+    private void runAi(@NonNull String rawPrompt, long requestToken) {
+        if (!AiApiClient.isConfigured(this)) {
             if (requestToken != activeRequestToken) {
                 return;
             }
             activeCall = null;
             processOutputText(
-                    "No LLM is configured yet. Open Settings → AI Provider to choose a provider and add your API key — or use \"search <query>\" to search the web.",
+                    "No LLM is configured yet. Open Settings → AI Provider to choose a cloud provider or Local / Custom — or use \"search <query>\" to search the web.",
                     false,
                     ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS);
             return;
@@ -355,21 +284,123 @@ public class ProcessInputService extends Service {
         boolean briefAnswers = prefs.getBoolean(ThalamusContract.KEY_AI_BRIEF_ANSWERS, true);
         String prompt = briefAnswers ? rawPrompt + ". Please answer briefly." : rawPrompt;
 
-        activeCall = new AiApiClient(this).askAI(prompt, new AiApiClient.AiChatCallback() {
+        final boolean speakLive = !isScreenInteractive()
+                || VoiceModePreferences.getVoiceMode(getApplicationContext());
+        if (speakLive) {
+            ttsController.startStream();
+        }
+        if (isScreenInteractive()) {
+            sendStreamBroadcast("AI Assistant:\n", true, false, true);
+        }
+
+        final StringBuilder fullReply = new StringBuilder();
+        final StringBuilder sentenceBuffer = new StringBuilder();
+
+        activeCall = new AiApiClient(this).streamAI(prompt, new AiApiClient.AiStreamCallback() {
             @Override
-            public void onSuccess(String response) {
+            public void onChunk(@NonNull String delta) {
                 if (requestToken != activeRequestToken) return;
-                activeCall = null;
-                processOutputText("AI Assistant:\n" + response, false, null);
+                fullReply.append(delta);
+                if (isScreenInteractive()) {
+                    sendStreamBroadcast("AI Assistant:\n" + fullReply, false, false, true);
+                }
+                if (speakLive) {
+                    sentenceBuffer.append(delta);
+                    flushCompletedSentences(sentenceBuffer, false);
+                }
             }
 
             @Override
-            public void onError(String error) {
+            public void onDone() {
                 if (requestToken != activeRequestToken) return;
                 activeCall = null;
-                processOutputText("AI Assistant:\n" + error, false, null);
+                String finalText = fullReply.toString().trim();
+                if (isScreenInteractive()) {
+                    sendStreamBroadcast(
+                            finalText.isEmpty() ? "AI Assistant:\n(No response)" : "AI Assistant:\n" + finalText,
+                            false,
+                            true,
+                            false);
+                }
+                if (speakLive) {
+                    flushCompletedSentences(sentenceBuffer, true);
+                    ttsController.finishStream();
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String error) {
+                if (requestToken != activeRequestToken) return;
+                activeCall = null;
+                if (speakLive) {
+                    ttsController.shutdown();
+                }
+                String prefix = fullReply.length() > 0 ? "AI Assistant:\n" + fullReply + "\n\n" : "AI Assistant:\n";
+                if (isScreenInteractive()) {
+                    sendStreamBroadcast(prefix + error, false, true, false);
+                } else {
+                    ttsController.speak(error);
+                }
             }
         });
+    }
+
+    private void flushCompletedSentences(@NonNull StringBuilder buffer, boolean flushRemainder) {
+        while (true) {
+            int splitIdx = findSentenceBoundary(buffer);
+            if (splitIdx < 0) {
+                break;
+            }
+            String sentence = buffer.substring(0, splitIdx + 1).trim();
+            buffer.delete(0, splitIdx + 1);
+            if (!sentence.isEmpty()) {
+                ttsController.enqueueStreamSentence(sentence);
+            }
+        }
+        if (flushRemainder) {
+            String remainder = buffer.toString().trim();
+            buffer.setLength(0);
+            if (!remainder.isEmpty()) {
+                ttsController.enqueueStreamSentence(remainder);
+            }
+        }
+    }
+
+    private static int findSentenceBoundary(@NonNull CharSequence text) {
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
+            char c = text.charAt(i);
+            if (c == '\n') {
+                return i;
+            }
+            if ((c == '.' || c == '?' || c == '!') && i + 1 < len) {
+                char next = text.charAt(i + 1);
+                if (Character.isWhitespace(next)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void sendStreamBroadcast(
+            @NonNull String responseText,
+            boolean streamStart,
+            boolean streamDone,
+            boolean keepLoading) {
+        Intent broadcastIntent = new Intent(ThalamusContract.ACTION_RESPONSE_TO_ASSIST);
+        broadcastIntent.putExtra(ThalamusContract.EXTRA_RESPONSE, responseText);
+        if (streamStart) {
+            broadcastIntent.putExtra(ThalamusContract.EXTRA_STREAM_START, true);
+        }
+        if (streamDone) {
+            broadcastIntent.putExtra(ThalamusContract.EXTRA_STREAM_DONE, true);
+        }
+        if (keepLoading) {
+            broadcastIntent.putExtra(ThalamusContract.EXTRA_KEEP_LOADING, true);
+        }
+        broadcastIntent.setPackage(ThalamusContract.PACKAGE_NAME);
+        sendBroadcast(broadcastIntent);
     }
 
     private void processOutputText(
@@ -379,14 +410,13 @@ public class ProcessInputService extends Service {
         if (outputText == null) {
             return;
         }
-        String cleanText = outputText.replace("@stream_off", "").replace("@stream_on", "");
         if (!isScreenInteractive()) {
-            ttsController.speak(cleanText);
+            ttsController.speak(outputText);
             return;
         }
         sendResponseToVoicePlate(outputText, keepLoading, messageAction);
         if (VoiceModePreferences.getVoiceMode(getApplicationContext())) {
-            ttsController.speak(cleanText);
+            ttsController.speak(outputText);
         }
     }
 

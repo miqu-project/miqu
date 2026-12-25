@@ -21,7 +21,9 @@ import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 import com.miqu.android.thalamus.search.MediaStoreFileSearch;
 import com.miqu.android.thalamus.textprocessors.define.DictionaryApiClient;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 import okhttp3.Call;
@@ -222,24 +224,8 @@ final class SettingsToolsSections {
         LinearLayout behaviorCard = SettingsUiHelper.addCardGroup(col);
         addPrefSwitch(behaviorCard, prefs, R.drawable.ic_chat_ai,
                 "Brief AI answers",
-                "Appends \"Please answer briefly.\" to cloud AI prompts for faster reading & TTS",
+                "Appends \"Please answer briefly.\" to AI prompts for faster reading & TTS",
                 ThalamusContract.KEY_AI_BRIEF_ANSWERS, true);
-
-        SettingsUiHelper.addSectionHeader(col, "Local AI (Ollama)", false);
-        LinearLayout ollamaCard = SettingsUiHelper.addCardGroup(col);
-        addDefaultedTextRow(ollamaCard, prefs, R.drawable.ic_app,
-                "Endpoint URL",
-                "Ollama endpoint URL",
-                "Used by the \"dolphin\" command for local streaming AI.",
-                ThalamusContract.KEY_OLLAMA_URL,
-                ThalamusContract.DEFAULT_OLLAMA_URL);
-        SettingsUiHelper.addDivider(ollamaCard, true);
-        addDefaultedTextRow(ollamaCard, prefs, R.drawable.ic_settings,
-                "Default model",
-                "Default Ollama model",
-                "Can be overridden inline with \"dolphin @model prompt\".",
-                ThalamusContract.KEY_OLLAMA_MODEL,
-                ThalamusContract.DEFAULT_OLLAMA_MODEL);
     }
 
     private void populateAiKeyCard(@NonNull LinearLayout cardInner, @Nullable String provider) {
@@ -264,12 +250,152 @@ final class SettingsToolsSections {
                     ThalamusContract.KEY_API_KEY_DEEPSEEK, "sk-...",
                     ThalamusContract.KEY_MODEL_DEEPSEEK, ThalamusContract.DEFAULT_MODEL_DEEPSEEK,
                     "Leave blank to use default (" + ThalamusContract.DEFAULT_MODEL_DEEPSEEK + ").");
+        } else if ("LOCAL".equals(provider)) {
+            addLocalAiRows(cardInner);
         } else {
             SettingsUiHelper.addRow(cardInner, R.drawable.ic_info,
                     "No provider selected",
-                    "Choose OpenAI, Mistral AI, Google Gemini, or DeepSeek above to configure its API key and model",
+                    "Choose OpenAI, Mistral AI, Google Gemini, DeepSeek, or Local / Custom above to configure it",
                     0, null);
         }
+    }
+
+    private void addLocalAiRows(@NonNull LinearLayout cardInner) {
+        SharedPreferences prefs = fragment.getPrefs();
+        Context ctx = fragment.requireContext();
+
+        addDefaultedTextRow(cardInner, prefs, R.drawable.ic_app,
+                "Endpoint URL",
+                "Local / custom endpoint URL",
+                "OpenAI-compatible /v1/chat/completions URL (e.g. Ollama, llama-server, or LM Studio).",
+                ThalamusContract.KEY_LOCAL_AI_URL,
+                ThalamusContract.DEFAULT_LOCAL_AI_URL);
+
+        SettingsUiHelper.addDivider(cardInner, true);
+
+        String savedModel = prefs.getString(ThalamusContract.KEY_MODEL_LOCAL, "");
+        String trimmedModel = savedModel != null ? savedModel.trim() : "";
+        final SettingsUiHelper.RowHolder[] modelHolder = new SettingsUiHelper.RowHolder[1];
+        modelHolder[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_chat_ai,
+                "Model (optional)",
+                trimmedModel.isEmpty() ? "Server default (not sent)" : trimmedModel,
+                R.drawable.ic_pen,
+                v -> showLocalModelPickerDialog(ctx, prefs, modelHolder[0]));
+
+        SettingsUiHelper.addDivider(cardInner, true);
+
+        String key = prefs.getString(ThalamusContract.KEY_API_KEY_LOCAL, "");
+        final SettingsUiHelper.RowHolder[] keyHolder = new SettingsUiHelper.RowHolder[1];
+        keyHolder[0] = SettingsUiHelper.addRow(cardInner, R.drawable.ic_settings,
+                "API key (optional)",
+                TextUtils.isEmpty(key) ? "Not set (optional for local servers)" : maskSecret(key),
+                R.drawable.ic_pen,
+                v -> SettingsUiHelper.showTextInputDialog(ctx,
+                        "API key (optional)",
+                        "Leave blank for local servers that do not require authentication.",
+                        "Optional API key",
+                        prefs.getString(ThalamusContract.KEY_API_KEY_LOCAL, ""),
+                        val -> {
+                            String trimmed = val.trim();
+                            prefs.edit().putString(ThalamusContract.KEY_API_KEY_LOCAL, trimmed).apply();
+                            keyHolder[0].setSummary(TextUtils.isEmpty(trimmed)
+                                    ? "Not set (optional for local servers)"
+                                    : maskSecret(trimmed));
+                        }));
+    }
+
+    private static final int MAX_LOCAL_MODEL_HISTORY = 15;
+
+    private void showLocalModelPickerDialog(
+            @NonNull Context ctx,
+            @NonNull SharedPreferences prefs,
+            @NonNull SettingsUiHelper.RowHolder modelHolder) {
+        String current = prefs.getString(ThalamusContract.KEY_MODEL_LOCAL, "");
+        String currentTrimmed = current != null ? current.trim() : "";
+        List<String> history = loadLocalModelHistory(prefs, currentTrimmed);
+
+        if (history.isEmpty()) {
+            showLocalModelInputDialog(ctx, prefs, modelHolder, currentTrimmed);
+            return;
+        }
+
+        CharSequence[] items = new CharSequence[history.size() + 1];
+        int checkedItem = history.size();
+        for (int i = 0; i < history.size(); i++) {
+            String m = history.get(i);
+            items[i] = m;
+            if (m.equals(currentTrimmed)) {
+                checkedItem = i;
+            }
+        }
+        items[history.size()] = "Server default (not sent)";
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(ctx)
+                .setTitle("Model (optional)")
+                .setSingleChoiceItems(items, checkedItem, (dialog, which) -> {
+                    String selected = (which == history.size()) ? "" : history.get(which);
+                    saveLocalModelSelection(prefs, modelHolder, selected);
+                    dialog.dismiss();
+                })
+                .setPositiveButton("Add new", (dialog, which) ->
+                        showLocalModelInputDialog(ctx, prefs, modelHolder, currentTrimmed))
+                .setNeutralButton("Clear history", (dialog, which) -> {
+                    prefs.edit().remove(ThalamusContract.KEY_MODEL_LOCAL_HISTORY).apply();
+                    Toast.makeText(ctx, "Model history cleared", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null);
+        builder.show();
+    }
+
+    private void showLocalModelInputDialog(
+            @NonNull Context ctx,
+            @NonNull SharedPreferences prefs,
+            @NonNull SettingsUiHelper.RowHolder modelHolder,
+            @NonNull String initialValue) {
+        SettingsUiHelper.showTextInputDialog(ctx,
+                "Model (optional)",
+                "Leave blank to let a single-model server (e.g. llama-server) pick its loaded model, or enter a model name (e.g. qwen2.5:1.5b).",
+                "Server default",
+                initialValue,
+                val -> saveLocalModelSelection(prefs, modelHolder, val.trim()));
+    }
+
+    @NonNull
+    private List<String> loadLocalModelHistory(@NonNull SharedPreferences prefs, @NonNull String currentTrimmed) {
+        String raw = prefs.getString(ThalamusContract.KEY_MODEL_LOCAL_HISTORY, "");
+        List<String> list = new ArrayList<>();
+        if (raw != null && !raw.isEmpty()) {
+            String[] parts = raw.split("\n");
+            for (String part : parts) {
+                String t = part.trim();
+                if (!t.isEmpty() && !list.contains(t)) {
+                    list.add(t);
+                }
+            }
+        }
+        if (!currentTrimmed.isEmpty() && !list.contains(currentTrimmed)) {
+            list.add(0, currentTrimmed);
+            prefs.edit().putString(ThalamusContract.KEY_MODEL_LOCAL_HISTORY, TextUtils.join("\n", list)).apply();
+        }
+        return list;
+    }
+
+    private void saveLocalModelSelection(
+            @NonNull SharedPreferences prefs,
+            @NonNull SettingsUiHelper.RowHolder modelHolder,
+            @NonNull String trimmed) {
+        SharedPreferences.Editor editor = prefs.edit().putString(ThalamusContract.KEY_MODEL_LOCAL, trimmed);
+        if (!trimmed.isEmpty()) {
+            List<String> history = loadLocalModelHistory(prefs, "");
+            history.remove(trimmed);
+            history.add(0, trimmed);
+            if (history.size() > MAX_LOCAL_MODEL_HISTORY) {
+                history = new ArrayList<>(history.subList(0, MAX_LOCAL_MODEL_HISTORY));
+            }
+            editor.putString(ThalamusContract.KEY_MODEL_LOCAL_HISTORY, TextUtils.join("\n", history));
+        }
+        editor.apply();
+        modelHolder.setSummary(trimmed.isEmpty() ? "Server default (not sent)" : trimmed);
     }
 
     private void addAiCredentialRows(

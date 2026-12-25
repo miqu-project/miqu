@@ -120,8 +120,7 @@ final class VoicePlateToolModeController {
             new ToolItem("Car Mode On", "car mode on", R.drawable.ic_home, "driving"),
             new ToolItem("Car Mode Off", "car mode off", R.drawable.ic_home, "driving", "exit car"),
             new ToolItem("Clear Chat", "clear chat", R.drawable.ic_close, "reset", "new chat"),
-            new ToolItem("Termux", "termux-", R.drawable.ic_settings, "shell", "terminal", "cmd"),
-            new ToolItem("Dolphin", "dolphin ", R.drawable.ic_chat_ai, "ollama", "local ai")
+            new ToolItem("Termux", "termux-", R.drawable.ic_settings, "shell", "terminal", "cmd")
     );
 
     private final Activity activity;

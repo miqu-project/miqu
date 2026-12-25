@@ -9,12 +9,14 @@
         <item>Mistral AI</item>
         <item>Google Gemini</item>
         <item>DeepSeek</item>
+        <item>Local / Custom (OpenAI-compatible)</item>
     </string-array>
     <string-array name="ai_provider_values">
         <item>CHAT_GPT</item>
         <item>MISTRAL</item>
         <item>GEMINI</item>
         <item>DEEPSEEK</item>
+        <item>LOCAL</item>
     </string-array>
     <string-array name="translation_engine_entries">
         <item>Google</item>

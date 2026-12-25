@@ -53,8 +53,8 @@ public final class HttpClientProvider {
     }
 
     /**
-     * Returns a pooled client allowing local cleartext loopback traffic (e.g. local Ollama)
-     * with an extended streaming read timeout.
+     * Returns a pooled client allowing local cleartext loopback/LAN traffic (e.g. local LLM server)
+     * with an extended read timeout.
      */
     public static OkHttpClient getLocalClient() {
         if (localClient == null) {

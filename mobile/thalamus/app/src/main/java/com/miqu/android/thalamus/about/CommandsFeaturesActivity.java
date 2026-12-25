@@ -112,12 +112,12 @@ public class CommandsFeaturesActivity extends AppCompatActivity {
                 new DocItem("Clear Chat",
                         "clear chat",
                         "Clears the current conversation."),
-                new DocItem("Local AI (Ollama) & Termux",
-                        "dolphin <prompt>  •  termux-<script>-<arg>",
-                        "Streams from local Ollama (supports @<model> <prompt>) or runs scripts from your configured Termux folder."),
-                new DocItem("Cloud AI",
+                new DocItem("Termux",
+                        "termux-<script>-<arg>",
+                        "Runs scripts from your configured Termux folder."),
+                new DocItem("AI Assistant",
                         "<any other text>",
-                        "Anything that does not match a strict command goes straight to your configured AI provider.")
+                        "Anything that does not match a strict command goes straight to your configured cloud or local OpenAI-compatible AI provider.")
         });
 
         addSection(container, "Local Search & Quick Tools", new DocItem[]{

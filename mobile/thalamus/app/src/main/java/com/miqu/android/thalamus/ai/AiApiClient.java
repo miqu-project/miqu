@@ -15,7 +15,10 @@ import com.miqu.android.thalamus.core.HttpClientProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -26,7 +29,8 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * OpenAI-compatible cloud chat client supporting OpenAI, Mistral, Gemini, and DeepSeek.
+ * OpenAI-compatible chat client supporting OpenAI, Mistral, Gemini, DeepSeek,
+ * and local/custom OpenAI-compatible servers (e.g. Ollama, llama-server, LM Studio).
  */
 public class AiApiClient {
 
@@ -42,17 +46,33 @@ public class AiApiClient {
         void onError(String error);
     }
 
+    public interface AiStreamCallback {
+        void onChunk(@NonNull String delta);
+        void onDone();
+        void onError(@NonNull String error);
+    }
+
     private static final class ProviderConfig {
         final String displayName;
         final String url;
         final String apiKey;
         final String model;
+        final boolean requiresApiKey;
+        final boolean isLocal;
 
-        ProviderConfig(String displayName, String url, String apiKey, String model) {
+        ProviderConfig(
+                String displayName,
+                String url,
+                String apiKey,
+                String model,
+                boolean requiresApiKey,
+                boolean isLocal) {
             this.displayName = displayName;
             this.url = url;
             this.apiKey = apiKey;
             this.model = model;
+            this.requiresApiKey = requiresApiKey;
+            this.isLocal = isLocal;
         }
     }
 
@@ -62,12 +82,15 @@ public class AiApiClient {
         this.context = context;
     }
 
-    public static boolean isCloudConfigured(Context context) {
+    public static boolean isConfigured(Context context) {
         SharedPreferences prefs =
                 context.getSharedPreferences(ThalamusContract.PREFS_SETTINGS, Context.MODE_PRIVATE);
         String provider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, null);
         ProviderConfig config = resolveProviderConfig(prefs, provider);
-        return config != null && !config.apiKey.isEmpty();
+        if (config == null || config.url.isEmpty()) {
+            return false;
+        }
+        return !config.requiresApiKey || !config.apiKey.isEmpty();
     }
 
     public Call askAI(String prompt, AiChatCallback callback) {
@@ -75,7 +98,7 @@ public class AiApiClient {
                 ThalamusContract.PREFS_SETTINGS, Context.MODE_PRIVATE);
         String selectedProvider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, null);
         if (selectedProvider == null || selectedProvider.trim().isEmpty()) {
-            callback.onError("No LLM is configured. Open Settings > AI Provider to pick a provider and add your API key — or use \"search <query>\" to search the web.");
+            callback.onError("No LLM is configured. Open Settings > AI Provider to pick a cloud provider or Local / Custom — or use \"search <query>\" to search the web.");
             return null;
         }
 
@@ -84,7 +107,11 @@ public class AiApiClient {
             callback.onError("Unsupported AI provider: " + selectedProvider);
             return null;
         }
-        if (config.apiKey.isEmpty()) {
+        if (config.url.isEmpty() || !(config.url.startsWith("http://") || config.url.startsWith("https://"))) {
+            callback.onError(config.displayName + " endpoint URL must start with http:// or https://.");
+            return null;
+        }
+        if (config.requiresApiKey && config.apiKey.isEmpty()) {
             callback.onError(config.displayName + " API key is missing.");
             return null;
         }
@@ -94,15 +121,19 @@ public class AiApiClient {
             return null;
         }
 
-        Request request = new Request.Builder()
+        Request.Builder requestBuilder = new Request.Builder()
                 .url(config.url)
-                .addHeader("Authorization", "Bearer " + config.apiKey)
                 .post(RequestBody.create(
                         MediaType.get("application/json; charset=utf-8"),
-                        requestBody.toString()))
-                .build();
+                        requestBody.toString()));
+        if (!config.apiKey.isEmpty()) {
+            requestBuilder.addHeader("Authorization", "Bearer " + config.apiKey);
+        }
 
-        Call call = HttpClientProvider.getClient().newCall(request);
+        okhttp3.OkHttpClient client = config.isLocal
+                ? HttpClientProvider.getLocalClient()
+                : HttpClientProvider.getClient();
+        Call call = client.newCall(requestBuilder.build());
         call.enqueue(new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
@@ -124,22 +155,182 @@ public class AiApiClient {
         return call;
     }
 
+    public Call streamAI(String prompt, AiStreamCallback callback) {
+        SharedPreferences prefs = context.getSharedPreferences(
+                ThalamusContract.PREFS_SETTINGS, Context.MODE_PRIVATE);
+        String selectedProvider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, null);
+        if (selectedProvider == null || selectedProvider.trim().isEmpty()) {
+            callback.onError("No LLM is configured. Open Settings > AI Provider to pick a cloud provider or Local / Custom — or use \"search <query>\" to search the web.");
+            return null;
+        }
+
+        ProviderConfig config = resolveProviderConfig(prefs, selectedProvider);
+        if (config == null) {
+            callback.onError("Unsupported AI provider: " + selectedProvider);
+            return null;
+        }
+        if (config.url.isEmpty() || !(config.url.startsWith("http://") || config.url.startsWith("https://"))) {
+            callback.onError(config.displayName + " endpoint URL must start with http:// or https://.");
+            return null;
+        }
+        if (config.requiresApiKey && config.apiKey.isEmpty()) {
+            callback.onError(config.displayName + " API key is missing.");
+            return null;
+        }
+
+        JSONObject requestBody = buildRequestBody(config.model, prompt, true, callback::onError);
+        if (requestBody == null) {
+            return null;
+        }
+
+        Request.Builder requestBuilder = new Request.Builder()
+                .url(config.url)
+                .post(RequestBody.create(
+                        MediaType.get("application/json; charset=utf-8"),
+                        requestBody.toString()));
+        if (!config.apiKey.isEmpty()) {
+            requestBuilder.addHeader("Authorization", "Bearer " + config.apiKey);
+        }
+
+        okhttp3.OkHttpClient client = config.isLocal
+                ? HttpClientProvider.getLocalClient()
+                : HttpClientProvider.getClient();
+        Call call = client.newCall(requestBuilder.build());
+        call.enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                if (call.isCanceled()) {
+                    return;
+                }
+                Log.e(TAG, "Stream request failed: " + e.getMessage());
+                callback.onError("Request failed: " + e.getMessage());
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                if (call.isCanceled()) {
+                    return;
+                }
+                handleStreamResponse(call, response, config, callback);
+            }
+        });
+        return call;
+    }
+
+    @Nullable
+    private static JSONObject buildRequestBody(
+            @NonNull String model,
+            @NonNull String prompt,
+            boolean stream,
+            @NonNull ErrorConsumer onError) {
+        try {
+            JSONObject message = new JSONObject()
+                    .put("role", "user")
+                    .put("content", prompt);
+            JSONObject body = new JSONObject()
+                    .put("messages", new JSONArray().put(message));
+            if (!model.isEmpty()) {
+                body.put("model", model);
+            }
+            if (stream) {
+                body.put("stream", true);
+            }
+            return body;
+        } catch (Exception e) {
+            Log.e(TAG, "Error creating request body", e);
+            onError.onError("Error creating request body: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private interface ErrorConsumer {
+        void onError(@NonNull String error);
+    }
+
     @Nullable
     private static JSONObject buildRequestBody(
             @NonNull String model,
             @NonNull String prompt,
             @NonNull AiChatCallback callback) {
-        try {
-            JSONObject message = new JSONObject()
-                    .put("role", "user")
-                    .put("content", prompt);
-            return new JSONObject()
-                    .put("model", model)
-                    .put("messages", new JSONArray().put(message));
-        } catch (Exception e) {
-            Log.e(TAG, "Error creating request body", e);
-            callback.onError("Error creating request body: " + e.getMessage());
-            return null;
+        return buildRequestBody(model, prompt, false, callback::onError);
+    }
+
+    private static void handleStreamResponse(
+            @NonNull Call call,
+            @NonNull Response response,
+            @NonNull ProviderConfig config,
+            @NonNull AiStreamCallback callback) throws IOException {
+        try (ResponseBody body = response.body()) {
+            if (!response.isSuccessful() || body == null) {
+                String rawBody = body != null ? body.string() : "";
+                String detail = extractErrorMessage(rawBody);
+                String modelSuffix = config.model.isEmpty() ? "" : ", model: " + config.model;
+                String errorText = (detail != null && !detail.isEmpty())
+                        ? "Request failed (" + response.code() + modelSuffix + "): " + detail
+                        : "Request failed with code: " + response.code()
+                                + (config.model.isEmpty() ? "" : " (model: " + config.model + ")");
+                Log.e(TAG, errorText);
+                new Handler(Looper.getMainLooper()).post(() -> callback.onError(errorText));
+                return;
+            }
+
+            boolean doneSent = false;
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(body.byteStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while (!call.isCanceled() && (line = reader.readLine()) != null) {
+                    String trimmed = line.trim();
+                    if (trimmed.isEmpty() || trimmed.startsWith(":")) {
+                        continue;
+                    }
+                    if (trimmed.startsWith("data:")) {
+                        String payload = trimmed.substring(5).trim();
+                        if ("[DONE]".equals(payload)) {
+                            doneSent = true;
+                            if (!call.isCanceled()) {
+                                callback.onDone();
+                            }
+                            break;
+                        }
+                        if (payload.isEmpty()) {
+                            continue;
+                        }
+                        try {
+                            JSONArray choices = new JSONObject(payload).optJSONArray("choices");
+                            if (choices != null && choices.length() > 0) {
+                                JSONObject choice = choices.getJSONObject(0);
+                                JSONObject delta = choice.optJSONObject("delta");
+                                if (delta != null && delta.has("content") && !delta.isNull("content")) {
+                                    String content = delta.optString("content", "");
+                                    if (!content.isEmpty() && !call.isCanceled()) {
+                                        callback.onChunk(content);
+                                    }
+                                }
+                            }
+                        } catch (Exception e) {
+                            Log.w(TAG, "Skipping malformed SSE chunk: " + e.getMessage());
+                        }
+                    } else if (trimmed.startsWith("{")) {
+                        // Fallback if server ignores stream=true and returns a single JSON object.
+                        try {
+                            JSONArray choices = new JSONObject(trimmed).optJSONArray("choices");
+                            if (choices != null && choices.length() > 0) {
+                                JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+                                if (message != null) {
+                                    String content = message.optString("content", "");
+                                    if (!content.isEmpty() && !call.isCanceled()) {
+                                        callback.onChunk(content);
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+            if (!doneSent && !call.isCanceled()) {
+                callback.onDone();
+            }
         }
     }
 
@@ -168,9 +359,11 @@ public class AiApiClient {
             }
 
             String detail = extractErrorMessage(rawBody);
+            String modelSuffix = config.model.isEmpty() ? "" : ", model: " + config.model;
             String errorText = (detail != null && !detail.isEmpty())
-                    ? "Request failed (" + response.code() + ", model: " + config.model + "): " + detail
-                    : "Request failed with code: " + response.code() + " (model: " + config.model + ")";
+                    ? "Request failed (" + response.code() + modelSuffix + "): " + detail
+                    : "Request failed with code: " + response.code()
+                            + (config.model.isEmpty() ? "" : " (model: " + config.model + ")");
             Log.e(TAG, errorText);
             new Handler(Looper.getMainLooper()).post(() -> callback.onError(errorText));
         }
@@ -204,6 +397,15 @@ public class AiApiClient {
                         ThalamusContract.KEY_API_KEY_DEEPSEEK,
                         ThalamusContract.KEY_MODEL_DEEPSEEK,
                         ThalamusContract.DEFAULT_MODEL_DEEPSEEK);
+            case "LOCAL": {
+                String url = getTrimmed(prefs, ThalamusContract.KEY_LOCAL_AI_URL);
+                if (url.isEmpty()) {
+                    url = ThalamusContract.DEFAULT_LOCAL_AI_URL;
+                }
+                String apiKey = getTrimmed(prefs, ThalamusContract.KEY_API_KEY_LOCAL);
+                String model = getTrimmed(prefs, ThalamusContract.KEY_MODEL_LOCAL);
+                return new ProviderConfig("Local / Custom", url, apiKey, model, false, true);
+            }
             default:
                 return null;
         }
@@ -218,7 +420,7 @@ public class AiApiClient {
             @NonNull String defaultModel) {
         String apiKey = getTrimmed(prefs, apiKeyPref);
         String model = getTrimmed(prefs, modelPref);
-        return new ProviderConfig(displayName, url, apiKey, model.isEmpty() ? defaultModel : model);
+        return new ProviderConfig(displayName, url, apiKey, model.isEmpty() ? defaultModel : model, true, false);
     }
 
     @NonNull
