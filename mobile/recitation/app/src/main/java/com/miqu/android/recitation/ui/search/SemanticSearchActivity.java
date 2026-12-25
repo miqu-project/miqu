@@ -159,7 +159,7 @@ public class SemanticSearchActivity extends AppCompatActivity {
     }
 
     // Silent query expansion rules loaded from R.raw.islamic_terms
-    // (auto-copied from ../semantic_search/islamic_terms.json by Gradle).
+    // (auto-copied from ../ml/semantic_search/islamic_terms.json by Gradle).
     private static final class TermRule {
         final Pattern pattern;
         final String canonical;

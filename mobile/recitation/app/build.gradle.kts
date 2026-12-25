@@ -41,7 +41,7 @@ android {
 
 val generatedIslamicTermsRes = layout.buildDirectory.dir("generated/res/islamicTerms")
 val syncIslamicTerms = tasks.register<Copy>("syncIslamicTerms") {
-    from(rootProject.file("../semantic_search/islamic_terms.json"))
+    from(rootProject.file("../ml/semantic_search/islamic_terms.json"))
     into(generatedIslamicTermsRes.map { it.dir("raw") })
 }
 

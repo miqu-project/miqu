@@ -21,7 +21,7 @@ from sentence_transformers import SentenceTransformer
 
 TOOLS_DIR = Path(__file__).resolve().parent
 MODEL_DIR = TOOLS_DIR / "quran_matcher_model"
-DB_PATH = TOOLS_DIR.parent / "recitation" / "app" / "src" / "main" / "assets" / "databases" / "quran.db"
+DB_PATH = TOOLS_DIR.parent.parent / "recitation" / "app" / "src" / "main" / "assets" / "databases" / "quran.db"
 CACHE_PATH = TOOLS_DIR / "quran_matcher_embeddings.npy"
 TERMS_PATH = TOOLS_DIR / "islamic_terms.json"
 KEYWORD_BOOST = 0.15

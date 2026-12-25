@@ -1,0 +1,76 @@
+{"intent": "OPEN_APP", "text": "open [spotify](APP_NAME)"}
+{"intent": "OPEN_APP", "text": "launch [google maps](APP_NAME)"}
+{"intent": "OPEN_APP", "text": "start [youtube](APP_NAME) for me"}
+{"intent": "OPEN_APP", "text": "can you open [whatsapp](APP_NAME)"}
+{"intent": "OPEN_APP", "text": "switch to [camera](APP_NAME)"}
+{"intent": "OPEN_APP", "text": "pull up [telegram](APP_NAME)"}
+{"intent": "CALL", "text": "call [mom](CONTACT)"}
+{"intent": "CALL", "text": "dial [ahmed khan](CONTACT)"}
+{"intent": "CALL", "text": "ring [dad](CONTACT) please"}
+{"intent": "CALL", "text": "make a phone call to [sara](CONTACT)"}
+{"intent": "CALL", "text": "get [rahul](CONTACT) on the phone"}
+{"intent": "WHATSAPP", "text": "whatsapp [mom](CONTACT) saying [I will be home in 10 minutes](MESSAGE)"}
+{"intent": "WHATSAPP", "text": "send a whatsapp message to [ali](CONTACT) that [the meeting is moved to 4pm](MESSAGE)"}
+{"intent": "WHATSAPP", "text": "message [sara](CONTACT) on whatsapp [are you free tonight](MESSAGE)"}
+{"intent": "WHATSAPP", "text": "tell [dad](CONTACT) on whatsapp [reached safely](MESSAGE)"}
+{"intent": "TORCH_ON", "text": "turn on the flashlight"}
+{"intent": "TORCH_ON", "text": "switch torch on"}
+{"intent": "TORCH_ON", "text": "flashlight on"}
+{"intent": "TORCH_ON", "text": "i need some light turn the torch on"}
+{"intent": "TORCH_OFF", "text": "turn off the flashlight"}
+{"intent": "TORCH_OFF", "text": "torch off"}
+{"intent": "TORCH_OFF", "text": "kill the flashlight"}
+{"intent": "TORCH_OFF", "text": "switch off the light"}
+{"intent": "PLAY_MEDIA", "text": "play [surah rahman](MEDIA_QUERY)"}
+{"intent": "PLAY_MEDIA", "text": "play [music](MEDIA_TYPE) [lofi beats](MEDIA_QUERY)"}
+{"intent": "PLAY_MEDIA", "text": "play [video](MEDIA_TYPE) [flutter tutorial](MEDIA_QUERY)"}
+{"intent": "PLAY_MEDIA", "text": "put on [pink floyd](MEDIA_QUERY)"}
+{"intent": "PLAY_MEDIA", "text": "play some [nasheed](MEDIA_QUERY)"}
+{"intent": "DEFINE", "text": "define [ubiquitous](WORD)"}
+{"intent": "DEFINE", "text": "what does [ephemeral](WORD) mean"}
+{"intent": "DEFINE", "text": "meaning of [serendipity](WORD)"}
+{"intent": "DEFINE", "text": "dictionary definition for [pragmatic](WORD)"}
+{"intent": "SYNONYMS", "text": "synonyms of [happy](WORD)"}
+{"intent": "SYNONYMS", "text": "what are other words for [fast](WORD)"}
+{"intent": "SYNONYMS", "text": "give me synonyms for [resilient](WORD)"}
+{"intent": "SYNONYMS", "text": "similar words to [bright](WORD)"}
+{"intent": "TRANSLATE", "text": "translate [good morning](TEXT_TO_TRANSLATE) to [arabic](TARGET_LANG)"}
+{"intent": "TRANSLATE", "text": "how do you say [thank you](TEXT_TO_TRANSLATE) in [french](TARGET_LANG)"}
+{"intent": "TRANSLATE", "text": "translate [where is the station](TEXT_TO_TRANSLATE) into [spanish](TARGET_LANG)"}
+{"intent": "TRANSLATE", "text": "translate [bonjour](TEXT_TO_TRANSLATE)"}
+{"intent": "SUNRISE", "text": "what time is sunrise"}
+{"intent": "SUNRISE", "text": "when does the sun rise today"}
+{"intent": "SUNRISE", "text": "sunrise time"}
+{"intent": "SUNSET", "text": "what time is sunset"}
+{"intent": "SUNSET", "text": "when does the sun set today"}
+{"intent": "SUNSET", "text": "sunset time"}
+{"intent": "NEWS_BRIEFING", "text": "play news briefing"}
+{"intent": "NEWS_BRIEFING", "text": "give me the latest news"}
+{"intent": "NEWS_BRIEFING", "text": "what is in the news today"}
+{"intent": "NEWS_BRIEFING", "text": "start my morning briefing"}
+{"intent": "VOICE_ON", "text": "voice on"}
+{"intent": "VOICE_ON", "text": "turn on voice output"}
+{"intent": "VOICE_ON", "text": "start speaking replies"}
+{"intent": "VOICE_OFF", "text": "voice off"}
+{"intent": "VOICE_OFF", "text": "mute voice responses"}
+{"intent": "VOICE_OFF", "text": "stop talking"}
+{"intent": "CAR_MODE_ON", "text": "car mode on"}
+{"intent": "CAR_MODE_ON", "text": "enable car mode"}
+{"intent": "CAR_MODE_ON", "text": "i am driving turn on car mode"}
+{"intent": "CAR_MODE_OFF", "text": "car mode off"}
+{"intent": "CAR_MODE_OFF", "text": "disable car mode"}
+{"intent": "CAR_MODE_OFF", "text": "exit driving mode"}
+{"intent": "CLEAR_CHAT", "text": "clear chat"}
+{"intent": "CLEAR_CHAT", "text": "reset conversation"}
+{"intent": "CLEAR_CHAT", "text": "start fresh clear everything"}
+{"intent": "TERMUX", "text": "termux ls -la"}
+{"intent": "TERMUX", "text": "run termux script backup"}
+{"intent": "TERMUX", "text": "execute in termux git status"}
+{"intent": "OLLAMA", "text": "dolphin explain quantum entanglement simply"}
+{"intent": "OLLAMA", "text": "ask dolphin to write a haiku about rain"}
+{"intent": "OLLAMA", "text": "dolphin summarize this concept for me"}
+{"intent": "CLOUD_AI", "text": "explain why the sky is blue"}
+{"intent": "CLOUD_AI", "text": "write an email declining a meeting politely"}
+{"intent": "CLOUD_AI", "text": "what is the capital of japan"}
+{"intent": "CLOUD_AI", "text": "compare kotlin and java for android development"}
+{"intent": "CLOUD_AI", "text": "give me three healthy dinner ideas"}

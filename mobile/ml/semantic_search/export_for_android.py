@@ -24,7 +24,7 @@ from transformers import AutoModel, AutoTokenizer
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "quran_matcher_model"
-APP_ASSETS = BASE_DIR.parent / "recitation" / "app" / "src" / "main" / "assets"
+APP_ASSETS = BASE_DIR.parent.parent / "recitation" / "app" / "src" / "main" / "assets"
 DB_PATH = APP_ASSETS / "databases" / "quran.db"
 OUT_MODEL_DIR = APP_ASSETS / "model"
 OUT_EMB_PATH = APP_ASSETS / "embeddings" / "verses_english.bin"
