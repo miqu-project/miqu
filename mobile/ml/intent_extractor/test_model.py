@@ -67,8 +67,15 @@ def decode_slots(words: list[str], word_ids: list[int | None], slot_pred_ids: li
             flush()
             current_type = tag[2:]
             current_words = [word]
-        elif tag.startswith("I-") and current_type == tag[2:]:
-            current_words.append(word)
+        elif tag.startswith("I-"):
+            tag_type = tag[2:]
+            if current_type == tag_type:
+                current_words.append(word)
+            else:
+                # Treat orphan I-<TYPE> as starting a new span (standard BIO hardening).
+                flush()
+                current_type = tag_type
+                current_words = [word]
         else:
             flush()
     flush()

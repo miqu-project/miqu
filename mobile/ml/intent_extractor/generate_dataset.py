@@ -284,12 +284,16 @@ def build_examples(rng: random.Random) -> list[dict]:
     sunrise_t = [
         "sunrise", "sunrise time", "what time is sunrise", "when is sunrise",
         "when does the sun rise today", "time of sunrise today", "tell me sunrise time",
+        "when is the sun rise", "what time does sun rise", "sun rise time",
+        "when is sunrise tomorrow", "fajr sunrise time",
     ]
     sunset_t = [
         "sunset", "sunset time", "what time is sunset", "when is sunset",
         "when does the sun set today", "time of sunset today", "tell me sunset time",
+        "when is the sun set", "what time does sun set", "sun set time",
+        "when is sunset tomorrow", "maghrib sunset time",
     ]
-    for _ in range(50):
+    for _ in range(90):
         add("SUNRISE", wrap(rng.choice(sunrise_t), rng))
         add("SUNSET", wrap(rng.choice(sunset_t), rng))
 
@@ -298,20 +302,23 @@ def build_examples(rng: random.Random) -> list[dict]:
         "news briefing", "play news briefing", "give me the latest news",
         "what is in the news today", "start my morning briefing",
         "read the news", "today's headlines", "play miqu news", "news update",
+        "brief me on the news", "tell me today's news", "daily news",
     ]
-    for _ in range(55):
+    for _ in range(90):
         add("NEWS_BRIEFING", wrap(rng.choice(news_t), rng))
 
     # VOICE_ON / VOICE_OFF
     voice_on_t = [
         "voice on", "turn on voice", "turn on voice output", "enable voice",
         "start speaking replies", "speak responses", "unmute voice", "read replies aloud",
+        "turn voice on", "switch voice on", "talk to me", "enable speech",
     ]
     voice_off_t = [
         "voice off", "turn off voice", "turn off voice output", "disable voice",
         "mute voice responses", "stop talking", "quiet mode", "silent replies",
+        "turn voice off", "switch voice off", "mute speech", "text only mode",
     ]
-    for _ in range(50):
+    for _ in range(90):
         add("VOICE_ON", wrap(rng.choice(voice_on_t), rng))
         add("VOICE_OFF", wrap(rng.choice(voice_off_t), rng))
 
@@ -319,12 +326,14 @@ def build_examples(rng: random.Random) -> list[dict]:
     car_on_t = [
         "car mode on", "enable car mode", "turn on car mode", "driving mode on",
         "start car mode", "i am driving turn on car mode", "switch to driving mode",
+        "turn car mode on", "activate car mode", "enter car mode", "enable driving mode",
     ]
     car_off_t = [
         "car mode off", "disable car mode", "turn off car mode", "driving mode off",
         "exit driving mode", "stop car mode", "done driving turn off car mode",
+        "turn car mode off", "deactivate car mode", "exit car mode", "disable driving mode",
     ]
-    for _ in range(50):
+    for _ in range(90):
         add("CAR_MODE_ON", wrap(rng.choice(car_on_t), rng))
         add("CAR_MODE_OFF", wrap(rng.choice(car_off_t), rng))
 
@@ -332,8 +341,9 @@ def build_examples(rng: random.Random) -> list[dict]:
     clear_t = [
         "clear", "clear chat", "reset conversation", "start fresh",
         "wipe chat history", "delete messages here", "clear screen", "new chat",
+        "clear history", "reset chat", "forget this conversation", "empty chat",
     ]
-    for _ in range(50):
+    for _ in range(90):
         add("CLEAR_CHAT", wrap(rng.choice(clear_t), rng))
 
     # TERMUX
@@ -344,7 +354,7 @@ def build_examples(rng: random.Random) -> list[dict]:
         "run in termux {cmd}",
         "termux run {cmd}",
     ]
-    for _ in range(60):
+    for _ in range(90):
         t = rng.choice(termux_templates).format(cmd=rng.choice(TERMUX_CMDS))
         add("TERMUX", t)
 
@@ -355,8 +365,10 @@ def build_examples(rng: random.Random) -> list[dict]:
         "ask dolphin to {p}",
         "local ai {p}",
         "use dolphin to {p}",
+        "hey dolphin {p}",
+        "tell dolphin {p}",
     ]
-    for _ in range(80):
+    for _ in range(140):
         t = rng.choice(ollama_templates).format(p=rng.choice(OLLAMA_PROMPTS))
         add("OLLAMA", t)
 

@@ -76,6 +76,7 @@ mobile/ml/semantic_search/quran_matcher_model/
 mobile/ml/semantic_search/quran_matcher_model_v3/
 mobile/ml/semantic_search/quran_matcher_model*.zip
 mobile/ml/intent_extractor/intent_model/
+mobile/ml/intent_extractor/intent_model*.zip
 mobile/ml/.venv/
 
 # Large on-device ML models (exceeds GitHub 100MB limit)
