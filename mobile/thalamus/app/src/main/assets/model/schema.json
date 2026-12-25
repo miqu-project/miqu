@@ -1,0 +1,80 @@
+{
+  "model_name": "google/electra-small-discriminator",
+  "max_len": 64,
+  "confidence_threshold": 0.7,
+  "intents": [
+    "OPEN_APP",
+    "CALL",
+    "WHATSAPP",
+    "TORCH_ON",
+    "TORCH_OFF",
+    "PLAY_MEDIA",
+    "DEFINE",
+    "SYNONYMS",
+    "TRANSLATE",
+    "SUNRISE",
+    "SUNSET",
+    "NEWS_BRIEFING",
+    "VOICE_ON",
+    "VOICE_OFF",
+    "CAR_MODE_ON",
+    "CAR_MODE_OFF",
+    "CLEAR_CHAT",
+    "TERMUX",
+    "OLLAMA",
+    "CLOUD_AI"
+  ],
+  "slot_types": [
+    "APP_NAME",
+    "CONTACT",
+    "MESSAGE",
+    "MEDIA_QUERY",
+    "MEDIA_TYPE",
+    "WORD",
+    "TEXT_TO_TRANSLATE",
+    "TARGET_LANG"
+  ],
+  "bio_labels": [
+    "O",
+    "B-APP_NAME",
+    "I-APP_NAME",
+    "B-CONTACT",
+    "I-CONTACT",
+    "B-MESSAGE",
+    "I-MESSAGE",
+    "B-MEDIA_QUERY",
+    "I-MEDIA_QUERY",
+    "B-MEDIA_TYPE",
+    "I-MEDIA_TYPE",
+    "B-WORD",
+    "I-WORD",
+    "B-TEXT_TO_TRANSLATE",
+    "I-TEXT_TO_TRANSLATE",
+    "B-TARGET_LANG",
+    "I-TARGET_LANG"
+  ],
+  "required_slots": {
+    "OPEN_APP": [
+      "APP_NAME"
+    ],
+    "CALL": [
+      "CONTACT"
+    ],
+    "WHATSAPP": [
+      "CONTACT",
+      "MESSAGE"
+    ],
+    "PLAY_MEDIA": [
+      "MEDIA_QUERY"
+    ],
+    "DEFINE": [
+      "WORD"
+    ],
+    "SYNONYMS": [
+      "WORD"
+    ],
+    "TRANSLATE": [
+      "TEXT_TO_TRANSLATE"
+    ]
+  }
+}
