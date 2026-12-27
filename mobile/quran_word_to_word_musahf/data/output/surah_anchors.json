@@ -1,0 +1,672 @@
+{
+  "total_bismillah_detected": 111,
+  "expected": 111,
+  "anchors": [
+    {
+      "surah": 3,
+      "bismillah_page": 50,
+      "bismillah_line": 2,
+      "score": 1.0
+    },
+    {
+      "surah": 4,
+      "bismillah_page": 77,
+      "bismillah_line": 2,
+      "score": 0.7171
+    },
+    {
+      "surah": 5,
+      "bismillah_page": 106,
+      "bismillah_line": 7,
+      "score": 0.9694
+    },
+    {
+      "surah": 6,
+      "bismillah_page": 128,
+      "bismillah_line": 2,
+      "score": 0.9259
+    },
+    {
+      "surah": 7,
+      "bismillah_page": 151,
+      "bismillah_line": 2,
+      "score": 0.7699
+    },
+    {
+      "surah": 8,
+      "bismillah_page": 177,
+      "bismillah_line": 2,
+      "score": 0.9423
+    },
+    {
+      "surah": 10,
+      "bismillah_page": 208,
+      "bismillah_line": 2,
+      "score": 0.623
+    },
+    {
+      "surah": 11,
+      "bismillah_page": 221,
+      "bismillah_line": 8,
+      "score": 0.6088
+    },
+    {
+      "surah": 12,
+      "bismillah_page": 235,
+      "bismillah_line": 10,
+      "score": 0.6589
+    },
+    {
+      "surah": 13,
+      "bismillah_page": 249,
+      "bismillah_line": 2,
+      "score": 0.945
+    },
+    {
+      "surah": 14,
+      "bismillah_page": 255,
+      "bismillah_line": 6,
+      "score": 0.8317
+    },
+    {
+      "surah": 15,
+      "bismillah_page": 261,
+      "bismillah_line": 14,
+      "score": 0.7403
+    },
+    {
+      "surah": 16,
+      "bismillah_page": 267,
+      "bismillah_line": 8,
+      "score": 0.7814
+    },
+    {
+      "surah": 17,
+      "bismillah_page": 282,
+      "bismillah_line": 2,
+      "score": 0.8169
+    },
+    {
+      "surah": 18,
+      "bismillah_page": 293,
+      "bismillah_line": 2,
+      "score": 0.9541
+    },
+    {
+      "surah": 19,
+      "bismillah_page": 305,
+      "bismillah_line": 4,
+      "score": 0.6335
+    },
+    {
+      "surah": 20,
+      "bismillah_page": 312,
+      "bismillah_line": 6,
+      "score": 0.7254
+    },
+    {
+      "surah": 21,
+      "bismillah_page": 322,
+      "bismillah_line": 2,
+      "score": 0.7464
+    },
+    {
+      "surah": 22,
+      "bismillah_page": 331,
+      "bismillah_line": 14,
+      "score": 0.6031
+    },
+    {
+      "surah": 23,
+      "bismillah_page": 342,
+      "bismillah_line": 2,
+      "score": 0.9615
+    },
+    {
+      "surah": 24,
+      "bismillah_page": 350,
+      "bismillah_line": 2,
+      "score": 0.8953
+    },
+    {
+      "surah": 25,
+      "bismillah_page": 359,
+      "bismillah_line": 12,
+      "score": 0.9315
+    },
+    {
+      "surah": 26,
+      "bismillah_page": 366,
+      "bismillah_line": 12,
+      "score": 0.6489
+    },
+    {
+      "surah": 27,
+      "bismillah_page": 376,
+      "bismillah_line": 10,
+      "score": 0.8332
+    },
+    {
+      "surah": 28,
+      "bismillah_page": 385,
+      "bismillah_line": 9,
+      "score": 0.7851
+    },
+    {
+      "surah": 29,
+      "bismillah_page": 396,
+      "bismillah_line": 10,
+      "score": 0.7985
+    },
+    {
+      "surah": 30,
+      "bismillah_page": 404,
+      "bismillah_line": 11,
+      "score": 0.7921
+    },
+    {
+      "surah": 31,
+      "bismillah_page": 411,
+      "bismillah_line": 4,
+      "score": 0.8887
+    },
+    {
+      "surah": 32,
+      "bismillah_page": 415,
+      "bismillah_line": 2,
+      "score": 0.903
+    },
+    {
+      "surah": 33,
+      "bismillah_page": 418,
+      "bismillah_line": 2,
+      "score": 0.9291
+    },
+    {
+      "surah": 34,
+      "bismillah_page": 428,
+      "bismillah_line": 2,
+      "score": 0.551
+    },
+    {
+      "surah": 35,
+      "bismillah_page": 434,
+      "bismillah_line": 9,
+      "score": 0.7711
+    },
+    {
+      "surah": 36,
+      "bismillah_page": 440,
+      "bismillah_line": 9,
+      "score": 0.796
+    },
+    {
+      "surah": 37,
+      "bismillah_page": 445,
+      "bismillah_line": 14,
+      "score": 0.6649
+    },
+    {
+      "surah": 38,
+      "bismillah_page": 452,
+      "bismillah_line": 13,
+      "score": 0.9179
+    },
+    {
+      "surah": 39,
+      "bismillah_page": 458,
+      "bismillah_line": 6,
+      "score": 0.5444
+    },
+    {
+      "surah": 40,
+      "bismillah_page": 467,
+      "bismillah_line": 4,
+      "score": 0.8387
+    },
+    {
+      "surah": 41,
+      "bismillah_page": 477,
+      "bismillah_line": 2,
+      "score": 0.9466
+    },
+    {
+      "surah": 42,
+      "bismillah_page": 483,
+      "bismillah_line": 2,
+      "score": 0.9052
+    },
+    {
+      "surah": 43,
+      "bismillah_page": 489,
+      "bismillah_line": 6,
+      "score": 0.7416
+    },
+    {
+      "surah": 44,
+      "bismillah_page": 495,
+      "bismillah_line": 13,
+      "score": 0.7288
+    },
+    {
+      "surah": 45,
+      "bismillah_page": 498,
+      "bismillah_line": 9,
+      "score": 0.8145
+    },
+    {
+      "surah": 46,
+      "bismillah_page": 502,
+      "bismillah_line": 2,
+      "score": 0.8902
+    },
+    {
+      "surah": 47,
+      "bismillah_page": 506,
+      "bismillah_line": 14,
+      "score": 0.6772
+    },
+    {
+      "surah": 48,
+      "bismillah_page": 511,
+      "bismillah_line": 2,
+      "score": 0.8259
+    },
+    {
+      "surah": 49,
+      "bismillah_page": 515,
+      "bismillah_line": 8,
+      "score": 0.8149
+    },
+    {
+      "surah": 50,
+      "bismillah_page": 518,
+      "bismillah_line": 2,
+      "score": 0.7919
+    },
+    {
+      "surah": 51,
+      "bismillah_page": 520,
+      "bismillah_line": 13,
+      "score": 0.8588
+    },
+    {
+      "surah": 52,
+      "bismillah_page": 523,
+      "bismillah_line": 10,
+      "score": 0.5985
+    },
+    {
+      "surah": 53,
+      "bismillah_page": 526,
+      "bismillah_line": 2,
+      "score": 0.8886
+    },
+    {
+      "surah": 54,
+      "bismillah_page": 528,
+      "bismillah_line": 13,
+      "score": 0.6903
+    },
+    {
+      "surah": 55,
+      "bismillah_page": 531,
+      "bismillah_line": 9,
+      "score": 0.6401
+    },
+    {
+      "surah": 56,
+      "bismillah_page": 534,
+      "bismillah_line": 8,
+      "score": 0.6469
+    },
+    {
+      "surah": 57,
+      "bismillah_page": 537,
+      "bismillah_line": 12,
+      "score": 0.8012
+    },
+    {
+      "surah": 58,
+      "bismillah_page": 542,
+      "bismillah_line": 2,
+      "score": 0.9669
+    },
+    {
+      "surah": 59,
+      "bismillah_page": 545,
+      "bismillah_line": 8,
+      "score": 0.7486
+    },
+    {
+      "surah": 60,
+      "bismillah_page": 549,
+      "bismillah_line": 2,
+      "score": 0.9331
+    },
+    {
+      "surah": 61,
+      "bismillah_page": 551,
+      "bismillah_line": 11,
+      "score": 0.5485
+    },
+    {
+      "surah": 62,
+      "bismillah_page": 553,
+      "bismillah_line": 6,
+      "score": 0.6617
+    },
+    {
+      "surah": 63,
+      "bismillah_page": 554,
+      "bismillah_line": 11,
+      "score": 0.5778
+    },
+    {
+      "surah": 64,
+      "bismillah_page": 556,
+      "bismillah_line": 2,
+      "score": 0.9395
+    },
+    {
+      "surah": 65,
+      "bismillah_page": 558,
+      "bismillah_line": 2,
+      "score": 0.9009
+    },
+    {
+      "surah": 66,
+      "bismillah_page": 560,
+      "bismillah_line": 2,
+      "score": 0.8581
+    },
+    {
+      "surah": 67,
+      "bismillah_page": 562,
+      "bismillah_line": 2,
+      "score": 0.6459
+    },
+    {
+      "surah": 68,
+      "bismillah_page": 564,
+      "bismillah_line": 12,
+      "score": 0.6044
+    },
+    {
+      "surah": 69,
+      "bismillah_page": 567,
+      "bismillah_line": 6,
+      "score": 0.6263
+    },
+    {
+      "surah": 70,
+      "bismillah_page": 569,
+      "bismillah_line": 12,
+      "score": 0.7111
+    },
+    {
+      "surah": 71,
+      "bismillah_page": 571,
+      "bismillah_line": 13,
+      "score": 0.4763
+    },
+    {
+      "surah": 72,
+      "bismillah_page": 573,
+      "bismillah_line": 14,
+      "score": 0.5576
+    },
+    {
+      "surah": 73,
+      "bismillah_page": 576,
+      "bismillah_line": 4,
+      "score": 0.5079
+    },
+    {
+      "surah": 74,
+      "bismillah_page": 578,
+      "bismillah_line": 2,
+      "score": 0.8403
+    },
+    {
+      "surah": 75,
+      "bismillah_page": 580,
+      "bismillah_line": 7,
+      "score": 0.5919
+    },
+    {
+      "surah": 76,
+      "bismillah_page": 582,
+      "bismillah_line": 2,
+      "score": 0.8881
+    },
+    {
+      "surah": 77,
+      "bismillah_page": 584,
+      "bismillah_line": 4,
+      "score": 0.6536
+    },
+    {
+      "surah": 78,
+      "bismillah_page": 586,
+      "bismillah_line": 2,
+      "score": 0.8656
+    },
+    {
+      "surah": 79,
+      "bismillah_page": 587,
+      "bismillah_line": 12,
+      "score": 0.6196
+    },
+    {
+      "surah": 80,
+      "bismillah_page": 589,
+      "bismillah_line": 7,
+      "score": 0.5321
+    },
+    {
+      "surah": 81,
+      "bismillah_page": 590,
+      "bismillah_line": 12,
+      "score": 0.715
+    },
+    {
+      "surah": 82,
+      "bismillah_page": 591,
+      "bismillah_line": 13,
+      "score": 0.5931
+    },
+    {
+      "surah": 83,
+      "bismillah_page": 592,
+      "bismillah_line": 10,
+      "score": 0.6354
+    },
+    {
+      "surah": 84,
+      "bismillah_page": 594,
+      "bismillah_line": 4,
+      "score": 0.7153
+    },
+    {
+      "surah": 85,
+      "bismillah_page": 595,
+      "bismillah_line": 5,
+      "score": 0.6409
+    },
+    {
+      "surah": 86,
+      "bismillah_page": 596,
+      "bismillah_line": 6,
+      "score": 0.5788
+    },
+    {
+      "surah": 87,
+      "bismillah_page": 597,
+      "bismillah_line": 2,
+      "score": 0.9091
+    },
+    {
+      "surah": 88,
+      "bismillah_page": 597,
+      "bismillah_line": 12,
+      "score": 0.8189
+    },
+    {
+      "surah": 89,
+      "bismillah_page": 598,
+      "bismillah_line": 11,
+      "score": 0.6715
+    },
+    {
+      "surah": 90,
+      "bismillah_page": 600,
+      "bismillah_line": 2,
+      "score": 0.8998
+    },
+    {
+      "surah": 91,
+      "bismillah_page": 600,
+      "bismillah_line": 13,
+      "score": 0.7281
+    },
+    {
+      "surah": 92,
+      "bismillah_page": 601,
+      "bismillah_line": 7,
+      "score": 0.6944
+    },
+    {
+      "surah": 93,
+      "bismillah_page": 602,
+      "bismillah_line": 4,
+      "score": 0.5795
+    },
+    {
+      "surah": 94,
+      "bismillah_page": 602,
+      "bismillah_line": 11,
+      "score": 0.7925
+    },
+    {
+      "surah": 95,
+      "bismillah_page": 603,
+      "bismillah_line": 2,
+      "score": 0.9285
+    },
+    {
+      "surah": 96,
+      "bismillah_page": 603,
+      "bismillah_line": 8,
+      "score": 0.8775
+    },
+    {
+      "surah": 97,
+      "bismillah_page": 604,
+      "bismillah_line": 3,
+      "score": 0.7008
+    },
+    {
+      "surah": 98,
+      "bismillah_page": 604,
+      "bismillah_line": 8,
+      "score": 0.7433
+    },
+    {
+      "surah": 99,
+      "bismillah_page": 605,
+      "bismillah_line": 5,
+      "score": 0.676
+    },
+    {
+      "surah": 100,
+      "bismillah_page": 605,
+      "bismillah_line": 12,
+      "score": 0.78
+    },
+    {
+      "surah": 101,
+      "bismillah_page": 606,
+      "bismillah_line": 4,
+      "score": 0.6697
+    },
+    {
+      "surah": 102,
+      "bismillah_page": 606,
+      "bismillah_line": 11,
+      "score": 0.6159
+    },
+    {
+      "surah": 103,
+      "bismillah_page": 607,
+      "bismillah_line": 2,
+      "score": 0.8975
+    },
+    {
+      "surah": 104,
+      "bismillah_page": 607,
+      "bismillah_line": 6,
+      "score": 0.7484
+    },
+    {
+      "surah": 105,
+      "bismillah_page": 607,
+      "bismillah_line": 12,
+      "score": 0.8321
+    },
+    {
+      "surah": 106,
+      "bismillah_page": 608,
+      "bismillah_line": 2,
+      "score": 0.8393
+    },
+    {
+      "surah": 107,
+      "bismillah_page": 608,
+      "bismillah_line": 6,
+      "score": 0.6874
+    },
+    {
+      "surah": 108,
+      "bismillah_page": 608,
+      "bismillah_line": 11,
+      "score": 0.6627
+    },
+    {
+      "surah": 109,
+      "bismillah_page": 608,
+      "bismillah_line": 14,
+      "score": 0.8558
+    },
+    {
+      "surah": 110,
+      "bismillah_page": 609,
+      "bismillah_line": 4,
+      "score": 0.7568
+    },
+    {
+      "surah": 111,
+      "bismillah_page": 609,
+      "bismillah_line": 8,
+      "score": 0.8259
+    },
+    {
+      "surah": 112,
+      "bismillah_page": 609,
+      "bismillah_line": 13,
+      "score": 0.7359
+    },
+    {
+      "surah": 113,
+      "bismillah_page": 610,
+      "bismillah_line": 2,
+      "score": 0.7823
+    },
+    {
+      "surah": 114,
+      "bismillah_page": 610,
+      "bismillah_line": 7,
+      "score": 0.6704
+    }
+  ]
+}
