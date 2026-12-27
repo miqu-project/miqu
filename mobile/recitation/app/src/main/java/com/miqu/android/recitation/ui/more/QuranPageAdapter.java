@@ -20,10 +20,19 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.color.MaterialColors;
 import com.miqu.android.recitation.databinding.ItemTestPageBinding;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +50,8 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
     public int targetFrameHeight = 0;
 
     private final LruCache<String, Bitmap> bitmapCache;
+    private final Map<Integer, List<VerseHighlightView.VerseSegment>> verseSegmentsByPage = new HashMap<>();
+    private VerseHighlightView.OnVerseSelectedListener verseSelectedListener;
 
     public QuranPageAdapter(Context context, int totalPages) {
         this.context = context;
@@ -53,6 +64,90 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
                 return Math.max(1, bitmap.getByteCount() / 1024);
             }
         };
+        loadVerseSegmentsAsync();
+    }
+
+    public void setOnVerseSelectedListener(VerseHighlightView.OnVerseSelectedListener listener) {
+        this.verseSelectedListener = listener;
+    }
+
+    /**
+     * Find the first 1-based page containing the given Surah and Ayah, or -1 if not found.
+     */
+    public int findPageForVerse(int surah, int ayah) {
+        int bestPage = -1;
+        for (Map.Entry<Integer, List<VerseHighlightView.VerseSegment>> entry : verseSegmentsByPage.entrySet()) {
+            for (VerseHighlightView.VerseSegment seg : entry.getValue()) {
+                if (seg.surah == surah && seg.ayah == ayah) {
+                    if (bestPage == -1 || entry.getKey() < bestPage) {
+                        bestPage = entry.getKey();
+                    }
+                }
+            }
+        }
+        return bestPage;
+    }
+
+    /**
+     * Find the first 1-based page containing the given Surah, or -1 if not found.
+     */
+    public int findPageForSurah(int surah) {
+        int bestPage = -1;
+        for (Map.Entry<Integer, List<VerseHighlightView.VerseSegment>> entry : verseSegmentsByPage.entrySet()) {
+            for (VerseHighlightView.VerseSegment seg : entry.getValue()) {
+                if (seg.surah == surah) {
+                    if (bestPage == -1 || entry.getKey() < bestPage) {
+                        bestPage = entry.getKey();
+                    }
+                }
+            }
+        }
+        return bestPage;
+    }
+
+    private void loadVerseSegmentsAsync() {
+        executor.execute(() -> {
+            Map<Integer, List<VerseHighlightView.VerseSegment>> parsed = new HashMap<>();
+            try (InputStream is = context.getAssets().open("verse_segments.json");
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+                JSONObject root = new JSONObject(sb.toString());
+                Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    int pageNum = Integer.parseInt(key);
+                    JSONArray arr = root.getJSONArray(key);
+                    List<VerseHighlightView.VerseSegment> list = new ArrayList<>(arr.length());
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject obj = arr.getJSONObject(i);
+                        int s = obj.getInt("s");
+                        int a = obj.getInt("a");
+                        JSONArray rectsArr = obj.getJSONArray("r");
+                        List<VerseHighlightView.LineRect> rects = new ArrayList<>(rectsArr.length());
+                        for (int j = 0; j < rectsArr.length(); j++) {
+                            JSONArray r = rectsArr.getJSONArray(j);
+                            rects.add(new VerseHighlightView.LineRect(
+                                    r.getInt(0),
+                                    (float) r.getDouble(1),
+                                    (float) r.getDouble(2)
+                            ));
+                        }
+                        list.add(new VerseHighlightView.VerseSegment(s, a, rects));
+                    }
+                    parsed.put(pageNum, list);
+                }
+            } catch (Exception ignored) {
+            }
+            mainHandler.post(() -> {
+                verseSegmentsByPage.clear();
+                verseSegmentsByPage.putAll(parsed);
+                notifyDataSetChanged();
+            });
+        });
     }
 
     @Override
@@ -151,6 +246,11 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
                 dividerViews.get(index).setVisibility(
                         isBetweenActiveLines ? View.VISIBLE : View.INVISIBLE);
             }
+
+            List<VerseHighlightView.VerseSegment> pageSegs =
+                    verseSegmentsByPage.getOrDefault(pageNum, Collections.emptyList());
+            binding.verseHighlightOverlay.setPageData(pageSegs, startRowIndex, expectedLines);
+            binding.verseHighlightOverlay.setOnVerseSelectedListener(verseSelectedListener);
 
             final int expectedPage = pageNum;
             executor.execute(() -> {

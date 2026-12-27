@@ -17,11 +17,15 @@
         app:strokeColor="?attr/colorOutline"
         app:strokeWidth="2dp">
 
-        <LinearLayout
-            android:id="@+id/layoutLinesContainer"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="match_parent">
+
+            <LinearLayout
+                android:id="@+id/layoutLinesContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
 
             <!-- Line 1 -->
             <ImageView
@@ -242,7 +246,14 @@
                 android:contentDescription="Quran Line 15"
                 android:scaleType="fitXY" />
 
-        </LinearLayout>
+            </LinearLayout>
+
+            <com.miqu.android.recitation.ui.more.VerseHighlightView
+                android:id="@+id/verseHighlightOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </FrameLayout>
 
     </com.google.android.material.card.MaterialCardView>
 
