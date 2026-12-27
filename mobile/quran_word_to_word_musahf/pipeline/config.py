@@ -8,6 +8,8 @@ DATA_DIR = PROJECT_ROOT / "data"
 INPUT_DIR = DATA_DIR / "input"
 ASSETS_DIR = DATA_DIR / "assets"
 OUTPUT_DIR = DATA_DIR / "output"
+LINES_EXPORT_DIR = OUTPUT_DIR / "lines"
+RECITATION_LINES_DIR = PROJECT_ROOT.parent / "recitation" / "app" / "src" / "main" / "assets" / "quran_lines"
 
 # Studio Directories
 STUDIO_DIR = PROJECT_ROOT / "studio"

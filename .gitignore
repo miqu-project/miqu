@@ -66,9 +66,9 @@ node_modules/
 dist/
 .next/
 
-# Recitation pipeline data and heavy outputs
-mobile/quran_word_to_word_musahf/data/
-mobile/quran_word_to_word_musahf/**/*.pdf
+# Recitation pipeline heavy outputs (keep data/input/ source PDF, data/assets/, & ayah_markers.json tracked)
+mobile/quran_word_to_word_musahf/data/output/*
+!mobile/quran_word_to_word_musahf/data/output/ayah_markers.json
 mobile/quran_word_to_word_musahf/studio/pages/
 mobile/quran_word_to_word_musahf/studio/modified/
 mobile/ml/semantic_search/quran_matcher_embeddings.npy

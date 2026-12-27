@@ -100,7 +100,8 @@ def process_page(img_cv, p_num):
 
     banner_slice = gray[r_top:r_bot+1, :]
     col_dark = np.mean(banner_slice < 40, axis=0)
-    valid_cols = np.where(col_dark[30:2705] > 0.70)[0] + 30
+    margin = max(10, int(w * 0.01))
+    valid_cols = np.where(col_dark[margin:w - margin] > 0.70)[0] + margin
     c_left, c_right = valid_cols[0], valid_cols[-1]
 
     # Inset slightly inside banner

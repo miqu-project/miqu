@@ -15,10 +15,12 @@ Uses:
 """
 
 import os
+import sys
 import io
 import time
 import shutil
 import sqlite3
+import tempfile
 import unicodedata
 import json
 from pathlib import Path
@@ -31,12 +33,21 @@ import numpy as np
 import pikepdf
 import img2pdf
 
-PDF_PATH = '/home/anisur/projects/quran-extract/15_lines_ind_pak_hifz_cropped_marked.pdf'
-BACKUP_PATH = '/home/anisur/projects/quran-extract/15_lines_ind_pak_hifz_cropped_marked_backup.pdf'
-TEMP_PDF_PATH = '/home/anisur/projects/quran-extract/15_lines_ind_pak_hifz_cropped_marked_temp.pdf'
-DB_PATH = '/home/anisur/projects/quran-extract/quran_lines.db'
-OVERRIDES_PATH = '/home/anisur/extract_quran/cuts_override.json'
-TEMP_DIR = '/tmp/quran_word_marked_pages'
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+from pipeline.config import (
+    FINAL_MARKED_PDF,
+    OUTPUT_DIR,
+    DB_PATH as CONFIG_DB_PATH,
+    STUDIO_CUTS_PATH,
+)
+
+PDF_PATH = str(FINAL_MARKED_PDF)
+BACKUP_PATH = str(OUTPUT_DIR / "05_final_marked_backup.pdf")
+TEMP_PDF_PATH = str(OUTPUT_DIR / "05_final_marked_temp.pdf")
+DB_PATH = str(CONFIG_DB_PATH)
+OVERRIDES_PATH = str(STUDIO_CUTS_PATH)
+TEMP_DIR = str(OUTPUT_DIR / "tmp_word_marked_pages")
 
 WORD_COLOR = (255, 100, 0) # Royal Blue in BGR
 THICKNESS = 4
