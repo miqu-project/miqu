@@ -42,6 +42,9 @@ public class LearnFragment extends Fragment {
 
         binding.cardLearnMemorise.setOnClickListener(v ->
                 MemoriseBottomSheet.show(requireContext()));
+
+        binding.cardLearnMushafs.setOnClickListener(v ->
+                MushafsBottomSheet.show(requireContext()));
     }
 
     @Override

@@ -9,7 +9,7 @@ Station 1 (Line-by-Line):
   Step 4: Normalize Surah & Bismillah headers (optional; requires quran_lines.db)
   Step 5: Invert & enhance 29 white-on-black Juz beginning lines
   Step 6: Export clean page PNGs to studio/pages/
-  Step 7: Export line-by-line WebP slices to data/output/lines/ (ready for TestActivty)
+  Step 7: Export line-by-line WebP slices to data/output/lines/ (ready for MushafActivity)
 
 Usage:
   python3 run_pipeline.py --status        # Show current pipeline file status

@@ -18,22 +18,33 @@ import androidx.viewpager2.widget.ViewPager2;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.miqu.android.recitation.databinding.ActivityTestBinding;
 
-public class TestActivty extends AppCompatActivity {
+public class MushafActivity extends AppCompatActivity {
 
     public static final int TOTAL_PAGES = 610;
     public static final double TARGET_ASPECT_RATIO = 500.0 / 820.0;
     private static final String PREFS_NAME = "test_quran_mushaf_prefs";
     private static final String KEY_LAST_PAGE = "key_last_page";
+
+    public static final String EXTRA_MUSHAF_ID = "extra_mushaf_id";
+    public static final String MUSHAF_INDOPAK_15_HIFZ = "indopak_15_hifz";
     public static final String EXTRA_PAGE_NUMBER = "extra_page_number";
+    public static final String EXTRA_SURAH_ID = "extra_surah_id";
+    public static final String EXTRA_VERSE_NUMBER = "extra_verse_number";
 
     private ActivityTestBinding binding;
     private QuranPageAdapter pageAdapter;
+    private String mushafId = MUSHAF_INDOPAK_15_HIFZ;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         binding = ActivityTestBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
+        String requestedMushaf = getIntent().getStringExtra(EXTRA_MUSHAF_ID);
+        if (requestedMushaf != null && !requestedMushaf.isEmpty()) {
+            mushafId = requestedMushaf;
+        }
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat controller =
@@ -85,6 +96,21 @@ public class TestActivty extends AppCompatActivity {
         int initialPage = Math.max(1, Math.min(TOTAL_PAGES, rawPage));
 
         binding.viewPager.setCurrentItem(initialPage - 1, false);
+
+        int targetSurah = getIntent().getIntExtra(EXTRA_SURAH_ID, -1);
+        int targetVerse = getIntent().getIntExtra(EXTRA_VERSE_NUMBER, -1);
+        if (targetSurah >= 1 && targetSurah <= 114 && !getIntent().hasExtra(EXTRA_PAGE_NUMBER)) {
+            pageAdapter.setOnSegmentsLoadedListener(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                int targetPage = targetVerse > 0
+                        ? pageAdapter.findPageForVerse(targetSurah, targetVerse)
+                        : pageAdapter.findPageForSurah(targetSurah);
+                if (targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+                    binding.viewPager.setCurrentItem(targetPage - 1, false);
+                    saveLastPage(targetPage);
+                }
+            });
+        }
     }
 
     private void updateAspectRatio() {

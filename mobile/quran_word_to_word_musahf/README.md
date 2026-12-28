@@ -1,7 +1,7 @@
 # Quran Word-by-Word Extraction Pipeline
 
 Self-contained workspace for converting the 15-line Indo-Pak Quran PDF scan into:
-- **Station 1 (current):** Deskewed, cropped **line-by-line** WebP images (`page_XXX/line_YY.webp`) for `recitation`'s `TestActivty`.
+- **Station 1 (current):** Deskewed, cropped **line-by-line** WebP images (`page_XXX/line_YY.webp`) for `recitation`'s `MushafActivity`.
 - **Phase 2 (next):** Word-by-word segmentation using `pipeline/mark_pdf_words.py` and `studio/app.py`.
 
 Everything lives inside this folder — no external `/home/...` or `/tmp/...` paths.

@@ -37,9 +37,6 @@ public class MoreFragment extends Fragment {
         binding.cardMoreSettings.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), SettingsActivity.class)));
 
-        binding.cardMoreTestActivity.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), TestActivty.class)));
-
         binding.cardMoreAbout.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), AboutActivity.class)));
 

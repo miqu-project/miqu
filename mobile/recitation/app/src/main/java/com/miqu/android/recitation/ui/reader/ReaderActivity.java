@@ -83,6 +83,7 @@ public class ReaderActivity extends AppCompatActivity {
     private boolean isFullscreen = false;
     private int loadGeneration = 0;
     private BottomSheetDialog activeVerseSheet;
+    private BottomSheetDialog activeReaderSheet;
     private int lastObservedPlaybackSurahId = -1;
     private int lastPromptedSurahId = -1;
     private Snackbar surahMovedSnackbar;
@@ -177,6 +178,14 @@ public class ReaderActivity extends AppCompatActivity {
         });
 
         binding.toolbar.setNavigationOnClickListener(v -> finish());
+        binding.toolbar.inflateMenu(R.menu.menu_reader);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_reader_settings) {
+                showReaderSettingsSheet();
+                return true;
+            }
+            return false;
+        });
 
         surahId = getIntent().getIntExtra(EXTRA_SURAH_ID, 1);
         String nameExtra = getIntent().getStringExtra(EXTRA_SURAH_NAME);
@@ -563,17 +572,13 @@ public class ReaderActivity extends AppCompatActivity {
         MaterialButton btnBookmark = sheetView.findViewById(R.id.btnSheetBookmark);
         MaterialButton btnAllTrans = sheetView.findViewById(R.id.btnSheetAllTranslations);
         MaterialButton btnShareToggle = sheetView.findViewById(R.id.btnSheetShareToggle);
-        MaterialButton btnPlaySurah = sheetView.findViewById(R.id.btnSheetPlaySurah);
         MaterialButton btnPlayOnwards = sheetView.findViewById(R.id.btnSheetPlayOnwards);
-        MaterialButton btnSettings = sheetView.findViewById(R.id.btnSheetSettings);
         LinearLayout layoutShare = sheetView.findViewById(R.id.layoutShareOptions);
         MaterialSwitch swRef = sheetView.findViewById(R.id.switchIncludeRef);
         MaterialSwitch swArabic = sheetView.findViewById(R.id.switchIncludeArabic);
         MaterialSwitch swTrans = sheetView.findViewById(R.id.switchIncludeTranslation);
         MaterialButton btnShareText = sheetView.findViewById(R.id.btnShareText);
         MaterialButton btnShareImage = sheetView.findViewById(R.id.btnShareImage);
-        TextInputEditText editJump = sheetView.findViewById(R.id.editJumpAyah);
-        MaterialButton btnJumpGo = sheetView.findViewById(R.id.btnJumpGo);
 
         int effectiveTotal = totalVerses > 0 ? totalVerses : verses.size();
         String ayahLabel = effectiveTotal > 0
@@ -610,31 +615,10 @@ public class ReaderActivity extends AppCompatActivity {
             }
         });
 
-        boolean isThisSurah = PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0;
-        if (isThisSurah && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
-            btnPlaySurah.setIconResource(R.drawable.ic_pause);
-            btnPlaySurah.setText("Pause Surah");
-        } else if (isThisSurah) {
-            btnPlaySurah.setIconResource(R.drawable.ic_play_arrow);
-            btnPlaySurah.setText("Resume Surah");
-        } else {
-            btnPlaySurah.setIconResource(R.drawable.ic_play_arrow);
-            btnPlaySurah.setText("Play Surah");
-        }
-        btnPlaySurah.setOnClickListener(v -> {
-            dialog.dismiss();
-            toggleSurahPlayback();
-        });
-
-        btnPlayOnwards.setText("Play from Ayah " + verse.verseNumber + " onwards");
+        btnPlayOnwards.setText("From Ayah " + verse.verseNumber);
         btnPlayOnwards.setOnClickListener(v -> {
             dialog.dismiss();
             sendPlaybackAction(PlaybackService.ACTION_PLAY_SURAH, surahId, verse.verseNumber);
-        });
-
-        btnSettings.setOnClickListener(v -> {
-            dialog.dismiss();
-            startActivity(new Intent(this, com.miqu.android.recitation.ui.settings.SettingsActivity.class));
         });
 
         String translationText = verse.getTranslation(userSettings.getTranslation());
@@ -716,7 +700,67 @@ public class ReaderActivity extends AppCompatActivity {
             startActivity(previewIntent);
         });
 
-        btnJumpGo.setOnClickListener(v -> {
+        dialog.show();
+    }
+
+    private void showReaderSettingsSheet() {
+        if (isFinishing() || isDestroyed()) return;
+        if (activeReaderSheet != null && activeReaderSheet.isShowing()) return;
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        activeReaderSheet = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeReaderSheet == dialog) activeReaderSheet = null;
+        });
+        View sheetView = getLayoutInflater().inflate(R.layout.bottom_sheet_reader_settings, null);
+        dialog.setContentView(sheetView);
+
+        TextView subtitle = sheetView.findViewById(R.id.textReaderSheetSubtitle);
+        MaterialButton btnPlaySurah = sheetView.findViewById(R.id.btnReaderPlaySurah);
+        MaterialButton btnOpenMushaf = sheetView.findViewById(R.id.btnReaderOpenMushaf);
+        MaterialButton btnAllSettings = sheetView.findViewById(R.id.btnReaderAllSettings);
+        TextInputEditText editJump = sheetView.findViewById(R.id.editReaderJumpAyah);
+        MaterialButton btnJumpGo = sheetView.findViewById(R.id.btnReaderJumpGo);
+
+        String surahLabel = surahTransliteration.startsWith("Surah ")
+                ? surahTransliteration
+                : "Surah " + surahTransliteration;
+        subtitle.setText(surahLabel + " " + surahId + "/114");
+
+        boolean isThisSurah = PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0;
+        if (isThisSurah && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
+            btnPlaySurah.setIconResource(R.drawable.ic_pause);
+            btnPlaySurah.setText("Pause Surah");
+        } else if (isThisSurah) {
+            btnPlaySurah.setIconResource(R.drawable.ic_play_arrow);
+            btnPlaySurah.setText("Resume Surah");
+        } else {
+            btnPlaySurah.setIconResource(R.drawable.ic_play_arrow);
+            btnPlaySurah.setText("Play Surah");
+        }
+        btnPlaySurah.setOnClickListener(v -> {
+            dialog.dismiss();
+            toggleSurahPlayback();
+        });
+
+        btnOpenMushaf.setOnClickListener(v -> {
+            dialog.dismiss();
+            LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
+            int firstVisiblePos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
+            int verseNum = (firstVisiblePos >= 0 && firstVisiblePos < verses.size())
+                    ? verses.get(firstVisiblePos).verseNumber
+                    : 1;
+            Intent intent = new Intent(this, com.miqu.android.recitation.ui.more.MushafActivity.class);
+            intent.putExtra(com.miqu.android.recitation.ui.more.MushafActivity.EXTRA_SURAH_ID, surahId);
+            intent.putExtra(com.miqu.android.recitation.ui.more.MushafActivity.EXTRA_VERSE_NUMBER, verseNum);
+            startActivity(intent);
+        });
+
+        btnAllSettings.setOnClickListener(v -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, com.miqu.android.recitation.ui.settings.SettingsActivity.class));
+        });
+
+        Runnable performJump = () -> {
             String raw = editJump.getText() != null ? editJump.getText().toString().trim() : "";
             if (raw.isEmpty()) return;
             try {
@@ -731,6 +775,15 @@ public class ReaderActivity extends AppCompatActivity {
                 Toast.makeText(this, "Ayah " + target + " not found in this Surah", Toast.LENGTH_SHORT).show();
             } catch (NumberFormatException ignored) {
             }
+        };
+
+        btnJumpGo.setOnClickListener(v -> performJump.run());
+        editJump.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+                performJump.run();
+                return true;
+            }
+            return false;
         });
 
         dialog.show();
@@ -869,6 +922,9 @@ public class ReaderActivity extends AppCompatActivity {
         super.onDestroy();
         if (activeVerseSheet != null && activeVerseSheet.isShowing()) {
             activeVerseSheet.dismiss();
+        }
+        if (activeReaderSheet != null && activeReaderSheet.isShowing()) {
+            activeReaderSheet.dismiss();
         }
     }
 }

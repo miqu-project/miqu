@@ -109,24 +109,9 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".ui.more.TestActivty"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.more.TestActivity"
+            android:name=".ui.more.MushafActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-
-        <activity-alias
-            android:name=".TestActivty"
-            android:targetActivity=".ui.more.TestActivty"
-            android:exported="false" />
-
-        <activity-alias
-            android:name=".TestActivity"
-            android:targetActivity=".ui.more.TestActivity"
-            android:exported="false" />
 
         <meta-data
             android:name="com.google.android.gms.car.application"

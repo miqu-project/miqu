@@ -52,6 +52,8 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
     private final LruCache<String, Bitmap> bitmapCache;
     private final Map<Integer, List<VerseHighlightView.VerseSegment>> verseSegmentsByPage = new HashMap<>();
     private VerseHighlightView.OnVerseSelectedListener verseSelectedListener;
+    private Runnable onSegmentsLoadedListener;
+    private boolean segmentsLoaded = false;
 
     public QuranPageAdapter(Context context, int totalPages) {
         this.context = context;
@@ -69,6 +71,13 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
 
     public void setOnVerseSelectedListener(VerseHighlightView.OnVerseSelectedListener listener) {
         this.verseSelectedListener = listener;
+    }
+
+    public void setOnSegmentsLoadedListener(Runnable listener) {
+        this.onSegmentsLoadedListener = listener;
+        if (segmentsLoaded && listener != null) {
+            listener.run();
+        }
     }
 
     /**
@@ -145,7 +154,11 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
             mainHandler.post(() -> {
                 verseSegmentsByPage.clear();
                 verseSegmentsByPage.putAll(parsed);
+                segmentsLoaded = true;
                 notifyDataSetChanged();
+                if (onSegmentsLoadedListener != null) {
+                    onSegmentsLoadedListener.run();
+                }
             });
         });
     }

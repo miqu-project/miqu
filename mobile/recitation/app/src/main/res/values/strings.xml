@@ -16,6 +16,10 @@
     <string name="learn_grammar_desc">Parts of speech tags, case markers, verb forms, and examples</string>
     <string name="learn_memorise_title">Memorise</string>
     <string name="learn_memorise_desc">Sabaq Yaad cumulative repetition and guided pauses</string>
+    <string name="learn_mushafs_title">Mushafs</string>
+    <string name="learn_mushafs_desc">Printed Quran layouts for reading and memorisation</string>
+    <string name="mushaf_indopak_15_hifz_title">Indo Pak 15 Line Hifz</string>
+    <string name="mushaf_indopak_15_hifz_desc">610 pages • Tap any verse to identify</string>
     <string name="search_words_hint">Search Quranic word or meaning...</string>
     <string name="more_settings_title">Settings</string>
     <string name="more_settings_desc">Reciters, translations, fonts, and appearance</string>
@@ -56,9 +60,6 @@
     <string name="more_sources_licenses_desc">Quranic Arabic Corpus, Tanzil.info, Lexicons &amp; open source terms</string>
     <string name="search_hint_unified">Search Surah, Ayah (e.g. 2:255), Roots...</string>
     <string name="no_search_results">No matching Surahs, verses, or roots found</string>
-    <string name="test_activity_title">Test Activity</string>
-    <string name="more_test_activity_title">Test Activity</string>
-    <string name="more_test_activity_desc">Test activity screen</string>
     <string name="nav_favorites">Favorites</string>
     <string name="favorites_empty_title">No favorite verses yet</string>
     <string name="favorites_empty_desc">Bookmark any verse while reading to save it here with optional notes.</string>
