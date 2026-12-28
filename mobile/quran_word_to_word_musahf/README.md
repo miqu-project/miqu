@@ -6,6 +6,8 @@ Self-contained workspace for converting the 15-line Indo-Pak Quran PDF scan into
 
 Everything lives inside this folder — no external `/home/...` or `/tmp/...` paths.
 
+For the full repeatable playbook (including design decisions, Android rendering invariants, edge-case checklist, and notes for onboarding the **King Fahad / Madani Mushaf**), see [PRINCIPLES.md](PRINCIPLES.md).
+
 ---
 
 ## Folder Layout

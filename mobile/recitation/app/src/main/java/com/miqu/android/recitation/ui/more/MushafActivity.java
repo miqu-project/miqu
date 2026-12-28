@@ -95,21 +95,18 @@ public class MushafActivity extends AppCompatActivity {
         int rawPage = getIntent().getIntExtra(EXTRA_PAGE_NUMBER, defaultPage);
         int initialPage = Math.max(1, Math.min(TOTAL_PAGES, rawPage));
 
-        binding.viewPager.setCurrentItem(initialPage - 1, false);
-
         int targetSurah = getIntent().getIntExtra(EXTRA_SURAH_ID, -1);
         int targetVerse = getIntent().getIntExtra(EXTRA_VERSE_NUMBER, -1);
         if (targetSurah >= 1 && targetSurah <= 114 && !getIntent().hasExtra(EXTRA_PAGE_NUMBER)) {
             pageAdapter.setOnSegmentsLoadedListener(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                int targetPage = targetVerse > 0
-                        ? pageAdapter.findPageForVerse(targetSurah, targetVerse)
-                        : pageAdapter.findPageForSurah(targetSurah);
-                if (targetPage >= 1 && targetPage <= TOTAL_PAGES) {
-                    binding.viewPager.setCurrentItem(targetPage - 1, false);
-                    saveLastPage(targetPage);
-                }
+                int targetPage = resolveTargetPage(targetSurah, targetVerse);
+                int resolvedPage = (targetPage >= 1 && targetPage <= TOTAL_PAGES) ? targetPage : initialPage;
+                binding.viewPager.setCurrentItem(resolvedPage - 1, false);
+                saveLastPage(resolvedPage);
             });
+        } else {
+            binding.viewPager.setCurrentItem(initialPage - 1, false);
         }
     }
 
@@ -175,9 +172,7 @@ public class MushafActivity extends AppCompatActivity {
                     if (!surahStr.isEmpty()) {
                         int surah = parseIntSafe(surahStr, -1);
                         int ayah = parseIntSafe(ayahStr, -1);
-                        int targetPage = ayah > 0
-                                ? pageAdapter.findPageForVerse(surah, ayah)
-                                : pageAdapter.findPageForSurah(surah);
+                        int targetPage = resolveTargetPage(surah, ayah);
                         if (targetPage >= 1 && targetPage <= TOTAL_PAGES) {
                             binding.viewPager.setCurrentItem(targetPage - 1, false);
                             binding.btnJumpTo.setText("P" + targetPage);
@@ -192,6 +187,16 @@ public class MushafActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private int resolveTargetPage(int surah, int ayah) {
+        if (ayah > 0) {
+            int page = pageAdapter.findPageForVerse(surah, ayah);
+            if (page >= 1 && page <= TOTAL_PAGES) {
+                return page;
+            }
+        }
+        return pageAdapter.findPageForSurah(surah);
     }
 
     private static int parseIntSafe(String s, int fallback) {
