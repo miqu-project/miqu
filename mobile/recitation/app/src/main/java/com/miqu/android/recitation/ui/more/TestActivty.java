@@ -20,7 +20,7 @@ import com.miqu.android.recitation.databinding.ActivityTestBinding;
 
 public class TestActivty extends AppCompatActivity {
 
-    public static final int TOTAL_PAGES = 615;
+    public static final int TOTAL_PAGES = 610;
     public static final double TARGET_ASPECT_RATIO = 500.0 / 820.0;
     private static final String PREFS_NAME = "test_quran_mushaf_prefs";
     private static final String KEY_LAST_PAGE = "key_last_page";

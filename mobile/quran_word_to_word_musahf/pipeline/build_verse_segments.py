@@ -61,8 +61,25 @@ def build_segments(
     cur_surah = 2
     cur_ayah = 5  # pages 1-2 hold 1:1-1:7 and 2:1-2:4
     current_rects = {}  # page_num -> list of [line_1based, x_left, x_right]
-    pages_out = {}
-    total_mapped = 0
+    # Track pages 1-2 (Al-Fatihah 1:1-1:7 & Al-Baqarah 2:1-2:4) on their clean 7-line crops
+    pages_out = {
+        "1": [
+            {"s": 1, "a": 1, "r": [[1, 0.0778, 1.0]]},
+            {"s": 1, "a": 2, "r": [[2, 0.2422, 1.0]]},
+            {"s": 1, "a": 3, "r": [[2, 0.0, 0.2422], [3, 0.6533, 1.0]]},
+            {"s": 1, "a": 4, "r": [[3, 0.0, 0.6533]]},
+            {"s": 1, "a": 5, "r": [[4, 0.0, 1.0]]},
+            {"s": 1, "a": 6, "r": [[5, 0.2511, 1.0]]},
+            {"s": 1, "a": 7, "r": [[5, 0.0, 0.2511], [6, 0.0, 1.0], [7, 0.0, 1.0]]},
+        ],
+        "2": [
+            {"s": 2, "a": 1, "r": [[2, 0.8022, 1.0]]},
+            {"s": 2, "a": 2, "r": [[2, 0.0, 0.8022], [3, 0.4933, 1.0]]},
+            {"s": 2, "a": 3, "r": [[3, 0.0, 0.4933], [4, 0.0, 1.0], [5, 0.4711, 1.0]]},
+            {"s": 2, "a": 4, "r": [[5, 0.0, 0.4711], [6, 0.0, 1.0], [7, 0.0, 1.0]]},
+        ],
+    }
+    total_mapped = 11
 
     def flush_verse():
         nonlocal cur_surah, cur_ayah, current_rects, total_mapped
@@ -119,8 +136,8 @@ def build_segments(
             if cur_right > 0.02:
                 current_rects.setdefault(p_num, []).append([l_num, 0.0, round(cur_right, 4)])
 
-    print(f"[✓] Hard-anchored mapping complete: {total_mapped} verses mapped across pages 3-610")
-    for check_p in (3, 4, 5, 48, 49, 50, 262, 322, 342, 502, 586, 610):
+    print(f"[✓] Hard-anchored mapping complete: {total_mapped} verses mapped across pages 1-610")
+    for check_p in (1, 2, 3, 4, 5, 48, 49, 50, 262, 322, 342, 502, 586, 610):
         entries = pages_out.get(str(check_p), [])
         if entries:
             first, last = entries[0], entries[-1]

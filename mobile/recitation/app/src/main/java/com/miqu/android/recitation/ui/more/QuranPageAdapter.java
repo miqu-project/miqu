@@ -232,9 +232,6 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
             if (pageNum == 1 || pageNum == 2) {
                 startRowIndex = 8;
                 expectedLines = 7;
-            } else if (pageNum == 610) {
-                startRowIndex = 0;
-                expectedLines = 10;
             } else {
                 startRowIndex = 0;
                 expectedLines = 15;
