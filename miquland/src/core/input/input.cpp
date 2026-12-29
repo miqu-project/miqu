@@ -96,6 +96,7 @@ void handle_input_device_destroy(struct wl_listener* listener, void* data) {
         if (is_touch) {
             mgr->remove_touch_device(dev);
         } else {
+            log_info("Pointer device removed: " + std::string(dev && dev->name ? dev->name : "unnamed"));
             mgr->remove_pointer(dev);
         }
         auto it = std::find_if(mgr->m_device_nodes.begin(), mgr->m_device_nodes.end(),
@@ -984,6 +985,8 @@ void InputManager::handle_new_input(struct wl_listener* listener, void* data) {
         node->destroy_listener.notify = handle_input_device_destroy;
         wl_signal_add(&device->events.destroy, &node->destroy_listener);
         manager->m_device_nodes.push_back(std::move(node));
+
+        log_info("Pointer device attached: " + std::string(device->name ? device->name : "unnamed"));
     } else if (device->type == WLR_INPUT_DEVICE_TOUCH) {
         wlr_cursor_attach_input_device(manager->m_cursor, device);
         manager->map_touch_device_to_output(device);

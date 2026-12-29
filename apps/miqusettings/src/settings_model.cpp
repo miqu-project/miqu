@@ -458,9 +458,12 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         mic->has_secondary_switch = false;
         mic->has_action = false;
 
+        // 3.3 Voice & AI Models (Leaf)
+        auto voice_models = SettingItem::create_leaf("sound_voice_models", "Voice & AI Models", "", "preferences-desktop-sound");
+
         root.push_back(SettingItem::create_category(
             "cat_audio", "Sound", "audio-volume-high",
-            {speaker, mic}
+            {speaker, mic, voice_models}
         ));
     }
 

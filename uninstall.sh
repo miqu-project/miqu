@@ -97,6 +97,8 @@ BINARIES=(
     "miqusettings"
     "miqufiles"
     "miqumusic"
+    "miqureader"
+    "miquvoice-fetch-models"
     # Legacy & Retired
     "miqugallery"
     "miquinfo"
@@ -154,6 +156,7 @@ done
 
 # Systemd units & PAM configs
 remove_path "/usr/lib/systemd/system/miqudm.service"
+remove_path "/usr/lib/systemd/system-sleep/miqu-resume-i2c-hid"
 remove_path "/usr/lib/systemd/user/miqupolkit.service"
 remove_path "/etc/pam.d/miqudm"
 remove_path "/etc/pam.d/miqudm-greeter"

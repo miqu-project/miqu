@@ -1712,6 +1712,8 @@ void MillerView::rebuild_preview_column() {
 
     if (item->id == "sound_speaker" || item->id == "sound_mic") {
         render_sound_preview(item, config);
+    } else if (item->id == "sound_voice_models") {
+        render_voice_models_preview(item, config);
     } else if (item->id == "net_wifi") {
         render_wifi_preview(item, config);
     } else if (item->id == "net_bluetooth") {

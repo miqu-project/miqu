@@ -126,6 +126,7 @@ private:
     void render_empty_preview(const std::shared_ptr<Config>& config);
     void render_category_children_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     void render_sound_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
+    void render_voice_models_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config);
     std::shared_ptr<View> create_sound_volume_card(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config, const SoundState& state, bool is_speaker);
     std::shared_ptr<View> create_sound_presets_card(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config, int current_pct, bool is_speaker);
     std::shared_ptr<View> create_sound_mute_card(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config, bool is_muted, bool is_speaker);

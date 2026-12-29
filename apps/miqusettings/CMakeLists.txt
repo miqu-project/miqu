@@ -51,6 +51,7 @@ add_executable(miqusettings
     src/plugin_backend.cpp
     src/preview_plugins.cpp
     src/preview_startup.cpp
+    src/preview_voice_models.cpp
 )
 
 target_include_directories(miqusettings PRIVATE

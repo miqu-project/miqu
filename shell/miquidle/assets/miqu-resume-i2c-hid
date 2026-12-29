@@ -1,0 +1,25 @@
+#!/bin/sh
+# First-party Miqu resume hook: reload i2c_hid_acpi after suspend/resume when
+# an I2C HID ALPS touchpad (hid-alps, bus 0018) is present to recover from
+# lost touchpad reports after S3 deep sleep.
+
+PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+
+[ "$1" = "post" ] || exit 0
+[ -d /sys/module/i2c_hid_acpi ] || exit 0
+
+has_i2c_alps=0
+for dev in /sys/bus/hid/drivers/hid-alps/0018:*; do
+    if [ -e "$dev" ]; then
+        has_i2c_alps=1
+        break
+    fi
+done
+[ "$has_i2c_alps" -eq 1 ] || exit 0
+
+if modprobe -r i2c_hid_acpi && modprobe i2c_hid_acpi; then
+    command -v logger >/dev/null 2>&1 && logger -t miqu-resume-i2c-hid "Reloaded i2c_hid_acpi after ${2:-sleep} resume"
+else
+    command -v logger >/dev/null 2>&1 && logger -p daemon.err -t miqu-resume-i2c-hid "Failed to reload i2c_hid_acpi after ${2:-sleep} resume"
+    exit 1
+fi

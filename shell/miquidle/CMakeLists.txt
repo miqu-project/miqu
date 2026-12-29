@@ -63,3 +63,4 @@ target_compile_options(miquidle PRIVATE
 include(GNUInstallDirs)
 install(TARGETS miquidle RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES assets/miquidle.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miquidle)
+install(PROGRAMS assets/miqu-resume-i2c-hid DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system-sleep OPTIONAL)

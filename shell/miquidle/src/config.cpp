@@ -14,10 +14,18 @@ namespace miquidle {
 namespace fs = std::filesystem;
 
 static std::string trim(const std::string& str) {
-    size_t first = str.find_first_not_of(" \t\r\n\"'");
+    size_t first = str.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return "";
-    size_t last = str.find_last_not_of(" \t\r\n\"'");
-    return str.substr(first, (last - first + 1));
+    size_t last = str.find_last_not_of(" \t\r\n");
+    std::string out = str.substr(first, (last - first + 1));
+    if (out.size() >= 2) {
+        char a = out.front();
+        char b = out.back();
+        if ((a == '"' && b == '"') || (a == '\'' && b == '\'')) {
+            return out.substr(1, out.size() - 2);
+        }
+    }
+    return out;
 }
 
 std::string Config::expand_home(const std::string& path) {

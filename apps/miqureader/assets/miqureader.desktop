@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Reader
+Comment=Miqu PDF Reader
+Exec=miqureader %f
+Icon=application-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupNotify=false
