@@ -6,20 +6,29 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.EdgeToEdge;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
+import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.miqu.android.services.R;
 import com.miqu.android.services.aidl.IMiquVoiceCallback;
@@ -32,17 +41,35 @@ public class ModelManagerActivity extends AppCompatActivity {
     private static final String TEST_STT_ID = "services_test_stt";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private TextView statusText;
+
+    private TextView activeTtsText;
+    private TextView activeTtsPill;
+    private TextView activeSttText;
+    private TextView activeSttPill;
+
+    private ImageView micStatusIcon;
+    private TextView micSubtitle;
+    private TextView micGrantedPill;
+    private MaterialButton grantMicBtn;
+
     private TextView pathText;
+    private TextView kittenPill;
+    private TextView moonshinePill;
     private TextView kokoroState;
     private TextView zipformerState;
-    private TextView sttResultText;
+    private View kokoroProgressRow;
+    private View zipformerProgressRow;
     private LinearProgressIndicator kokoroProgress;
     private LinearProgressIndicator zipformerProgress;
+    private TextView kokoroPercent;
+    private TextView zipformerPercent;
     private MaterialButton kokoroBtn;
     private MaterialButton zipformerBtn;
+
     private MaterialButton testSttBtn;
-    private MaterialButton grantMicBtn;
+    private View sttResultContainer;
+    private TextView sttStateLabel;
+    private TextView sttResultText;
 
     private ModelDownloadManager downloader;
     private IMiquVoiceService voiceService;
@@ -62,34 +89,24 @@ public class ModelManagerActivity extends AppCompatActivity {
         }
         @Override public void onListenReady(String requestId) {
             if (!TEST_STT_ID.equals(requestId)) return;
-            mainHandler.post(() -> {
-                sttResultText.setVisibility(View.VISIBLE);
-                sttResultText.setText("Listening... speak now");
-            });
+            mainHandler.post(() -> showTranscript("LISTENING", "Speak now…", false));
         }
         @Override public void onListenPartial(String requestId, String text) {
             if (!TEST_STT_ID.equals(requestId)) return;
-            mainHandler.post(() -> {
-                sttResultText.setVisibility(View.VISIBLE);
-                sttResultText.setText("Hearing: " + text);
-            });
+            mainHandler.post(() -> showTranscript("HEARING", text, false));
         }
         @Override public void onListenFinal(String requestId, String text) {
             if (!TEST_STT_ID.equals(requestId)) return;
             mainHandler.post(() -> {
-                testListening = false;
-                testSttBtn.setText("Test Voice Recognition");
-                sttResultText.setVisibility(View.VISIBLE);
-                sttResultText.setText("Result: " + (text == null || text.isEmpty() ? "(empty)" : text));
+                resetListenButton();
+                showTranscript("TRANSCRIPT", (text == null || text.isEmpty() ? "(no speech detected)" : text), false);
             });
         }
         @Override public void onListenError(String requestId, String message) {
             if (!TEST_STT_ID.equals(requestId)) return;
             mainHandler.post(() -> {
-                testListening = false;
-                testSttBtn.setText("Test Voice Recognition");
-                sttResultText.setVisibility(View.VISIBLE);
-                sttResultText.setText("Error: " + message);
+                resetListenButton();
+                showTranscript("ERROR", message, true);
             });
         }
     };
@@ -115,23 +132,55 @@ public class ModelManagerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         setContentView(R.layout.activity_model_manager);
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            return insets;
+        });
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_refresh) {
+                refreshStatus();
+                return true;
+            }
+            return false;
+        });
 
         downloader = new ModelDownloadManager(this);
 
-        statusText = findViewById(R.id.text_models_status);
+        activeTtsText = findViewById(R.id.text_active_tts);
+        activeTtsPill = findViewById(R.id.pill_active_tts);
+        activeSttText = findViewById(R.id.text_active_stt);
+        activeSttPill = findViewById(R.id.pill_active_stt);
+
+        micStatusIcon = findViewById(R.id.icon_mic_status);
+        micSubtitle = findViewById(R.id.text_mic_subtitle);
+        micGrantedPill = findViewById(R.id.pill_mic_granted);
+        grantMicBtn = findViewById(R.id.btn_grant_mic);
+
         pathText = findViewById(R.id.text_models_path);
+        kittenPill = findViewById(R.id.pill_kitten_state);
+        moonshinePill = findViewById(R.id.pill_moonshine_state);
         kokoroState = findViewById(R.id.text_kokoro_state);
         zipformerState = findViewById(R.id.text_zipformer_state);
-        sttResultText = findViewById(R.id.text_stt_result);
+        kokoroProgressRow = findViewById(R.id.row_kokoro_progress);
+        zipformerProgressRow = findViewById(R.id.row_zipformer_progress);
         kokoroProgress = findViewById(R.id.progress_kokoro);
         zipformerProgress = findViewById(R.id.progress_zipformer);
+        kokoroPercent = findViewById(R.id.text_kokoro_percent);
+        zipformerPercent = findViewById(R.id.text_zipformer_percent);
         kokoroBtn = findViewById(R.id.btn_kokoro_action);
         zipformerBtn = findViewById(R.id.btn_zipformer_action);
-        grantMicBtn = findViewById(R.id.btn_grant_mic);
+
         MaterialButton btnTestTts = findViewById(R.id.btn_test_tts);
         testSttBtn = findViewById(R.id.btn_test_stt);
-        MaterialButton btnRefresh = findViewById(R.id.btn_refresh_models);
+        sttResultContainer = findViewById(R.id.container_stt_result);
+        sttStateLabel = findViewById(R.id.label_stt_state);
+        sttResultText = findViewById(R.id.text_stt_result);
 
         kokoroBtn.setOnClickListener(v -> onKokoroClicked());
         zipformerBtn.setOnClickListener(v -> onZipformerClicked());
@@ -140,8 +189,6 @@ public class ModelManagerActivity extends AppCompatActivity {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-            } else {
-                Toast.makeText(this, "Microphone permission already granted", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -158,9 +205,25 @@ public class ModelManagerActivity extends AppCompatActivity {
         });
 
         testSttBtn.setOnClickListener(v -> onTestSttClicked());
-        btnRefresh.setOnClickListener(v -> refreshStatus());
 
         bindService(new Intent(this, MiquVoiceService.class), conn, Context.BIND_AUTO_CREATE);
+        refreshStatus();
+    }
+
+    private void showTranscript(String label, String text, boolean isError) {
+        sttResultContainer.setVisibility(View.VISIBLE);
+        sttStateLabel.setText(label);
+        int labelColor = isError
+                ? MaterialColors.getColor(sttStateLabel, androidx.appcompat.R.attr.colorError)
+                : MaterialColors.getColor(sttStateLabel, androidx.appcompat.R.attr.colorPrimary);
+        sttStateLabel.setTextColor(labelColor);
+        sttResultText.setText(text);
+    }
+
+    private void resetListenButton() {
+        testListening = false;
+        testSttBtn.setText(R.string.voice_test_stt);
+        testSttBtn.setIconResource(R.drawable.ic_mic_24);
     }
 
     private void onTestSttClicked() {
@@ -169,8 +232,7 @@ public class ModelManagerActivity extends AppCompatActivity {
             return;
         }
         if (testListening) {
-            testListening = false;
-            testSttBtn.setText("Test Voice Recognition");
+            resetListenButton();
             try {
                 voiceService.stopListening();
             } catch (Exception ignored) {}
@@ -182,15 +244,14 @@ public class ModelManagerActivity extends AppCompatActivity {
             return;
         }
         testListening = true;
-        testSttBtn.setText("Stop Listening");
-        sttResultText.setVisibility(View.VISIBLE);
-        sttResultText.setText("Starting recognizer...");
+        testSttBtn.setText(R.string.voice_stop_stt);
+        testSttBtn.setIconResource(R.drawable.ic_stop_24);
+        showTranscript("STARTING", "Initializing recognizer…", false);
         try {
             voiceService.startListening(TEST_STT_ID, "");
         } catch (Exception e) {
-            testListening = false;
-            testSttBtn.setText("Test Voice Recognition");
-            sttResultText.setText("Error: " + e.getMessage());
+            resetListenButton();
+            showTranscript("ERROR", String.valueOf(e.getMessage()), true);
         }
     }
 
@@ -205,43 +266,54 @@ public class ModelManagerActivity extends AppCompatActivity {
     private void onKokoroClicked() {
         if (busyDownload) return;
         if (kittenInstalled) {
-            downloader.deleteDir(downloader.getKittenDir());
-            Toast.makeText(this, "Removed KittenTTS micro model", Toast.LENGTH_SHORT).show();
-            refreshStatus();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Remove KittenTTS micro?")
+                    .setMessage("Deletes the ~49 MB offline TTS model. Android system TTS will be used as fallback.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove", (d, w) -> {
+                        downloader.deleteDir(downloader.getKittenDir());
+                        Toast.makeText(this, "Removed KittenTTS micro", Toast.LENGTH_SHORT).show();
+                        refreshStatus();
+                    })
+                    .show();
             return;
         }
         busyDownload = true;
         kokoroBtn.setEnabled(false);
         zipformerBtn.setEnabled(false);
-        kokoroProgress.setVisibility(View.VISIBLE);
+        kokoroProgressRow.setVisibility(View.VISIBLE);
         kokoroProgress.setProgress(0);
-        kokoroState.setText("Starting download...");
+        kokoroPercent.setText("0%");
+        kokoroState.setText("Starting download…");
+        setPillStyle(kittenPill, "Downloading", R.color.status_info_container, R.color.status_on_info_container);
 
         downloader.downloadKitten(new ModelDownloadManager.Callback() {
             @Override
             public void onProgress(String stage, int percent) {
                 kokoroState.setText(stage);
                 kokoroProgress.setProgress(percent);
+                kokoroPercent.setText(percent + "%");
             }
 
             @Override
             public void onSuccess() {
                 busyDownload = false;
-                kokoroProgress.setVisibility(View.GONE);
+                kokoroProgressRow.setVisibility(View.GONE);
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
-                Toast.makeText(ModelManagerActivity.this, "KittenTTS micro installed!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ModelManagerActivity.this, "KittenTTS micro installed", Toast.LENGTH_SHORT).show();
                 refreshStatus();
             }
 
             @Override
             public void onError(String message) {
                 busyDownload = false;
-                kokoroProgress.setVisibility(View.GONE);
+                kokoroProgressRow.setVisibility(View.GONE);
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
                 kokoroState.setText("Failed: " + message);
-                Toast.makeText(ModelManagerActivity.this, "KittenTTS download failed: " + message, Toast.LENGTH_LONG).show();
+                setPillStyle(kittenPill, "Failed", R.color.status_warning_container, R.color.status_on_warning_container);
+                Toast.makeText(ModelManagerActivity.this, "Download failed: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -249,57 +321,84 @@ public class ModelManagerActivity extends AppCompatActivity {
     private void onZipformerClicked() {
         if (busyDownload) return;
         if (moonshineInstalled) {
-            downloader.deleteDir(downloader.getMoonshineDir());
-            Toast.makeText(this, "Removed Moonshine Base STT model", Toast.LENGTH_SHORT).show();
-            refreshStatus();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Remove Moonshine Base?")
+                    .setMessage("Deletes the ~106 MB offline STT model. Android speech recognition will be used as fallback.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove", (d, w) -> {
+                        downloader.deleteDir(downloader.getMoonshineDir());
+                        Toast.makeText(this, "Removed Moonshine Base", Toast.LENGTH_SHORT).show();
+                        refreshStatus();
+                    })
+                    .show();
             return;
         }
         busyDownload = true;
         kokoroBtn.setEnabled(false);
         zipformerBtn.setEnabled(false);
-        zipformerProgress.setVisibility(View.VISIBLE);
+        zipformerProgressRow.setVisibility(View.VISIBLE);
         zipformerProgress.setProgress(0);
-        zipformerState.setText("Starting download...");
+        zipformerPercent.setText("0%");
+        zipformerState.setText("Starting download…");
+        setPillStyle(moonshinePill, "Downloading", R.color.status_info_container, R.color.status_on_info_container);
 
         downloader.downloadMoonshine(new ModelDownloadManager.Callback() {
             @Override
             public void onProgress(String stage, int percent) {
                 zipformerState.setText(stage);
                 zipformerProgress.setProgress(percent);
+                zipformerPercent.setText(percent + "%");
             }
 
             @Override
             public void onSuccess() {
                 busyDownload = false;
-                zipformerProgress.setVisibility(View.GONE);
+                zipformerProgressRow.setVisibility(View.GONE);
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
-                Toast.makeText(ModelManagerActivity.this, "Moonshine Base STT installed!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ModelManagerActivity.this, "Moonshine Base installed", Toast.LENGTH_SHORT).show();
                 refreshStatus();
             }
 
             @Override
             public void onError(String message) {
                 busyDownload = false;
-                zipformerProgress.setVisibility(View.GONE);
+                zipformerProgressRow.setVisibility(View.GONE);
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
                 zipformerState.setText("Failed: " + message);
-                Toast.makeText(ModelManagerActivity.this, "Moonshine download failed: " + message, Toast.LENGTH_LONG).show();
+                setPillStyle(moonshinePill, "Failed", R.color.status_warning_container, R.color.status_on_warning_container);
+                Toast.makeText(ModelManagerActivity.this, "Download failed: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
 
     private void refreshStatus() {
-        pathText.setText("Models directory: " + downloader.getModelsRoot().getAbsolutePath()
-                + "\nAndroid system TTS/STT is used automatically as fallback until packs are downloaded.");
+        pathText.setText(downloader.getModelsRoot().getAbsolutePath());
 
         boolean micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
-        grantMicBtn.setText(micOk ? "Microphone Permission Granted" : "Grant Microphone Permission");
+        if (micOk) {
+            int bg = ContextCompat.getColor(this, R.color.status_success_container);
+            int fg = ContextCompat.getColor(this, R.color.status_on_success_container);
+            micStatusIcon.setBackgroundTintList(ColorStateList.valueOf(bg));
+            micStatusIcon.setColorFilter(fg);
+            micSubtitle.setText("Ready for voice recognition & live tests");
+            micGrantedPill.setVisibility(View.VISIBLE);
+            grantMicBtn.setVisibility(View.GONE);
+        } else {
+            int bg = ContextCompat.getColor(this, R.color.status_warning_container);
+            int fg = ContextCompat.getColor(this, R.color.status_on_warning_container);
+            micStatusIcon.setBackgroundTintList(ColorStateList.valueOf(bg));
+            micStatusIcon.setColorFilter(fg);
+            micSubtitle.setText("Required for offline speech-to-text");
+            micGrantedPill.setVisibility(View.GONE);
+            grantMicBtn.setVisibility(View.VISIBLE);
+        }
 
         if (voiceService == null) {
-            statusText.setText("Connecting to MiquVoiceService...");
+            activeTtsText.setText("Connecting…");
+            activeSttText.setText("Connecting…");
             return;
         }
         try {
@@ -309,30 +408,101 @@ public class ModelManagerActivity extends AppCompatActivity {
             moonshineInstalled = o.optBoolean("moonshine_installed", false);
             zipformerInstalled = o.optBoolean("zipformer_installed", false);
 
-            statusText.setText(
-                    "Active TTS: " + o.optString("tts_backend", "unknown") + "\n"
-                    + "Active STT: " + o.optString("stt_backend", "unknown") + "\n"
-                    + "Embeddings: MiniLM ONNX Runtime (bundled)\n"
-                    + "Mic Permission: " + (micOk ? "Granted" : "NOT GRANTED (required for STT)"));
+            String ttsBackend = o.optString("tts_backend", "unknown");
+            String sttBackend = o.optString("stt_backend", "unknown");
+
+            activeTtsText.setText(shortBackendName(ttsBackend));
+            activeSttText.setText(shortBackendName(sttBackend));
+
+            if (kittenInstalled) {
+                setPillStyle(activeTtsPill, "Offline", R.color.status_success_container, R.color.status_on_success_container);
+            } else {
+                setNeutralPill(activeTtsPill, "Fallback");
+            }
+            if (moonshineInstalled || zipformerInstalled) {
+                setPillStyle(activeSttPill, "Offline", R.color.status_success_container, R.color.status_on_success_container);
+            } else {
+                setNeutralPill(activeSttPill, "Fallback");
+            }
 
             if (!busyDownload) {
-                kokoroState.setText(kittenInstalled
-                        ? "Installed · ~49 MB · Apache-2.0 · Active for TTS"
-                        : (kokoroLegacyPresent
-                            ? "Old Kokoro (342 MB) found — upgrade to KittenTTS micro (~49 MB, faster)"
-                            : "Not installed · ~49 MB · Apache-2.0 (using Android fallback)"));
-                kokoroBtn.setText(kittenInstalled ? "Delete KittenTTS micro" : "Download KittenTTS micro");
+                if (kittenInstalled) {
+                    setPillStyle(kittenPill, "Installed", R.color.status_success_container, R.color.status_on_success_container);
+                    kokoroState.setText("Active offline engine for text-to-speech");
+                    styleRemoveButton(kokoroBtn, "Remove pack");
+                } else {
+                    if (kokoroLegacyPresent) {
+                        setPillStyle(kittenPill, "Upgrade", R.color.status_warning_container, R.color.status_on_warning_container);
+                        kokoroState.setText("Legacy Kokoro (342 MB) detected — upgrade for faster TTS");
+                    } else {
+                        setNeutralPill(kittenPill, "Not installed");
+                        kokoroState.setText("Lexicon-based · no espeak-ng required");
+                    }
+                    styleDownloadButton(kokoroBtn, "Download pack (~49 MB)");
+                }
 
-                zipformerState.setText(moonshineInstalled
-                        ? "Installed · MIT · Active high-accuracy offline STT"
-                        : (zipformerInstalled
-                            ? "Old 20M Zipformer installed — upgrade to Moonshine Base (~106 MB)"
-                            : "Not installed · ~106 MB · MIT (using Android fallback)"));
-                zipformerBtn.setText(moonshineInstalled ? "Delete Moonshine Base STT" : "Download Moonshine Base STT");
+                if (moonshineInstalled) {
+                    setPillStyle(moonshinePill, "Installed", R.color.status_success_container, R.color.status_on_success_container);
+                    zipformerState.setText("Active high-accuracy offline speech recognizer");
+                    styleRemoveButton(zipformerBtn, "Remove pack");
+                } else {
+                    if (zipformerInstalled) {
+                        setPillStyle(moonshinePill, "Upgrade", R.color.status_warning_container, R.color.status_on_warning_container);
+                        zipformerState.setText("Legacy 20M Zipformer installed — upgrade for higher accuracy");
+                    } else {
+                        setNeutralPill(moonshinePill, "Not installed");
+                        zipformerState.setText("2026 quantized · low latency on CPU");
+                    }
+                    styleDownloadButton(zipformerBtn, "Download pack (~106 MB)");
+                }
             }
         } catch (Exception e) {
-            statusText.setText("Error reading status: " + e.getMessage());
+            activeTtsText.setText("Error");
+            activeSttText.setText("Error");
         }
+    }
+
+    private static String shortBackendName(String raw) {
+        if (raw.contains("KittenTTS")) return "KittenTTS micro";
+        if (raw.contains("Moonshine")) return "Moonshine Base";
+        if (raw.contains("Zipformer")) return "Zipformer (legacy)";
+        if (raw.contains("TTS")) return "Android TTS";
+        if (raw.contains("SpeechRecognizer")) return "Android Speech";
+        return raw;
+    }
+
+    private void styleDownloadButton(MaterialButton btn, String label) {
+        btn.setText(label);
+        btn.setIconResource(R.drawable.ic_download_24);
+        int bg = MaterialColors.getColor(btn, androidx.appcompat.R.attr.colorPrimary);
+        int fg = MaterialColors.getColor(btn, com.google.android.material.R.attr.colorOnPrimary);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bg));
+        btn.setTextColor(fg);
+        btn.setIconTint(ColorStateList.valueOf(fg));
+    }
+
+    private void styleRemoveButton(MaterialButton btn, String label) {
+        btn.setText(label);
+        btn.setIconResource(R.drawable.ic_delete_24);
+        int bg = MaterialColors.getColor(btn, com.google.android.material.R.attr.colorErrorContainer);
+        int fg = MaterialColors.getColor(btn, com.google.android.material.R.attr.colorOnErrorContainer);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bg));
+        btn.setTextColor(fg);
+        btn.setIconTint(ColorStateList.valueOf(fg));
+    }
+
+    private void setPillStyle(TextView pill, String text, int bgColorRes, int fgColorRes) {
+        pill.setText(text);
+        pill.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, bgColorRes)));
+        pill.setTextColor(ContextCompat.getColor(this, fgColorRes));
+    }
+
+    private void setNeutralPill(TextView pill, String text) {
+        int bg = MaterialColors.getColor(pill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
+        int fg = MaterialColors.getColor(pill, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        pill.setText(text);
+        pill.setBackgroundTintList(ColorStateList.valueOf(bg));
+        pill.setTextColor(fg);
     }
 
     @Override

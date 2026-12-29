@@ -6,9 +6,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -22,12 +24,12 @@ import androidx.core.content.ContextCompat;
 import java.util.ArrayDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import com.miqu.android.services.aidl.IMiquEmbeddingService;
+import com.miqu.android.services.aidl.IMiquOnnxService;
 import com.miqu.android.services.aidl.IMiquVoiceCallback;
 import com.miqu.android.services.aidl.IMiquVoiceService;
 
 /**
- * Shared client helper binding to Miqu Services (voice TTS/STT and MiniLM ONNX embeddings).
+ * Shared client helper binding to Miqu Services (voice TTS/STT and generic ONNX Runtime).
  * All Android apps use this instead of calling platform TextToSpeech, SpeechRecognizer,
  * or bundling ONNX Runtime directly.
  */
@@ -35,9 +37,10 @@ public final class MiquServicesClient {
 
     public static final String SERVICES_PACKAGE = "com.miqu.android.services";
     public static final String ACTION_VOICE_SERVICE = "com.miqu.android.services.action.VOICE_SERVICE";
-    public static final String ACTION_EMBEDDING_SERVICE = "com.miqu.android.services.action.EMBEDDING_SERVICE";
+    public static final String ACTION_ONNX_SERVICE = "com.miqu.android.services.action.ONNX_SERVICE";
     public static final String PERMISSION_USE_SERVICES = "com.miqu.android.services.permission.USE_SERVICES";
     public static final String MSG_INSTALL_REQUIRED = "Install Miqu Services to enable this feature.";
+    public static final String ONNX_ERR_MODEL_NOT_LOADED = "MODEL_NOT_LOADED";
 
     public interface VoiceListener {
         default void onConnected() {}
@@ -367,15 +370,24 @@ public final class MiquServicesClient {
         }
     }
 
-    public static final class EmbeddingConnection {
+    public static final class OnnxConnection {
+        public static final String KEY_DTYPE = "dtype";
+        public static final String KEY_SHAPE = "shape";
+        public static final String KEY_DATA = "data";
+
+        public static final String DTYPE_FLOAT32 = "float32";
+        public static final String DTYPE_INT64 = "int64";
+        public static final String DTYPE_INT32 = "int32";
+        public static final String DTYPE_BOOL = "bool";
+
         private final Context appContext;
-        private volatile IMiquEmbeddingService service;
+        private volatile IMiquOnnxService service;
         private boolean bound = false;
 
         private final ServiceConnection conn = new ServiceConnection() {
             @Override
             public void onServiceConnected(ComponentName name, IBinder binder) {
-                service = IMiquEmbeddingService.Stub.asInterface(binder);
+                service = IMiquOnnxService.Stub.asInterface(binder);
             }
 
             @Override
@@ -384,14 +396,46 @@ public final class MiquServicesClient {
             }
         };
 
-        public EmbeddingConnection(@NonNull Context context) {
+        public OnnxConnection(@NonNull Context context) {
             this.appContext = context.getApplicationContext();
+        }
+
+        public static Bundle int64Tensor(@NonNull long[] shape, @NonNull long[] data) {
+            Bundle b = new Bundle();
+            b.putString(KEY_DTYPE, DTYPE_INT64);
+            b.putLongArray(KEY_SHAPE, shape);
+            b.putLongArray(KEY_DATA, data);
+            return b;
+        }
+
+        public static Bundle float32Tensor(@NonNull long[] shape, @NonNull float[] data) {
+            Bundle b = new Bundle();
+            b.putString(KEY_DTYPE, DTYPE_FLOAT32);
+            b.putLongArray(KEY_SHAPE, shape);
+            b.putFloatArray(KEY_DATA, data);
+            return b;
+        }
+
+        public static Bundle int32Tensor(@NonNull long[] shape, @NonNull int[] data) {
+            Bundle b = new Bundle();
+            b.putString(KEY_DTYPE, DTYPE_INT32);
+            b.putLongArray(KEY_SHAPE, shape);
+            b.putIntArray(KEY_DATA, data);
+            return b;
+        }
+
+        public static Bundle boolTensor(@NonNull long[] shape, @NonNull boolean[] data) {
+            Bundle b = new Bundle();
+            b.putString(KEY_DTYPE, DTYPE_BOOL);
+            b.putLongArray(KEY_SHAPE, shape);
+            b.putBooleanArray(KEY_DATA, data);
+            return b;
         }
 
         public boolean bind() {
             if (!isInstalled(appContext)) return false;
             if (bound) return true;
-            Intent intent = new Intent(ACTION_EMBEDDING_SERVICE);
+            Intent intent = new Intent(ACTION_ONNX_SERVICE);
             intent.setPackage(SERVICES_PACKAGE);
             try {
                 bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
@@ -401,21 +445,67 @@ public final class MiquServicesClient {
             }
         }
 
-        @Nullable
-        public float[] embedBlocking(@NonNull String query, long timeoutMs) throws Exception {
+        private IMiquOnnxService awaitService(long timeoutMs) throws Exception {
             if (!isInstalled(appContext)) {
                 throw new IllegalStateException(MSG_INSTALL_REQUIRED);
             }
-            bind();
+            if (!bind() && service == null) {
+                throw new IllegalStateException("Unable to bind to Miqu Services ONNX runtime");
+            }
             long deadline = System.currentTimeMillis() + timeoutMs;
             while (service == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(25);
             }
-            IMiquEmbeddingService s = service;
+            IMiquOnnxService s = service;
             if (s == null) {
-                throw new IllegalStateException("Unable to connect to Miqu Services embedding engine");
+                throw new IllegalStateException("Unable to connect to Miqu Services ONNX runtime");
             }
-            return s.embedText(query);
+            return s;
+        }
+
+        public boolean loadAssetModel(
+                @NonNull String sessionId,
+                @NonNull Context assetContext,
+                @NonNull String assetPath,
+                int intraOpThreads,
+                long timeoutMs) throws Exception {
+            IMiquOnnxService s = awaitService(timeoutMs);
+            try (AssetFileDescriptor afd = assetContext.getAssets().openFd(assetPath)) {
+                return s.loadModel(
+                        sessionId,
+                        afd.getParcelFileDescriptor(),
+                        afd.getStartOffset(),
+                        afd.getLength(),
+                        intraOpThreads);
+            }
+        }
+
+        public boolean isModelLoaded(@NonNull String sessionId, long timeoutMs) throws Exception {
+            IMiquOnnxService s = awaitService(timeoutMs);
+            return s.isModelLoaded(sessionId);
+        }
+
+        public void unloadModel(@NonNull String sessionId) {
+            IMiquOnnxService s = service;
+            if (s != null) {
+                try {
+                    s.unloadModel(sessionId);
+                } catch (RemoteException ignored) {}
+            }
+        }
+
+        @NonNull
+        public Bundle run(
+                @NonNull String sessionId,
+                @NonNull Bundle inputs,
+                @Nullable String outputName,
+                long timeoutMs) throws Exception {
+            IMiquOnnxService s = awaitService(timeoutMs);
+            Bundle out = s.run(sessionId, inputs, outputName);
+            if (out == null) {
+                throw new IllegalStateException("Miqu Services ONNX runtime returned null output");
+            }
+            return out;
         }
 
         public void close() {

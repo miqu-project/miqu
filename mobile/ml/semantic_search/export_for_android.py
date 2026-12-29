@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Export the fine-tuned MiniLM model (quran_matcher_model) for Miqu Services + Recitation:
-  1. Exports ONNX (float32 -> dynamic int8 quantized model_int8.onnx) to mobile/services
-  2. Writes vocab.txt from tokenizer.json for pure-Java WordPiece tokenization to mobile/services
-  3. Builds QEMB v1 int8 index (verses_english.bin, 384-dim) for Recitation (all 6,236 Sahih International verses)
+Export the fine-tuned MiniLM model (quran_matcher_model) for the Recitation Android app:
+  1. Exports ONNX (float32 -> dynamic int8 quantized model_int8.onnx)
+  2. Writes vocab.txt from tokenizer.json for pure-Java WordPiece tokenization
+  3. Builds QEMB v1 int8 index (verses_english.bin, 384-dim) for all 6,236 Sahih International verses
   4. Verifies parity vs. PyTorch SentenceTransformer
 
 Usage:
@@ -25,9 +25,8 @@ from transformers import AutoModel, AutoTokenizer
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "quran_matcher_model"
 APP_ASSETS = BASE_DIR.parent.parent / "recitation" / "app" / "src" / "main" / "assets"
-SERVICES_ASSETS = BASE_DIR.parent.parent / "services" / "app" / "src" / "main" / "assets"
 DB_PATH = APP_ASSETS / "databases" / "quran.db"
-OUT_MODEL_DIR = SERVICES_ASSETS / "model"
+OUT_MODEL_DIR = APP_ASSETS / "model"
 OUT_EMB_PATH = APP_ASSETS / "embeddings" / "verses_english.bin"
 
 TMP_FP32_ONNX = BASE_DIR / "_model_fp32.onnx"

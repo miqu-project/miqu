@@ -1,4 +1,55 @@
 <resources>
     <string name="app_name">Miqu Services</string>
     <string name="attribution_voice">Miqu Voice (TTS &amp; STT)</string>
+
+    <!-- Home Hub -->
+    <string name="hub_subtitle">Shared runtime for Miqu apps</string>
+    <string name="hub_section_engines">Shared Engines</string>
+    <string name="hub_section_vault">Autofill &amp; Vault</string>
+    <string name="hub_voice_title">Voice &amp; Speech</string>
+    <string name="hub_onnx_title">ONNX Runtime Host</string>
+    <string name="hub_onnx_subtitle">Shared inference for caller-supplied models</string>
+    <string name="hub_credentials_title">Credential Vault</string>
+    <string name="hub_add_credential_title">Add new credential</string>
+    <string name="hub_add_credential_subtitle">Save an app package or website login</string>
+    <string name="hub_enable_action">Enable</string>
+    <string name="hub_footer">On-device only · Zero cloud sync · Signature-protected IPC</string>
+
+    <!-- ONNX Bottom Sheet -->
+    <string name="onnx_sheet_title">ONNX Runtime Host</string>
+    <string name="onnx_sheet_subtitle">Model-agnostic inference service shared across signed Miqu apps. No models are bundled inside Miqu Services.</string>
+
+    <!-- Voice & AI Manager -->
+    <string name="voice_title">Voice &amp; Speech</string>
+    <string name="voice_section_models">Offline Model Packs</string>
+    <string name="voice_section_test">Live Diagnostics</string>
+    <string name="voice_kitten_title">KittenTTS micro</string>
+    <string name="voice_kitten_meta_size">~49 MB</string>
+    <string name="voice_kitten_meta_license">Apache-2.0</string>
+    <string name="voice_kitten_meta_tag">Fast TTS</string>
+    <string name="voice_moonshine_title">Moonshine Base</string>
+    <string name="voice_moonshine_meta_size">~106 MB</string>
+    <string name="voice_moonshine_meta_license">MIT</string>
+    <string name="voice_moonshine_meta_tag">High-accuracy STT</string>
+    <string name="voice_test_tts">Speak Test</string>
+    <string name="voice_test_stt">Listen Test</string>
+    <string name="voice_stop_stt">Stop</string>
+    <string name="voice_grant_mic">Grant</string>
+
+    <!-- Credential Vault -->
+    <string name="vault_title">Credential Vault</string>
+    <string name="vault_search_hint">Search apps, domains, or usernames</string>
+    <string name="vault_empty_title">No credentials saved yet</string>
+    <string name="vault_empty_subtitle">Logins saved via Miqu Autofill or added manually will appear here.</string>
+    <string name="vault_empty_search_title">No matching entries</string>
+    <string name="vault_empty_search_subtitle">Try a different label, domain, or username.</string>
+    <string name="vault_add_fab">Add login</string>
+
+    <!-- Add / Edit Credential -->
+    <string name="editor_title_new">New Credential</string>
+    <string name="editor_title_edit">Edit Credential</string>
+    <string name="editor_type_app">App</string>
+    <string name="editor_type_web">Website</string>
+    <string name="editor_save">Save Credential</string>
+    <string name="editor_generate">Generate</string>
 </resources>

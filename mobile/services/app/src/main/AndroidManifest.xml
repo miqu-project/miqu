@@ -83,11 +83,11 @@
         </service>
 
         <service
-            android:name=".onnx.MiquEmbeddingService"
+            android:name=".onnx.MiquOnnxService"
             android:exported="true"
             android:permission="com.miqu.android.services.permission.USE_SERVICES">
             <intent-filter>
-                <action android:name="com.miqu.android.services.action.EMBEDDING_SERVICE" />
+                <action android:name="com.miqu.android.services.action.ONNX_SERVICE" />
             </intent-filter>
         </service>
     </application>

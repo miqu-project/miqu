@@ -152,6 +152,27 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return credentialsList;
     }
 
+    public void updateCredential(long id, String name, String urlOrPackage, String username, String password) {
+        if (urlOrPackage == null || urlOrPackage.trim().isEmpty()) {
+            return;
+        }
+        String safeUsername = username == null ? "" : username.trim();
+        String safePassword = password == null ? "" : password;
+        if (safeUsername.isEmpty() && safePassword.isEmpty()) {
+            return;
+        }
+        String normalizedTarget = normalizeTarget(urlOrPackage);
+        String safeName = (name == null || name.trim().isEmpty()) ? normalizedTarget : name.trim();
+
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put("name", safeName);
+        values.put("url", normalizedTarget);
+        values.put("username", safeUsername);
+        values.put("password", safePassword);
+        db.update(TABLE_CREDENTIALS, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
     public void deleteCredential(long id) {
         SQLiteDatabase db = this.getWritableDatabase();
         db.delete(TABLE_CREDENTIALS, "id = ?", new String[]{String.valueOf(id)});

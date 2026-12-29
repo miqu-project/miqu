@@ -1,10 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <!-- Semantic status colors (Light) -->
+    <color name="status_success_container">#FFD4F0DA</color>
+    <color name="status_on_success_container">#FF0A3D1C</color>
+    <color name="status_success_dot">#FF1B7F3C</color>
+
+    <color name="status_warning_container">#FFFFECC6</color>
+    <color name="status_on_warning_container">#FF573B00</color>
+    <color name="status_warning_dot">#FFB26A00</color>
+
+    <color name="status_info_container">#FFD8E9FF</color>
+    <color name="status_on_info_container">#FF08315A</color>
+    <color name="status_info_dot">#FF1A62B5</color>
+
+    <color name="status_purple_container">#FFEADEFF</color>
+    <color name="status_on_purple_container">#FF351366</color>
+    <color name="status_purple_dot">#FF6B38B8</color>
+
+    <!-- Monogram avatar tints (Light) -->
+    <color name="avatar_bg_1">#FFD8E9FF</color>
+    <color name="avatar_fg_1">#FF0B4580</color>
+    <color name="avatar_bg_2">#FFD4F0DA</color>
+    <color name="avatar_fg_2">#FF105428</color>
+    <color name="avatar_bg_3">#FFEADEFF</color>
+    <color name="avatar_fg_3">#FF4A2085</color>
+    <color name="avatar_bg_4">#FFFFE4CC</color>
+    <color name="avatar_fg_4">#FF6B3400</color>
+    <color name="avatar_bg_5">#FFFFDBE4</color>
+    <color name="avatar_fg_5">#FF6E1433</color>
+    <color name="avatar_bg_6">#FFCFF0EE</color>
+    <color name="avatar_fg_6">#FF004C47</color>
 </resources>

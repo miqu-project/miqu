@@ -23,10 +23,6 @@ android {
         aidl = true
     }
 
-    androidResources {
-        noCompress += listOf("onnx", "txt", "bin")
-    }
-
     packaging {
         jniLibs {
             excludes += listOf("lib/x86/**")
