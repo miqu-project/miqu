@@ -32,6 +32,14 @@ android {
 
     buildFeatures {
         viewBinding = true
+        aidl = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            aidl.srcDirs("../../services/app/src/main/aidl")
+            java.srcDirs("../../services/client")
+        }
     }
 
     androidResources {
@@ -66,7 +74,6 @@ dependencies {
     implementation(libs.markwon.ext.strikethrough)
     implementation(libs.lottie)
     implementation(libs.androidx.media)
-    implementation(libs.onnxruntime)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.youtube.player)
     implementation(libs.glide)

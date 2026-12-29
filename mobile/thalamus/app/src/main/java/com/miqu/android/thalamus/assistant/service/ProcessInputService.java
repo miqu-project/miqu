@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.Call;
 
@@ -72,6 +73,11 @@ public class ProcessInputService extends Service {
             cancelActiveCall();
             ttsController.stop();
             sendBroadcastToVoicePlate(ThalamusContract.CMD_REQUEST_CANCELLED, true);
+            return START_NOT_STICKY;
+        }
+
+        if (ThalamusContract.ACTION_STOP_SPEAKING.equals(action)) {
+            ttsController.shutdown();
             return START_NOT_STICKY;
         }
 
@@ -289,8 +295,10 @@ public class ProcessInputService extends Service {
         if (speakLive) {
             ttsController.startStream();
         }
+        final AtomicReference<AiApiClient.ModelInfo> modelInfoRef =
+                new AtomicReference<>(AiApiClient.getActiveModelInfo(this));
         if (isScreenInteractive()) {
-            sendStreamBroadcast("AI Assistant:\n", true, false, true);
+            sendStreamBroadcast("", modelInfoRef.get(), true, false, true);
         }
 
         final StringBuilder fullReply = new StringBuilder();
@@ -298,11 +306,17 @@ public class ProcessInputService extends Service {
 
         activeCall = new AiApiClient(this).streamAI(prompt, new AiApiClient.AiStreamCallback() {
             @Override
+            public void onModelResolved(@NonNull AiApiClient.ModelInfo modelInfo) {
+                if (requestToken != activeRequestToken) return;
+                modelInfoRef.set(modelInfo);
+            }
+
+            @Override
             public void onChunk(@NonNull String delta) {
                 if (requestToken != activeRequestToken) return;
                 fullReply.append(delta);
                 if (isScreenInteractive()) {
-                    sendStreamBroadcast("AI Assistant:\n" + fullReply, false, false, true);
+                    sendStreamBroadcast(fullReply.toString(), modelInfoRef.get(), false, false, true);
                 }
                 if (speakLive) {
                     sentenceBuffer.append(delta);
@@ -317,7 +331,8 @@ public class ProcessInputService extends Service {
                 String finalText = fullReply.toString().trim();
                 if (isScreenInteractive()) {
                     sendStreamBroadcast(
-                            finalText.isEmpty() ? "AI Assistant:\n(No response)" : "AI Assistant:\n" + finalText,
+                            finalText.isEmpty() ? "(No response)" : finalText,
+                            modelInfoRef.get(),
                             false,
                             true,
                             false);
@@ -335,9 +350,9 @@ public class ProcessInputService extends Service {
                 if (speakLive) {
                     ttsController.shutdown();
                 }
-                String prefix = fullReply.length() > 0 ? "AI Assistant:\n" + fullReply + "\n\n" : "AI Assistant:\n";
+                String bodyText = fullReply.length() > 0 ? fullReply + "\n\n" + error : error;
                 if (isScreenInteractive()) {
-                    sendStreamBroadcast(prefix + error, false, true, false);
+                    sendStreamBroadcast(bodyText, modelInfoRef.get(), false, true, false);
                 } else {
                     ttsController.speak(error);
                 }
@@ -385,11 +400,15 @@ public class ProcessInputService extends Service {
 
     private void sendStreamBroadcast(
             @NonNull String responseText,
+            @NonNull AiApiClient.ModelInfo modelInfo,
             boolean streamStart,
             boolean streamDone,
             boolean keepLoading) {
         Intent broadcastIntent = new Intent(ThalamusContract.ACTION_RESPONSE_TO_ASSIST);
         broadcastIntent.putExtra(ThalamusContract.EXTRA_RESPONSE, responseText);
+        broadcastIntent.putExtra(ThalamusContract.EXTRA_RESPONSE_SOURCE, modelInfo.source);
+        broadcastIntent.putExtra(ThalamusContract.EXTRA_RESPONSE_MODEL, modelInfo.model);
+        broadcastIntent.putExtra(ThalamusContract.EXTRA_RESPONSE_IS_LOCAL, modelInfo.isLocal);
         if (streamStart) {
             broadcastIntent.putExtra(ThalamusContract.EXTRA_STREAM_START, true);
         }

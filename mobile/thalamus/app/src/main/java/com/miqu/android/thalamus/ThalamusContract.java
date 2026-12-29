@@ -21,6 +21,8 @@ public final class ThalamusContract {
             PACKAGE_NAME + ".assistant.ASSIST_TEXT_BOUNDS_READY";
     public static final String ACTION_CANCEL_REQUEST =
             PACKAGE_NAME + ".assistant.ACTION_CANCEL_REQUEST";
+    public static final String ACTION_STOP_SPEAKING =
+            PACKAGE_NAME + ".assistant.ACTION_STOP_SPEAKING";
     public static final String ACTION_DELIVER_FEEDBACK =
             PACKAGE_NAME + ".assistant.ACTION_DELIVER_FEEDBACK";
 
@@ -51,6 +53,9 @@ public final class ThalamusContract {
     public static final String EXTRA_MESSAGE_ACTION = "MESSAGE_ACTION";
     public static final String EXTRA_STREAM_START = "STREAM_START";
     public static final String EXTRA_STREAM_DONE = "STREAM_DONE";
+    public static final String EXTRA_RESPONSE_SOURCE = "RESPONSE_SOURCE";
+    public static final String EXTRA_RESPONSE_MODEL = "RESPONSE_MODEL";
+    public static final String EXTRA_RESPONSE_IS_LOCAL = "RESPONSE_IS_LOCAL";
 
     public static final String MESSAGE_ACTION_OPEN_AI_SETTINGS = "OPEN_AI_SETTINGS";
 
@@ -61,6 +66,8 @@ public final class ThalamusContract {
     public static final String CMD_GET_VOICE_READY = "GET_VOICE_READY";
     public static final String CMD_GET_VOICE_SUCCESS = "GET_VOICE_SUCCESS";
     public static final String CMD_GET_VOICE_ERROR = "GET_VOICE_ERROR";
+    public static final String CMD_TTS_STARTED = "TTS_STARTED";
+    public static final String CMD_TTS_STOPPED = "TTS_STOPPED";
 
     // Watch ecosystem playback contract
     public static final String WATCH_PACKAGE = "com.anis.android.watch";

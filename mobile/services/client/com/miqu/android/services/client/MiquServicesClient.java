@@ -1,0 +1,433 @@
+package com.miqu.android.services.client;
+
+import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.RemoteException;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+
+import java.util.ArrayDeque;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import com.miqu.android.services.aidl.IMiquEmbeddingService;
+import com.miqu.android.services.aidl.IMiquVoiceCallback;
+import com.miqu.android.services.aidl.IMiquVoiceService;
+
+/**
+ * Shared client helper binding to Miqu Services (voice TTS/STT and MiniLM ONNX embeddings).
+ * All Android apps use this instead of calling platform TextToSpeech, SpeechRecognizer,
+ * or bundling ONNX Runtime directly.
+ */
+public final class MiquServicesClient {
+
+    public static final String SERVICES_PACKAGE = "com.miqu.android.services";
+    public static final String ACTION_VOICE_SERVICE = "com.miqu.android.services.action.VOICE_SERVICE";
+    public static final String ACTION_EMBEDDING_SERVICE = "com.miqu.android.services.action.EMBEDDING_SERVICE";
+    public static final String PERMISSION_USE_SERVICES = "com.miqu.android.services.permission.USE_SERVICES";
+    public static final String MSG_INSTALL_REQUIRED = "Install Miqu Services to enable this feature.";
+
+    public interface VoiceListener {
+        default void onConnected() {}
+        default void onDisconnected() {}
+        default void onServiceMissing() {}
+        default void onSpeakStart(String requestId) {}
+        default void onSpeakDone(String requestId) {}
+        default void onSpeakError(String requestId, String message) {}
+        default void onListenReady(String requestId) {}
+        default void onListenPartial(String requestId, String text) {}
+        default void onListenFinal(String requestId, String text) {}
+        default void onListenError(String requestId, String message) {}
+    }
+
+    public static boolean isInstalled(@NonNull Context context) {
+        try {
+            context.getPackageManager().getPackageInfo(SERVICES_PACKAGE, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    public static void toastInstallRequired(@NonNull Context context) {
+        new Handler(Looper.getMainLooper()).post(() ->
+                Toast.makeText(context.getApplicationContext(), MSG_INSTALL_REQUIRED, Toast.LENGTH_LONG).show());
+    }
+
+    public static final class VoiceConnection {
+        private static final int CAPTURE_SAMPLE_RATE = 16000;
+        private static final int CAPTURE_MAX_SAMPLES = CAPTURE_SAMPLE_RATE * 20;
+
+        private final Context appContext;
+        private final VoiceListener listener;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final AtomicBoolean stopCaptureFlag = new AtomicBoolean(false);
+        private final AtomicBoolean cancelCaptureFlag = new AtomicBoolean(false);
+        private volatile AudioRecord activeCaptureRecord;
+        private IMiquVoiceService service;
+        private boolean bound = false;
+        private boolean closed = false;
+
+        private final IMiquVoiceCallback callback = new IMiquVoiceCallback.Stub() {
+            @Override public void onSpeakStart(String id) { mainHandler.post(() -> listener.onSpeakStart(id)); }
+            @Override public void onSpeakDone(String id) { mainHandler.post(() -> listener.onSpeakDone(id)); }
+            @Override public void onSpeakError(String id, String msg) { mainHandler.post(() -> listener.onSpeakError(id, msg)); }
+            @Override public void onListenReady(String id) { mainHandler.post(() -> listener.onListenReady(id)); }
+            @Override public void onListenPartial(String id, String text) { mainHandler.post(() -> listener.onListenPartial(id, text)); }
+            @Override public void onListenFinal(String id, String text) { mainHandler.post(() -> listener.onListenFinal(id, text)); }
+            @Override public void onListenError(String id, String msg) { mainHandler.post(() -> listener.onListenError(id, msg)); }
+        };
+
+        private final ServiceConnection conn = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                if (closed) return;
+                service = IMiquVoiceService.Stub.asInterface(binder);
+                try {
+                    service.registerCallback(callback);
+                } catch (RemoteException ignored) {}
+                mainHandler.post(listener::onConnected);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+                if (!closed) {
+                    mainHandler.post(listener::onDisconnected);
+                }
+            }
+        };
+
+        public VoiceConnection(@NonNull Context context, @NonNull VoiceListener listener) {
+            this.appContext = context.getApplicationContext();
+            this.listener = listener;
+        }
+
+        public boolean bind() {
+            if (closed) return false;
+            if (!isInstalled(appContext)) {
+                listener.onServiceMissing();
+                return false;
+            }
+            if (bound) return true;
+            Intent intent = new Intent(ACTION_VOICE_SERVICE);
+            intent.setPackage(SERVICES_PACKAGE);
+            try {
+                bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
+                if (!bound) {
+                    listener.onServiceMissing();
+                }
+                return bound;
+            } catch (SecurityException se) {
+                listener.onSpeakError("", "Miqu Services signature permission denied");
+                return false;
+            }
+        }
+
+        public boolean isConnected() {
+            return service != null;
+        }
+
+        public void speak(@NonNull String requestId, @NonNull String text, @Nullable String langTag, boolean flush) {
+            IMiquVoiceService s = service;
+            if (s == null) {
+                listener.onSpeakError(requestId, MSG_INSTALL_REQUIRED);
+                return;
+            }
+            try {
+                s.speak(requestId, text, langTag != null ? langTag : "", flush);
+            } catch (RemoteException e) {
+                listener.onSpeakError(requestId, "Voice service error: " + e.getMessage());
+            }
+        }
+
+        public void stopSpeaking() {
+            IMiquVoiceService s = service;
+            if (s != null) {
+                try {
+                    s.stopSpeaking();
+                } catch (RemoteException ignored) {}
+            }
+        }
+
+        public void startListening(@NonNull String requestId, @Nullable String langTag) {
+            IMiquVoiceService s = service;
+            if (s == null) {
+                listener.onListenError(requestId, MSG_INSTALL_REQUIRED);
+                return;
+            }
+            try {
+                s.startListening(requestId, langTag != null ? langTag : "");
+            } catch (RemoteException e) {
+                listener.onListenError(requestId, "Voice service error: " + e.getMessage());
+            }
+        }
+
+        /**
+         * Opens Miqu Services' translucent foreground listening sheet so Android 14–16
+         * grants foreground microphone access even when called from Watch / Thalamus.
+         */
+        /**
+         * Captures 16 kHz mono PCM16 directly in the caller's foreground UID (zero overlay UI)
+         * and streams chunks over AIDL to Miqu Services for Moonshine / Zipformer decoding.
+         */
+        public void startCapturing(@NonNull String requestId, @Nullable String langTag) {
+            IMiquVoiceService s = service;
+            if (s == null) {
+                listener.onListenError(requestId, MSG_INSTALL_REQUIRED);
+                return;
+            }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                listener.onListenError(requestId, "Microphone permission required");
+                return;
+            }
+            AudioRecord prev = activeCaptureRecord;
+            if (prev != null) {
+                cancelCaptureFlag.set(true);
+                stopCaptureFlag.set(true);
+                try { prev.stop(); } catch (Exception ignored) {}
+            }
+            cancelCaptureFlag.set(false);
+            stopCaptureFlag.set(false);
+
+            Thread captureThread = new Thread(() -> {
+                AudioRecord record = null;
+                boolean sessionStarted = false;
+                try {
+                    s.startPcmSession(requestId, langTag != null ? langTag : "");
+                    sessionStarted = true;
+
+                    int minBuf = AudioRecord.getMinBufferSize(
+                            CAPTURE_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                    record = new AudioRecord(
+                            MediaRecorder.AudioSource.MIC,
+                            CAPTURE_SAMPLE_RATE,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            Math.max(minBuf, CAPTURE_SAMPLE_RATE));
+                    if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                        s.cancelListening();
+                        mainHandler.post(() -> listener.onListenError(requestId, "Microphone failed to initialize"));
+                        return;
+                    }
+                    activeCaptureRecord = record;
+                    record.startRecording();
+
+                    short[] pcm16 = new short[1600]; // 100 ms chunks
+                    ArrayDeque<byte[]> preRoll = new ArrayDeque<>(4);
+                    int totalSamples = 0;
+                    boolean speechStarted = false;
+                    int silenceChunks = 0;
+                    int waitChunks = 0;
+                    final int maxInitialSilenceChunks = 60; // ~6.0 s
+                    final int trailingSilenceChunks = 14;   // ~1.4 s
+
+                    while (!stopCaptureFlag.get() && !cancelCaptureFlag.get() && totalSamples < CAPTURE_MAX_SAMPLES) {
+                        int n = record.read(pcm16, 0, pcm16.length);
+                        if (n <= 0) continue;
+
+                        double sumSq = 0.0;
+                        byte[] chunkBytes = new byte[n * 2];
+                        for (int i = 0; i < n; i++) {
+                            short sample = pcm16[i];
+                            chunkBytes[i * 2] = (byte) (sample & 0xff);
+                            chunkBytes[i * 2 + 1] = (byte) ((sample >> 8) & 0xff);
+                            float f = sample / 32768.0f;
+                            sumSq += f * f;
+                        }
+                        double rms = Math.sqrt(sumSq / n);
+
+                        if (!speechStarted) {
+                            if (rms > 0.015) {
+                                speechStarted = true;
+                                silenceChunks = 0;
+                                while (!preRoll.isEmpty()) {
+                                    byte[] pr = preRoll.pollFirst();
+                                    if (pr != null) {
+                                        s.pushPcmChunk(requestId, pr);
+                                        totalSamples += pr.length / 2;
+                                    }
+                                }
+                                s.pushPcmChunk(requestId, chunkBytes);
+                                totalSamples += n;
+                            } else {
+                                if (preRoll.size() >= 3) preRoll.pollFirst();
+                                preRoll.addLast(chunkBytes);
+                                waitChunks++;
+                                if (waitChunks >= maxInitialSilenceChunks) break;
+                            }
+                        } else {
+                            s.pushPcmChunk(requestId, chunkBytes);
+                            totalSamples += n;
+                            if (rms > 0.015) {
+                                silenceChunks = 0;
+                            } else {
+                                silenceChunks++;
+                                if (silenceChunks >= trailingSilenceChunks) break;
+                            }
+                        }
+                    }
+
+                    if (cancelCaptureFlag.get()) {
+                        s.cancelListening();
+                    } else if (speechStarted && totalSamples >= 1600) {
+                        s.finishPcmSession(requestId);
+                    } else {
+                        s.cancelListening();
+                        mainHandler.post(() -> listener.onListenFinal(requestId, ""));
+                    }
+                } catch (Exception e) {
+                    if (sessionStarted && !cancelCaptureFlag.get()) {
+                        try { s.cancelListening(); } catch (RemoteException ignored) {}
+                    }
+                    if (!cancelCaptureFlag.get()) {
+                        String msg = e.getMessage() != null ? e.getMessage() : "Microphone capture error";
+                        mainHandler.post(() -> listener.onListenError(requestId, msg));
+                    }
+                } finally {
+                    activeCaptureRecord = null;
+                    if (record != null) {
+                        try { record.stop(); } catch (Exception ignored) {}
+                        try { record.release(); } catch (Exception ignored) {}
+                    }
+                }
+            }, "miqu-pcm-capture");
+            captureThread.start();
+        }
+
+        public void stopCapturing() {
+            stopCaptureFlag.set(true);
+            AudioRecord r = activeCaptureRecord;
+            if (r != null) {
+                try { r.stop(); } catch (Exception ignored) {}
+            }
+        }
+
+        public void cancelCapturing() {
+            cancelCaptureFlag.set(true);
+            stopCaptureFlag.set(true);
+            AudioRecord r = activeCaptureRecord;
+            if (r != null) {
+                try { r.stop(); } catch (Exception ignored) {}
+            }
+            IMiquVoiceService s = service;
+            if (s != null) {
+                try { s.cancelListening(); } catch (RemoteException ignored) {}
+            }
+        }
+
+        public void stopListening() {
+            stopCapturing();
+            IMiquVoiceService s = service;
+            if (s != null) {
+                try {
+                    s.stopListening();
+                } catch (RemoteException ignored) {}
+            }
+        }
+
+        public void cancelListening() {
+            cancelCapturing();
+        }
+
+        public void close() {
+            closed = true;
+            cancelCaptureFlag.set(true);
+            stopCaptureFlag.set(true);
+            AudioRecord r = activeCaptureRecord;
+            if (r != null) {
+                try { r.stop(); } catch (Exception ignored) {}
+            }
+            IMiquVoiceService s = service;
+            if (s != null) {
+                try {
+                    s.unregisterCallback(callback);
+                } catch (RemoteException ignored) {}
+                service = null;
+            }
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (IllegalArgumentException ignored) {}
+                bound = false;
+            }
+        }
+    }
+
+    public static final class EmbeddingConnection {
+        private final Context appContext;
+        private volatile IMiquEmbeddingService service;
+        private boolean bound = false;
+
+        private final ServiceConnection conn = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                service = IMiquEmbeddingService.Stub.asInterface(binder);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+            }
+        };
+
+        public EmbeddingConnection(@NonNull Context context) {
+            this.appContext = context.getApplicationContext();
+        }
+
+        public boolean bind() {
+            if (!isInstalled(appContext)) return false;
+            if (bound) return true;
+            Intent intent = new Intent(ACTION_EMBEDDING_SERVICE);
+            intent.setPackage(SERVICES_PACKAGE);
+            try {
+                bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
+                return bound;
+            } catch (SecurityException se) {
+                return false;
+            }
+        }
+
+        @Nullable
+        public float[] embedBlocking(@NonNull String query, long timeoutMs) throws Exception {
+            if (!isInstalled(appContext)) {
+                throw new IllegalStateException(MSG_INSTALL_REQUIRED);
+            }
+            bind();
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (service == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25);
+            }
+            IMiquEmbeddingService s = service;
+            if (s == null) {
+                throw new IllegalStateException("Unable to connect to Miqu Services embedding engine");
+            }
+            return s.embedText(query);
+        }
+
+        public void close() {
+            service = null;
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (IllegalArgumentException ignored) {}
+                bound = false;
+            }
+        }
+    }
+
+    private MiquServicesClient() {}
+}

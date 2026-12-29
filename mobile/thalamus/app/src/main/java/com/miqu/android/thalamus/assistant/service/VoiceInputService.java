@@ -4,37 +4,34 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.util.Base64;
 
+import com.miqu.android.services.client.MiquServicesClient;
 import com.miqu.android.thalamus.ThalamusContract;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 
 /**
- * Captures one-shot speech input using Android's SpeechRecognizer and forwards it to {@link ProcessInputService}.
+ * Captures speech input via Miqu Services (sherpa-onnx Zipformer streaming primary,
+ * Android SpeechRecognizer fallback encapsulated inside Miqu Services) and forwards
+ * recognized text to {@link ProcessInputService}.
  */
 public class VoiceInputService extends Service {
+    private static final String REQ_ID = "thalamus_stt";
 
-    private SpeechRecognizer speechRecognizer;
+    private MiquServicesClient.VoiceConnection voiceConn;
     private PowerManager powerManager;
     private boolean interactionMode = false;
+    private boolean deliveredResult = false;
     private String questionToUser;
+    private String targetLang;
 
     @Override
     public void onCreate() {
         super.onCreate();
         powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            speechRecognizer.setRecognitionListener(createRecognitionListener());
-        }
     }
 
     @Override
@@ -43,70 +40,38 @@ public class VoiceInputService extends Service {
         questionToUser = intent != null
                 ? intent.getStringExtra(ThalamusContract.EXTRA_QUESTION_TO_USER)
                 : null;
-        if (speechRecognizer == null) {
+
+        if (!MiquServicesClient.isInstalled(this)) {
+            MiquServicesClient.toastInstallRequired(this);
+            if (isInteractive()) {
+                sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_ERROR, true);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
+
         SharedPreferences prefs = getSharedPreferences(ThalamusContract.PREFS_SETTINGS, MODE_PRIVATE);
         String lang = prefs.getString(
                 ThalamusContract.KEY_VOICE_RECOGNITION_LANG,
                 ThalamusContract.DEFAULT_VOICE_RECOGNITION_LANG);
+        targetLang = (lang != null && !lang.trim().isEmpty() && !"device".equals(lang)) ? lang.trim() : "";
 
-        Intent recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        if (lang != null && !lang.trim().isEmpty() && !"device".equals(lang)) {
-            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.trim());
+        deliveredResult = false;
+        if (voiceConn != null) {
+            voiceConn.close();
         }
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        speechRecognizer.startListening(recognizerIntent);
-        return START_NOT_STICKY;
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        if (speechRecognizer != null) {
-            try {
-                speechRecognizer.cancel();
-            } catch (Exception ignored) {
-            }
-            speechRecognizer.destroy();
-            speechRecognizer = null;
-        }
-    }
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
-    }
-
-    private RecognitionListener createRecognitionListener() {
-        return new RecognitionListener() {
+        voiceConn = new MiquServicesClient.VoiceConnection(this, new MiquServicesClient.VoiceListener() {
             @Override
-            public void onReadyForSpeech(Bundle params) {
-                if (isInteractive()) {
-                    sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_READY, true);
+            public void onConnected() {
+                if (voiceConn != null) {
+                    // Zero-overlay: capture PCM inside Thalamus's foreground UID and stream to Miqu Services.
+                    voiceConn.startCapturing(REQ_ID, targetLang);
                 }
             }
 
             @Override
-            public void onBeginningOfSpeech() {
-            }
-
-            @Override
-            public void onRmsChanged(float rmsdB) {
-            }
-
-            @Override
-            public void onBufferReceived(byte[] buffer) {
-            }
-
-            @Override
-            public void onEndOfSpeech() {
-            }
-
-            @Override
-            public void onError(int error) {
+            public void onServiceMissing() {
+                MiquServicesClient.toastInstallRequired(VoiceInputService.this);
                 if (isInteractive()) {
                     sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_ERROR, true);
                 }
@@ -114,10 +79,18 @@ public class VoiceInputService extends Service {
             }
 
             @Override
-            public void onResults(Bundle results) {
-                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (matches != null && !matches.isEmpty()) {
-                    String recognizedText = matches.get(0);
+            public void onListenReady(String requestId) {
+                if (!REQ_ID.equals(requestId)) return;
+                if (isInteractive()) {
+                    sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_READY, true);
+                }
+            }
+
+            @Override
+            public void onListenFinal(String requestId, String recognizedText) {
+                if (!REQ_ID.equals(requestId)) return;
+                deliveredResult = true;
+                if (recognizedText != null && !recognizedText.trim().isEmpty()) {
                     startProcessInput(recognizedText);
                     if (isInteractive()) {
                         sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_SUCCESS, true);
@@ -128,13 +101,34 @@ public class VoiceInputService extends Service {
             }
 
             @Override
-            public void onPartialResults(Bundle partialResults) {
+            public void onListenError(String requestId, String message) {
+                if (!REQ_ID.equals(requestId)) return;
+                deliveredResult = true;
+                if (isInteractive() && message != null && !message.isEmpty()) {
+                    sendBroadcastToVoicePlate(ThalamusContract.CMD_GET_VOICE_ERROR, true);
+                }
+                stopSelf();
             }
+        });
+        voiceConn.bind();
+        return START_NOT_STICKY;
+    }
 
-            @Override
-            public void onEvent(int eventType, Bundle params) {
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (voiceConn != null) {
+            if (!deliveredResult) {
+                voiceConn.cancelListening();
             }
-        };
+            voiceConn.close();
+            voiceConn = null;
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
     }
 
     private boolean isInteractive() {

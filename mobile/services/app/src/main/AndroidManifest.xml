@@ -1,6 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <permission
+        android:name="com.miqu.android.services.permission.USE_SERVICES"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <attribution
+        android:tag="voice"
+        android:label="@string/attribution_voice" />
+
+    <!-- Needed inside Miqu Services for platform TTS/STT fallback -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <application
         android:name=".ServicesApp"
         android:allowBackup="true"
@@ -22,6 +47,10 @@
         </activity>
 
         <activity
+            android:name=".voice.ModelManagerActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".autofill.PasswordActivity"
             android:exported="false" />
 
@@ -41,6 +70,25 @@
             <meta-data
                 android:name="android.autofill"
                 android:resource="@xml/autofill_service_config" />
+        </service>
+
+        <service
+            android:name=".voice.MiquVoiceService"
+            android:exported="true"
+            android:foregroundServiceType="microphone|mediaPlayback"
+            android:permission="com.miqu.android.services.permission.USE_SERVICES">
+            <intent-filter>
+                <action android:name="com.miqu.android.services.action.VOICE_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".onnx.MiquEmbeddingService"
+            android:exported="true"
+            android:permission="com.miqu.android.services.permission.USE_SERVICES">
+            <intent-filter>
+                <action android:name="com.miqu.android.services.action.EMBEDDING_SERVICE" />
+            </intent-filter>
         </service>
     </application>
 

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Miqu Services</string>
+    <string name="attribution_voice">Miqu Voice (TTS &amp; STT)</string>
 </resources>

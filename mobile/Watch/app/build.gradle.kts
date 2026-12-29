@@ -23,6 +23,17 @@ android {
             )
         }
     }
+    buildFeatures {
+        aidl = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            aidl.srcDirs("../../services/app/src/main/aidl")
+            java.srcDirs("../../services/client")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

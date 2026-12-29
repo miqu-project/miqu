@@ -1,6 +1,8 @@
 package com.miqu.android.thalamus.assistant.chat;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.View;
@@ -9,11 +11,14 @@ import android.widget.ImageView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 
+import androidx.annotation.AttrRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.miqu.android.thalamus.R;
 
 import java.util.List;
@@ -89,12 +94,12 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             int position,
             @NonNull List<Object> payloads) {
         if (!payloads.isEmpty()) {
-            // Partial update during streaming: update message text only.
+            // Partial update during streaming: update text and model header without flicker.
             Message message = messageList.get(position);
             if (holder instanceof SentMessageHolder) {
                 ((SentMessageHolder) holder).messageText.setText(message.getMessage());
             } else if (holder instanceof ReceivedMessageHolder) {
-                ((ReceivedMessageHolder) holder).messageText.setText(message.getMessage());
+                ((ReceivedMessageHolder) holder).bindStreamingContent(message);
             }
         } else {
             super.onBindViewHolder(holder, position, payloads);
@@ -215,6 +220,11 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     static class ReceivedMessageHolder extends RecyclerView.ViewHolder {
+        final View modelHeaderRow;
+        final ImageView modelHeaderIcon;
+        final TextView modelSourceText;
+        final MaterialCardView modelBadgeCard;
+        final TextView modelBadgeText;
         final TextView messageText;
         final View btnCopy;
         final View btnSendBack;
@@ -223,6 +233,11 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
         ReceivedMessageHolder(View itemView) {
             super(itemView);
+            modelHeaderRow = itemView.findViewById(R.id.model_header_row);
+            modelHeaderIcon = itemView.findViewById(R.id.model_header_icon);
+            modelSourceText = itemView.findViewById(R.id.model_source_text);
+            modelBadgeCard = itemView.findViewById(R.id.model_badge_card);
+            modelBadgeText = itemView.findViewById(R.id.model_badge_text);
             messageText = itemView.findViewById(R.id.text_message);
             btnCopy = itemView.findViewById(R.id.btn_copy_response);
             btnSendBack = itemView.findViewById(R.id.btn_send_response_back);
@@ -230,9 +245,75 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             btnMore = itemView.findViewById(R.id.btn_more_response);
         }
 
-        void bind(Message message, boolean isProcessTextCall, @Nullable MessageActionListener listener) {
+        private static int resolveAttrColor(@NonNull Context context, @AttrRes int attr) {
+            TypedValue tv = new TypedValue();
+            context.getTheme().resolveAttribute(attr, tv, true);
+            return tv.data;
+        }
+
+        void bindModelHeader(@NonNull Message message) {
+            if (modelHeaderRow == null) return;
+            String source = message.getSourceLabel();
+            String model = message.getModelLabel();
+            if (source == null || source.trim().isEmpty()) {
+                modelHeaderRow.setVisibility(View.GONE);
+                return;
+            }
+            Context ctx = itemView.getContext();
+            boolean isLocal = message.isLocalModel();
+            modelHeaderRow.setVisibility(View.VISIBLE);
+            if (modelSourceText != null) {
+                modelSourceText.setText(source.trim());
+            }
+            if (modelHeaderIcon != null) {
+                int iconColor = resolveAttrColor(
+                        ctx, isLocal ? androidx.appcompat.R.attr.colorPrimary
+                                : com.google.android.material.R.attr.colorOnSurfaceVariant);
+                ImageViewCompat.setImageTintList(modelHeaderIcon, ColorStateList.valueOf(iconColor));
+            }
+            if (modelBadgeCard != null && modelBadgeText != null) {
+                if (model != null && !model.trim().isEmpty()) {
+                    modelBadgeCard.setVisibility(View.VISIBLE);
+                    modelBadgeText.setText(model.trim());
+                    if (isLocal) {
+                        int bg = resolveAttrColor(ctx, com.google.android.material.R.attr.colorSecondaryContainer);
+                        int fg = resolveAttrColor(ctx, com.google.android.material.R.attr.colorOnSecondaryContainer);
+                        modelBadgeCard.setCardBackgroundColor(bg);
+                        modelBadgeCard.setStrokeWidth(0);
+                        modelBadgeText.setTextColor(fg);
+                    } else {
+                        int bg = resolveAttrColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHighest);
+                        int fg = resolveAttrColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant);
+                        int stroke = resolveAttrColor(ctx, com.google.android.material.R.attr.colorOutlineVariant);
+                        modelBadgeCard.setCardBackgroundColor(bg);
+                        modelBadgeCard.setStrokeColor(stroke);
+                        modelBadgeCard.setStrokeWidth(
+                                Math.round(ctx.getResources().getDisplayMetrics().density));
+                        modelBadgeText.setTextColor(fg);
+                    }
+                } else {
+                    modelBadgeCard.setVisibility(View.GONE);
+                }
+            }
+        }
+
+        void bindStreamingContent(@NonNull Message message) {
+            bindModelHeader(message);
             String text = message.getMessage() != null ? message.getMessage() : "";
-            messageText.setText(text);
+            Context ctx = itemView.getContext();
+            if (text.isEmpty() && message.isStreaming()) {
+                messageText.setText("Thinking…");
+                messageText.setTextColor(resolveAttrColor(
+                        ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            } else {
+                messageText.setText(text);
+                messageText.setTextColor(resolveAttrColor(
+                        ctx, com.google.android.material.R.attr.colorOnSurface));
+            }
+        }
+
+        void bind(Message message, boolean isProcessTextCall, @Nullable MessageActionListener listener) {
+            bindStreamingContent(message);
             messageText.setMovementMethod(null);
             if (btnCopy != null) {
                 btnCopy.setOnClickListener(v -> {

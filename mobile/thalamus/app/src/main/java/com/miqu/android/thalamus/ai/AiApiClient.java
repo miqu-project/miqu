@@ -46,7 +46,20 @@ public class AiApiClient {
         void onError(String error);
     }
 
+    public static final class ModelInfo {
+        @NonNull public final String source;
+        @NonNull public final String model;
+        public final boolean isLocal;
+
+        public ModelInfo(@NonNull String source, @NonNull String model, boolean isLocal) {
+            this.source = source;
+            this.model = model;
+            this.isLocal = isLocal;
+        }
+    }
+
     public interface AiStreamCallback {
+        default void onModelResolved(@NonNull ModelInfo modelInfo) {}
         void onChunk(@NonNull String delta);
         void onDone();
         void onError(@NonNull String error);
@@ -80,6 +93,29 @@ public class AiApiClient {
 
     public AiApiClient(Context context) {
         this.context = context;
+    }
+
+    @NonNull
+    public static ModelInfo getActiveModelInfo(@NonNull Context context) {
+        SharedPreferences prefs =
+                context.getSharedPreferences(ThalamusContract.PREFS_SETTINGS, Context.MODE_PRIVATE);
+        String provider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, null);
+        ProviderConfig config = resolveProviderConfig(prefs, provider);
+        if (config == null) {
+            return new ModelInfo("AI Assistant", "", false);
+        }
+        return buildModelInfo(config, null);
+    }
+
+    @NonNull
+    private static ModelInfo buildModelInfo(@NonNull ProviderConfig config, @Nullable String serverModel) {
+        String model = (serverModel != null && !serverModel.trim().isEmpty())
+                ? serverModel.trim()
+                : config.model;
+        String source = config.isLocal
+                ? (model.isEmpty() ? config.displayName : "Local")
+                : config.displayName;
+        return new ModelInfo(source, model, config.isLocal);
     }
 
     public static boolean isConfigured(Context context) {
@@ -275,6 +311,7 @@ public class AiApiClient {
             }
 
             boolean doneSent = false;
+            boolean modelReported = false;
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(body.byteStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -296,7 +333,15 @@ public class AiApiClient {
                             continue;
                         }
                         try {
-                            JSONArray choices = new JSONObject(payload).optJSONArray("choices");
+                            JSONObject obj = new JSONObject(payload);
+                            if (!modelReported) {
+                                String serverModel = obj.optString("model", "").trim();
+                                if (!serverModel.isEmpty() && !call.isCanceled()) {
+                                    modelReported = true;
+                                    callback.onModelResolved(buildModelInfo(config, serverModel));
+                                }
+                            }
+                            JSONArray choices = obj.optJSONArray("choices");
                             if (choices != null && choices.length() > 0) {
                                 JSONObject choice = choices.getJSONObject(0);
                                 JSONObject delta = choice.optJSONObject("delta");
@@ -313,7 +358,15 @@ public class AiApiClient {
                     } else if (trimmed.startsWith("{")) {
                         // Fallback if server ignores stream=true and returns a single JSON object.
                         try {
-                            JSONArray choices = new JSONObject(trimmed).optJSONArray("choices");
+                            JSONObject obj = new JSONObject(trimmed);
+                            if (!modelReported) {
+                                String serverModel = obj.optString("model", "").trim();
+                                if (!serverModel.isEmpty() && !call.isCanceled()) {
+                                    modelReported = true;
+                                    callback.onModelResolved(buildModelInfo(config, serverModel));
+                                }
+                            }
+                            JSONArray choices = obj.optJSONArray("choices");
                             if (choices != null && choices.length() > 0) {
                                 JSONObject message = choices.getJSONObject(0).optJSONObject("message");
                                 if (message != null) {

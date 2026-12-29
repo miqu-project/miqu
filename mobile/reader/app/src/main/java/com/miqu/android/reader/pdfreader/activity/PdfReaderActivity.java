@@ -2,20 +2,16 @@ package com.miqu.android.reader.pdfreader.activity;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputType;
@@ -25,12 +21,9 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -42,10 +35,8 @@ import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.AppCompatEditText;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
@@ -53,67 +44,66 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
-import com.miqu.android.reader.R;
-import com.miqu.android.reader.home.utils.HistoryManager;
-import com.miqu.android.reader.home.dataclass.HistoryItem;
-import com.miqu.android.reader.home.utils.PdfIndexRepository;
-import com.miqu.android.reader.pdfreader.dataclass.Matches;
-import com.miqu.android.reader.pdfreader.services.Say;
-import com.miqu.android.reader.pdfreader.utils.DateUtils;
-import com.miqu.android.reader.pdfreader.utils.FileUtils;
-import com.miqu.android.reader.pdfreader.utils.PositionAwarePDFTextStripper;
-import com.miqu.android.reader.pdfreader.viewercomponent.CustomScrollHandle;
-import com.github.barteksc.pdfviewer.PDFView;
-import com.github.barteksc.pdfviewer.link.LinkHandler;
-import com.github.barteksc.pdfviewer.listener.OnDrawListener;
-import com.github.barteksc.pdfviewer.listener.OnErrorListener;
-import com.github.barteksc.pdfviewer.listener.OnLoadCompleteListener;
-import com.github.barteksc.pdfviewer.listener.OnLongPressListener;
-import com.github.barteksc.pdfviewer.model.LinkTapEvent;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.navigation.NavigationView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textview.MaterialTextView;
-import com.shockwave.pdfium.PdfDocument;
-import com.shockwave.pdfium.PdfPasswordException;
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
-import com.tom_roush.pdfbox.io.MemoryUsageSetting;
-import com.tom_roush.pdfbox.pdmodel.PDDocument;
-import com.tom_roush.pdfbox.text.PDFTextStripper;
-
+import com.miqu.android.reader.R;
+import com.miqu.android.reader.home.dataclass.HistoryItem;
+import com.miqu.android.reader.home.utils.HistoryManager;
+import com.miqu.android.reader.home.utils.PdfIndexRepository;
+import com.miqu.android.reader.pdf.MiquPdfDocument;
+import com.miqu.android.reader.pdfreader.dataclass.Matches;
+import com.miqu.android.reader.pdfreader.services.Say;
+import com.miqu.android.reader.pdfreader.utils.DateUtils;
+import com.miqu.android.reader.pdfreader.utils.FileUtils;
+import com.miqu.android.reader.pdfreader.viewercomponent.MiquPdfView;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class PdfReaderActivity extends AppCompatActivity {
+    private static final String TAG = "PdfReaderActivity";
+    private static final String MY_FILE_PROVIDER_AUTHORITY = "com.miqu.android.reader.fileprovider";
+    private static final long SEARCH_DEBOUNCE_MS = 350L;
+
     private MaterialToolbar toolbar;
-    private PDFView pdfView;
+    private MiquPdfView pdfView;
     private LinearProgressIndicator progressIndicator;
+    private DrawerLayout drawerLayout;
+    private NavigationView navigationView;
+    private MaterialTextView emptyToc;
+
     private ExecutorService executorService;
     private Handler mainHandler;
+    private SharedPreferences prefs;
+
     private Uri pdfUri;
     private String password;
     private boolean isSinglePage = false;
     private boolean isNightMode = false;
-    private String fileName,fileSize,title, subject,lastModified, keywords,  creator,creationDate,authorName;
-    private int pageCount;
 
-
-    private static final String MY_FILE_PROVIDER_AUTHORITY = "com.miqu.android.reader.fileprovider";
-    private static final long SEARCH_DEBOUNCE_MS = 350L;
+    private volatile MiquPdfDocument miquDocument;
+    private MiquPdfDocument.Metadata metadata;
+    private MiquPdfDocument.Bookmark[] bookmarks = new MiquPdfDocument.Bookmark[0];
+    private String fileName = "";
+    private String fileSize = "";
+    private int pageCount = 0;
 
     // Search UI & state
     private View searchBar;
@@ -130,51 +120,30 @@ public class PdfReaderActivity extends AppCompatActivity {
     private int currentMatchIndex = -1;
     private Runnable pendingSearchRunnable;
 
-    private final Paint highlightPaint = new Paint();
-    private final Paint currentHighlightPaint = new Paint();
-    private final Paint currentHighlightBorderPaint = new Paint();
-
     private boolean isSpeaking = false;
     private MenuItem speakMenuItem;
-    private PDDocument document;
-    private PDFTextStripper stripper;
-    private DrawerLayout drawerLayout;
-    private NavigationView navigationView;
-
-    private MaterialTextView emptyToc;
-
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setUpUi();
+        prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        isNightMode = prefs.getBoolean("page_theme_mode", false);
+        isSinglePage = prefs.getInt("page_render_mode", 0) == 1;
 
+        setUpUi();
         setupExecutor();
         obtainUri(getIntent());
-        SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        isNightMode = prefs.getBoolean("page_theme_mode", false);
 
+        pdfView.setNightMode(isNightMode);
+        pdfView.setSinglePageMode(isSinglePage);
 
-
-        executorService.execute(() -> {
-            try {
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(true));
-                    if (pdfUri != null) {
-                        loadIntoViewer();
-                    }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(false));
-                    showToast("Loading error: " + e.getMessage());
-                });
-            }
-        });
-
-        int renderMode = prefs.getInt("page_render_mode", 0);
-        isSinglePage = renderMode == 1;
+        if (pdfUri != null) {
+            openDocument();
+        } else {
+            showToast("No PDF provided");
+        }
     }
+
     private void setUpUi() {
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_pdf_reader);
@@ -183,20 +152,27 @@ public class PdfReaderActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
+
         toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayShowHomeEnabled(true);
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
+
         progressIndicator = findViewById(R.id.progress_indicator);
         pdfView = findViewById(R.id.pdfView);
         drawerLayout = findViewById(R.id.drawerLayout);
         navigationView = findViewById(R.id.navigationView);
         emptyToc = findViewById(R.id.emptyTocMessage);
 
-        initHighlightPaints();
+        pdfView.setOnLinkClickListener(this::handleLinkClick);
+        pdfView.setOnTapListener(this::toggleFullscreenChrome);
+        pdfView.setOnScrollHandleClickListener(this::showJumpToPageDialog);
+        pdfView.setOnTextSelectedListener(this::onWordSelected);
+
         setupSearchBar();
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -212,21 +188,6 @@ public class PdfReaderActivity extends AppCompatActivity {
                 getOnBackPressedDispatcher().onBackPressed();
             }
         });
-    }
-
-    private void initHighlightPaints() {
-        highlightPaint.setColor(Color.argb(95, 255, 235, 59));
-        highlightPaint.setStyle(Paint.Style.FILL);
-        highlightPaint.setAntiAlias(true);
-
-        currentHighlightPaint.setColor(Color.argb(140, 255, 152, 0));
-        currentHighlightPaint.setStyle(Paint.Style.FILL);
-        currentHighlightPaint.setAntiAlias(true);
-
-        currentHighlightBorderPaint.setColor(Color.rgb(230, 81, 0));
-        currentHighlightBorderPaint.setStyle(Paint.Style.STROKE);
-        currentHighlightBorderPaint.setStrokeWidth(2.5f);
-        currentHighlightBorderPaint.setAntiAlias(true);
     }
 
     private void setupSearchBar() {
@@ -262,11 +223,8 @@ public class PdfReaderActivity extends AppCompatActivity {
         });
 
         etSearchQuery.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
             @Override
             public void afterTextChanged(Editable s) {
@@ -293,13 +251,11 @@ public class PdfReaderActivity extends AppCompatActivity {
         executorService = Executors.newSingleThreadExecutor();
         mainHandler = new Handler(Looper.getMainLooper());
     }
-    private void showLoading(boolean loading){
-        if(loading){
-            progressIndicator.setVisibility(View.VISIBLE);
-        } else {
-            progressIndicator.setVisibility(View.GONE);
-        }
+
+    private void showLoading(boolean loading) {
+        progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
     }
+
     private void obtainUri(Intent intent) {
         if (intent.hasExtra("file_uri")) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -307,410 +263,298 @@ public class PdfReaderActivity extends AppCompatActivity {
             } else {
                 pdfUri = intent.getParcelableExtra("file_uri");
             }
-        } else if (Intent.ACTION_VIEW.equals(intent.getAction())){
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             pdfUri = intent.getData();
-
         }
     }
 
+    private void openDocument() {
+        showLoading(true);
+        final Uri uri = this.pdfUri;
+        final String pw = this.password;
 
-
-
-
-    private void loadIntoViewer() {
-        pdfView.fromUri(pdfUri)
-                .defaultPage(0)
-                .password(password)
-                .spacing(10)
-                .nightMode(isNightMode)
-                .linkHandler(new LinkHandler() {
-                    @Override
-                    public void handleLinkEvent(LinkTapEvent event) {
-                        handleLinkClick(event);
+        executorService.execute(() -> {
+            MiquPdfDocument opened = null;
+            try {
+                // Zero-copy open straight from ContentResolver file descriptor.
+                try (ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
+                    if (pfd != null) {
+                        opened = MiquPdfDocument.openFd(pfd.getFd(), pw);
                     }
-                })
+                } catch (MiquPdfDocument.PdfException pdfEx) {
+                    throw pdfEx;
+                } catch (Exception ignored) {
+                    // Fall through to cached copy if provider cannot return a seekable FD.
+                }
 
-                .onError(new OnErrorListener() {
-                    @Override
-                    public void onError(Throwable t) {
-                        if (t instanceof PdfPasswordException) {
-                            promptForPassword();
-                        } else {
-                            Toast.makeText(PdfReaderActivity.this, "An error occurred: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                if (opened == null) {
+                    File cached = copyUriToTempFile(uri);
+                    if (cached == null) {
+                        throw new MiquPdfDocument.PdfException(
+                                MiquPdfDocument.ERROR_IO, "Unable to read PDF stream");
+                    }
+                    opened = MiquPdfDocument.openPath(cached.getAbsolutePath(), pw);
+                }
+
+                final MiquPdfDocument finalDoc = opened;
+                final float[] sizes = finalDoc.getPageSizes();
+                final MiquPdfDocument.Metadata meta = finalDoc.getMetadata();
+                final MiquPdfDocument.Bookmark[] bms = finalDoc.getBookmarks();
+                final int count = finalDoc.getPageCount();
+
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        finalDoc.close();
+                        return;
+                    }
+                    MiquPdfDocument previous = miquDocument;
+                    miquDocument = finalDoc;
+                    metadata = meta;
+                    bookmarks = bms;
+                    pageCount = count;
+
+                    pdfView.setDocument(finalDoc, sizes);
+                    if (previous != null) {
+                        executorService.execute(previous::close);
+                    }
+                    queryDisplayNameAndSize(uri);
+                    if (getSupportActionBar() != null) {
+                        if (fileName != null && !fileName.isEmpty()) {
+                            getSupportActionBar().setTitle(fileName);
+                        }
+                        if (!meta.author.isEmpty()) {
+                            getSupportActionBar().setSubtitle("Author: " + meta.author);
                         }
                     }
-                })
-
-                .onTap(e -> {
-                    if (isSearchMode) {
-                        return false;
+                    showLoading(false);
+                    persistHistoryForUri(uri);
+                });
+            } catch (MiquPdfDocument.PdfException e) {
+                if (opened != null) opened.close();
+                mainHandler.post(() -> {
+                    showLoading(false);
+                    if (e.errorCode == MiquPdfDocument.ERROR_INVALID_PASSWORD) {
+                        promptForPassword();
+                    } else {
+                        showToast("An error occurred: " + e.getMessage());
                     }
-                    Window window = getWindow();
-                    runOnUiThread(() -> {
-                        if (toolbar.getVisibility() == View.VISIBLE) {
-                            toolbar.animate()
-                                    .alpha(0f)
-                                    .setDuration(300)
-                                    .withEndAction(() -> toolbar.setVisibility(View.GONE))
-                                    .start();
-
-
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    window.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-                                }
-                            }
-
-                            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
-                        } else {
-                            toolbar.setVisibility(View.VISIBLE);
-                            toolbar.setAlpha(0f);
-                            toolbar.animate()
-                                    .alpha(1f)
-                                    .setDuration(300)
-                                    .start();
-
-                            // Show status bar
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                window.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-                            }
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                            window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
-                        }
-                    });
-                    return true;
-                })
-
-
-                .swipeHorizontal(isSinglePage)
-                .pageFling(isSinglePage)
-                .pageSnap(isSinglePage)
-                .autoSpacing(isSinglePage)
-                .scrollHandle(new CustomScrollHandle(this, new CustomScrollHandle.OnScrollHandleClickListener() {
-                    @Override
-                    public void onScrollHandleClick() {
-                        showJumpToPageDialog();
-                    }
-                }))
-                .onLoad(new OnLoadCompleteListener() {
-                    @Override
-                    public void loadComplete(int nbPages) {
-                        runOnUiThread(() -> showLoading(false));
-                        setupPdfBox();
-                        setupFileInfo();
-                        String uriAuthority = pdfUri.getAuthority();
-                        if (!MY_FILE_PROVIDER_AUTHORITY.equals(uriAuthority)) {
-                            Log.d("PdfReaderActivity", "Opening file sent from another app: " + pdfUri.toString());
-
-                            PdfIndexRepository repository = new PdfIndexRepository(PdfReaderActivity.this);
-                            String localPath = repository.getSavedFilePathByName(fileName);
-
-                            if (localPath != null) {
-                                File existingFile = new File(localPath);
-                                if (existingFile.exists()) {
-                                    Uri savedFileUri = FileProvider.getUriForFile(
-                                            PdfReaderActivity.this,
-                                            MY_FILE_PROVIDER_AUTHORITY,
-                                            existingFile
-                                    );
-
-                                    HistoryManager.saveFileToHistory(
-                                            PdfReaderActivity.this,
-                                            new HistoryItem(fileName, savedFileUri.toString())
-                                    );
-
-                                    Log.d("PdfReaderActivity", "Used existing file from DB and saved to history: " + savedFileUri);
-                                    return;
-                                }
-                            }
-
-                            // File not in DB, try to take persistable URI permission
-                            int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-                            try {
-                                Log.d("PdfReaderActivity", "Trying to take persistable URI permission...");
-                                getContentResolver().takePersistableUriPermission(pdfUri, takeFlags);
-
-                                HistoryManager.saveFileToHistory(PdfReaderActivity.this, new HistoryItem(fileName, pdfUri.toString()));
-                                Log.d("PdfReaderActivity", "Persistable permission granted and file saved to history: " + pdfUri.toString());
-                            } catch (SecurityException e) {
-                                Log.e("PdfReaderActivity", "Persistable permission denied, saving to internal storage: " + e.getMessage());
-
-                                // Attempt to save the file to internal storage
-                                try (InputStream inputStream = getContentResolver().openInputStream(pdfUri)) {
-                                    if (inputStream != null) {
-                                        File cacheDir = new File(getExternalFilesDir(null), "caches");
-                                        if (!cacheDir.exists()) cacheDir.mkdirs();
-
-                                        File outFile = new File(cacheDir, fileName);
-
-                                        try (OutputStream outputStream = new FileOutputStream(outFile)) {
-                                            byte[] buffer = new byte[4096];
-                                            int bytesRead;
-                                            while ((bytesRead = inputStream.read(buffer)) != -1) {
-                                                outputStream.write(buffer, 0, bytesRead);
-                                            }
-
-                                            Uri savedFileUri = FileProvider.getUriForFile(
-                                                    PdfReaderActivity.this,
-                                                    MY_FILE_PROVIDER_AUTHORITY,
-                                                    outFile
-                                            );
-
-                                            HistoryManager.saveFileToHistory(
-                                                    PdfReaderActivity.this,
-                                                    new HistoryItem(fileName, savedFileUri.toString())
-                                            );
-
-                                            Log.d("PdfReaderActivity", "File saved to caches and added to history: " + savedFileUri);
-                                        }
-                                    }
-                                } catch (Exception saveException) {
-                                    Log.e("PdfReaderActivity", "Failed to save file to caches: " + saveException.getMessage());
-                                    runOnUiThread(() ->
-                                            Toast.makeText(PdfReaderActivity.this, "Failed to save PDF to external storage", Toast.LENGTH_LONG).show()
-                                    );
-                                }
-                            }
-                        } else {
-                            HistoryManager.saveFileToHistory(PdfReaderActivity.this, new HistoryItem(fileName, pdfUri.toString()));
-                            Log.d("PdfReaderActivity", "Saved to history: " + pdfUri.toString());
-                        }
-
-                    }
-                })
-                .enableAnnotationRendering(true)
-                .onLongPress(new OnLongPressListener() {
-                    @Override
-                    public void onLongPress(MotionEvent e) {
-//                      select text if any under the click.
-
-                    }
-                })
-                // Then update your onDraw method:
-                .onDraw(new OnDrawListener() {
-                    @Override
-                    public void onLayerDrawn(Canvas canvas, float pageWidth, float pageHeight, int displayedPage) {
-                        List<Matches> matchesSnapshot = allMatches;
-                        int activeIndex = currentMatchIndex;
-                        if (matchesSnapshot.isEmpty() || currentSearchQuery == null) return;
-
-                        for (int i = 0; i < matchesSnapshot.size(); i++) {
-                            Matches match = matchesSnapshot.get(i);
-                            if (match.page != displayedPage) continue;
-
-                            float originalPageWidth = match.originalPageWidth > 0 ? match.originalPageWidth : 612f;
-                            float originalPageHeight = match.originalPageHeight > 0 ? match.originalPageHeight : 792f;
-
-                            float scaleX = pageWidth / originalPageWidth;
-                            float scaleY = pageHeight / originalPageHeight;
-
-                            for (RectF rect : match.textRects) {
-                                float left = rect.left * scaleX;
-                                float top = rect.top * scaleY;
-                                float right = rect.right * scaleX;
-                                float bottom = rect.bottom * scaleY;
-
-                                RectF screenRect = new RectF(left, top, right, bottom);
-                                float radius = Math.max(2f, Math.min(screenRect.height() * 0.15f, 6f));
-
-                                if (i == activeIndex) {
-                                    canvas.drawRoundRect(screenRect, radius, radius, currentHighlightPaint);
-                                    canvas.drawRoundRect(screenRect, radius, radius, currentHighlightBorderPaint);
-                                } else {
-                                    canvas.drawRoundRect(screenRect, radius, radius, highlightPaint);
-                                }
-                            }
-                        }
-                    }
-                })
-
-
-                .load();
-
-
-
-
+                });
+            } catch (Exception e) {
+                if (opened != null) opened.close();
+                mainHandler.post(() -> {
+                    showLoading(false);
+                    showToast("An error occurred: " + e.getMessage());
+                });
+            }
+        });
     }
 
+    private File copyUriToTempFile(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            File outFile = File.createTempFile("miqupdf_", ".pdf", getCacheDir());
+            try (OutputStream out = new FileOutputStream(outFile)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                }
+            }
+            return outFile;
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to copy URI to temp file", e);
+            return null;
+        }
+    }
 
-    private void handleLinkClick(LinkTapEvent event) {
-        String rawLink = event.getLink().getUri();
-        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        ClipData clip = ClipData.newPlainText("Link Copied", rawLink);
-        clipboard.setPrimaryClip(clip);
+    private void queryDisplayNameAndSize(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (nameIdx != -1) {
+                    String n = cursor.getString(nameIdx);
+                    if (n != null) fileName = n;
+                }
+                if (sizeIdx != -1) {
+                    fileSize = FileUtils.getFileSizeString(cursor.getLong(sizeIdx));
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query PDF metadata cursor", e);
+        }
+    }
+
+    private void persistHistoryForUri(Uri uri) {
+        String uriAuthority = uri.getAuthority();
+        if (!MY_FILE_PROVIDER_AUTHORITY.equals(uriAuthority)) {
+            PdfIndexRepository repository = new PdfIndexRepository(this);
+            String localPath = repository.getSavedFilePathByName(fileName);
+            if (localPath != null) {
+                File existingFile = new File(localPath);
+                if (existingFile.exists()) {
+                    Uri savedFileUri = FileProvider.getUriForFile(this, MY_FILE_PROVIDER_AUTHORITY, existingFile);
+                    HistoryManager.saveFileToHistory(this, new HistoryItem(fileName, savedFileUri.toString()));
+                    return;
+                }
+            }
+
+            int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            try {
+                getContentResolver().takePersistableUriPermission(uri, takeFlags);
+                HistoryManager.saveFileToHistory(this, new HistoryItem(fileName, uri.toString()));
+            } catch (SecurityException e) {
+                Log.e(TAG, "Persistable permission denied, saving copy to internal storage", e);
+                executorService.execute(() -> saveCopyToExternalCaches(uri, fileName));
+            }
+        } else {
+            HistoryManager.saveFileToHistory(this, new HistoryItem(fileName, uri.toString()));
+        }
+    }
+
+    private void saveCopyToExternalCaches(Uri uri, String targetName) {
+        try (InputStream inputStream = getContentResolver().openInputStream(uri)) {
+            if (inputStream == null) return;
+            File cacheDir = new File(getExternalFilesDir(null), "caches");
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            File outFile = new File(cacheDir, targetName.isEmpty() ? "document.pdf" : targetName);
+            try (OutputStream outputStream = new FileOutputStream(outFile)) {
+                byte[] buffer = new byte[4096];
+                int bytesRead;
+                while ((bytesRead = inputStream.read(buffer)) != -1) {
+                    outputStream.write(buffer, 0, bytesRead);
+                }
+            }
+            Uri savedFileUri = FileProvider.getUriForFile(this, MY_FILE_PROVIDER_AUTHORITY, outFile);
+            HistoryManager.saveFileToHistory(this, new HistoryItem(targetName, savedFileUri.toString()));
+        } catch (Exception saveException) {
+            Log.e(TAG, "Failed to save file to caches", saveException);
+            mainHandler.post(() -> showToast("Failed to save PDF to external storage"));
+        }
+    }
+
+    private void toggleFullscreenChrome() {
+        if (isSearchMode) return;
+        Window window = getWindow();
+        if (toolbar.getVisibility() == View.VISIBLE) {
+            toolbar.animate()
+                    .alpha(0f)
+                    .setDuration(260)
+                    .withEndAction(() -> toolbar.setVisibility(View.GONE))
+                    .start();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.getAttributes().layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        } else {
+            toolbar.setVisibility(View.VISIBLE);
+            toolbar.setAlpha(0f);
+            toolbar.animate().alpha(1f).setDuration(260).start();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.getAttributes().layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        }
+    }
+
+    private void handleLinkClick(MiquPdfDocument.Link link) {
+        if (link.destPage >= 0) {
+            pdfView.jumpTo(link.destPage);
+            return;
+        }
+        String rawLink = link.uri;
+        if (rawLink == null || rawLink.isEmpty()) return;
 
         if (rawLink.startsWith("mailto:")) {
-            Intent emailIntent = new Intent(Intent.ACTION_SENDTO);
-            emailIntent.setData(Uri.parse(rawLink));
+            Intent emailIntent = new Intent(Intent.ACTION_SENDTO, Uri.parse(rawLink));
             emailIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(emailIntent);
-
         } else {
-            // Assume it's a web link (http, https, or plain domain)
-            if (!rawLink.startsWith("http://") && !rawLink.startsWith("https://")) {
-                rawLink = "https://" + rawLink;
-            }
-
-            Uri linkUri = Uri.parse(rawLink);
-            Intent browserIntent = new Intent(Intent.ACTION_VIEW, linkUri);
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(rawLink));
             browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(browserIntent);
-
         }
-
     }
+
+    private void onWordSelected(MiquPdfDocument.Selection selection) {
+        Snackbar.make(findViewById(R.id.root), "Selected: " + selection.text, Snackbar.LENGTH_LONG)
+                .setAction("Copy", v -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("PDF Text", selection.text));
+                        showToast("Copied");
+                    }
+                    pdfView.clearSelection();
+                })
+                .show();
+    }
+
     private void promptForPassword() {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
-        builder.setTitle("Password");
-        final AppCompatEditText passwordInput = new AppCompatEditText(this);
-        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        builder.setView(passwordInput);
-        builder.setPositiveButton("OK", (dialog, which) -> {
-            password = Objects.requireNonNull(passwordInput.getText()).toString();
-            loadIntoViewer();
-        });
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_password, null);
+        TextInputEditText passwordInput = dialogView.findViewById(R.id.password_input);
+        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
-        builder.setNegativeButton("Cancel", (dialog, which) -> {
-            dialog.dismiss();
-            finish();
-        });
-        builder.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override
-            public void onCancel(DialogInterface dialog) {
-                finish();
-            }
-        });
-
-        builder.show();
-
+        builder.setView(dialogView)
+                .setTitle("Password Required")
+                .setPositiveButton("OK", (dialog, which) -> {
+                    password = Objects.requireNonNull(passwordInput.getText()).toString();
+                    openDocument();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .show();
     }
 
-
-
-
-
     private void showJumpToPageDialog() {
-        LayoutInflater inflater = LayoutInflater.from(this);
-        View dialogView = inflater.inflate(R.layout.dialog_jump_to_page, null);
+        if (pageCount <= 0) return;
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_jump_to_page, null);
         TextInputEditText pageNumberInput = dialogView.findViewById(R.id.pageNumberInput);
         MaterialButton jumpButton = dialogView.findViewById(R.id.jumpButton);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setView(dialogView)
-                .create();
-
+        AlertDialog dialog = builder.setView(dialogView).create();
         jumpButton.setOnClickListener(v -> {
-            String inputText = pageNumberInput.getText().toString();
-            if (!inputText.isEmpty()) {
+            String pageStr = Objects.requireNonNull(pageNumberInput.getText()).toString().trim();
+            if (!pageStr.isEmpty()) {
                 try {
-                    int pageNumber = Integer.parseInt(inputText);
-                    if (pageNumber >= 1 && pageNumber <= pdfView.getPageCount()) {
-                        pdfView.jumpTo(pageNumber - 1);
+                    int page = Integer.parseInt(pageStr) - 1;
+                    if (page >= 0 && page < pageCount) {
+                        pdfView.jumpTo(page);
                         dialog.dismiss();
                     } else {
                         showToast("Invalid page number");
                     }
                 } catch (NumberFormatException e) {
-                    showToast("Invalid input");
+                    showToast("Please enter a valid number");
                 }
-            } else {
-                showToast("Please enter a page number");
             }
         });
         dialog.show();
     }
-    private void showToast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-    }
 
-    private void setupPdfBox() {
-        PDFBoxResourceLoader.init(getApplicationContext());
-        InputStream input = null;
-        try {
-            stripper = new PDFTextStripper();
-            input = getContentResolver().openInputStream(pdfUri);
-            document = PDDocument.load(input, password, MemoryUsageSetting.setupTempFileOnly());
-
-
-
-        } catch (Exception e) {
-            String errorMessage = e.getMessage();
-            mainHandler.post(() -> showToast("PDFBox error: " + errorMessage));
-        } finally {
-            try {
-                if (input != null) input.close();
-            } catch (Exception ignored) {}
-        }
-
-
-    }
-    private void setupFileInfo() {
-        pageCount = pdfView.getPageCount();
-        title = pdfView.getDocumentMeta().getTitle();
-        subject = pdfView.getDocumentMeta().getSubject();
-        lastModified = pdfView.getDocumentMeta().getModDate();
-        keywords = pdfView.getDocumentMeta().getKeywords();
-        creator = pdfView.getDocumentMeta().getCreator();
-        creationDate = pdfView.getDocumentMeta().getCreationDate();
-        authorName = pdfView.getDocumentMeta().getAuthor();
-
-        if(!authorName.isEmpty()){
-            if(getSupportActionBar()!=null) {
-                getSupportActionBar().setSubtitle("Author: " + authorName);
-            }
-        }
-
-        try (Cursor cursor = getContentResolver().query(pdfUri, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int displayNameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                int sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE);
-                if (displayNameIndex != -1) {
-                    fileName = cursor.getString(displayNameIndex);
-                    if (fileName != null) {
-                        if(getSupportActionBar()!=null){
-                            getSupportActionBar().setTitle(fileName);
-                        }
-                    }
-                }
-
-                if (sizeIndex != -1) {
-                    long unformattedFileSize = cursor.getLong(sizeIndex);
-                    fileSize = FileUtils.getFileSizeString(unformattedFileSize);
-                }
-
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-
-
-    }
     private void showFileInfo() {
-        if (pdfUri == null) {
-            Toast.makeText(this, "File not loaded", Toast.LENGTH_SHORT).show();
+        if (pdfUri == null || metadata == null) {
+            showToast("File not loaded");
             return;
         }
-
-        LayoutInflater inflater = LayoutInflater.from(this);
-        View dialogView = inflater.inflate(R.layout.dialog_file_info, null);
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_file_info, null);
         LinearLayout container = dialogView.findViewById(R.id.infoContainer);
 
-
-
-        addInfoRow(container,"File Name", fileName);
+        addInfoRow(container, "File Name", fileName);
         addInfoRow(container, "File Size", fileSize);
-        addInfoRow(container, "Title", title);
-        addInfoRow(container, "Author", authorName);
-        addInfoRow(container, "Subject", subject);
-        addInfoRow(container, "Creator", creator);
-        addInfoRow(container, "Creation Date", DateUtils.formatPdfDate(creationDate));
-        addInfoRow(container, "Keywords", keywords);
-        addInfoRow(container, "Last Modified", DateUtils.formatPdfDate(lastModified));
+        addInfoRow(container, "Title", metadata.title);
+        addInfoRow(container, "Author", metadata.author);
+        addInfoRow(container, "Subject", metadata.subject);
+        addInfoRow(container, "Creator", metadata.creator);
+        addInfoRow(container, "Creation Date", DateUtils.formatPdfDate(metadata.creationDate));
+        addInfoRow(container, "Keywords", metadata.keywords);
+        addInfoRow(container, "Last Modified", DateUtils.formatPdfDate(metadata.modDate));
         addInfoRow(container, "Pages", String.valueOf(pageCount));
-
-
 
         if (container.getChildCount() > 0) {
             new MaterialAlertDialogBuilder(this)
@@ -719,57 +563,31 @@ public class PdfReaderActivity extends AppCompatActivity {
                     .setPositiveButton("OK", null)
                     .show();
         } else {
-            Toast.makeText(this, "No file information available", Toast.LENGTH_SHORT).show();
+            showToast("No file information available");
         }
     }
 
-
-
-
     private void addInfoRow(LinearLayout container, String label, String value) {
         if (value == null || value.trim().isEmpty()) return;
-
-        // Create a horizontal row
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         row.setPadding(0, 8, 0, 8);
 
-        // Label TextView
         TextView labelView = new TextView(this);
         labelView.setText(label);
         labelView.setTypeface(Typeface.DEFAULT_BOLD);
         labelView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        // Value TextView
         TextView valueView = new TextView(this);
         valueView.setText(value);
         valueView.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+
         row.addView(labelView);
         row.addView(valueView);
         container.addView(row);
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    /// Menu
-
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
@@ -777,30 +595,37 @@ public class PdfReaderActivity extends AppCompatActivity {
         speakMenuItem = menu.findItem(R.id.action_speak);
         return true;
     }
+
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
-        MenuItem item = menu.findItem(R.id.switch_single_page);
-        if (item != null) {
-            item.setTitle(isSinglePage ? "Continuous Page" : "Page by Page");
-            item.setIcon(isSinglePage ? R.drawable.ic_continuous_page_view : R.drawable.ic_single_page_view);
+        MenuItem pageItem = menu.findItem(R.id.switch_single_page);
+        if (pageItem != null) {
+            pageItem.setTitle(isSinglePage ? "Continuous Page" : "Page by Page");
+            pageItem.setIcon(isSinglePage ? R.drawable.ic_continuous_page_view : R.drawable.ic_single_page_view);
+        }
+        MenuItem nightItem = menu.findItem(R.id.switch_night_mode);
+        if (nightItem != null) {
+            nightItem.setIcon(isNightMode ? R.drawable.ic_sun : R.drawable.ic_moon);
+            nightItem.setTitle(isNightMode ? "Light Mode" : "Night Mode");
         }
         return super.onPrepareOptionsMenu(menu);
     }
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.switch_single_page) {
-            togglePageMode(item);
+            togglePageMode();
             return true;
-        } else if (id==R.id.action_file_info) {
+        } else if (id == R.id.action_file_info) {
             showFileInfo();
-            return  true;
-        }  else if (item.getItemId() == android.R.id.home) {
+            return true;
+        } else if (id == android.R.id.home) {
             getOnBackPressedDispatcher().onBackPressed();
             return true;
-        } else if (id==R.id.switch_night_mode) {
+        } else if (id == R.id.switch_night_mode) {
             toggleNightMode(item);
-            return  true;
+            return true;
         } else if (id == R.id.action_share) {
             shareFile();
             return true;
@@ -808,58 +633,39 @@ public class PdfReaderActivity extends AppCompatActivity {
             openSearchBar();
             return true;
         } else if (id == R.id.action_speak) {
-            if (!isSpeaking) {
-                speakTextOnPage();
-            } else {
-                stopSpeaking();
-            }
+            if (!isSpeaking) speakTextOnPage();
+            else stopSpeaking();
             return true;
         } else if (id == R.id.action_contents) {
             showTableOfContents();
             return true;
         }
-
         return super.onOptionsItemSelected(item);
     }
 
-    private void togglePageMode(MenuItem item) {
+    private void togglePageMode() {
         isSinglePage = !isSinglePage;
+        prefs.edit().putInt("page_render_mode", isSinglePage ? 1 : 0).apply();
+        pdfView.setSinglePageMode(isSinglePage);
         invalidateOptionsMenu();
-        executorService.execute(() -> {
-            try {
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(true));
-                    if (pdfUri != null) {
-                        loadIntoViewer();
-                    }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    runOnUiThread(() -> showLoading(false));
-                    showToast("Loading error: " + e.getMessage());
-                });
-            }
-        });
-
     }
-
 
     private void toggleNightMode(MenuItem item) {
         isNightMode = !isNightMode;
+        prefs.edit().putBoolean("page_theme_mode", isNightMode).apply();
         item.setIcon(isNightMode ? R.drawable.ic_sun : R.drawable.ic_moon);
         item.setTitle(isNightMode ? "Light Mode" : "Night Mode");
         pdfView.setNightMode(isNightMode);
-        pdfView.invalidate();
-
     }
+
     private void shareFile() {
+        if (pdfUri == null) return;
         Intent shareIntent = new Intent(Intent.ACTION_SEND);
         shareIntent.setType("application/pdf");
         shareIntent.putExtra(Intent.EXTRA_STREAM, pdfUri);
         shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(shareIntent, "Share PDF"));
     }
-
 
     private void openSearchBar() {
         isSearchMode = true;
@@ -898,8 +704,8 @@ public class PdfReaderActivity extends AppCompatActivity {
         currentMatchIndex = -1;
         tvSearchCount.setVisibility(View.GONE);
         tvSearchCount.setText("");
+        pdfView.clearSearchMatches();
         updateSearchNavigationState();
-        pdfView.invalidate();
     }
 
     private void updateSearchNavigationState() {
@@ -910,37 +716,22 @@ public class PdfReaderActivity extends AppCompatActivity {
         btnSearchNext.setAlpha(hasMatches ? 1f : 0.35f);
     }
 
-    private void showKeyboard(View view) {
-        view.post(() -> {
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
-            }
-        });
-    }
-
-    private void hideKeyboard(View view) {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
-        }
-    }
-
-    void searchQuery(String query, boolean advanceIfSame) {
-        if (pdfUri == null || query == null) return;
-
-        String newQuery = query.trim().toLowerCase();
+    private void searchQuery(String query, boolean advanceIfSame) {
+        if (query == null) return;
+        String newQuery = query.trim();
         if (newQuery.isEmpty()) {
             clearSearchResults();
             return;
         }
+        if (newQuery.equalsIgnoreCase(currentSearchQuery) && !allMatches.isEmpty()) {
+            if (advanceIfSame) navigateToNextMatch();
+            else jumpToMatch(currentMatchIndex == -1 ? 0 : currentMatchIndex);
+            return;
+        }
 
-        if (newQuery.equals(currentSearchQuery) && !allMatches.isEmpty()) {
-            if (advanceIfSame) {
-                navigateToNextMatch();
-            } else {
-                jumpToMatch(currentMatchIndex == -1 ? 0 : currentMatchIndex);
-            }
+        final MiquPdfDocument doc = miquDocument;
+        if (doc == null) {
+            showToast("Document is not ready for search");
             return;
         }
 
@@ -948,158 +739,110 @@ public class PdfReaderActivity extends AppCompatActivity {
         currentSearchQuery = newQuery;
         allMatches = Collections.emptyList();
         currentMatchIndex = -1;
+        pdfView.clearSearchMatches();
         updateSearchNavigationState();
         tvSearchCount.setText("...");
         tvSearchCount.setVisibility(View.VISIBLE);
         showLoading(true);
-        pdfView.invalidate();
 
         executorService.execute(() -> {
-            try {
-                if (document == null) {
-                    setupPdfBox();
+            List<Matches> found = new ArrayList<>();
+            int total = pageCount > 0 ? pageCount : doc.getPageCount();
+            for (int page = 0; page < total; page++) {
+                if (searchGeneration.get() != myGen || doc.isClosed()) return;
+                Matches[] pageMatches = doc.searchPage(page, newQuery);
+                if (pageMatches != null && pageMatches.length > 0) {
+                    found.addAll(Arrays.asList(pageMatches));
                 }
-                if (document == null) {
-                    mainHandler.post(() -> {
-                        if (searchGeneration.get() != myGen) return;
-                        showLoading(false);
-                        tvSearchCount.setText("0 / 0");
-                        showToast("Document is not ready for search");
-                    });
-                    return;
-                }
-
-                int totalPages = pageCount > 0 ? pageCount : document.getNumberOfPages();
-                PositionAwarePDFTextStripper positionStripper = new PositionAwarePDFTextStripper();
-                List<Matches> found = new ArrayList<>();
-
-                for (int page = 0; page < totalPages; page++) {
-                    if (searchGeneration.get() != myGen) {
-                        return;
-                    }
-                    List<Matches> pageMatches = positionStripper.findMatches(document, newQuery, page);
-                    found.addAll(pageMatches);
-                }
-
-                if (searchGeneration.get() != myGen) {
-                    return;
-                }
-
-                final List<Matches> immutableResults = Collections.unmodifiableList(found);
-                mainHandler.post(() -> {
-                    if (searchGeneration.get() != myGen) return;
-                    showLoading(false);
-                    allMatches = immutableResults;
-                    updateSearchNavigationState();
-
-                    if (!allMatches.isEmpty()) {
-                        jumpToMatch(0);
-                    } else {
-                        currentMatchIndex = -1;
-                        tvSearchCount.setText("0 / 0");
-                        tvSearchCount.setVisibility(View.VISIBLE);
-                        pdfView.invalidate();
-                    }
-                });
-            } catch (Exception e) {
-                Log.e("SearchDebug", "Search error", e);
-                mainHandler.post(() -> {
-                    if (searchGeneration.get() != myGen) return;
-                    showLoading(false);
-                    tvSearchCount.setText("0 / 0");
-                    showToast("Search error: " + e.getMessage());
-                });
             }
+            if (searchGeneration.get() != myGen) return;
+
+            final List<Matches> immutableResults = Collections.unmodifiableList(found);
+            mainHandler.post(() -> {
+                if (searchGeneration.get() != myGen) return;
+                showLoading(false);
+                allMatches = immutableResults;
+                updateSearchNavigationState();
+                if (!allMatches.isEmpty()) {
+                    pdfView.setSearchMatches(allMatches, 0);
+                    jumpToMatch(0);
+                } else {
+                    currentMatchIndex = -1;
+                    tvSearchCount.setText("0 / 0");
+                    tvSearchCount.setVisibility(View.VISIBLE);
+                    pdfView.clearSearchMatches();
+                }
+            });
         });
     }
 
-    void navigateToNextMatch() {
+    private void navigateToNextMatch() {
         if (allMatches.isEmpty()) return;
-
-        int nextIndex = currentMatchIndex + 1;
-        if (nextIndex >= allMatches.size()) {
-            nextIndex = 0;
-        }
-        jumpToMatch(nextIndex);
+        int next = currentMatchIndex + 1;
+        if (next >= allMatches.size()) next = 0;
+        jumpToMatch(next);
     }
 
-    void navigateToPreviousMatch() {
+    private void navigateToPreviousMatch() {
         if (allMatches.isEmpty()) return;
-
-        int prevIndex = currentMatchIndex - 1;
-        if (prevIndex < 0) {
-            prevIndex = allMatches.size() - 1;
-        }
-        jumpToMatch(prevIndex);
+        int prev = currentMatchIndex - 1;
+        if (prev < 0) prev = allMatches.size() - 1;
+        jumpToMatch(prev);
     }
 
     private void jumpToMatch(int matchIndex) {
         if (matchIndex < 0 || matchIndex >= allMatches.size()) return;
-
         currentMatchIndex = matchIndex;
         Matches match = allMatches.get(matchIndex);
         tvSearchCount.setText((matchIndex + 1) + " / " + allMatches.size());
         tvSearchCount.setVisibility(View.VISIBLE);
-        pdfView.jumpTo(match.page, true);
-        pdfView.invalidate();
+        pdfView.setActiveMatchIndex(matchIndex);
+        pdfView.scrollToMatch(match);
     }
 
-    // In the class
-
-
     private void speakTextOnPage() {
-        String text = extractTextFromCurrentPage();
-
-        if (text == null || text.trim().isEmpty()) {
-            showToast("No text found on this page");
+        final MiquPdfDocument doc = miquDocument;
+        if (doc == null) {
+            showToast("Document is not ready");
             return;
         }
-
-        Intent sayIntent = new Intent(getApplicationContext(), Say.class);
-        sayIntent.putExtra("SayService", text);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(sayIntent);
-        } else {
-            startService(sayIntent);
-        }
-
-        isSpeaking = true;
-
-        // Update menu icon and title
-        if (speakMenuItem != null) {
-            speakMenuItem.setIcon(R.drawable.ic_stop); // Replace with your stop icon
-            speakMenuItem.setTitle("Stop Speak");
-        }
+        final int page = pdfView.getCurrentPage();
+        executorService.execute(() -> {
+            String text = doc.extractPageText(page);
+            mainHandler.post(() -> {
+                if (text == null || text.trim().isEmpty()) {
+                    showToast("No text found on this page");
+                    return;
+                }
+                Intent sayIntent = new Intent(getApplicationContext(), Say.class);
+                sayIntent.putExtra("SayService", text);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(sayIntent);
+                } else {
+                    startService(sayIntent);
+                }
+                isSpeaking = true;
+                if (speakMenuItem != null) {
+                    speakMenuItem.setIcon(R.drawable.ic_stop);
+                    speakMenuItem.setTitle("Stop Speak");
+                }
+            });
+        });
     }
 
     private void stopSpeaking() {
-        Intent stopIntent = new Intent(getApplicationContext(), Say.class);
-        stopService(stopIntent);
+        stopService(new Intent(getApplicationContext(), Say.class));
         isSpeaking = false;
         if (speakMenuItem != null) {
-            speakMenuItem.setIcon(R.drawable.ic_speak); // Replace with your speak icon
+            speakMenuItem.setIcon(R.drawable.ic_speak);
             speakMenuItem.setTitle("Speak Aloud");
         }
     }
-    private String extractTextFromCurrentPage() {
-        try {
-            stripper.setStartPage(pdfView.getCurrentPage() + 1); // pages are 1-based
-            stripper.setEndPage(pdfView.getCurrentPage() + 1);
-            return stripper.getText(document);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return "";
-        }
-    }
-
 
     private void showTableOfContents() {
-        List<PdfDocument.Bookmark> bookmarks = pdfView.getTableOfContents();
-
         Menu menu = navigationView.getMenu();
         menu.clear();
-
-        if (bookmarks == null || bookmarks.isEmpty()) {
+        if (bookmarks == null || bookmarks.length == 0) {
             emptyToc.setVisibility(View.VISIBLE);
         } else {
             emptyToc.setVisibility(View.GONE);
@@ -1108,42 +851,59 @@ public class PdfReaderActivity extends AppCompatActivity {
         drawerLayout.openDrawer(navigationView);
     }
 
-    private void addBookmarksToMenu(Menu menu, List<PdfDocument.Bookmark> bookmarks, int groupId) {
-        for (PdfDocument.Bookmark bookmark : bookmarks) {
-            MenuItem item = menu.add(groupId, Menu.NONE, Menu.NONE, bookmark.getTitle());
+    private void addBookmarksToMenu(Menu menu, MiquPdfDocument.Bookmark[] items, int groupId) {
+        for (MiquPdfDocument.Bookmark bookmark : items) {
+            MenuItem item = menu.add(groupId, Menu.NONE, Menu.NONE, bookmark.title);
+            final int targetPage = bookmark.pageIndex;
             item.setOnMenuItemClickListener(menuItem -> {
-                pdfView.jumpTo((int) bookmark.getPageIdx(), true);
+                if (targetPage >= 0) {
+                    pdfView.jumpTo(targetPage);
+                }
                 drawerLayout.closeDrawer(navigationView);
                 return true;
             });
-
-            // Recursively add child bookmarks as sub-items
             if (bookmark.hasChildren()) {
-                addBookmarksToMenu(menu, bookmark.getChildren(), groupId + 1);
+                addBookmarksToMenu(menu, bookmark.children, groupId + 1);
             }
         }
     }
 
+    private void showKeyboard(View view) {
+        view.post(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
 
+    private void hideKeyboard(View view) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+    }
 
+    private void showToast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
 
-    // Clean up
     @Override
     protected void onDestroy() {
         super.onDestroy();
         searchGeneration.incrementAndGet();
         cancelPendingSearch();
+        if (pdfView != null) {
+            pdfView.shutdown();
+        }
         if (executorService != null) {
             executorService.shutdownNow();
-        }
-        try {
-            if (document != null) {
-                document.close();
+            try {
+                executorService.awaitTermination(500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
             }
-        } catch (IOException e) {
-            e.printStackTrace();
+        }
+        MiquPdfDocument doc = miquDocument;
+        miquDocument = null;
+        if (doc != null) {
+            doc.close();
         }
     }
-
-
 }

@@ -135,7 +135,7 @@ public class AboutActivity extends AppCompatActivity {
         final String[] libraries = {
                 "Markwon (Apache-2.0)",
                 "Lottie (Apache-2.0)",
-                "ONNX Runtime (MIT)",
+                "ONNX Runtime (MIT, hosted by Miqu Services)",
                 "Android YouTube Player (MIT)",
                 "Glide (BSD-2-Clause / MIT / Apache-2.0)",
                 "AndroidX & Material Components (Apache-2.0)"
@@ -174,7 +174,7 @@ public class AboutActivity extends AppCompatActivity {
             case 1:
                 return "Lottie for Android (com.airbnb.android:lottie)\nCopyright Airbnb, Inc.\n\n" + APACHE_2_0_NOTICE;
             case 2:
-                return "ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android)\nCopyright Microsoft Corporation\n\n" + MIT_NOTICE;
+                return "ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android)\nHosted by Miqu Services (not bundled in Recitation)\nCopyright Microsoft Corporation\n\n" + MIT_NOTICE;
             case 3:
                 return "Android YouTube Player (com.pierfrancescosoffritti.androidyoutubeplayer)\nCopyright 2018 Pierfrancesco Soffritti\n\n" + MIT_NOTICE;
             case 4:

@@ -20,6 +20,10 @@ public class Message {
     private long assistSessionToken = -1L;
     @Nullable private RectF normalizedCropRect;
     private boolean openAiSettingsAction;
+    @Nullable private String sourceLabel;
+    @Nullable private String modelLabel;
+    private boolean isLocalModel;
+    private boolean isStreaming;
 
     public Message(String message, boolean isSent) {
         this(message, isSent, null, null, false);
@@ -101,5 +105,33 @@ public class Message {
 
     public void setOpenAiSettingsAction(boolean openAiSettingsAction) {
         this.openAiSettingsAction = openAiSettingsAction;
+    }
+
+    @Nullable
+    public String getSourceLabel() {
+        return sourceLabel;
+    }
+
+    @Nullable
+    public String getModelLabel() {
+        return modelLabel;
+    }
+
+    public boolean isLocalModel() {
+        return isLocalModel;
+    }
+
+    public void setModelMetadata(@Nullable String sourceLabel, @Nullable String modelLabel, boolean isLocalModel) {
+        this.sourceLabel = sourceLabel;
+        this.modelLabel = modelLabel;
+        this.isLocalModel = isLocalModel;
+    }
+
+    public boolean isStreaming() {
+        return isStreaming;
+    }
+
+    public void setStreaming(boolean streaming) {
+        this.isStreaming = streaming;
     }
 }

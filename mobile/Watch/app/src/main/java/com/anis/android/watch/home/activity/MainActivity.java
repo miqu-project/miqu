@@ -147,6 +147,9 @@ public class MainActivity extends AppCompatActivity {
     private AppCompatImageButton searchOverlayBackButton;
     private android.widget.EditText searchOverlayInput;
     private AppCompatImageButton searchOverlayClearButton;
+    private AppCompatImageButton searchOverlayMicButton;
+    private com.miqu.android.services.client.MiquServicesClient.VoiceConnection watchVoiceConn;
+    private boolean isVoiceSearchListening = false;
     private boolean isSearchOverlayOpen = false;
     private androidx.activity.OnBackPressedCallback backCallback;
     private RecyclerView searchSuggestionsRecycler;
@@ -551,6 +554,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         com.anis.android.watch.offline.OfflineManager.getInstance(this).removeListener(libraryOfflineListener);
         super.onDestroy();
+        if (watchVoiceConn != null) {
+            watchVoiceConn.stopListening();
+            watchVoiceConn.close();
+            watchVoiceConn = null;
+        }
         unregisterPipActionReceiver();
         stopIframeMediaSession();
         if (nativePlayerController != null) {
@@ -1113,6 +1121,10 @@ public class MainActivity extends AppCompatActivity {
         searchOverlayBackButton = findViewById(R.id.search_overlay_back_button);
         searchOverlayInput = findViewById(R.id.search_overlay_input);
         searchOverlayClearButton = findViewById(R.id.search_overlay_clear_button);
+        searchOverlayMicButton = findViewById(R.id.search_overlay_mic_button);
+        if (searchOverlayMicButton != null) {
+            searchOverlayMicButton.setOnClickListener(v -> toggleWatchVoiceSearch());
+        }
         searchSuggestionsRecycler = findViewById(R.id.search_suggestions_recycler);
         setupSearchSuggestions();
         if (toolbarBackButton != null) {
@@ -1161,6 +1173,114 @@ public class MainActivity extends AppCompatActivity {
         updateToolbarSearchState();
         updateToolbarPipeMode();
         setupFeedFilterChips();
+    }
+
+    private static final int REQ_WATCH_MIC = 4012;
+
+    private void toggleWatchVoiceSearch() {
+        if (isVoiceSearchListening) {
+            stopWatchVoiceSearch();
+            return;
+        }
+        if (!com.miqu.android.services.client.MiquServicesClient.isInstalled(this)) {
+            com.miqu.android.services.client.MiquServicesClient.toastInstallRequired(this);
+            return;
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                    this, new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_WATCH_MIC);
+            return;
+        }
+        if (watchVoiceConn == null) {
+            watchVoiceConn = new com.miqu.android.services.client.MiquServicesClient.VoiceConnection(
+                    this,
+                    new com.miqu.android.services.client.MiquServicesClient.VoiceListener() {
+                        @Override
+                        public void onConnected() {
+                            if (watchVoiceConn != null && isVoiceSearchListening) {
+                                watchVoiceConn.startCapturing("watch_search", "");
+                            }
+                        }
+
+                        @Override
+                        public void onServiceMissing() {
+                            isVoiceSearchListening = false;
+                            if (searchOverlayMicButton != null) searchOverlayMicButton.setAlpha(1.0f);
+                            com.miqu.android.services.client.MiquServicesClient.toastInstallRequired(MainActivity.this);
+                        }
+
+                        @Override
+                        public void onListenReady(String requestId) {
+                            if (!"watch_search".equals(requestId)) return;
+                            if (searchOverlayInput != null) {
+                                searchOverlayInput.setHint("Listening...");
+                            }
+                        }
+
+                        @Override
+                        public void onListenPartial(String requestId, String text) {
+                            if (!"watch_search".equals(requestId)) return;
+                            if (searchOverlayInput != null && text != null && !text.isEmpty()
+                                    && !"Listening...".equals(text) && !"Transcribing...".equals(text)) {
+                                searchOverlayInput.setText(text);
+                                searchOverlayInput.setSelection(text.length());
+                            }
+                        }
+
+                        @Override
+                        public void onListenFinal(String requestId, String text) {
+                            if (!"watch_search".equals(requestId)) return;
+                            isVoiceSearchListening = false;
+                            if (searchOverlayMicButton != null) searchOverlayMicButton.setAlpha(1.0f);
+                            if (searchOverlayInput != null) searchOverlayInput.setHint("Search Watch");
+                            String q = text != null ? text.trim().replaceAll("[.?!,;]+$", "").trim() : "";
+                            if (!q.isEmpty()) {
+                                if (searchOverlayInput != null) {
+                                    searchOverlayInput.setText(q);
+                                    searchOverlayInput.setSelection(q.length());
+                                }
+                                performSearch(q);
+                            }
+                        }
+
+                        @Override
+                        public void onListenError(String requestId, String message) {
+                            if (!"watch_search".equals(requestId)) return;
+                            isVoiceSearchListening = false;
+                            if (searchOverlayMicButton != null) searchOverlayMicButton.setAlpha(1.0f);
+                            if (searchOverlayInput != null) searchOverlayInput.setHint("Search Watch");
+                            if (message != null && !message.isEmpty()) {
+                                Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+        }
+        isVoiceSearchListening = true;
+        if (searchOverlayMicButton != null) searchOverlayMicButton.setAlpha(0.55f);
+        if (watchVoiceConn.isConnected()) {
+            watchVoiceConn.startCapturing("watch_search", "");
+        } else {
+            watchVoiceConn.bind();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_WATCH_MIC
+                && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            toggleWatchVoiceSearch();
+        }
+    }
+
+    private void stopWatchVoiceSearch() {
+        isVoiceSearchListening = false;
+        if (searchOverlayMicButton != null) searchOverlayMicButton.setAlpha(1.0f);
+        if (watchVoiceConn != null) {
+            watchVoiceConn.cancelListening();
+        }
     }
 
     private void setupSearchSuggestions() {

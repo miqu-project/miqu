@@ -21,7 +21,9 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.miqu.android.thalamus.R;
+import com.miqu.android.thalamus.ThalamusContract;
 import com.miqu.android.thalamus.assistant.service.AssistantTtsController;
+import com.miqu.android.thalamus.assistant.service.ProcessInputService;
 import com.miqu.android.thalamus.assistant.service.VoiceInputService;
 import com.miqu.android.thalamus.assistant.service.VoiceModePreferences;
 
@@ -149,20 +151,7 @@ final class VoicePlateVoiceController {
     }
 
     void speakWelcomeMessageAndGetVoice(boolean finishAfterStart) {
-        ttsController.speak("Hi");
-        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(
-                    activity,
-                    new String[]{Manifest.permission.RECORD_AUDIO},
-                    RECORD_AUDIO_PERMISSION_REQUEST_CODE);
-            return;
-        }
-        Looper looper = Looper.myLooper();
-        if (looper == null) {
-            looper = Looper.getMainLooper();
-        }
-        new Handler(looper).postDelayed(() -> {
+        ttsController.speak("Hi", () -> {
             if (!finishAfterStart && (activity.isFinishing() || activity.isDestroyed())) {
                 return;
             }
@@ -177,7 +166,7 @@ final class VoicePlateVoiceController {
                     activity.finish();
                 }
             }
-        }, 2000);
+        });
     }
 
     void compressSearchView() {
@@ -258,6 +247,16 @@ final class VoicePlateVoiceController {
     void stopVoiceAndTts() {
         activity.stopService(new Intent(activity, VoiceInputService.class));
         ttsController.stop();
+        Intent stopTts = new Intent(activity, ProcessInputService.class);
+        stopTts.setAction(ThalamusContract.ACTION_STOP_SPEAKING);
+        activity.startService(stopTts);
+    }
+
+    void stopSpeakingOnly() {
+        ttsController.stop();
+        Intent stopTts = new Intent(activity, ProcessInputService.class);
+        stopTts.setAction(ThalamusContract.ACTION_STOP_SPEAKING);
+        activity.startService(stopTts);
     }
 
     void handleVoiceIconState(@NonNull String state) {

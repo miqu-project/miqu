@@ -175,6 +175,28 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_stop_speaking"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="32dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="Stop speaking"
+                android:textColor="?attr/colorOnErrorContainer"
+                android:textSize="11sp"
+                android:visibility="gone"
+                app:backgroundTint="?attr/colorErrorContainer"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_stop"
+                app:iconPadding="4dp"
+                app:iconSize="14dp"
+                app:iconTint="?attr/colorOnErrorContainer" />
+
             <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"

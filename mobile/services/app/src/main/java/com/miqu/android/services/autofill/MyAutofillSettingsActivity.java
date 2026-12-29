@@ -68,12 +68,16 @@ public class MyAutofillSettingsActivity extends AppCompatActivity {
 
         View passwordsCard = findViewById(R.id.passwords);
         View addNewCard = findViewById(R.id.add_new_password_ll);
+        View voiceModelsCard = findViewById(R.id.card_voice_models);
 
         passwordsCard.setOnClickListener(v ->
                 startActivity(new Intent(this, PasswordActivity.class)));
 
         addNewCard.setOnClickListener(v ->
                 newPasswordLauncher.launch(new Intent(this, NewPasswordActivity.class)));
+
+        voiceModelsCard.setOnClickListener(v ->
+                startActivity(new Intent(this, com.miqu.android.services.voice.ModelManagerActivity.class)));
 
         enableButton.setOnClickListener(v -> openAutofillPicker());
     }

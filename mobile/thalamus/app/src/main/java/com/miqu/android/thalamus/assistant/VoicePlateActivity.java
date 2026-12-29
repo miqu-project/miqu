@@ -85,6 +85,7 @@ public class VoicePlateActivity extends AppCompatActivity {
     private TextInputEditText inputEditText;
     private MaterialButton submitIcon;
     private MaterialButton attachButton;
+    private MaterialButton stopSpeakingButton;
     private RecyclerView recyclerView;
     private View rootLayout;
     private View scrimView;
@@ -208,11 +209,16 @@ public class VoicePlateActivity extends AppCompatActivity {
             boolean streamDone = intent.getBooleanExtra(ThalamusContract.EXTRA_STREAM_DONE, false);
             boolean keepLoading = intent.getBooleanExtra(ThalamusContract.EXTRA_KEEP_LOADING, false);
             String messageAction = intent.getStringExtra(ThalamusContract.EXTRA_MESSAGE_ACTION);
+            String responseSource = intent.getStringExtra(ThalamusContract.EXTRA_RESPONSE_SOURCE);
+            String responseModel = intent.getStringExtra(ThalamusContract.EXTRA_RESPONSE_MODEL);
+            boolean responseIsLocal = intent.getBooleanExtra(ThalamusContract.EXTRA_RESPONSE_IS_LOCAL, false);
             boolean openAiSettings = ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS.equals(messageAction);
 
             if (streamStart) {
                 pendingOcrMessageIndex = -1;
                 Message msg = new Message(updatedText, false);
+                msg.setModelMetadata(responseSource, responseModel, responseIsLocal);
+                msg.setStreaming(true);
                 messageList.add(msg);
                 activeStreamMessageIndex = messageList.size() - 1;
                 adapter.notifyItemInserted(activeStreamMessageIndex);
@@ -221,8 +227,13 @@ public class VoicePlateActivity extends AppCompatActivity {
                 voiceController.setRequestInProgress(true);
             } else if (activeStreamMessageIndex >= 0 && activeStreamMessageIndex < messageList.size()
                     && (keepLoading || streamDone)) {
-                messageList.get(activeStreamMessageIndex).setMessage(updatedText);
-                adapter.notifyItemChanged(activeStreamMessageIndex);
+                Message activeMsg = messageList.get(activeStreamMessageIndex);
+                activeMsg.setMessage(updatedText);
+                if (responseSource != null) {
+                    activeMsg.setModelMetadata(responseSource, responseModel, responseIsLocal);
+                }
+                activeMsg.setStreaming(!streamDone);
+                adapter.notifyItemChanged(activeStreamMessageIndex, "stream");
                 recyclerView.scrollToPosition(activeStreamMessageIndex);
                 if (streamDone) {
                     activeStreamMessageIndex = -1;
@@ -244,6 +255,14 @@ public class VoicePlateActivity extends AppCompatActivity {
             voiceController.handleVoiceIconState("ERROR");
         } else if (command.equals(ThalamusContract.CMD_GET_VOICE_SUCCESS)) {
             voiceController.handleVoiceIconState("SUCCESS");
+        } else if (command.equals(ThalamusContract.CMD_TTS_STARTED)) {
+            if (stopSpeakingButton != null) {
+                stopSpeakingButton.setVisibility(View.VISIBLE);
+            }
+        } else if (command.equals(ThalamusContract.CMD_TTS_STOPPED)) {
+            if (stopSpeakingButton != null) {
+                stopSpeakingButton.setVisibility(View.GONE);
+            }
         } else if (command.equals(ThalamusContract.CMD_CLEAR_CHAT)) {
             clearChat();
         } else if (command.equals(ThalamusContract.CMD_CLOSE_VOICE_PLATE)) {
@@ -305,7 +324,14 @@ public class VoicePlateActivity extends AppCompatActivity {
         inputEditText = findViewById(R.id.input_edit_text);
         submitIcon = findViewById(R.id.submit_icon);
         attachButton = findViewById(R.id.btn_attach_file);
+        stopSpeakingButton = findViewById(R.id.btn_stop_speaking);
         recyclerView = findViewById(R.id.recycler_view);
+        if (stopSpeakingButton != null) {
+            stopSpeakingButton.setOnClickListener(v -> {
+                voiceController.stopSpeakingOnly();
+                stopSpeakingButton.setVisibility(View.GONE);
+            });
+        }
 
         applyWindowInsets(rootView, sheetView);
 

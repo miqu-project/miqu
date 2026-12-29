@@ -323,6 +323,17 @@
                 android:visibility="gone"
                 app:tint="?attr/colorOnSurface" />
 
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/search_overlay_mic_button"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Voice search"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mic"
+                app:tint="?attr/colorOnSurface" />
+
         </LinearLayout>
 
         <View

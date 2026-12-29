@@ -20,6 +20,7 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="com.miqu.android.services.permission.USE_SERVICES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission
@@ -41,6 +42,7 @@
         </intent>
     </queries>
     <queries>
+        <package android:name="com.miqu.android.services" />
         <package android:name="com.termux" />
         <package android:name="com.anis.android.watch" />
         <package android:name="com.miqu.android.news" />

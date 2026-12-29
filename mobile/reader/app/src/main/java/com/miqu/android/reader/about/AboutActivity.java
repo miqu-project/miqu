@@ -62,9 +62,7 @@ public class AboutActivity extends AppCompatActivity {
 
     private void showLicensesDialog() {
         final String[] libraries = {
-                "PdfBox-Android (Apache-2.0)",
-                "AndroidPdfViewer (Apache-2.0)",
-                "PdfiumAndroid & PDFium (Apache-2.0 / BSD-3-Clause)",
+                "PDFium (BSD-3-Clause)",
                 "Gson (Apache-2.0)",
                 "AndroidX & Material Components (Apache-2.0)"
         };
@@ -98,23 +96,14 @@ public class AboutActivity extends AppCompatActivity {
     private String getLicenseText(int index) {
         switch (index) {
             case 0:
-                return "PdfBox-Android (com.tom-roush:pdfbox-android)\n"
-                        + "Copyright Tom Roush / The Apache Software Foundation (Apache PDFBox)\n\n"
-                        + APACHE_2_0_NOTICE;
+                return "PDFium (via shared miqupdf core)\n"
+                        + "Copyright 2014 PDFium Authors (BSD-3-Clause)\n\n"
+                        + BSD_3_CLAUSE_PDFIUM;
             case 1:
-                return "AndroidPdfViewer (com.github.mhiew:android-pdf-viewer)\n"
-                        + "Copyright Bartosz Schiller / mhiew\n\n"
-                        + APACHE_2_0_NOTICE;
-            case 2:
-                return "PdfiumAndroid & PDFium\n"
-                        + "PdfiumAndroid: Copyright Bartosz Schiller / mhiew (Apache-2.0)\n"
-                        + "PDFium: Copyright 2014 PDFium Authors (BSD-3-Clause)\n\n"
-                        + BSD_3_CLAUSE_PDFIUM + "\n\n" + APACHE_2_0_NOTICE;
-            case 3:
                 return "Gson (com.google.code.gson:gson)\n"
                         + "Copyright Google Inc.\n\n"
                         + APACHE_2_0_NOTICE;
-            case 4:
+            case 2:
             default:
                 return "AndroidX & Material Components for Android\n"
                         + "Copyright The Android Open Source Project\n\n"
