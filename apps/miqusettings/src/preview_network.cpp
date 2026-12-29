@@ -980,7 +980,7 @@ void MillerView::render_firewall_preview(const std::shared_ptr<SettingItem>& ite
                          }).detach();
                      });
 
-        add_rule_row("MiquSync", "Allow LAN file transfer, clipboard sync & remote apps (UDP 53318, TCP 53319)",
+        add_rule_row("MiquSync", "Allow LAN sharing, pairing & trusted mTLS sync (UDP 53318, TCP 53319–53320)",
                      item->firewall_cfg.allow_miqusync, [this, item](bool c) {
                          item->firewall_cfg.allow_miqusync = c;
                          item->last_action_message = c ? "Allowing MiquSync (authenticating)..." : "Revoking MiquSync (authenticating)...";

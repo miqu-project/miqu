@@ -7,7 +7,7 @@
     android:background="@color/surface"
     android:orientation="vertical">
 
-    <!-- Top Header -->
+    <!-- Clean Top App Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -15,7 +15,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="10dp">
+        android:paddingVertical="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -24,55 +24,94 @@
             android:orientation="vertical"
             android:paddingEnd="8dp">
 
-            <TextView
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="MiquSync"
-                android:textColor="@color/text_primary"
-                android:textSize="19sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="MiquSync"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStealthPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_pill_status"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp"
+                    android:text="Stealth"
+                    android:textColor="@color/private_accent"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvSessionAlias"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:text="Starting session..."
+                android:text="Searching Wi-Fi…"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnScan"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="12dp"
-            android:text="Scan"
-            android:textColor="@color/primary"
-            android:textSize="12sp"
-            app:cornerRadius="18dp"
-            app:strokeColor="@color/divider" />
+            android:contentDescription="Scan Wi-Fi"
+            app:backgroundTint="@color/surface_variant"
+            app:icon="@drawable/ic_refresh"
+            app:iconSize="20dp"
+            app:iconTint="@color/text_primary" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSyncClip"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="12dp"
-            android:text="Sync Clip"
-            android:textColor="@color/on_primary_container"
-            android:textSize="12sp"
+            android:id="@+id/btnSettings"
+            style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="Privacy and paired devices"
             app:backgroundTint="@color/primary_container"
-            app:cornerRadius="18dp" />
+            app:icon="@drawable/ic_tune"
+            app:iconSize="20dp"
+            app:iconTint="@color/on_primary_container" />
+    </LinearLayout>
+
+    <!-- Unambiguous Two-Tier Device Switcher -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/card_bg"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="16dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/peersContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
     </LinearLayout>
 
     <View
@@ -85,19 +124,19 @@
         android:id="@+id/bannerOverlay"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/primary_container"
+        android:background="@color/multi_container"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="6dp"
+        android:paddingVertical="8dp"
         android:visibility="gone">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Allow 'Display over other apps' so peers can launch apps here."
-            android:textColor="@color/on_primary_container"
+            android:text="Allow 'Display over other apps' so your PC can launch apps here."
+            android:textColor="@color/on_multi_container"
             android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -106,90 +145,116 @@
             android:layout_width="wrap_content"
             android:layout_height="32dp"
             android:text="Enable"
-            android:textColor="@color/primary"
+            android:textColor="@color/multi_accent"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Peers Strip + Auto Clip -->
+    <!-- Single Clear Target Context Card -->
     <LinearLayout
+        android:id="@+id/contextBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_card_nearby"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="2dp">
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
+        android:visibility="gone">
 
-        <TextView
-            android:id="@+id/tvPeersHeader"
+        <ImageView
+            android:id="@+id/ivContextIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="10dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_lock"
+            app:tint="@color/on_primary_container" />
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Wi-Fi Group (0)"
-            android:textColor="@color/text_secondary"
+            android:orientation="vertical"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/tvContextTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/on_primary_container"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvContextText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/on_primary_container"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/pairProgress"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="8dp"
+            android:indeterminate="true"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnContextAction"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="Pair"
+            android:textColor="@color/on_primary"
             android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:text="Auto Clip"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/switchAutoClip"
-            android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:checked="true" />
+            app:backgroundTint="@color/primary"
+            app:cornerRadius="17dp" />
     </LinearLayout>
 
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="14dp"
-        android:paddingBottom="4dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/peersContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <!-- Active Transfer Progress (hidden when idle) -->
+    <!-- Active Transfer Progress -->
     <LinearLayout
         android:id="@+id/transferBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingBottom="6dp"
+        android:paddingTop="8dp"
         android:visibility="gone">
 
-        <ProgressBar
+        <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/progressTransfer"
-            style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="5dp"
+            android:layout_height="wrap_content"
             android:max="100"
             android:progress="0"
-            android:progressTint="@color/primary" />
+            app:indicatorColor="@color/primary"
+            app:trackColor="@color/surface_variant"
+            app:trackCornerRadius="4dp"
+            app:trackThickness="6dp" />
 
         <TextView
             android:id="@+id/tvTransferStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Transferring..."
+            android:layout_marginTop="3dp"
+            android:text="Transferring…"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- Unified Chat Canvas -->
+    <!-- Chat Area -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -202,56 +267,151 @@
             android:clipToPadding="false"
             android:divider="@null"
             android:dividerHeight="0dp"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
             android:stackFromBottom="true"
             android:transcriptMode="normal" />
 
-        <!-- Friendly Onboarding Card when chat is empty/fresh -->
+        <!-- Clean Empty State (replaces blank void + log spam) -->
         <LinearLayout
             android:id="@+id/welcomeCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:layout_marginHorizontal="24dp"
-            android:background="@drawable/bg_picker_card"
+            android:background="@drawable/bg_card_tonal"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="20dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Everything from one chat box"
+                android:text="Ready to share"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="3dp"
-                android:text="• Tap @all or a device chip above to choose who receives.\n• Type @ to mention a device, or / for commands.\n• Use the quick actions below to launch remote apps, send files, or sync your clipboard."
+                android:layout_marginTop="4dp"
+                android:text="Pick a device above or start a message below."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_icon_badge"
+                    android:backgroundTint="@color/private_container"
+                    android:contentDescription="@null"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_lock"
+                    app:tint="@color/private_accent" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="My Devices"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Pair once with 6 digits for encrypted auto-clip, files &amp; remote control."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_icon_badge"
+                    android:backgroundTint="@color/primary_container"
+                    android:contentDescription="@null"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_wifi_24"
+                    app:tint="@color/primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nearby"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Fast Wi-Fi chat &amp; files with anyone nearby. Incoming files ask first."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWelcomePrimary"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="18dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Scan Wi-Fi"
+                android:textColor="@color/on_primary"
+                android:textSize="13sp"
+                app:backgroundTint="@color/primary"
+                app:cornerRadius="21dp" />
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Bottom Controls -->
+    <!-- Bottom Compose Area -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
+        android:paddingTop="4dp"
         android:paddingBottom="10dp">
 
-        <!-- Inline Picker for /commands, @mentions, and remote apps -->
+        <!-- Inline Autocomplete Picker -->
         <LinearLayout
             android:id="@+id/pickerContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_picker_card"
+            android:background="@drawable/bg_card_tonal"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -259,7 +419,7 @@
                 android:id="@+id/tvPickerHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="14dp"
+                android:paddingHorizontal="16dp"
                 android:paddingTop="10dp"
                 android:paddingBottom="6dp"
                 android:text="Commands"
@@ -280,18 +440,26 @@
                 android:dividerHeight="1dp" />
         </LinearLayout>
 
-        <!-- Pending Attachment Chip -->
+        <!-- Pending Attachment Preview -->
         <LinearLayout
             android:id="@+id/attachmentBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:background="@drawable/bg_picker_card"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_card_tonal"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
+            android:paddingHorizontal="12dp"
             android:paddingVertical="8dp"
             android:visibility="gone">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_file"
+                app:tint="@color/primary" />
 
             <TextView
                 android:id="@+id/tvAttachmentName"
@@ -300,149 +468,66 @@
                 android:layout_weight="1"
                 android:ellipsize="middle"
                 android:singleLine="true"
-                android:textColor="@color/primary"
+                android:textColor="@color/text_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/btnClearAttachment"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="10dp"
-                android:text="✕"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:contentDescription="Remove attachment"
+                android:padding="5dp"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_secondary" />
         </LinearLayout>
 
-        <!-- Quick Action Pills (always 1 tap away) -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickLaunch"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="🚀 Launch App"
-                    android:textSize="12sp"
-                    app:chipBackgroundColor="@color/card_bg"
-                    app:chipCornerRadius="16dp"
-                    app:chipStrokeColor="@color/divider"
-                    app:chipStrokeWidth="1dp" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickFile"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="📎 Send File"
-                    android:textSize="12sp"
-                    app:chipBackgroundColor="@color/card_bg"
-                    app:chipCornerRadius="16dp"
-                    app:chipStrokeColor="@color/divider"
-                    app:chipStrokeWidth="1dp" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickClip"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="📋 Sync Clip"
-                    android:textSize="12sp"
-                    app:chipBackgroundColor="@color/card_bg"
-                    app:chipCornerRadius="16dp"
-                    app:chipStrokeColor="@color/divider"
-                    app:chipStrokeWidth="1dp" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickHelp"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="❓ Commands"
-                    android:textSize="12sp"
-                    app:chipBackgroundColor="@color/card_bg"
-                    app:chipCornerRadius="16dp"
-                    app:chipStrokeColor="@color/divider"
-                    app:chipStrokeWidth="1dp" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <!-- Modern Pill Compose Bar -->
+        <!-- Clean Pill Compose Bar (No Cramped Duplicates) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_compose_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="4dp">
+            android:paddingStart="6dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="4dp">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCommands"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="36dp"
+                android:id="@+id/btnActions"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:minWidth="0dp"
-                android:padding="0dp"
-                android:text="/"
-                android:textColor="@color/primary"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnAttach"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="36dp"
-                android:layout_height="40dp"
-                android:insetLeft="0dp"
-                android:insetRight="0dp"
-                android:minWidth="0dp"
-                android:padding="0dp"
-                android:text="📎"
-                android:textSize="16sp" />
+                android:contentDescription="More actions"
+                app:icon="@drawable/ic_add_circle_24"
+                app:iconSize="22dp"
+                app:iconTint="@color/primary" />
 
             <EditText
                 android:id="@+id/etMessage"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:hint="Message @all, @device, or /..."
+                android:hint="Message All Nearby…"
                 android:imeOptions="actionSend"
                 android:inputType="text"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="6dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSendMsg"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:paddingHorizontal="16dp"
-                android:text="Send"
-                android:textColor="@color/on_primary"
-                android:textSize="13sp"
+                style="@style/Widget.Material3.Button.IconButton.Filled"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="Send"
                 app:backgroundTint="@color/primary"
-                app:cornerRadius="20dp" />
+                app:icon="@drawable/ic_send"
+                app:iconSize="18dp"
+                app:iconTint="@color/on_primary" />
         </LinearLayout>
     </LinearLayout>
 

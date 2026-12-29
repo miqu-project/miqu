@@ -1,0 +1,13 @@
+[Unit]
+Description=MiquSync Background Sync Daemon
+After=graphical-session.target network-online.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/miqusyncd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
