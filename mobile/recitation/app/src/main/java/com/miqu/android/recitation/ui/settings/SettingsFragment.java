@@ -5,8 +5,7 @@ import android.media.AudioAttributes;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
+import com.miqu.android.services.client.MiquServicesClient;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -55,7 +54,7 @@ public class SettingsFragment extends Fragment {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private boolean isGuideExpanded = false;
-    private TextToSpeech previewTts;
+    private MiquServicesClient.VoiceConnection previewVoiceConn;
     private boolean previewTtsReady = false;
     private boolean previewTtsInitializing = false;
     private boolean isPreviewTtsPlaying = false;
@@ -741,7 +740,11 @@ public class SettingsFragment extends Fragment {
             stopTtsPreview();
             return;
         }
-        if (previewTts != null && previewTtsReady) {
+        if (!MiquServicesClient.isInstalled(requireContext())) {
+            MiquServicesClient.toastInstallRequired(requireContext());
+            return;
+        }
+        if (previewVoiceConn != null && previewTtsReady && previewVoiceConn.isConnected()) {
             speakPreviewSample();
             return;
         }
@@ -751,78 +754,66 @@ public class SettingsFragment extends Fragment {
         previewTtsInitializing = true;
         updateTtsPreviewButtonUi(true, true);
 
-        previewTts = new TextToSpeech(requireContext().getApplicationContext(), status ->
-                mainHandler.post(() -> {
-                    previewTtsInitializing = false;
-                    if (!isAdded() || binding == null) return;
-                    if (status == TextToSpeech.SUCCESS && previewTts != null) {
+        if (previewVoiceConn != null) {
+            previewVoiceConn.close();
+        }
+        previewVoiceConn = new MiquServicesClient.VoiceConnection(
+                requireContext().getApplicationContext(),
+                new MiquServicesClient.VoiceListener() {
+                    @Override
+                    public void onConnected() {
+                        previewTtsInitializing = false;
                         previewTtsReady = true;
-                        previewTts.setAudioAttributes(new AudioAttributes.Builder()
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .build());
-                        previewTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                            @Override
-                            public void onStart(String utteranceId) {
-                                mainHandler.post(() -> {
-                                    isPreviewTtsPlaying = true;
-                                    updateTtsPreviewButtonUi(false, true);
-                                });
-                            }
-
-                            @Override
-                            public void onDone(String utteranceId) {
-                                mainHandler.post(() -> {
-                                    isPreviewTtsPlaying = false;
-                                    updateTtsPreviewButtonUi(false, false);
-                                });
-                            }
-
-                            @Override
-                            public void onError(String utteranceId) {
-                                mainHandler.post(() -> {
-                                    isPreviewTtsPlaying = false;
-                                    updateTtsPreviewButtonUi(false, false);
-                                });
-                            }
-                        });
+                        if (!isAdded() || binding == null) return;
                         speakPreviewSample();
-                    } else {
-                        updateTtsPreviewButtonUi(false, false);
-                        Toast.makeText(requireContext(),
-                                "Unable to initialize device TTS engine",
-                                Toast.LENGTH_SHORT).show();
                     }
-                }));
+
+                    @Override
+                    public void onServiceMissing() {
+                        previewTtsInitializing = false;
+                        previewTtsReady = false;
+                        if (!isAdded() || binding == null) return;
+                        updateTtsPreviewButtonUi(false, false);
+                        MiquServicesClient.toastInstallRequired(requireContext());
+                    }
+
+                    @Override
+                    public void onSpeakStart(String utteranceId) {
+                        isPreviewTtsPlaying = true;
+                        updateTtsPreviewButtonUi(false, true);
+                    }
+
+                    @Override
+                    public void onSpeakDone(String utteranceId) {
+                        isPreviewTtsPlaying = false;
+                        updateTtsPreviewButtonUi(false, false);
+                    }
+
+                    @Override
+                    public void onSpeakError(String utteranceId, String message) {
+                        isPreviewTtsPlaying = false;
+                        updateTtsPreviewButtonUi(false, false);
+                        if (isAdded() && message != null) {
+                            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+        previewVoiceConn.bind();
     }
 
     private void speakPreviewSample() {
-        if (previewTts == null || !previewTtsReady || !isAdded()) return;
+        if (previewVoiceConn == null || !previewTtsReady || !isAdded()) return;
         TranslationEdition edition = TranslationEdition.findOrDefault(settings.getTranslation());
         Locale locale = edition.ttsLocale != null ? edition.ttsLocale : Locale.US;
-        int avail = previewTts.isLanguageAvailable(locale);
-        if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
-            updateTtsPreviewButtonUi(false, false);
-            Toast.makeText(requireContext(),
-                    "Voice pack for " + edition.title + " is missing — tap Phone voice settings",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        previewTts.setLanguage(locale);
-        Bundle params = new Bundle();
-        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, TTS_UTTERANCE_ID);
         isPreviewTtsPlaying = true;
         updateTtsPreviewButtonUi(false, true);
-        previewTts.speak(edition.sampleText, TextToSpeech.QUEUE_FLUSH, params, TTS_UTTERANCE_ID);
+        previewVoiceConn.speak(TTS_UTTERANCE_ID, edition.sampleText, locale.toLanguageTag(), true);
     }
 
     private void stopTtsPreview() {
         isPreviewTtsPlaying = false;
-        if (previewTts != null) {
-            try {
-                previewTts.stop();
-            } catch (Exception ignored) {
-            }
+        if (previewVoiceConn != null) {
+            previewVoiceConn.stopSpeaking();
         }
         updateTtsPreviewButtonUi(false, false);
     }
@@ -831,13 +822,10 @@ public class SettingsFragment extends Fragment {
         isPreviewTtsPlaying = false;
         previewTtsReady = false;
         previewTtsInitializing = false;
-        if (previewTts != null) {
-            try {
-                previewTts.stop();
-                previewTts.shutdown();
-            } catch (Exception ignored) {
-            }
-            previewTts = null;
+        if (previewVoiceConn != null) {
+            previewVoiceConn.stopSpeaking();
+            previewVoiceConn.close();
+            previewVoiceConn = null;
         }
     }
 

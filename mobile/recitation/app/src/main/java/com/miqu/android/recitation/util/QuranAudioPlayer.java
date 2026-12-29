@@ -5,9 +5,9 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
+
+import com.miqu.android.services.client.MiquServicesClient;
 
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.ReciterCatalogRepository;
@@ -119,7 +119,7 @@ public class QuranAudioPlayer {
     private int standbyGeneration = -1;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private TextToSpeech tts;
+    private MiquServicesClient.VoiceConnection voiceConn;
     private boolean ttsInitialized = false;
     private boolean ttsInitializing = false;
     private boolean isTtsSegment = false;
@@ -438,14 +438,14 @@ public class QuranAudioPlayer {
 
     public void release() {
         stop();
-        if (tts != null) {
+        if (voiceConn != null) {
             try {
-                tts.stop();
-                tts.shutdown();
+                voiceConn.stopSpeaking();
+                voiceConn.close();
             } catch (Exception e) {
                 Log.w(TAG, "Error shutting down TTS", e);
             }
-            tts = null;
+            voiceConn = null;
             ttsInitialized = false;
             ttsInitializing = false;
         }
@@ -876,9 +876,9 @@ public class QuranAudioPlayer {
         pendingTtsGen = -1;
         pendingTtsText = null;
         pendingTtsLocale = null;
-        if (tts != null) {
+        if (voiceConn != null) {
             try {
-                tts.stop();
+                voiceConn.stopSpeaking();
             } catch (Exception e) {
                 Log.w(TAG, "Error stopping TTS", e);
             }
@@ -920,7 +920,14 @@ public class QuranAudioPlayer {
     }
 
     private void dispatchTtsUtterance(int gen, String text, Locale locale) {
-        if (tts != null && ttsInitialized) {
+        if (!MiquServicesClient.isInstalled(context)) {
+            if (gen == playbackGeneration) {
+                if (onError != null) onError.onError(MiquServicesClient.MSG_INSTALL_REQUIRED);
+                if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+            }
+            return;
+        }
+        if (voiceConn != null && ttsInitialized && voiceConn.isConnected()) {
             speakWithInitializedTts(gen, text, locale);
             return;
         }
@@ -930,47 +937,14 @@ public class QuranAudioPlayer {
         if (ttsInitializing) return;
 
         ttsInitializing = true;
-        tts = new TextToSpeech(context.getApplicationContext(), status -> mainHandler.post(() -> {
-            ttsInitializing = false;
-            if (status == TextToSpeech.SUCCESS && tts != null) {
+        if (voiceConn != null) {
+            voiceConn.close();
+        }
+        voiceConn = new MiquServicesClient.VoiceConnection(context, new MiquServicesClient.VoiceListener() {
+            @Override
+            public void onConnected() {
+                ttsInitializing = false;
                 ttsInitialized = true;
-                tts.setAudioAttributes(new AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build());
-                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override
-                    public void onStart(String utteranceId) {
-                        int uttGen = parseUtteranceGen(utteranceId);
-                        mainHandler.post(() -> {
-                            if (uttGen != playbackGeneration || pauseRequested) return;
-                            isTtsSpeaking = true;
-                            if (onStateChanged != null) onStateChanged.onStateChanged(true, false);
-                            prewarmNextSegment(uttGen);
-                        });
-                    }
-
-                    @Override
-                    public void onDone(String utteranceId) {
-                        int uttGen = parseUtteranceGen(utteranceId);
-                        mainHandler.post(() -> {
-                            if (uttGen != playbackGeneration) return;
-                            isTtsSpeaking = false;
-                            handleVerseCompleted();
-                        });
-                    }
-
-                    @Override
-                    public void onError(String utteranceId) {
-                        int uttGen = parseUtteranceGen(utteranceId);
-                        mainHandler.post(() -> {
-                            if (uttGen != playbackGeneration) return;
-                            isTtsSpeaking = false;
-                            if (onError != null) onError.onError("Device TTS failed to speak translation");
-                            if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
-                        });
-                    }
-                });
                 if (pendingTtsGen == playbackGeneration && !pauseRequested && pendingTtsText != null) {
                     String pText = pendingTtsText;
                     Locale pLocale = pendingTtsLocale;
@@ -980,31 +954,52 @@ public class QuranAudioPlayer {
                     pendingTtsGen = -1;
                     speakWithInitializedTts(pGen, pText, pLocale);
                 }
-            } else {
+            }
+
+            @Override
+            public void onServiceMissing() {
+                ttsInitializing = false;
                 ttsInitialized = false;
-                if (gen == playbackGeneration) {
-                    if (onError != null) onError.onError("Device TTS engine unavailable");
+                if (pendingTtsGen == playbackGeneration) {
+                    if (onError != null) onError.onError(MiquServicesClient.MSG_INSTALL_REQUIRED);
                     if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
                 }
             }
-        }));
+
+            @Override
+            public void onSpeakStart(String utteranceId) {
+                int uttGen = parseUtteranceGen(utteranceId);
+                if (uttGen != playbackGeneration || pauseRequested) return;
+                isTtsSpeaking = true;
+                if (onStateChanged != null) onStateChanged.onStateChanged(true, false);
+                prewarmNextSegment(uttGen);
+            }
+
+            @Override
+            public void onSpeakDone(String utteranceId) {
+                int uttGen = parseUtteranceGen(utteranceId);
+                if (uttGen != playbackGeneration) return;
+                isTtsSpeaking = false;
+                handleVerseCompleted();
+            }
+
+            @Override
+            public void onSpeakError(String utteranceId, String message) {
+                int uttGen = parseUtteranceGen(utteranceId);
+                if (uttGen != playbackGeneration) return;
+                isTtsSpeaking = false;
+                if (onError != null) onError.onError(message != null ? message : "Miqu Services TTS failed");
+                if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
+            }
+        });
+        voiceConn.bind();
     }
 
     private void speakWithInitializedTts(int gen, String text, Locale locale) {
-        if (tts == null || gen != playbackGeneration || pauseRequested) return;
-        try {
-            int langResult = tts.setLanguage(locale);
-            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                Log.w(TAG, "TTS language not fully supported for locale " + locale + ", using default");
-            }
-            String utteranceId = "verse_tts_" + gen;
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
-        } catch (Exception e) {
-            Log.e(TAG, "TTS speak failed", e);
-            isTtsSpeaking = false;
-            if (onError != null) onError.onError("Device TTS failed to speak translation");
-            if (onStateChanged != null) onStateChanged.onStateChanged(false, false);
-        }
+        if (voiceConn == null || gen != playbackGeneration || pauseRequested) return;
+        String utteranceId = "verse_tts_" + gen;
+        String langTag = locale != null ? locale.toLanguageTag() : "";
+        voiceConn.speak(utteranceId, text, langTag, true);
     }
 
     private static int parseUtteranceGen(String utteranceId) {

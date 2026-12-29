@@ -18,8 +18,10 @@
     <string name="learn_memorise_desc">Sabaq Yaad cumulative repetition and guided pauses</string>
     <string name="learn_mushafs_title">Mushafs</string>
     <string name="learn_mushafs_desc">Printed Quran layouts for reading and memorisation</string>
-    <string name="mushaf_indopak_15_hifz_title">Indo Pak 15 Line Hifz</string>
-    <string name="mushaf_indopak_15_hifz_desc">610 pages • Tap any verse to identify</string>
+    <string name="mushaf_indopak_15_hifz_title">Indo-Pak 15-Line (Hafs)</string>
+    <string name="mushaf_indopak_15_hifz_desc">Hafs • 15-line Hifz layout • 610 pages</string>
+    <string name="mushaf_king_fahad_15_title">Madani 15-Line (Hafs)</string>
+    <string name="mushaf_king_fahad_15_desc">King Fahd Complex • Hafs \'an \'Asim • 604 pages</string>
     <string name="search_words_hint">Search Quranic word or meaning...</string>
     <string name="more_settings_title">Settings</string>
     <string name="more_settings_desc">Reciters, translations, fonts, and appearance</string>

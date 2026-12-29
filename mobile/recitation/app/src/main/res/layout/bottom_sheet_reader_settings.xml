@@ -113,8 +113,29 @@
         app:iconPadding="12dp"
         app:iconSize="20dp" />
 
+    <!-- Jump to Surah / Ayah / Page (shown in Mushaf mode) -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnReaderJumpDialog"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical|start"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingHorizontal="16dp"
+        android:text="Jump to Surah, Ayah or Page"
+        android:textSize="14sp"
+        android:visibility="gone"
+        app:cornerRadius="14dp"
+        app:icon="@drawable/ic_search"
+        app:iconGravity="start"
+        app:iconPadding="12dp"
+        app:iconSize="20dp" />
+
     <!-- Jump to Verse -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardReaderJumpAyah"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"

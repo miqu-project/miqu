@@ -17,7 +17,7 @@ import com.google.android.material.card.MaterialCardView;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.ui.more.MushafActivity;
 
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
 
 public final class MushafsBottomSheet {
@@ -37,11 +37,16 @@ public final class MushafsBottomSheet {
     private MushafsBottomSheet() {}
 
     public static void show(@NonNull Context context) {
-        List<MushafOption> options = Collections.singletonList(
+        List<MushafOption> options = Arrays.asList(
                 new MushafOption(
                         MushafActivity.MUSHAF_INDOPAK_15_HIFZ,
                         context.getString(R.string.mushaf_indopak_15_hifz_title),
                         context.getString(R.string.mushaf_indopak_15_hifz_desc)
+                ),
+                new MushafOption(
+                        MushafActivity.MUSHAF_MADANI_KING_FAHAD,
+                        context.getString(R.string.mushaf_king_fahad_15_title),
+                        context.getString(R.string.mushaf_king_fahad_15_desc)
                 )
         );
 

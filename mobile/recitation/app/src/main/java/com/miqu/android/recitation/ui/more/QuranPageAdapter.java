@@ -43,21 +43,37 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
 
     private final Context context;
     private final int totalPages;
+    private final String mushafId;
+    private final boolean isFullPageVector;
+    private final String vectorAssetDir;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
 
     public int targetFrameWidth = 0;
     public int targetFrameHeight = 0;
 
+    private static final Object PAYLOAD_PLAYBACK_HIGHLIGHT = new Object();
+    private static final Object PAYLOAD_CLEAR_SELECTION = new Object();
+
     private final LruCache<String, Bitmap> bitmapCache;
     private final Map<Integer, List<VerseHighlightView.VerseSegment>> verseSegmentsByPage = new HashMap<>();
     private VerseHighlightView.OnVerseSelectedListener verseSelectedListener;
     private Runnable onSegmentsLoadedListener;
     private boolean segmentsLoaded = false;
+    private int activePlaybackSurah = -1;
+    private int activePlaybackAyah = -1;
 
-    public QuranPageAdapter(Context context, int totalPages) {
+    public QuranPageAdapter(Context context, int totalPages, String mushafId) {
         this.context = context;
         this.totalPages = totalPages;
+        this.mushafId = mushafId != null ? mushafId : MushafActivity.MUSHAF_INDOPAK_15_HIFZ;
+        if (MushafActivity.MUSHAF_MADANI_KING_FAHAD.equals(this.mushafId)) {
+            this.isFullPageVector = true;
+            this.vectorAssetDir = "mushaf_kfqc";
+        } else {
+            this.isFullPageVector = false;
+            this.vectorAssetDir = null;
+        }
         int maxKb = (int) ((Runtime.getRuntime().maxMemory() / 1024) / 8);
         int cacheSize = Math.max(16 * 1024, maxKb);
         this.bitmapCache = new LruCache<String, Bitmap>(cacheSize) {
@@ -78,6 +94,34 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
         if (segmentsLoaded && listener != null) {
             listener.run();
         }
+    }
+
+    public boolean isSegmentsLoaded() {
+        return segmentsLoaded;
+    }
+
+    public void setPlaybackVerse(int surah, int ayah) {
+        if (activePlaybackSurah == surah && activePlaybackAyah == ayah) {
+            return;
+        }
+        activePlaybackSurah = surah;
+        activePlaybackAyah = ayah;
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_PLAYBACK_HIGHLIGHT);
+    }
+
+    public void clearSelection() {
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_CLEAR_SELECTION);
+    }
+
+    /**
+     * Returns the first verse segment present on the given 1-based page, or null if unavailable.
+     */
+    public VerseHighlightView.VerseSegment getFirstVerseOnPage(int pageNum) {
+        List<VerseHighlightView.VerseSegment> list = verseSegmentsByPage.get(pageNum);
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        return list.get(0);
     }
 
     /**
@@ -117,7 +161,8 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
     private void loadVerseSegmentsAsync() {
         executor.execute(() -> {
             Map<Integer, List<VerseHighlightView.VerseSegment>> parsed = new HashMap<>();
-            try (InputStream is = context.getAssets().open("verse_segments.json");
+            String jsonAsset = isFullPageVector ? (vectorAssetDir + "/polygons.json") : "verse_segments.json";
+            try (InputStream is = context.getAssets().open(jsonAsset);
                  BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                 StringBuilder sb = new StringBuilder();
                 String line;
@@ -135,17 +180,33 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
                         JSONObject obj = arr.getJSONObject(i);
                         int s = obj.getInt("s");
                         int a = obj.getInt("a");
-                        JSONArray rectsArr = obj.getJSONArray("r");
-                        List<VerseHighlightView.LineRect> rects = new ArrayList<>(rectsArr.length());
-                        for (int j = 0; j < rectsArr.length(); j++) {
-                            JSONArray r = rectsArr.getJSONArray(j);
-                            rects.add(new VerseHighlightView.LineRect(
-                                    r.getInt(0),
-                                    (float) r.getDouble(1),
-                                    (float) r.getDouble(2)
-                            ));
+                        if (isFullPageVector) {
+                            JSONArray polysArr = obj.getJSONArray("p");
+                            List<float[]> polys = new ArrayList<>(polysArr.length());
+                            for (int j = 0; j < polysArr.length(); j++) {
+                                JSONArray ptsArr = polysArr.getJSONArray(j);
+                                float[] flat = new float[ptsArr.length() * 2];
+                                for (int k = 0; k < ptsArr.length(); k++) {
+                                    JSONArray pt = ptsArr.getJSONArray(k);
+                                    flat[k * 2] = (float) pt.getDouble(0);
+                                    flat[k * 2 + 1] = (float) pt.getDouble(1);
+                                }
+                                polys.add(flat);
+                            }
+                            list.add(new VerseHighlightView.VerseSegment(s, a, Collections.emptyList(), polys));
+                        } else {
+                            JSONArray rectsArr = obj.getJSONArray("r");
+                            List<VerseHighlightView.LineRect> rects = new ArrayList<>(rectsArr.length());
+                            for (int j = 0; j < rectsArr.length(); j++) {
+                                JSONArray r = rectsArr.getJSONArray(j);
+                                rects.add(new VerseHighlightView.LineRect(
+                                        r.getInt(0),
+                                        (float) r.getDouble(1),
+                                        (float) r.getDouble(2)
+                                ));
+                            }
+                            list.add(new VerseHighlightView.VerseSegment(s, a, rects));
                         }
-                        list.add(new VerseHighlightView.VerseSegment(s, a, rects));
                     }
                     parsed.put(pageNum, list);
                 }
@@ -182,6 +243,21 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
     }
 
     @Override
+    public void onBindViewHolder(@NonNull PageViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (payloads.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads);
+            return;
+        }
+        for (Object payload : payloads) {
+            if (payload == PAYLOAD_PLAYBACK_HIGHLIGHT) {
+                holder.binding.verseHighlightOverlay.setPlaybackVerse(activePlaybackSurah, activePlaybackAyah);
+            } else if (payload == PAYLOAD_CLEAR_SELECTION) {
+                holder.binding.verseHighlightOverlay.clearSelection();
+            }
+        }
+    }
+
+    @Override
     public void onViewRecycled(@NonNull PageViewHolder holder) {
         super.onViewRecycled(holder);
         holder.cancelLoading();
@@ -214,6 +290,7 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
 
         public void cancelLoading() {
             currentBoundPage = -1;
+            binding.imageFullPage.setImageBitmap(null);
             for (ImageView iv : lineImageViews) {
                 iv.setImageBitmap(null);
             }
@@ -233,12 +310,40 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
                 }
             }
 
+            binding.imageFullPage.setImageBitmap(null);
             for (ImageView iv : lineImageViews) {
                 iv.setImageBitmap(null);
             }
 
             int tintColor = MaterialColors.getColor(
                     binding.getRoot(), com.google.android.material.R.attr.colorOnSurface);
+
+            if (isFullPageVector) {
+                binding.layoutLinesContainer.setVisibility(View.GONE);
+                binding.imageFullPage.setVisibility(View.VISIBLE);
+
+                List<VerseHighlightView.VerseSegment> pageSegs =
+                        verseSegmentsByPage.getOrDefault(pageNum, Collections.emptyList());
+                binding.verseHighlightOverlay.setPageData(pageSegs, 0, 15);
+                binding.verseHighlightOverlay.setPlaybackVerse(activePlaybackSurah, activePlaybackAyah);
+                binding.verseHighlightOverlay.setOnVerseSelectedListener(verseSelectedListener);
+
+                final int expectedPage = pageNum;
+                executor.execute(() -> {
+                    Bitmap bm = loadFullPageBitmap(context, expectedPage);
+                    mainHandler.post(() -> {
+                        if (currentBoundPage != expectedPage) return;
+                        binding.imageFullPage.setImageBitmap(bm);
+                        if (bm != null) {
+                            binding.imageFullPage.setColorFilter(tintColor, PorterDuff.Mode.SRC_IN);
+                        }
+                    });
+                });
+                return;
+            }
+
+            binding.layoutLinesContainer.setVisibility(View.VISIBLE);
+            binding.imageFullPage.setVisibility(View.GONE);
 
             final int startRowIndex;
             final int expectedLines;
@@ -260,6 +365,7 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
             List<VerseHighlightView.VerseSegment> pageSegs =
                     verseSegmentsByPage.getOrDefault(pageNum, Collections.emptyList());
             binding.verseHighlightOverlay.setPageData(pageSegs, startRowIndex, expectedLines);
+            binding.verseHighlightOverlay.setPlaybackVerse(activePlaybackSurah, activePlaybackAyah);
             binding.verseHighlightOverlay.setOnVerseSelectedListener(verseSelectedListener);
 
             final int expectedPage = pageNum;
@@ -291,6 +397,27 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
         }
     }
 
+    private Bitmap loadFullPageBitmap(Context context, int pageNum) {
+        String cacheKey = vectorAssetDir + "/" + pageNum;
+
+        Bitmap cached = bitmapCache.get(cacheKey);
+        if (cached != null) return cached;
+
+        String[] extensions = {"png", "webp"};
+        for (String ext : extensions) {
+            String assetPath = String.format(Locale.US, "%s/pages/page_%03d.%s", vectorAssetDir, pageNum, ext);
+            try (InputStream stream = context.getAssets().open(assetPath)) {
+                Bitmap bm = BitmapFactory.decodeStream(stream);
+                if (bm != null) {
+                    bitmapCache.put(cacheKey, bm);
+                    return bm;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
     private Bitmap loadLineBitmap(Context context, int pageNum, int lineNum) {
         String pageStr = String.format(Locale.US, "page_%03d", pageNum);
         String baseName = String.format(Locale.US, "line_%02d", lineNum);
@@ -299,7 +426,7 @@ public class QuranPageAdapter extends RecyclerView.Adapter<QuranPageAdapter.Page
         Bitmap cached = bitmapCache.get(cacheKey);
         if (cached != null) return cached;
 
-        String[] extensions = {"webp", "png"};
+        String[] extensions = {"png", "webp"};
         for (String ext : extensions) {
             String fileName = baseName + "." + ext;
             String assetPath = "quran_lines/" + pageStr + "/" + fileName;

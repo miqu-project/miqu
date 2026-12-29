@@ -1,27 +1,19 @@
 package com.miqu.android.recitation.ui.reader;
 
 import android.content.BroadcastReceiver;
-import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.graphics.Bitmap;
-import android.net.Uri;
 import android.os.Bundle;
-import android.view.MenuItem;
 import android.view.View;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -31,29 +23,16 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.miqu.android.recitation.R;
 import com.miqu.android.recitation.audio.PlaybackService;
-import com.miqu.android.recitation.data.FavoritesRepository;
 import com.miqu.android.recitation.data.QuranDatabaseHelper;
-import com.miqu.android.recitation.data.ReciterCatalogRepository;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.UserSettings;
 import com.miqu.android.recitation.databinding.ActivityReaderBinding;
-import com.miqu.android.recitation.model.FavoriteVerse;
-import com.miqu.android.recitation.model.Reciter;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.Verse;
-import com.miqu.android.recitation.util.QuranAudioPlayer;
-import com.miqu.android.recitation.util.VerseBitmapHelper;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 
 import java.util.Collections;
 import java.util.List;
@@ -82,7 +61,8 @@ public class ReaderActivity extends AppCompatActivity {
     private WindowInsetsControllerCompat insetsController;
     private boolean isFullscreen = false;
     private int loadGeneration = 0;
-    private BottomSheetDialog activeVerseSheet;
+    private PlaybackBarController playbackBarController;
+    private VerseActionsSheetHelper verseActionsSheet;
     private BottomSheetDialog activeReaderSheet;
     private int lastObservedPlaybackSurahId = -1;
     private int lastPromptedSurahId = -1;
@@ -110,6 +90,8 @@ public class ReaderActivity extends AppCompatActivity {
 
         userSettings = new UserSettings(this);
         quranDbHelper = QuranDatabaseHelper.getInstance(this);
+        playbackBarController = new PlaybackBarController(this, binding.playbackBar, userSettings);
+        verseActionsSheet = new VerseActionsSheetHelper(this, userSettings);
 
         final float density = getResources().getDisplayMetrics().density;
         final int scrimFadePx = Math.round(14 * density);
@@ -148,10 +130,7 @@ public class ReaderActivity extends AppCompatActivity {
             }
 
             int baseMarginPx = (int) (16 * density);
-            CoordinatorLayout.LayoutParams params =
-                    (CoordinatorLayout.LayoutParams) binding.cardPlaybackBar.getLayoutParams();
-            params.bottomMargin = navBars.bottom + baseMarginPx;
-            binding.cardPlaybackBar.setLayoutParams(params);
+            playbackBarController.applyBottomInset(navBars.bottom, baseMarginPx);
 
             int listBottomPadding = navBars.bottom + (int) (100 * density);
             binding.recyclerViewVerses.setPadding(
@@ -205,7 +184,27 @@ public class ReaderActivity extends AppCompatActivity {
         binding.textToolbarArabic.setText(surahName);
         binding.textToolbarArabic.setVisibility(surahName.isEmpty() ? View.GONE : View.VISIBLE);
 
-        setupPlaybackBarControls();
+        playbackBarController.bindControls(new PlaybackBarController.ContextProvider() {
+            @Override
+            public int getSurahId() {
+                return surahId;
+            }
+
+            @Override
+            public int getFallbackVerseNumber() {
+                return getFirstVisibleVerseNumber();
+            }
+
+            @NonNull
+            @Override
+            public String getSurahName() {
+                return surahTransliteration;
+            }
+        }, () -> {
+            if (adapter != null) {
+                adapter.setPlaybackState(null, false);
+            }
+        });
 
         boolean forceShowArabic = getIntent().getBooleanExtra(EXTRA_FORCE_SHOW_ARABIC, false);
         adapter = new VerseAdapter(
@@ -218,11 +217,14 @@ public class ReaderActivity extends AppCompatActivity {
                     boolean isSameVerse = PlaybackService.sSurahId == surahId
                             && PlaybackService.sVerseNumber == verse.verseNumber;
                     if (isSameVerse && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
-                        sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, verse.verseNumber);
+                        PlaybackBarController.sendPlaybackAction(
+                                this, PlaybackService.ACTION_PAUSE, surahId, verse.verseNumber, surahTransliteration);
                     } else if (isSameVerse) {
-                        sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, verse.verseNumber);
+                        PlaybackBarController.sendPlaybackAction(
+                                this, PlaybackService.ACTION_RESUME, surahId, verse.verseNumber, surahTransliteration);
                     } else {
-                        sendPlaybackAction(PlaybackService.ACTION_PLAY_SINGLE, surahId, verse.verseNumber);
+                        PlaybackBarController.sendPlaybackAction(
+                                this, PlaybackService.ACTION_PLAY_SINGLE, surahId, verse.verseNumber, surahTransliteration);
                     }
                 },
                 verse -> {
@@ -238,7 +240,7 @@ public class ReaderActivity extends AppCompatActivity {
                     intent.putExtra(TafsirActivity.EXTRA_GLOBAL_ID, verse.id);
                     startActivity(intent);
                 },
-                this::showVerseActionsSheet
+                verse -> verseActionsSheet.show(verse, surahTransliteration, totalVerses > 0 ? totalVerses : verses.size())
         );
 
         binding.recyclerViewVerses.setLayoutManager(new LinearLayoutManager(this));
@@ -347,34 +349,25 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
-    private void sendPlaybackAction(String action, int targetSurah, int targetVerse) {
-        Intent intent = new Intent(this, PlaybackService.class);
-        intent.setAction(action);
-        intent.putExtra(PlaybackService.EXTRA_SURAH_ID, targetSurah);
-        intent.putExtra(PlaybackService.EXTRA_VERSE_NUMBER, targetVerse);
-        intent.putExtra(PlaybackService.EXTRA_SURAH_NAME, surahTransliteration);
-        if (PlaybackService.ACTION_PLAY_SURAH.equals(action)
-                || PlaybackService.ACTION_PLAY_SINGLE.equals(action)
-                || PlaybackService.ACTION_RESUME.equals(action)) {
-            ContextCompat.startForegroundService(this, intent);
-        } else {
-            startService(intent);
-        }
+    private int getFirstVisibleVerseNumber() {
+        LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
+        int firstVisiblePos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
+        return (firstVisiblePos >= 0 && firstVisiblePos < verses.size())
+                ? verses.get(firstVisiblePos).verseNumber
+                : 1;
     }
 
     private void toggleSurahPlayback() {
         boolean isThisSurah = PlaybackService.sSurahId == surahId && PlaybackService.sVerseNumber > 0;
         if (isThisSurah && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
-            sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, PlaybackService.sVerseNumber);
+            PlaybackBarController.sendPlaybackAction(
+                    this, PlaybackService.ACTION_PAUSE, surahId, PlaybackService.sVerseNumber, surahTransliteration);
         } else if (isThisSurah) {
-            sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, PlaybackService.sVerseNumber);
+            PlaybackBarController.sendPlaybackAction(
+                    this, PlaybackService.ACTION_RESUME, surahId, PlaybackService.sVerseNumber, surahTransliteration);
         } else {
-            LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
-            int firstVisiblePos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
-            int startVerse = (firstVisiblePos >= 0 && firstVisiblePos < verses.size())
-                    ? verses.get(firstVisiblePos).verseNumber
-                    : 1;
-            sendPlaybackAction(PlaybackService.ACTION_PLAY_SURAH, surahId, startVerse);
+            PlaybackBarController.sendPlaybackAction(
+                    this, PlaybackService.ACTION_PLAY_SURAH, surahId, getFirstVisibleVerseNumber(), surahTransliteration);
         }
     }
 
@@ -412,40 +405,7 @@ public class ReaderActivity extends AppCompatActivity {
             adapter.setPlaybackState(null, false);
         }
 
-        if (anyActive) {
-            if (binding.cardPlaybackBar.getVisibility() != View.VISIBLE) {
-                binding.cardPlaybackBar.animate().cancel();
-                binding.cardPlaybackBar.setAlpha(0f);
-                binding.cardPlaybackBar.setTranslationY(24f * getResources().getDisplayMetrics().density);
-                binding.cardPlaybackBar.setVisibility(View.VISIBLE);
-                binding.cardPlaybackBar.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .setDuration(220)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                        .start();
-            }
-            binding.btnPlaybackPlayPause.setIconResource(
-                    PlaybackService.sIsPlaying ? R.drawable.ic_pause : R.drawable.ic_play_arrow);
-            binding.progressPlaybackBuffering.setVisibility(
-                    PlaybackService.sIsBuffering ? View.VISIBLE : View.GONE);
-            updatePlaybackBarLabels(PlaybackService.sVerseNumber);
-        } else {
-            binding.progressPlaybackBuffering.setVisibility(View.GONE);
-            if (binding.cardPlaybackBar.getVisibility() == View.VISIBLE) {
-                binding.cardPlaybackBar.animate().cancel();
-                binding.cardPlaybackBar.animate()
-                        .alpha(0f)
-                        .translationY(16f * getResources().getDisplayMetrics().density)
-                        .setDuration(160)
-                        .withEndAction(() -> {
-                            binding.cardPlaybackBar.setVisibility(View.GONE);
-                            binding.cardPlaybackBar.setAlpha(1f);
-                            binding.cardPlaybackBar.setTranslationY(0f);
-                        })
-                        .start();
-            }
-        }
+        playbackBarController.update(anyActive, surahId, surahTransliteration);
 
         if (promptSurahId > 0) {
             showSurahMovedPrompt(promptSurahId);
@@ -466,8 +426,8 @@ public class ReaderActivity extends AppCompatActivity {
         }
         Snackbar snackbar = Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG);
         snackbar.setDuration(10000);
-        if (binding.cardPlaybackBar.getVisibility() == View.VISIBLE) {
-            snackbar.setAnchorView(binding.cardPlaybackBar);
+        if (playbackBarController.isVisible()) {
+            snackbar.setAnchorView(playbackBarController.getView());
         }
         Runnable navigate = () -> {
             int targetVerse = PlaybackService.sSurahId == targetSurahId && PlaybackService.sVerseNumber > 0
@@ -483,224 +443,6 @@ public class ReaderActivity extends AppCompatActivity {
         });
         surahMovedSnackbar = snackbar;
         snackbar.show();
-    }
-
-    private void setupPlaybackBarControls() {
-        binding.cardPlaybackBar.setOnClickListener(v -> {
-            Intent intent = new Intent(this, com.miqu.android.recitation.ui.player.PlayerActivity.class);
-            int activeSurah = PlaybackService.sSurahId > 0 ? PlaybackService.sSurahId : surahId;
-            int activeVerse = PlaybackService.sVerseNumber > 0 ? PlaybackService.sVerseNumber : 1;
-            intent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_SURAH_ID, activeSurah);
-            intent.putExtra(com.miqu.android.recitation.ui.player.PlayerActivity.EXTRA_VERSE_NUMBER, activeVerse);
-            startActivity(intent);
-        });
-
-        binding.btnPlaybackPlayPause.setOnClickListener(v -> {
-            if (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering) {
-                sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, PlaybackService.sVerseNumber);
-            } else {
-                sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, PlaybackService.sVerseNumber);
-            }
-        });
-
-        binding.btnPlaybackNext.setOnClickListener(v ->
-                sendPlaybackAction(PlaybackService.ACTION_NEXT, surahId, PlaybackService.sVerseNumber));
-        binding.btnPlaybackPrev.setOnClickListener(v ->
-                sendPlaybackAction(PlaybackService.ACTION_PREV, surahId, PlaybackService.sVerseNumber));
-
-        binding.btnPlaybackClose.setOnClickListener(v -> {
-            sendPlaybackAction(PlaybackService.ACTION_STOP, surahId, PlaybackService.sVerseNumber);
-            binding.cardPlaybackBar.setVisibility(View.GONE);
-            adapter.setPlaybackState(null, false);
-        });
-    }
-
-    private void updatePlaybackBarLabels(Integer verseNumber) {
-        if (verseNumber != null && verseNumber > 0) {
-            String activeSurahName = PlaybackService.sSurahName;
-            if ((activeSurahName == null || activeSurahName.isEmpty())
-                    && (PlaybackService.sSurahId == surahId || PlaybackService.sSurahId <= 0)) {
-                activeSurahName = surahTransliteration;
-            }
-            if (activeSurahName != null && !activeSurahName.isEmpty()) {
-                binding.textPlaybackVerse.setText("Ayah " + verseNumber + " • " + activeSurahName);
-            } else {
-                String labelSurah = PlaybackService.sSurahId > 0
-                        ? String.valueOf(PlaybackService.sSurahId)
-                        : String.valueOf(surahId);
-                binding.textPlaybackVerse.setText("Ayah " + labelSurah + ":" + verseNumber);
-            }
-        }
-        Reciter arabicReciter = ReciterCatalogRepository.findReciterById(
-                this, userSettings.getReciterIdentifier());
-        Reciter transReciter = ReciterCatalogRepository.findReciterById(
-                this, userSettings.getTranslationReciterIdentifier());
-        int mode = userSettings.getAudioRecitationMode();
-
-        String label;
-        if (PlaybackService.sIsBuffering) {
-            label = "Buffering • " + arabicReciter.name;
-        } else if (mode == QuranAudioPlayer.MODE_TRANSLATION_ONLY) {
-            label = transReciter.name;
-        } else if (mode == QuranAudioPlayer.MODE_BOTH) {
-            label = PlaybackService.sIsTranslation
-                    ? transReciter.name + " (Translation)"
-                    : arabicReciter.name + " (Arabic)";
-        } else {
-            label = arabicReciter.name;
-        }
-        binding.textPlaybackReciter.setText(label);
-    }
-
-    private void showVerseActionsSheet(Verse verse) {
-        if (isFinishing() || isDestroyed()) return;
-        if (activeVerseSheet != null && activeVerseSheet.isShowing()) return;
-        BottomSheetDialog dialog = new BottomSheetDialog(this);
-        activeVerseSheet = dialog;
-        dialog.setOnDismissListener(d -> {
-            if (activeVerseSheet == dialog) activeVerseSheet = null;
-        });
-        View sheetView = getLayoutInflater().inflate(R.layout.bottom_sheet_verse_actions, null);
-        dialog.setContentView(sheetView);
-
-        TextView title = sheetView.findViewById(R.id.textSheetTitle);
-        TextView subtitle = sheetView.findViewById(R.id.textSheetSubtitle);
-        MaterialButton btnPlay = sheetView.findViewById(R.id.btnSheetPlay);
-        MaterialButton btnCopy = sheetView.findViewById(R.id.btnSheetCopy);
-        MaterialButton btnMorphology = sheetView.findViewById(R.id.btnSheetMorphology);
-        MaterialButton btnTafsir = sheetView.findViewById(R.id.btnSheetTafsir);
-        MaterialButton btnBookmark = sheetView.findViewById(R.id.btnSheetBookmark);
-        MaterialButton btnAllTrans = sheetView.findViewById(R.id.btnSheetAllTranslations);
-        MaterialButton btnShareToggle = sheetView.findViewById(R.id.btnSheetShareToggle);
-        MaterialButton btnPlayOnwards = sheetView.findViewById(R.id.btnSheetPlayOnwards);
-        LinearLayout layoutShare = sheetView.findViewById(R.id.layoutShareOptions);
-        MaterialSwitch swRef = sheetView.findViewById(R.id.switchIncludeRef);
-        MaterialSwitch swArabic = sheetView.findViewById(R.id.switchIncludeArabic);
-        MaterialSwitch swTrans = sheetView.findViewById(R.id.switchIncludeTranslation);
-        MaterialButton btnShareText = sheetView.findViewById(R.id.btnShareText);
-        MaterialButton btnShareImage = sheetView.findViewById(R.id.btnShareImage);
-
-        int effectiveTotal = totalVerses > 0 ? totalVerses : verses.size();
-        String ayahLabel = effectiveTotal > 0
-                ? "Ayah " + verse.verseNumber + "/" + effectiveTotal
-                : "Ayah " + verse.verseNumber;
-        String surahLabel = surahTransliteration.startsWith("Surah ")
-                ? surahTransliteration
-                : "Surah " + surahTransliteration;
-
-        title.setText(ayahLabel);
-        subtitle.setText(surahLabel + " " + verse.surahNumber + "/114");
-
-        boolean isSameVerse = PlaybackService.sSurahId == surahId
-                && PlaybackService.sVerseNumber == verse.verseNumber;
-        if (isSameVerse && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
-            btnPlay.setIconResource(R.drawable.ic_pause);
-            btnPlay.setText("Pause Ayah");
-        } else if (isSameVerse) {
-            btnPlay.setIconResource(R.drawable.ic_play_arrow);
-            btnPlay.setText("Resume Ayah");
-        } else {
-            btnPlay.setIconResource(R.drawable.ic_play_arrow);
-            btnPlay.setText("Play Ayah");
-        }
-
-        btnPlay.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (isSameVerse && (PlaybackService.sIsPlaying || PlaybackService.sIsBuffering)) {
-                sendPlaybackAction(PlaybackService.ACTION_PAUSE, surahId, verse.verseNumber);
-            } else if (isSameVerse) {
-                sendPlaybackAction(PlaybackService.ACTION_RESUME, surahId, verse.verseNumber);
-            } else {
-                sendPlaybackAction(PlaybackService.ACTION_PLAY_SINGLE, surahId, verse.verseNumber);
-            }
-        });
-
-        btnPlayOnwards.setText("From Ayah " + verse.verseNumber);
-        btnPlayOnwards.setOnClickListener(v -> {
-            dialog.dismiss();
-            sendPlaybackAction(PlaybackService.ACTION_PLAY_SURAH, surahId, verse.verseNumber);
-        });
-
-        String translationText = verse.getTranslation(userSettings.getTranslation());
-        btnCopy.setOnClickListener(v -> {
-            dialog.dismiss();
-            android.content.ClipboardManager clipboard =
-                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            android.content.ClipData clip = android.content.ClipData.newPlainText(
-                    "Ayah " + verse.surahNumber + ":" + verse.verseNumber,
-                    verse.arabic + "\n\n" + translationText + "\n(" + verse.surahNumber + ":" + verse.verseNumber + ")"
-            );
-            clipboard.setPrimaryClip(clip);
-            Toast.makeText(this, getString(R.string.verse_copied), Toast.LENGTH_SHORT).show();
-        });
-
-        btnMorphology.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent intent = new Intent(this, MorphologyActivity.class);
-            intent.putExtra(MorphologyActivity.EXTRA_SURAH, verse.surahNumber);
-            intent.putExtra(MorphologyActivity.EXTRA_VERSE, verse.verseNumber);
-            startActivity(intent);
-        });
-
-        btnTafsir.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent intent = new Intent(this, TafsirActivity.class);
-            intent.putExtra(TafsirActivity.EXTRA_SURAH, verse.surahNumber);
-            intent.putExtra(TafsirActivity.EXTRA_VERSE, verse.verseNumber);
-            intent.putExtra(TafsirActivity.EXTRA_GLOBAL_ID, verse.id);
-            startActivity(intent);
-        });
-
-        FavoritesRepository favRepo = new FavoritesRepository(this);
-        FavoriteVerse existingFav = favRepo.getFavorite(verse.surahNumber, verse.verseNumber);
-        if (existingFav != null) {
-            btnBookmark.setText(R.string.edit_note);
-            btnBookmark.setIconResource(R.drawable.ic_favorite);
-        }
-
-        btnBookmark.setOnClickListener(v -> {
-            dialog.dismiss();
-            showFavoriteNoteDialog(verse, favRepo, existingFav);
-        });
-
-        btnAllTrans.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent intent = new Intent(this, SingleVerseAllTranslationsActivity.class);
-            intent.putExtra(SingleVerseAllTranslationsActivity.EXTRA_SURAH, verse.surahNumber);
-            intent.putExtra(SingleVerseAllTranslationsActivity.EXTRA_VERSE, verse.verseNumber);
-            startActivity(intent);
-        });
-
-        btnShareToggle.setOnClickListener(v -> layoutShare.setVisibility(
-                layoutShare.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-
-        String reference = "Surah " + verse.surahNumber + " (" + surahTransliteration + "), Ayah " + verse.verseNumber;
-
-        btnShareText.setOnClickListener(v -> {
-            dialog.dismiss();
-            StringBuilder sb = new StringBuilder();
-            if (swRef.isChecked()) sb.append(reference).append("\n\n");
-            if (swArabic.isChecked()) sb.append(verse.arabic).append("\n\n");
-            if (swTrans.isChecked()) sb.append(translationText);
-            Intent sendIntent = new Intent(Intent.ACTION_SEND);
-            sendIntent.setType("text/plain");
-            sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
-            startActivity(Intent.createChooser(sendIntent, getString(R.string.share_verse)));
-        });
-
-        btnShareImage.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent previewIntent = new Intent(this, VerseSharePreviewActivity.class);
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_REFERENCE, reference);
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_ARABIC, verse.arabic);
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_TRANSLATION, translationText);
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_INCLUDE_REF, swRef.isChecked());
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_INCLUDE_ARABIC, swArabic.isChecked());
-            previewIntent.putExtra(VerseSharePreviewActivity.EXTRA_INCLUDE_TRANS, swTrans.isChecked());
-            startActivity(previewIntent);
-        });
-
-        dialog.show();
     }
 
     private void showReaderSettingsSheet() {
@@ -789,64 +531,6 @@ public class ReaderActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void showFavoriteNoteDialog(Verse verse, FavoritesRepository favRepo, FavoriteVerse existing) {
-        View dialogView = getLayoutInflater().inflate(R.layout.dialog_text_input, null);
-        TextInputLayout inputLayout = dialogView.findViewById(R.id.textInputLayout);
-        TextInputEditText input = dialogView.findViewById(R.id.editText);
-        inputLayout.setHint(R.string.note_hint);
-        if (existing != null) {
-            input.setText(existing.note);
-            if (input.getText() != null) {
-                input.setSelection(input.getText().length());
-            }
-        }
-
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle(existing != null ? R.string.edit_note : R.string.add_note)
-                .setView(dialogView)
-                .setPositiveButton(R.string.save, (d, w) -> {
-                    String note = input.getText() != null ? input.getText().toString().trim() : "";
-                    String trans = verse.getTranslation(userSettings.getTranslation());
-                    favRepo.saveFavorite(new FavoriteVerse(
-                            verse.surahNumber,
-                            surahTransliteration,
-                            verse.verseNumber,
-                            verse.arabic,
-                            trans,
-                            note,
-                            System.currentTimeMillis()));
-                    Toast.makeText(this, R.string.favorite_saved, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(android.R.string.cancel, null);
-
-        if (existing != null) {
-            builder.setNeutralButton(R.string.remove_favorite, (d, w) -> {
-                favRepo.removeFavorite(verse.surahNumber, verse.verseNumber);
-                Toast.makeText(this, R.string.favorite_removed, Toast.LENGTH_SHORT).show();
-            });
-        }
-        builder.show();
-    }
-
-    private void shareVerseBitmap(Bitmap bitmap) {
-        File cacheDir = new File(getCacheDir(), "images");
-        cacheDir.mkdirs();
-        File file = new File(cacheDir, "shared_verse.png");
-        try (FileOutputStream fos = new FileOutputStream(file)) {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
-            fos.flush();
-            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("image/png");
-            intent.putExtra(Intent.EXTRA_STREAM, uri);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.setClipData(ClipData.newUri(getContentResolver(), "Shared Verse", uri));
-            startActivity(Intent.createChooser(intent, getString(R.string.share_verse)));
-        } catch (IOException e) {
-            Toast.makeText(this, "Failed to share image", Toast.LENGTH_SHORT).show();
-        }
-    }
-
     @Override
     protected void onStart() {
         super.onStart();
@@ -869,14 +553,10 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         if (binding != null && !verses.isEmpty()) {
-            LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
-            int firstPos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
-            if (firstPos >= 0 && firstPos < verses.size()) {
-                outState.putInt("saved_verse", verses.get(firstPos).verseNumber);
-            }
+            outState.putInt("saved_verse", getFirstVisibleVerseNumber());
         }
     }
 
@@ -884,10 +564,7 @@ public class ReaderActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         if (binding != null && !verses.isEmpty()) {
-            LinearLayoutManager lm = (LinearLayoutManager) binding.recyclerViewVerses.getLayoutManager();
-            int firstPos = lm != null ? lm.findFirstVisibleItemPosition() : 0;
-            int verseNum = (firstPos >= 0 && firstPos < verses.size()) ? verses.get(firstPos).verseNumber : 1;
-            userSettings.setLastRead(surahId, verseNum, surahTransliteration);
+            userSettings.setLastRead(surahId, getFirstVisibleVerseNumber(), surahTransliteration);
         }
     }
 
@@ -920,8 +597,8 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (activeVerseSheet != null && activeVerseSheet.isShowing()) {
-            activeVerseSheet.dismiss();
+        if (verseActionsSheet != null) {
+            verseActionsSheet.dismiss();
         }
         if (activeReaderSheet != null && activeReaderSheet.isShowing()) {
             activeReaderSheet.dismiss();

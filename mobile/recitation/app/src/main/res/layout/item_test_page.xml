@@ -248,6 +248,14 @@
 
             </LinearLayout>
 
+            <ImageView
+                android:id="@+id/imageFullPage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Quran Page"
+                android:scaleType="fitXY"
+                android:visibility="gone" />
+
             <com.miqu.android.recitation.ui.more.VerseHighlightView
                 android:id="@+id/verseHighlightOverlay"
                 android:layout_width="match_parent"

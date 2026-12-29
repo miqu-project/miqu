@@ -67,6 +67,6 @@ public class QuranLinesPageTest {
         File baseDir = getQuranLinesDir();
         assertTrue("quran_lines directory must exist", baseDir.exists());
         File[] pages = baseDir.listFiles(f -> f.isDirectory() && f.getName().startsWith("page_"));
-        assertEquals("Total pages in quran_lines should be 615", 615, pages != null ? pages.length : 0);
+        assertEquals("Total pages in quran_lines should be 610", 610, pages != null ? pages.length : 0);
     }
 }
