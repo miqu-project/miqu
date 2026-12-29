@@ -755,16 +755,13 @@ bool AppEngine::set_clipboard(const std::string& data, const std::string& mime_t
     ensure_data_device();
     if (!m_data_device_manager || !m_data_device || !m_display) return false;
 
-    if (m_active_data_source) {
-        wl_data_source_destroy(m_active_data_source);
-        m_active_data_source = nullptr;
-    }
+    struct wl_data_source* source = wl_data_device_manager_create_data_source(m_data_device_manager);
+    if (!source) return false;
+
+    struct wl_data_source* old_source = m_active_data_source;
 
     m_owned_clip_data = data;
     m_owned_clip_mime = mime_type.empty() ? "text/plain;charset=utf-8" : mime_type;
-
-    struct wl_data_source* source = wl_data_device_manager_create_data_source(m_data_device_manager);
-    if (!source) return false;
 
     wl_data_source_add_listener(source, &s_data_source_listener, this);
     wl_data_source_offer(source, m_owned_clip_mime.c_str());
@@ -774,7 +771,12 @@ bool AppEngine::set_clipboard(const std::string& data, const std::string& mime_t
     }
 
     m_active_data_source = source;
+    // Replace selection before destroying old_source so we never emit a transient
+    // NULL selection clear (which races with clipboard managers like miquclip).
     wl_data_device_set_selection(m_data_device, source, Window::get_last_global_input_serial());
+    if (old_source) {
+        wl_data_source_destroy(old_source);
+    }
     wl_display_flush(m_display);
     return true;
 }

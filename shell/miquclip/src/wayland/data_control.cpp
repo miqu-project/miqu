@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -45,7 +46,7 @@ const ext_data_control_offer_v1_listener kOfferListener = {
     .offer = offer_handle_offer,
 };
 
-bool write_all_fd(int fd, const uint8_t* buf, size_t len) {
+bool write_all_fd(int fd, const uint8_t* buf, size_t len, int poll_timeout_ms = 1000) {
     size_t written = 0;
     while (written < len) {
         ssize_t n = write(fd, buf + written, len - written);
@@ -53,12 +54,46 @@ bool write_all_fd(int fd, const uint8_t* buf, size_t len) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 pollfd pfd{fd, POLLOUT, 0};
-                if (poll(&pfd, 1, 1000) <= 0) return false;
+                if (poll(&pfd, 1, poll_timeout_ms) <= 0) return false;
+                if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
                 continue;
             }
             return false;
         }
         written += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+bool is_text_mime(const std::string& mime) {
+    return mime.rfind("text/", 0) == 0 ||
+           mime == "UTF8_STRING" ||
+           mime == "STRING" ||
+           mime == "TEXT";
+}
+
+bool has_password_hint(const std::vector<std::string>& mimes) {
+    return std::find(mimes.begin(), mimes.end(), "x-kde-passwordManagerHint") != mimes.end();
+}
+
+std::vector<std::string> expected_served_mimes(const std::string& mime) {
+    std::vector<std::string> out;
+    out.push_back(mime);
+    if (mime == "text/plain;charset=utf-8" || mime == "text/plain") {
+        if (mime != "text/plain;charset=utf-8") out.emplace_back("text/plain;charset=utf-8");
+        if (mime != "text/plain") out.emplace_back("text/plain");
+        out.emplace_back("UTF8_STRING");
+        out.emplace_back("STRING");
+        out.emplace_back("TEXT");
+    }
+    return out;
+}
+
+bool matches_served_mimes(const std::vector<std::string>& offered, const std::string& served_mime) {
+    auto expected = expected_served_mimes(served_mime);
+    if (offered.size() != expected.size()) return false;
+    for (const auto& m : expected) {
+        if (std::find(offered.begin(), offered.end(), m) == offered.end()) return false;
     }
     return true;
 }
@@ -122,6 +157,12 @@ bool read_offer_bytes(wl_display* display, ext_data_control_offer_v1* offer,
         int pr = poll(&pfd, 1, 2000);
         if (pr <= 0) {
             if (pr < 0 && errno == EINTR) continue;
+            // Timeout or poll error: never accept truncated data as success.
+            ok = false;
+            break;
+        }
+        if ((pfd.revents & (POLLERR | POLLNVAL)) && !(pfd.revents & POLLIN)) {
+            ok = false;
             break;
         }
         ssize_t n = read(fds[0], buf, sizeof(buf));
@@ -259,7 +300,9 @@ const wl_registry_listener kForkRegListener = {
 
 void source_handle_send(void* data, ext_data_control_source_v1*, const char*, int32_t fd) {
     auto* src = static_cast<ServedSource*>(data);
-    write_all_fd(fd, src->data.data(), src->data.size());
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    write_all_fd(fd, src->data.data(), src->data.size(), 250);
     close(fd);
 }
 
@@ -294,20 +337,67 @@ struct DaemonState {
 
     std::unordered_map<ext_data_control_offer_v1*, OfferInfo> offers;
     ServedSource clip_source;
-    bool suppress_next_clip_event = false;
+    bool pending_self_echo = false;
+    std::string self_served_mime;
+    std::chrono::steady_clock::time_point self_echo_deadline{};
+
+    bool persist_pending = false;
+    std::chrono::steady_clock::time_point persist_due{};
+
     bool has_cached_clip = false;
     std::string cached_mime;
     std::vector<uint8_t> cached_data;
 
+    std::vector<int> watchers;
+
     bool running = true;
 };
+
+void close_watcher_at(DaemonState* st, size_t idx) {
+    close(st->watchers[idx]);
+    st->watchers.erase(st->watchers.begin() + static_cast<std::ptrdiff_t>(idx));
+}
+
+void notify_watchers(DaemonState* st, const std::string& mime, const std::vector<uint8_t>& data) {
+    if (st->watchers.empty() || data.empty() || !is_text_mime(mime)) return;
+
+    std::string header = "CLIP " + std::to_string(data.size()) + " " + mime + "\n";
+    auto send_all_nonblock = [](int fd, const uint8_t* buf, size_t len) -> bool {
+        size_t off = 0;
+        while (off < len) {
+            ssize_t n = send(fd, buf + off, len - off, MSG_NOSIGNAL | MSG_DONTWAIT);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                return false;
+            }
+            if (n == 0) return false;
+            off += static_cast<size_t>(n);
+        }
+        return true;
+    };
+
+    for (size_t i = 0; i < st->watchers.size();) {
+        int fd = st->watchers[i];
+        bool ok = send_all_nonblock(fd, reinterpret_cast<const uint8_t*>(header.data()), header.size()) &&
+                  send_all_nonblock(fd, data.data(), data.size());
+        if (!ok) {
+            close_watcher_at(st, i);
+        } else {
+            ++i;
+        }
+    }
+}
 
 void daemon_source_cancelled(void* data, ext_data_control_source_v1* s) {
     auto* src = static_cast<ServedSource*>(data);
     if (src->source == s) {
-        ext_data_control_source_v1_destroy(s);
         src->source = nullptr;
+        if (src->owner) {
+            auto* st = static_cast<DaemonState*>(src->owner);
+            st->pending_self_echo = false;
+        }
     }
+    ext_data_control_source_v1_destroy(s);
 }
 
 const ext_data_control_source_v1_listener kDaemonSourceListener = {
@@ -318,10 +408,10 @@ const ext_data_control_source_v1_listener kDaemonSourceListener = {
 void daemon_serve_clipboard(DaemonState* st, const std::string& mime, const std::vector<uint8_t>& data) {
     if (!st->manager || !st->device || data.empty()) return;
 
-    if (st->clip_source.source) {
-        ext_data_control_source_v1_destroy(st->clip_source.source);
-        st->clip_source.source = nullptr;
-    }
+    ext_data_control_source_v1* new_source = ext_data_control_manager_v1_create_data_source(st->manager);
+    if (!new_source) return;
+
+    ext_data_control_source_v1* old_source = st->clip_source.source;
 
     st->cached_mime = mime;
     st->cached_data = data;
@@ -331,13 +421,21 @@ void daemon_serve_clipboard(DaemonState* st, const std::string& mime, const std:
     st->clip_source.data = data;
     st->clip_source.is_primary = false;
     st->clip_source.owner = st;
-    st->clip_source.source = ext_data_control_manager_v1_create_data_source(st->manager);
+    st->clip_source.source = new_source;
 
-    ext_data_control_source_v1_add_listener(st->clip_source.source, &kDaemonSourceListener, &st->clip_source);
-    add_text_aliases_if_needed(st->clip_source.source, mime);
+    ext_data_control_source_v1_add_listener(new_source, &kDaemonSourceListener, &st->clip_source);
+    add_text_aliases_if_needed(new_source, mime);
 
-    st->suppress_next_clip_event = true;
-    ext_data_control_device_v1_set_selection(st->device, st->clip_source.source);
+    st->self_served_mime = mime;
+    st->pending_self_echo = true;
+    st->self_echo_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    st->persist_pending = false;
+
+    // Set new selection before destroying old_source to avoid a transient NULL selection clear.
+    ext_data_control_device_v1_set_selection(st->device, new_source);
+    if (old_source) {
+        ext_data_control_source_v1_destroy(old_source);
+    }
     wl_display_flush(st->display);
 }
 
@@ -368,13 +466,17 @@ void daemon_selection(void* data, ext_data_control_device_v1*, ext_data_control_
     auto* st = static_cast<DaemonState*>(data);
 
     if (!id) {
-        // Source application closed and cleared selection: re-serve cached clipboard if persist=true
-        st->suppress_next_clip_event = false;
+        // Source application cleared selection or closed. Debounce persist re-serve so
+        // apps that clear to NULL before setting their new copy aren't hijacked by old data.
+        st->pending_self_echo = false;
         if (st->cfg.persist && st->has_cached_clip && !st->clip_source.source) {
-            daemon_serve_clipboard(st, st->cached_mime, st->cached_data);
+            st->persist_pending = true;
+            st->persist_due = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
         }
         return;
     }
+
+    st->persist_pending = false;
 
     auto it = st->offers.find(id);
     std::vector<std::string> mimes;
@@ -383,23 +485,43 @@ void daemon_selection(void* data, ext_data_control_device_v1*, ext_data_control_
         st->offers.erase(it);
     }
 
-    if (st->suppress_next_clip_event) {
-        st->suppress_next_clip_event = false;
+    if (st->pending_self_echo) {
+        bool is_echo = st->clip_source.source != nullptr &&
+                       std::chrono::steady_clock::now() <= st->self_echo_deadline &&
+                       matches_served_mimes(mimes, st->self_served_mime);
+        st->pending_self_echo = false;
+        if (is_echo) {
+            ext_data_control_offer_v1_destroy(id);
+            return;
+        }
+    }
+
+    std::string best_mime = pick_best_mime(mimes, "");
+    if (best_mime.empty()) {
+        if (has_password_hint(mimes)) {
+            st->has_cached_clip = false;
+            st->cached_data.clear();
+            st->cached_mime.clear();
+        }
         ext_data_control_offer_v1_destroy(id);
         return;
     }
 
-    std::string best_mime = pick_best_mime(mimes, "");
-    if (!best_mime.empty()) {
-        std::vector<uint8_t> bytes;
-        if (read_offer_bytes(st->display, id, best_mime, bytes, st->cfg.max_entry_bytes) && !bytes.empty()) {
-            st->store->add_entry(best_mime, bytes);
-            st->cached_mime = best_mime;
-            st->cached_data = std::move(bytes);
-            st->has_cached_clip = true;
-            // Keep source application's own wl_data_source alive (preserves rich MIME types
-            // like text/html & spreadsheet cell formats); only re-serve on !id when it exits.
-        }
+    std::vector<uint8_t> bytes;
+    if (read_offer_bytes(st->display, id, best_mime, bytes, st->cfg.max_entry_bytes) && !bytes.empty()) {
+        st->store->add_entry(best_mime, bytes);
+        notify_watchers(st, best_mime, bytes);
+        st->cached_mime = best_mime;
+        st->cached_data = std::move(bytes);
+        st->has_cached_clip = true;
+        // Keep source application's own wl_data_source alive (preserves rich MIME types
+        // like text/html & spreadsheet cell formats); only re-serve on !id after debounce.
+    } else {
+        // Newer selection failed to read: drop stale cache so closing the app
+        // cannot resurrect the previous clipboard item over it.
+        st->has_cached_clip = false;
+        st->cached_data.clear();
+        st->cached_mime.clear();
     }
     ext_data_control_offer_v1_destroy(id);
 }
@@ -457,6 +579,12 @@ void handle_socket_client(DaemonState* st, int client_fd) {
 
     if (header == "PING") {
         reply("PONG\n");
+    } else if (header == "WATCH") {
+        reply("OK\n");
+        int flags = fcntl(client_fd, F_GETFL, 0);
+        if (flags >= 0) fcntl(client_fd, F_SETFL, flags | O_NONBLOCK);
+        st->watchers.push_back(client_fd);
+        return; // Keep socket open for push notifications
     } else if (header == "CLEAR") {
         st->store->clear_unpinned();
         reply("OK\n");
@@ -467,6 +595,7 @@ void handle_socket_client(DaemonState* st, int client_fd) {
             std::vector<uint8_t> bytes;
             if (st->store->load_payload(id, mime, bytes)) {
                 st->store->add_entry(mime, bytes);
+                notify_watchers(st, mime, bytes);
                 daemon_serve_clipboard(st, mime, bytes);
                 reply("OK\n");
             } else {
@@ -712,15 +841,31 @@ int run_daemon(const ClipConfig& cfg) {
         if (!st.running) break;
         wl_display_flush(display);
 
-        pollfd pfds[2];
-        pfds[0] = {wl_fd, POLLIN, 0};
-        nfds_t nfds = 1;
+        std::vector<pollfd> pfds;
+        pfds.reserve(2 + st.watchers.size());
+        pfds.push_back({wl_fd, POLLIN, 0});
+        int srv_idx = -1;
         if (srv_fd >= 0) {
-            pfds[1] = {srv_fd, POLLIN, 0};
-            nfds = 2;
+            srv_idx = static_cast<int>(pfds.size());
+            pfds.push_back({srv_fd, POLLIN, 0});
+        }
+        size_t watcher_base = pfds.size();
+        for (int wfd : st.watchers) {
+            pfds.push_back({wfd, POLLIN, 0});
         }
 
-        int pr = poll(pfds, nfds, -1);
+        int timeout_ms = -1;
+        if (st.persist_pending) {
+            auto now = std::chrono::steady_clock::now();
+            if (now >= st.persist_due) {
+                timeout_ms = 0;
+            } else {
+                auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(st.persist_due - now).count();
+                timeout_ms = static_cast<int>(std::max<int64_t>(1, ms));
+            }
+        }
+
+        int pr = poll(pfds.data(), static_cast<nfds_t>(pfds.size()), timeout_ms);
         if (pr < 0) {
             wl_display_cancel_read(display);
             if (errno == EINTR) continue;
@@ -734,7 +879,28 @@ int run_daemon(const ClipConfig& cfg) {
             wl_display_cancel_read(display);
         }
 
-        if (nfds == 2 && (pfds[1].revents & POLLIN)) {
+        if (st.persist_pending && std::chrono::steady_clock::now() >= st.persist_due) {
+            st.persist_pending = false;
+            if (st.cfg.persist && st.has_cached_clip && !st.clip_source.source) {
+                daemon_serve_clipboard(&st, st.cached_mime, st.cached_data);
+            }
+        }
+
+        // Reap disconnected watcher clients
+        for (size_t i = st.watchers.size(); i > 0; --i) {
+            short rev = pfds[watcher_base + i - 1].revents;
+            if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
+                close_watcher_at(&st, i - 1);
+            } else if (rev & POLLIN) {
+                char drain[64];
+                ssize_t n = recv(st.watchers[i - 1], drain, sizeof(drain), MSG_DONTWAIT);
+                if (n <= 0 && (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))) {
+                    close_watcher_at(&st, i - 1);
+                }
+            }
+        }
+
+        if (srv_idx >= 0 && (pfds[srv_idx].revents & POLLIN)) {
             int cfd = accept4(srv_fd, nullptr, nullptr, SOCK_CLOEXEC);
             if (cfd >= 0) {
                 handle_socket_client(&st, cfd);
@@ -742,6 +908,8 @@ int run_daemon(const ClipConfig& cfg) {
         }
     }
 
+    for (int wfd : st.watchers) close(wfd);
+    st.watchers.clear();
     if (srv_fd >= 0) {
         close(srv_fd);
         unlink(sock_path.c_str());
