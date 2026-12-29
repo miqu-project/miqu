@@ -156,4 +156,34 @@
         android:text="No paired devices yet. Select a Nearby device and tap Pair."
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
+
+    <LinearLayout
+        android:id="@+id/btnSheetStopService"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_card_tonal"
+        android:backgroundTint="@color/status_error_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Stop MiquSync service"
+            android:textColor="@color/status_error"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Stops background listeners, clipboard watcher, notification, and closes the app."
+            android:textColor="@color/status_error"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>

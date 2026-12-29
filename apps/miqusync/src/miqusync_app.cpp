@@ -447,10 +447,32 @@ void MiquSyncApp::setup_ui() {
     clip_hint->set_text_color(col.on_surface_variant);
     m_sidebar->add_view(clip_hint, wrap_w);
 
+    auto daemon_row = std::make_shared<LinearLayout>(Orientation::Horizontal);
+    daemon_row->set_gravity(Gravity::CenterVertical);
+    daemon_row->set_divider_spacing(8);
+
     m_device_id_label = std::make_shared<TextView>("Daemon: starting...");
     m_device_id_label->set_text_size(10);
     m_device_id_label->set_text_color(col.on_surface_variant);
-    m_sidebar->add_view(m_device_id_label, wrap_w);
+    LayoutParams did_p;
+    did_p.width = 0;
+    did_p.height = static_cast<int>(LayoutDimension::WrapContent);
+    did_p.weight = 1.0f;
+    daemon_row->add_view(m_device_id_label, did_p);
+
+    auto stop_daemon_btn = std::make_shared<Button>("Stop");
+    stop_daemon_btn->set_outlined(true);
+    stop_daemon_btn->set_text_size(10);
+    stop_daemon_btn->set_on_click_listener([this]() {
+        m_ipc.shutdown_daemon();
+        m_ipc.disconnect();
+        if (m_engine) m_engine->quit();
+    });
+    LayoutParams stop_p;
+    stop_p.width = static_cast<int>(LayoutDimension::WrapContent);
+    stop_p.height = 24;
+    daemon_row->add_view(stop_daemon_btn, stop_p);
+    m_sidebar->add_view(daemon_row, wrap_w);
 
     m_pane_divider = std::make_shared<DividerView>();
     m_pane_divider->set_orientation(Orientation::Vertical);

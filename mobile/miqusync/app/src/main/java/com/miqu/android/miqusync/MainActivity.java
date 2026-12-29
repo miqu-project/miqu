@@ -510,6 +510,23 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         });
         tvClipGuide.setOnClickListener(v -> showClipboardSyncGuideDialog());
 
+        view.findViewById(R.id.btnSheetStopService).setOnClickListener(v -> {
+            sheet.dismiss();
+            SyncForegroundService svc = syncService;
+            if (bound) {
+                if (svc != null) svc.setUiObserver(null);
+                try { unbindService(serviceConnection); } catch (Exception ignored) {}
+                bound = false;
+                syncService = null;
+            }
+            if (svc != null) {
+                svc.requestShutdown();
+            } else {
+                stopService(new Intent(this, SyncForegroundService.class));
+            }
+            finishAndRemoveTask();
+        });
+
         LinearLayout list = view.findViewById(R.id.sheetTrustedList);
         TextView tvNone = view.findViewById(R.id.tvSheetNoTrusted);
         List<SyncProtocol.PeerInfo> trusted = proto.getTrustedPeersSnapshot();
@@ -1587,5 +1604,16 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     @Override
     public void onConsentDismissed() {
         dismissActiveDialog();
+    }
+
+    @Override
+    public void onServiceStopping() {
+        dismissActiveDialog();
+        if (bound) {
+            try { unbindService(serviceConnection); } catch (Exception ignored) {}
+            bound = false;
+            syncService = null;
+        }
+        finishAndRemoveTask();
     }
 }

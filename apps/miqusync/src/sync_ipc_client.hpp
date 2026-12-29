@@ -68,6 +68,7 @@ public:
     void set_discoverable(bool val);
     void set_auto_clipboard(bool val);
     void set_focused(bool val);
+    void shutdown_daemon();
     void pair(const std::string& session_id);
     void unpair(const std::string& cert_fp);
     void send_chat(bool target_public, const std::vector<std::string>& targets, const std::string& text);

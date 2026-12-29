@@ -869,7 +869,11 @@ private:
         } else if (cmd == "set_focused") {
             set_client_focused(fd, msg.get("value").as_bool(false));
         } else if (cmd == "shutdown") {
+            std::cerr << "[miqusyncd] Shutdown requested via IPC\n";
             g_running = false;
+            if (m_listen_fd >= 0) {
+                ::shutdown(m_listen_fd, SHUT_RDWR);
+            }
         }
     }
 

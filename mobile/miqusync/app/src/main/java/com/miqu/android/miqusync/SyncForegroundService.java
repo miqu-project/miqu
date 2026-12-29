@@ -39,6 +39,7 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
     private static final int SEND_CLIP_REQ_CODE = 4102;
     private static final int PAIR_NOTIF_ID = 4103;
     private static final int FILE_NOTIF_ID = 4104;
+    private static final int STOP_REQ_CODE = 4106;
     private static final int MSG_NOTIF_BASE = 4200;
 
     public static final int CLIP_SKIPPED = 0;
@@ -47,6 +48,7 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
 
     private static final String ACTION_DECISION_ALLOW = "com.miqu.android.miqusync.DECISION_ALLOW";
     private static final String ACTION_DECISION_DENY = "com.miqu.android.miqusync.DECISION_DENY";
+    public static final String ACTION_STOP_SERVICE = "com.miqu.android.miqusync.STOP_SERVICE";
     private static final String EXTRA_REQUEST_ID = "req_id";
     private static final String EXTRA_NOTIF_ID = "notif_id";
 
@@ -115,6 +117,7 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
         void onPairConfirmRequested(String peerName, String platform, String sasCode, DecisionCallback callback);
         void onIncomingFileConsentRequested(String peerAlias, String filename, long sizeBytes, DecisionCallback callback);
         void onConsentDismissed();
+        void onServiceStopping();
     }
 
     public class LocalBinder extends Binder {
@@ -134,6 +137,7 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
     private String lastClipHash = "";
     private boolean autoClipboard = true;
     private volatile boolean uiVisible = false;
+    private volatile boolean stopping = false;
     private final java.util.Set<Integer> activeMessageNotifIds =
             java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private UiObserver uiObserver;
@@ -170,6 +174,10 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
+            if (ACTION_STOP_SERVICE.equals(action)) {
+                requestShutdown();
+                return START_NOT_STICKY;
+            }
             if (ACTION_DECISION_ALLOW.equals(action) || ACTION_DECISION_DENY.equals(action)) {
                 long reqId = intent.getLongExtra(EXTRA_REQUEST_ID, -1L);
                 DecisionCallback cb = pendingDecisions.get(reqId);
@@ -179,6 +187,47 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
             }
         }
         return START_STICKY;
+    }
+
+    public void requestShutdown() {
+        if (stopping) return;
+        stopping = true;
+        android.util.Log.i("MiquSync", "Stopping MiquSync service cleanly");
+
+        stopClipboardLogWatcher();
+        if (clipboardManager != null) {
+            try {
+                clipboardManager.removePrimaryClipChangedListener(clipListener);
+            } catch (Exception ignored) {}
+        }
+        if (protocol != null) {
+            protocol.stop();
+        }
+        for (DecisionCallback cb : pendingDecisions.values()) {
+            try { cb.onDecision(false); } catch (Exception ignored) {}
+        }
+        pendingDecisions.clear();
+
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            for (Integer id : activeMessageNotifIds) nm.cancel(id);
+            activeMessageNotifIds.clear();
+            nm.cancel(PAIR_NOTIF_ID);
+            nm.cancel(FILE_NOTIF_ID);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+
+        UiObserver obs = this.uiObserver;
+        this.uiObserver = null;
+        if (obs != null) {
+            mainHandler.post(obs::onServiceStopping);
+        }
+        stopSelf();
     }
 
     @Override
@@ -655,6 +704,11 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             builder.addAction(0, "Send Clipboard", sendClipPi);
         }
+        Intent stopIntent = new Intent(this, SyncForegroundService.class).setAction(ACTION_STOP_SERVICE);
+        PendingIntent stopPi = PendingIntent.getService(
+                this, STOP_REQ_CODE, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        builder.addAction(0, "Stop", stopPi);
         return builder.build();
     }
 }
