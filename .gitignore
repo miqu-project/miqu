@@ -67,6 +67,9 @@ dist/
 .next/
 
 # Recitation pipeline heavy outputs (keep data/input/ source PDF, data/assets/, & compact marker JSONs tracked)
+mobile/quran_word_to_word_musahf/data/input/king_fahad_kfqc/svg/
+mobile/quran_word_to_word_musahf/data/input/king_fahad_warsh/svg/
+mobile/quran_word_to_word_musahf/data/input/king_fahad_qalon/svg/
 mobile/quran_word_to_word_musahf/data/output/*
 !mobile/quran_word_to_word_musahf/data/output/ayah_markers.json
 !mobile/quran_word_to_word_musahf/data/output/surah_anchors.json

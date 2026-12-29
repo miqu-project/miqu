@@ -28,6 +28,18 @@ QURAN_DB = PROJECT_ROOT.parent / "recitation" / "app" / "src" / "main" / "assets
 
 LINE_WIDTH = 1748.0
 
+# Virtual splits where this IndoPak print merges two Kufi/Hafs ayahs into one
+# rosette (using a waqf mark instead), mapped as (page_1based, line_1based) ->
+# list of normalized x_frac split points (0..1) so verse numbering aligns 1:1
+# with Kufi/Hafs quran.db.
+#
+# - (539, 8) @ 0.8272: Surah Al-Hadid 57:13 ends at "الْعَذَابُ ط" and 57:14
+#   begins at "يُنَادُونَهُمْ". This print omits the 13 rosette and labels the
+#   combined verse as 13, shifting printed rosettes 14-28 down by 1 vs Kufi.
+VIRTUAL_SPLITS = {
+    (539, 8): [0.8272],
+}
+
 
 def load_surah_verse_counts(db_path: Path):
     conn = sqlite3.connect(str(db_path))
@@ -117,8 +129,15 @@ def build_segments(
                 continue
 
             lk = f"line_{l_num:02d}"
+            raw_markers = list(p_lines.get(lk, {}).get("markers", []))
+            for x_frac in VIRTUAL_SPLITS.get((p_num, l_num), []):
+                raw_markers.append({
+                    "x": round(x_frac * LINE_WIDTH + 4),
+                    "cx": round(x_frac * LINE_WIDTH),
+                    "method": "virtual_split",
+                })
             markers = sorted(
-                p_lines.get(lk, {}).get("markers", []),
+                raw_markers,
                 key=lambda m: m["cx"],
                 reverse=True,
             )

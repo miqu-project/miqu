@@ -19,9 +19,14 @@ This document is the repeatable playbook we used to turn a scanned 15-line Indo-
    - `verse_segments.json` stores normalized `[0.0 .. 1.0]` horizontal fractions (`[line_1based, x_left, x_right]`) computed against the **exact same cropped line WebPs** shipped to Android assets.
    - Mixing coordinates from one crop pass with images from another causes 2–3 word highlight drift.
 
-4. **Transparent RGBA WebPs for Android:**
-   - `QuranPageAdapter` tints line WebPs using `PorterDuff.Mode.SRC_IN` with `colorOnSurface` (so light/dark mode works automatically).
-   - Exported line images **must** be transparent RGBA WebPs (paper/white = `alpha 0`, ink = `alpha 255`). Opaque black-on-white images render as solid dark-gray bars.
+4. **Indexed transparent PNGs (`PLTE+tRNS`) for Android:**
+   - `QuranPageAdapter` tints Mushaf images using `PorterDuff.Mode.SRC_IN` with `colorOnSurface` (so light/dark mode works automatically), meaning RGB color channels are redundant.
+   - Exported page/line images **must** be transparent (paper/white = `alpha 0`, ink = `alpha 255`). Opaque black-on-white images render as solid dark-gray bars.
+   - **Why indexed `PLTE+tRNS` PNGs over RGBA WebP:** WebP's alpha plane barely compresses even at low quality (`q=75` -> `q=20` saved only ~6%), whereas indexed `PLTE+tRNS` PNGs cut disk/APK size by **2–5×** while decoding directly in Android `BitmapFactory` with zero Java pixel-loop overhead.
+   - **Standard format (`--format png4`):** 4-level alpha indexed `PLTE+tRNS` PNGs preserve smooth anti-aliasing on thin strokes, rosette rings, and *harakat* without breaks (whereas pure `png1` at `t=128` drops thin edge pixels).
+     - KFQC Madani (`hafs`, `warsh`, `qalon`, `w=1080`): `mushaf_kfqc` **`52 MB`** (vs `99 MB`), `mushaf_kfqc_qalon` **`51 MB`** (vs `94 MB`), `mushaf_kfqc_warsh` **`48 MB`** (vs `89 MB`).
+     - Indo-Pak (`quran_lines`, 9,134 line files): **`148 MB` -> `74 MB`** on disk (raw files `128.2 MB` -> **`51.1 MB`** in APK).
+   - `QuranPageAdapter` tries `.png` first with `.webp` fallback.
 
 ---
 
@@ -85,17 +90,33 @@ Run `pipeline/build_verse_segments.py`:
 
 ---
 
-## 3. Checklist for King Fahad (Madani) 15-Line Mushaf
+## 3. King Fahad (Madani) & KFQC Editions
+
+When official vector SVGs + ayah-polygon JSONs are available (e.g., `quran-ws/quran-svg`), skip the scanned-PDF extraction pipeline and use `pipeline/build_kfqc_assets.py` directly:
+
+```bash
+python3 pipeline/build_kfqc_assets.py --edition hafs  --format png4 --width 1080
+python3 pipeline/build_kfqc_assets.py --edition warsh --format png4 --width 1080
+python3 pipeline/build_kfqc_assets.py --edition qalon --format png4 --width 1080
+```
+
+- **Default output:** 4-level alpha indexed transparent PNG (`--format png4`, `--width 1080`) + normalized `polygons.json` (`[0..1]` coordinates). Stale `.webp`/`.png` files of the opposite extension in `pages/` are cleaned up automatically.
+- **Edition quirks already handled in `build_kfqc_assets.py`:**
+  - `001.svg` / `002.svg` have shifted `viewBox` (`-53.3109 -198.4777 345 550`), while `003.svg`–`604.svg` use `0 0 345 550`. Always normalize polygons against each page's actual SVG `viewBox`.
+  - `001.json` / `002.json` use space-separated `x,y` polygons; `003.json`–`604.json` use SVG path `M ... Z` subpaths.
+- **Note on compressed SVGs:** Measured on `003.svg`, even gzipped SVGs (~84 MB/604p) and XZ SVGs (~58 MB/604p) are still larger than `png1` at `w=1080` (~29 MB/604p) and cost runtime rendering.
+
+### If onboarding a *scanned* Madani PDF instead (no SVGs)
 
 A digital/vector King Fahad PDF will be dramatically cleaner than a scanned Indo-Pak print (minimal skew, no ink spills, crisp vector rosettes, standard **604 pages**).
 
 1. Place the PDF in `data/input/` and confirm page count (expected **604**) and special opening pages (`page_001`, `page_002`).
 2. Parameterize `TOTAL_PAGES` and asset paths by `mushafId` in `MushafActivity` / `QuranPageAdapter` so Indo-Pak (`indopak_15_hifz`, 610 pages) and King Fahad (`madani_15_king_fahad`, 604 pages) coexist cleanly.
-3. Run Station 1 to produce **transparent RGBA WebPs** with `>= 6px` edge padding; verify `page_001` and `page_002` visually.
+3. Run Station 1 to produce **1-bit indexed transparent PNGs** (`PLTE+tRNS`) with `>= 6px` edge padding; verify `page_001` and `page_002` visually.
 4. Run `detect_ayah_markers.py` (using a seed rosette from `page_004` of *this* edition) and `detect_surah_anchors.py`.
 5. Run `build_verse_segments.py` and verify all 114 Surahs against `quran.db` (**6,236** verses; expect no `57:13+14` merge in Madani).
 6. Smoke-test on device:
-   - Light & dark mode rendering (confirm transparent RGBA tinting).
+   - Light & dark mode rendering (confirm transparent tinting).
    - Edge glyph margins on `page_001` and `page_002`.
    - Tap-to-highlight alignment rosette-to-rosette on a few random pages (including a Juz-start page and Surah 9).
    - Jump-to Surah/Verse from `ReaderActivity` (confirm no flash of `lastPage` and fallback for any edition-specific combined verses).
