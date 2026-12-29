@@ -10,10 +10,12 @@ import android.content.res.AssetFileDescriptor;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.widget.Toast;
 
@@ -21,26 +23,30 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.miqu.android.services.aidl.IMiquOcrService;
 import com.miqu.android.services.aidl.IMiquOnnxService;
 import com.miqu.android.services.aidl.IMiquVoiceCallback;
 import com.miqu.android.services.aidl.IMiquVoiceService;
 
 /**
- * Shared client helper binding to Miqu Services (voice TTS/STT and generic ONNX Runtime).
+ * Shared client helper binding to Miqu Services (voice TTS/STT, generic ONNX Runtime, and OCR).
  * All Android apps use this instead of calling platform TextToSpeech, SpeechRecognizer,
- * or bundling ONNX Runtime directly.
+ * or bundling ONNX Runtime / Tesseract directly.
  */
 public final class MiquServicesClient {
 
     public static final String SERVICES_PACKAGE = "com.miqu.android.services";
     public static final String ACTION_VOICE_SERVICE = "com.miqu.android.services.action.VOICE_SERVICE";
     public static final String ACTION_ONNX_SERVICE = "com.miqu.android.services.action.ONNX_SERVICE";
+    public static final String ACTION_OCR_SERVICE = "com.miqu.android.services.action.OCR_SERVICE";
     public static final String PERMISSION_USE_SERVICES = "com.miqu.android.services.permission.USE_SERVICES";
     public static final String MSG_INSTALL_REQUIRED = "Install Miqu Services to enable this feature.";
     public static final String ONNX_ERR_MODEL_NOT_LOADED = "MODEL_NOT_LOADED";
+    public static final String OCR_ERR_DATA_MISSING = "OCR_DATA_MISSING";
 
     public interface VoiceListener {
         default void onConnected() {}
@@ -67,6 +73,17 @@ public final class MiquServicesClient {
     public static void toastInstallRequired(@NonNull Context context) {
         new Handler(Looper.getMainLooper()).post(() ->
                 Toast.makeText(context.getApplicationContext(), MSG_INSTALL_REQUIRED, Toast.LENGTH_LONG).show());
+    }
+
+    public static boolean openServicesApp(@NonNull Context context) {
+        Intent launch = context.getPackageManager().getLaunchIntentForPackage(SERVICES_PACKAGE);
+        if (launch == null) {
+            toastInstallRequired(context);
+            return false;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(launch);
+        return true;
     }
 
     public static final class VoiceConnection {
@@ -506,6 +523,117 @@ public final class MiquServicesClient {
                 throw new IllegalStateException("Miqu Services ONNX runtime returned null output");
             }
             return out;
+        }
+
+        public void close() {
+            service = null;
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (IllegalArgumentException ignored) {}
+                bound = false;
+            }
+        }
+    }
+
+    public static final class OcrConnection {
+        private final Context appContext;
+        private volatile IMiquOcrService service;
+        private boolean bound = false;
+
+        private final ServiceConnection conn = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                service = IMiquOcrService.Stub.asInterface(binder);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+            }
+        };
+
+        public OcrConnection(@NonNull Context context) {
+            this.appContext = context.getApplicationContext();
+        }
+
+        public boolean bind() {
+            if (!isInstalled(appContext)) return false;
+            if (bound) return true;
+            Intent intent = new Intent(ACTION_OCR_SERVICE);
+            intent.setPackage(SERVICES_PACKAGE);
+            try {
+                bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
+                return bound;
+            } catch (SecurityException se) {
+                return false;
+            }
+        }
+
+        private IMiquOcrService awaitService(long timeoutMs) throws Exception {
+            if (!isInstalled(appContext)) {
+                throw new IllegalStateException(MSG_INSTALL_REQUIRED);
+            }
+            if (!bind() && service == null) {
+                throw new IllegalStateException("Unable to bind to Miqu Services OCR");
+            }
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (service == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25);
+            }
+            IMiquOcrService s = service;
+            if (s == null) {
+                throw new IllegalStateException("Unable to connect to Miqu Services OCR");
+            }
+            return s;
+        }
+
+        public boolean isReady(long timeoutMs) throws Exception {
+            return awaitService(timeoutMs).isReady();
+        }
+
+        @NonNull
+        public String getStatusSummary(long timeoutMs) throws Exception {
+            String summary = awaitService(timeoutMs).getStatusSummary();
+            return summary != null ? summary : "";
+        }
+
+        @NonNull
+        public String recognizeUri(
+                @NonNull String requestId,
+                @NonNull Uri imageUri,
+                @Nullable String lang,
+                long timeoutMs) throws Exception {
+            IMiquOcrService s = awaitService(timeoutMs);
+            try (ParcelFileDescriptor pfd = appContext.getContentResolver().openFileDescriptor(imageUri, "r")) {
+                if (pfd == null) {
+                    throw new IllegalStateException("Could not open image for OCR");
+                }
+                String text = s.recognizeFd(requestId, pfd, lang != null ? lang : "eng");
+                return text != null ? text : "";
+            }
+        }
+
+        @NonNull
+        public String recognizeFile(
+                @NonNull String requestId,
+                @NonNull File imageFile,
+                @Nullable String lang,
+                long timeoutMs) throws Exception {
+            IMiquOcrService s = awaitService(timeoutMs);
+            try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(imageFile, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                String text = s.recognizeFd(requestId, pfd, lang != null ? lang : "eng");
+                return text != null ? text : "";
+            }
+        }
+
+        public void cancel(@NonNull String requestId) {
+            IMiquOcrService s = service;
+            if (s != null) {
+                try {
+                    s.cancel(requestId);
+                } catch (RemoteException ignored) {}
+            }
         }
 
         public void close() {

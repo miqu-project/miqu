@@ -18,11 +18,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.android.material.button.MaterialButton;
+import com.miqu.android.services.client.MiquServicesClient;
 import com.miqu.android.thalamus.R;
 import com.miqu.android.thalamus.assistant.vision.CircleSelectDialog;
 import com.miqu.android.thalamus.assistant.vision.ImageDecodeUtils;
-import com.miqu.android.thalamus.assistant.vision.OcrProcessor;
-import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,12 +79,12 @@ public final class VoicePlateAttachmentController {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final CircleSelectDialog cropDialog;
+    private final MiquServicesClient.OcrConnection ocrConn;
     @Nullable
-    private OcrProcessor ocrProcessor;
+    private volatile String activeOcrRequestId;
     @Nullable
     private Future<?> activeOcrFuture;
     private volatile long activeOcrToken = 0L;
-    private volatile long runningOcrToken = 0L;
 
     @Nullable
     private Uri attachedUri;
@@ -120,6 +119,8 @@ public final class VoicePlateAttachmentController {
         this.btnReselect = btnReselect;
         this.btnRemove = btnRemove;
         this.cropDialog = new CircleSelectDialog(activity, executor);
+        this.ocrConn = new MiquServicesClient.OcrConnection(activity);
+        this.ocrConn.bind();
 
         wireListeners();
     }
@@ -329,12 +330,13 @@ public final class VoicePlateAttachmentController {
             @NonNull Uri screenshotUri,
             @NonNull Rect screenRect
     ) {
-        if (!TessDataManager.isInstalled(activity)) {
-            host.onOcrResult("No screen text under circle. Set up offline OCR in Settings → Lens Settings.");
+        if (!MiquServicesClient.isInstalled(activity)) {
+            host.onOcrResult(MiquServicesClient.MSG_INSTALL_REQUIRED);
             return;
         }
         final long ocrToken = ++activeOcrToken;
-        runningOcrToken = ocrToken;
+        final String reqId = "crop-" + ocrToken;
+        activeOcrRequestId = reqId;
 
         DisplayMetrics realMetrics = new DisplayMetrics();
         WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
@@ -374,22 +376,43 @@ public final class VoicePlateAttachmentController {
 
                 cropped = Bitmap.createBitmap(fullBitmap, left, top, cw, ch);
                 final Uri savedCropUri = ImageDecodeUtils.saveBitmapToCache(activity, cropped);
+                if (savedCropUri == null) {
+                    activity.runOnUiThread(() -> {
+                        if (!activity.isFinishing() && !activity.isDestroyed() && ocrToken == activeOcrToken) {
+                            host.onOcrResult("Could not stage cropped selection.");
+                        }
+                    });
+                    return;
+                }
                 activity.runOnUiThread(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed() && ocrToken == activeOcrToken) {
-                        if (savedCropUri != null) {
-                            host.onAssistCropReady(savedCropUri, screenshotUri);
-                        }
+                        host.onAssistCropReady(savedCropUri, screenshotUri);
                         host.onOcrStarted();
                     }
                 });
 
                 if (ocrToken == activeOcrToken && !Thread.currentThread().isInterrupted()) {
-                    ensureOcrProcessor();
-                    if (ocrProcessor != null) {
-                        ocrProcessor.processImage(cropped);
+                    try {
+                        if (!ocrConn.isReady(5_000L)) {
+                            postOcrResult(ocrToken, "No screen text under circle. Set up OCR language data in Miqu Services.");
+                            return;
+                        }
+                        String extractedText = ocrConn.recognizeUri(reqId, savedCropUri, "eng", 15_000L);
+                        String cleaned = extractedText.trim();
+                        postOcrResult(ocrToken, cleaned.isEmpty() ? "No text found in the selected area." : cleaned);
+                    } catch (Exception e) {
+                        String msg = e.getMessage() != null ? e.getMessage() : "OCR failed";
+                        if (msg.contains(MiquServicesClient.OCR_ERR_DATA_MISSING)) {
+                            postOcrResult(ocrToken, "No screen text under circle. Set up OCR language data in Miqu Services.");
+                        } else {
+                            postOcrResult(ocrToken, "OCR error: " + msg);
+                        }
                     }
                 }
             } finally {
+                if (reqId.equals(activeOcrRequestId)) {
+                    activeOcrRequestId = null;
+                }
                 if (cropped != null && cropped != fullBitmap && !cropped.isRecycled()) {
                     cropped.recycle();
                 }
@@ -400,42 +423,41 @@ public final class VoicePlateAttachmentController {
         });
     }
 
-    private void ensureOcrProcessor() {
-        if (ocrProcessor == null) {
-            ocrProcessor = new OcrProcessor(activity, extractedText -> activity.runOnUiThread(() -> {
-                if (activity.isFinishing() || activity.isDestroyed() || runningOcrToken != activeOcrToken) {
-                    return;
-                }
-                String cleaned = extractedText != null ? extractedText.trim() : "";
-                host.onOcrResult(cleaned.isEmpty() ? "No text found in the selected area." : cleaned);
-            }));
-        }
+    private void postOcrResult(long ocrToken, @NonNull String text) {
+        activity.runOnUiThread(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed() && ocrToken == activeOcrToken) {
+                host.onOcrResult(text);
+            }
+        });
     }
 
     public void cancelOcr() {
         activeOcrToken++;
+        String req = activeOcrRequestId;
+        activeOcrRequestId = null;
         if (activeOcrFuture != null) {
             activeOcrFuture.cancel(true);
             activeOcrFuture = null;
         }
-        if (ocrProcessor != null) {
-            ocrProcessor.recycle();
-            ocrProcessor = null;
+        if (req != null) {
+            ocrConn.cancel(req);
         }
         host.onOcrCancelled();
     }
 
     public void release() {
         activeOcrToken++;
+        String req = activeOcrRequestId;
+        activeOcrRequestId = null;
         if (activeOcrFuture != null) {
             activeOcrFuture.cancel(true);
             activeOcrFuture = null;
         }
         cropDialog.dismiss();
-        if (ocrProcessor != null) {
-            ocrProcessor.recycle();
-            ocrProcessor = null;
+        if (req != null) {
+            ocrConn.cancel(req);
         }
+        ocrConn.close();
         executor.shutdownNow();
     }
 

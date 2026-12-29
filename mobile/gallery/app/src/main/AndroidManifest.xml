@@ -18,9 +18,18 @@
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="com.miqu.android.services.permission.USE_SERVICES" />
 
     <queries>
         <package android:name="com.miqu.android.services" />
+        <package android:name="com.miqu.android.thalamus" />
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TRANSLATE" />
+        </intent>
     </queries>
 
     <application

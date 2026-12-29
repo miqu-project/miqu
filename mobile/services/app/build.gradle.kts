@@ -53,6 +53,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation(libs.tesseract4android)
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)

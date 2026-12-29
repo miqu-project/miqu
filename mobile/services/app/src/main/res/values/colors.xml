@@ -16,18 +16,4 @@
     <color name="status_purple_container">#FFEADEFF</color>
     <color name="status_on_purple_container">#FF351366</color>
     <color name="status_purple_dot">#FF6B38B8</color>
-
-    <!-- Monogram avatar tints (Light) -->
-    <color name="avatar_bg_1">#FFD8E9FF</color>
-    <color name="avatar_fg_1">#FF0B4580</color>
-    <color name="avatar_bg_2">#FFD4F0DA</color>
-    <color name="avatar_fg_2">#FF105428</color>
-    <color name="avatar_bg_3">#FFEADEFF</color>
-    <color name="avatar_fg_3">#FF4A2085</color>
-    <color name="avatar_bg_4">#FFFFE4CC</color>
-    <color name="avatar_fg_4">#FF6B3400</color>
-    <color name="avatar_bg_5">#FFFFDBE4</color>
-    <color name="avatar_fg_5">#FF6E1433</color>
-    <color name="avatar_bg_6">#FFCFF0EE</color>
-    <color name="avatar_fg_6">#FF004C47</color>
 </resources>

@@ -1,16 +1,11 @@
 package com.miqu.android.miqusync;
 
-import android.Manifest;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.ServiceConnection;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.IBinder;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -32,7 +27,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -44,6 +38,8 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.miqu.android.services.client.MiquServicesClient;
+import com.miqu.android.services.client.MiquSyncClient;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -52,10 +48,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-public class MainActivity extends AppCompatActivity implements SyncForegroundService.UiObserver {
+public class MainActivity extends AppCompatActivity implements MiquSyncClient.Listener {
 
-    private SyncForegroundService syncService;
-    private boolean bound = false;
+    private MiquSyncClient.SyncConnection syncConn;
+    private boolean serviceReady = false;
     private AlertDialog activeConsentDialog;
 
     private TextView tvSessionAlias;
@@ -87,8 +83,8 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     private boolean isPairing = false;
     private String lastPairError = "";
 
-    private final List<SyncForegroundService.ActivityEntry> activityItems = new ArrayList<>();
-    private ArrayAdapter<SyncForegroundService.ActivityEntry> activityAdapter;
+    private final List<MiquSyncClient.ActivityEntry> activityItems = new ArrayList<>();
+    private ArrayAdapter<MiquSyncClient.ActivityEntry> activityAdapter;
 
     private enum PickerKind {
         MENTION,
@@ -102,18 +98,18 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         String title;
         String subtitle;
         String token;
-        SyncProtocol.PeerInfo peer;
-        SyncProtocol.RemoteAppInfo remoteApp;
+        MiquSyncClient.PeerInfo peer;
+        MiquSyncClient.RemoteAppInfo remoteApp;
     }
 
     private final List<PickerItem> pickerItems = new ArrayList<>();
     private ArrayAdapter<PickerItem> pickerAdapter;
 
-    private final List<SyncProtocol.PeerInfo> currentPeers = new ArrayList<>();
+    private final List<MiquSyncClient.PeerInfo> currentPeers = new ArrayList<>();
     private final LinkedHashSet<String> selectedSessionIds = new LinkedHashSet<>();
     private boolean targetPublic = true;
 
-    private final Map<String, List<SyncProtocol.RemoteAppInfo>> remoteAppsCache = new HashMap<>();
+    private final Map<String, List<MiquSyncClient.RemoteAppInfo>> remoteAppsCache = new HashMap<>();
     private String fetchingSessionId = "";
 
     private final ActivityResultLauncher<String> filePickerLauncher =
@@ -136,38 +132,40 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 attachmentBar.setVisibility(View.VISIBLE);
             });
 
-    private final ServiceConnection serviceConnection = new ServiceConnection() {
-        @Override
-        public void onServiceConnected(ComponentName name, IBinder service) {
-            SyncForegroundService.LocalBinder binder = (SyncForegroundService.LocalBinder) service;
-            syncService = binder.getService();
-            bound = true;
-            syncService.setUiObserver(MainActivity.this);
-            syncService.setUiVisible(true);
-
-            SyncProtocol proto = syncService.getProtocol();
-            updatePrivacyBadge();
-
-            activityItems.clear();
-            activityItems.addAll(syncService.getActivityLogSnapshot());
-            activityAdapter.notifyDataSetChanged();
-            updateWelcomeCard();
-            onPeersUpdated(proto.getPeersSnapshot());
-            if (hasWindowFocus() && syncService.isAutoClipboard()) {
-                tvSessionAlias.post(() -> {
-                    if (syncService != null && syncService.isAutoClipboard()) {
-                        syncService.readAndBroadcastClipboard();
-                    }
-                });
-            }
+    @Override
+    public void onConnected() {
+        serviceReady = true;
+        syncConn.setUiVisible(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            bannerOverlay.setVisibility(syncConn.hasOverlayPermission() ? View.GONE : View.VISIBLE);
         }
+        updatePrivacyBadge();
 
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            bound = false;
-            syncService = null;
+        activityItems.clear();
+        activityItems.addAll(syncConn.getActivityLog());
+        activityAdapter.notifyDataSetChanged();
+        updateWelcomeCard();
+        onPeersUpdated(syncConn.getAllPeers());
+        if (hasWindowFocus() && syncConn.isAutoClipboard()) {
+            tvSessionAlias.post(() -> {
+                if (serviceReady && syncConn.isAutoClipboard()) {
+                    syncConn.readAndBroadcastClipboard(false);
+                }
+            });
         }
-    };
+    }
+
+    @Override
+    public void onDisconnected() {
+        serviceReady = false;
+    }
+
+    @Override
+    public void onServiceMissing() {
+        serviceReady = false;
+        tvSessionAlias.setText("Miqu Services missing");
+        MiquServicesClient.toastInstallRequired(this);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -208,22 +206,20 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
 
         setupAdapters();
         setupListeners();
-        requestRuntimePermissions();
         updateTargetUi();
 
-        Intent svcIntent = new Intent(this, SyncForegroundService.class);
-        ContextCompat.startForegroundService(this, svcIntent);
-        bindService(svcIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+        syncConn = new MiquSyncClient.SyncConnection(this, this);
+        syncConn.startAndBind();
     }
 
     private void setupAdapters() {
-        activityAdapter = new ArrayAdapter<SyncForegroundService.ActivityEntry>(
+        activityAdapter = new ArrayAdapter<MiquSyncClient.ActivityEntry>(
                 this, R.layout.item_activity, activityItems) {
             @Override
             public View getView(int position, View convertView, android.view.ViewGroup parent) {
                 View row = convertView != null ? convertView
                         : getLayoutInflater().inflate(R.layout.item_activity, parent, false);
-                SyncForegroundService.ActivityEntry e = activityItems.get(position);
+                MiquSyncClient.ActivityEntry e = activityItems.get(position);
                 LinearLayout wrapper = row.findViewById(R.id.bubbleWrapper);
                 LinearLayout bubble = row.findViewById(R.id.bubbleContainer);
                 LinearLayout headerRow = row.findViewById(R.id.bubbleHeaderRow);
@@ -254,12 +250,12 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 tvSub.setVisibility(hasText ? View.VISIBLE : View.GONE);
                 tvSub.setText(e.subtitle);
 
-                boolean isTrusted = e.scope == SyncForegroundService.Scope.TRUSTED;
-                boolean isPrivateLike = isTrusted || e.scope == SyncForegroundService.Scope.PRIVATE;
+                boolean isTrusted = "TRUSTED".equals(e.scope);
+                boolean isPrivateLike = isTrusted || "PRIVATE".equals(e.scope);
                 if (isTrusted) {
                     ivScopeIcon.setVisibility(View.VISIBLE);
                     ivScopeIcon.setImageResource(R.drawable.ic_lock);
-                } else if (e.scope == SyncForegroundService.Scope.PUBLIC) {
+                } else if ("PUBLIC".equals(e.scope)) {
                     ivScopeIcon.setVisibility(View.VISIBLE);
                     ivScopeIcon.setImageResource(R.drawable.ic_wifi_24);
                 } else {
@@ -272,7 +268,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 int padH = (int) (14 * density);
                 int padV = (int) (9 * density);
 
-                if (e.kind == SyncForegroundService.EntryKind.SENT) {
+                if ("SENT".equals(e.kind)) {
                     wrapper.setGravity(Gravity.END);
                     bubble.setPadding(padH, padV, padH, padV);
                     headerRow.setVisibility(View.VISIBLE);
@@ -280,7 +276,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                     if (isPrivateLike) {
                         bubble.setBackgroundResource(R.drawable.bg_bubble_sent_private);
                         fgColor = ContextCompat.getColor(MainActivity.this, R.color.on_private_container);
-                    } else if (e.scope == SyncForegroundService.Scope.MULTI) {
+                    } else if ("MULTI".equals(e.scope)) {
                         bubble.setBackgroundResource(R.drawable.bg_bubble_sent_multi);
                         fgColor = ContextCompat.getColor(MainActivity.this, R.color.on_multi_container);
                     } else {
@@ -298,7 +294,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                     tvSub.setTextSize(14f);
                     tvSub.setGravity(Gravity.START);
                     lp.setMargins(marginLarge, 0, 0, 0);
-                } else if (e.kind == SyncForegroundService.EntryKind.RECEIVED) {
+                } else if ("RECEIVED".equals(e.kind)) {
                     wrapper.setGravity(Gravity.START);
                     bubble.setBackgroundResource(isPrivateLike
                             ? R.drawable.bg_bubble_received_private
@@ -372,7 +368,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
 
         findViewById(R.id.btnGrantOverlay).setOnClickListener(v -> {
             Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
+                    Uri.parse("package:" + MiquServicesClient.SERVICES_PACKAGE));
             startActivity(intent);
         });
 
@@ -402,7 +398,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         View view = getLayoutInflater().inflate(R.layout.bottom_sheet_actions, null);
         sheet.setContentView(view);
 
-        SyncProtocol.PeerInfo sel = getPrimarySelectedPeer();
+        MiquSyncClient.PeerInfo sel = getPrimarySelectedPeer();
         TextView tvTarget = view.findViewById(R.id.tvActionsTarget);
         if (sel != null) {
             tvTarget.setText((sel.isTrusted ? "Encrypted mTLS · " : "Nearby · ") + sel.alias);
@@ -416,7 +412,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         });
         view.findViewById(R.id.actLaunchApp).setOnClickListener(v -> {
             sheet.dismiss();
-            SyncProtocol.PeerInfo target = findFirstOnlineTrustedOrSelected();
+            MiquSyncClient.PeerInfo target = findFirstOnlineTrustedOrSelected();
             if (target == null) {
                 Toast.makeText(this, "Pair a device first to launch apps remotely", Toast.LENGTH_SHORT).show();
                 return;
@@ -430,7 +426,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         });
         view.findViewById(R.id.actRemoteType).setOnClickListener(v -> {
             sheet.dismiss();
-            SyncProtocol.PeerInfo target = findFirstOnlineTrustedOrSelected();
+            MiquSyncClient.PeerInfo target = findFirstOnlineTrustedOrSelected();
             if (target == null) {
                 Toast.makeText(this, "Pair a device first to use remote typing", Toast.LENGTH_SHORT).show();
                 return;
@@ -445,8 +441,8 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             if (sel != null && !sel.isTrusted) {
                 startPairing(sel);
             } else {
-                SyncProtocol.PeerInfo firstNearby = null;
-                for (SyncProtocol.PeerInfo p : currentPeers) {
+                MiquSyncClient.PeerInfo firstNearby = null;
+                for (MiquSyncClient.PeerInfo p : currentPeers) {
                     if (!p.isTrusted) { firstNearby = p; break; }
                 }
                 if (firstNearby != null) startPairing(firstNearby);
@@ -465,21 +461,21 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     private void showSettingsSheet() {
-        if (syncService == null) return;
-        SyncProtocol proto = syncService.getProtocol();
+        if (!serviceReady) return;
+        MiquSyncClient.DeviceInfo info = syncConn.getDeviceInfo();
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         View view = getLayoutInflater().inflate(R.layout.bottom_sheet_settings, null);
         sheet.setContentView(view);
 
-        String fp = proto.getIdentityFp();
+        String fp = info.identityFp;
         String shortFp = fp.length() >= 12 ? fp.substring(0, 12) : fp;
         ((TextView) view.findViewById(R.id.tvSheetIdentity))
-                .setText("Keystore ID: " + shortFp + " · Nearby :" + proto.getTcpPort() + " · mTLS :" + proto.getTrustedPort());
+                .setText("Miqu Services · Keystore ID: " + shortFp + " · Nearby :" + info.tcpPort + " · mTLS :" + info.trustedPort);
 
         MaterialSwitch swDisc = view.findViewById(R.id.switchDiscoverable);
-        swDisc.setChecked(proto.isNearbyDiscoverable());
+        swDisc.setChecked(syncConn.isNearbyDiscoverable());
         swDisc.setOnCheckedChangeListener((b, checked) -> {
-            proto.setNearbyDiscoverable(checked);
+            syncConn.setNearbyDiscoverable(checked);
             updatePrivacyBadge();
         });
 
@@ -488,8 +484,8 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         TextView tvClipGuide = view.findViewById(R.id.tvSheetAutoClipGuide);
 
         Runnable updateClipUi = () -> {
-            boolean enabled = syncService.isAutoClipboard();
-            boolean silentReady = syncService.hasSilentClipboardAccess();
+            boolean enabled = syncConn.isAutoClipboard();
+            boolean silentReady = syncConn.hasSilentClipboardAccess();
             if (!enabled) {
                 tvClipDesc.setText("Paused. Only shared with paired My Devices over encrypted mTLS.");
                 tvClipGuide.setText("How Phone → PC sync works & silent setup");
@@ -502,38 +498,31 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             }
         };
 
-        swClip.setChecked(syncService.isAutoClipboard());
+        swClip.setChecked(syncConn.isAutoClipboard());
         updateClipUi.run();
         swClip.setOnCheckedChangeListener((b, checked) -> {
-            syncService.setAutoClipboard(checked);
+            syncConn.setAutoClipboard(checked);
             updateClipUi.run();
         });
         tvClipGuide.setOnClickListener(v -> showClipboardSyncGuideDialog());
 
         view.findViewById(R.id.btnSheetStopService).setOnClickListener(v -> {
             sheet.dismiss();
-            SyncForegroundService svc = syncService;
-            if (bound) {
-                if (svc != null) svc.setUiObserver(null);
-                try { unbindService(serviceConnection); } catch (Exception ignored) {}
-                bound = false;
-                syncService = null;
+            if (syncConn != null) {
+                syncConn.requestShutdown();
+                syncConn.close();
             }
-            if (svc != null) {
-                svc.requestShutdown();
-            } else {
-                stopService(new Intent(this, SyncForegroundService.class));
-            }
+            serviceReady = false;
             finishAndRemoveTask();
         });
 
         LinearLayout list = view.findViewById(R.id.sheetTrustedList);
         TextView tvNone = view.findViewById(R.id.tvSheetNoTrusted);
-        List<SyncProtocol.PeerInfo> trusted = proto.getTrustedPeersSnapshot();
+        List<MiquSyncClient.PeerInfo> trusted = syncConn.getTrustedPeers();
         tvNone.setVisibility(trusted.isEmpty() ? View.VISIBLE : View.GONE);
 
         float d = getResources().getDisplayMetrics().density;
-        for (SyncProtocol.PeerInfo p : trusted) {
+        for (MiquSyncClient.PeerInfo p : trusted) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -583,7 +572,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                     .setTitle("Unpair " + p.alias + "?")
                     .setMessage("This revokes its encrypted mTLS access. You can pair again anytime.")
                     .setPositiveButton("Unpair", (di, w) -> {
-                        proto.unpairDevice(p.identityFp);
+                        syncConn.unpairDevice(p.identityFp);
                         sheet.dismiss();
                     })
                     .setNegativeButton("Cancel", null)
@@ -599,20 +588,21 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     private void showClipboardSyncGuideDialog() {
-        boolean readLogs = checkSelfPermission(Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED;
-        boolean overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
-        String adbCmd = "adb shell pm grant " + getPackageName() + " android.permission.READ_LOGS";
+        String svcPkg = MiquServicesClient.SERVICES_PACKAGE;
+        boolean readLogs = syncConn != null && syncConn.hasReadLogsPermission();
+        boolean overlay = syncConn != null && syncConn.hasOverlayPermission();
+        String adbCmd = "adb shell pm grant " + svcPkg + " android.permission.READ_LOGS";
 
         String msg = "Android 10+ blocks apps from reading the clipboard in the background (while PC → Phone writes work automatically).\n\n"
                 + "Default (no setup):\n"
                 + "• Tap \"Send Clipboard\" in the MiquSync notification, or open MiquSync.\n\n"
-                + "Optional silent sync (KDE Connect method):\n"
+                + "Optional silent sync (KDE Connect method, granted to Miqu Services):\n"
                 + "• Overlay permission: " + (overlay ? "Granted ✓" : "Not granted") + "\n"
                 + "• READ_LOGS permission: " + (readLogs ? "Granted ✓" : "Not granted") + "\n\n"
                 + "Grant once via ADB:\n" + adbCmd + "\n\n"
                 + "Note: Uses a brief invisible focus grab on copy; some Android 13–16 builds prompt once to confirm log access. "
                 + "Revoke anytime with:\n"
-                + "adb shell pm revoke " + getPackageName() + " android.permission.READ_LOGS";
+                + "adb shell pm revoke " + svcPkg + " android.permission.READ_LOGS";
 
         MaterialAlertDialogBuilder dlg = new MaterialAlertDialogBuilder(this)
                 .setTitle("Clipboard Sync Guide")
@@ -629,7 +619,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         if (!overlay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             dlg.setNeutralButton("Overlay settings", (d, w) -> {
                 Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
+                        Uri.parse("package:" + svcPkg));
                 startActivity(i);
             });
         }
@@ -637,18 +627,18 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     private void updatePrivacyBadge() {
-        if (syncService == null || tvStealthPill == null) return;
-        boolean vis = syncService.getProtocol().isNearbyDiscoverable();
+        if (!serviceReady || tvStealthPill == null) return;
+        boolean vis = syncConn.isNearbyDiscoverable();
         tvStealthPill.setVisibility(vis ? View.GONE : View.VISIBLE);
     }
 
-    private void startPairing(SyncProtocol.PeerInfo peer) {
-        if (syncService == null || peer == null || peer.isTrusted || isPairing) return;
+    private void startPairing(MiquSyncClient.PeerInfo peer) {
+        if (!serviceReady || peer == null || peer.isTrusted || isPairing) return;
         isPairing = true;
         lastPairError = "";
         updateTargetUi();
 
-        syncService.getProtocol().pairWithPeer(peer, (ok, err) -> runOnUiThread(() -> {
+        syncConn.pairWithPeer(peer.sessionId, (ok, err) -> {
             isPairing = false;
             if (!ok) {
                 lastPairError = (err != null && !err.isEmpty()) ? err : "Connection failed";
@@ -658,25 +648,25 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 Toast.makeText(this, "Paired with " + peer.alias, Toast.LENGTH_SHORT).show();
             }
             updateTargetUi();
-        }));
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            bannerOverlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
-        }
-        if (syncService != null) {
-            syncService.setUiVisible(true);
-            syncService.ensureClipboardLogWatcher();
+        if (serviceReady) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                bannerOverlay.setVisibility(syncConn.hasOverlayPermission() ? View.GONE : View.VISIBLE);
+            }
+            syncConn.setUiVisible(true);
+            syncConn.ensureClipboardLogWatcher();
         }
     }
 
     @Override
     protected void onPause() {
-        if (syncService != null) {
-            syncService.setUiVisible(false);
+        if (serviceReady) {
+            syncConn.setUiVisible(false);
         }
         super.onPause();
     }
@@ -684,10 +674,10 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && syncService != null && syncService.isAutoClipboard()) {
+        if (hasFocus && serviceReady && syncConn.isAutoClipboard()) {
             tvSessionAlias.post(() -> {
-                if (syncService != null && syncService.isAutoClipboard()) {
-                    syncService.readAndBroadcastClipboard();
+                if (serviceReady && syncConn.isAutoClipboard()) {
+                    syncConn.readAndBroadcastClipboard(false);
                 }
             });
         }
@@ -696,13 +686,13 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     @Override
     protected void onDestroy() {
         dismissActiveDialog();
-        if (bound) {
-            if (syncService != null) {
-                syncService.setUiVisible(false);
-                syncService.setUiObserver(null);
+        if (syncConn != null) {
+            if (serviceReady) {
+                syncConn.setUiVisible(false);
             }
-            unbindService(serviceConnection);
-            bound = false;
+            syncConn.close();
+            syncConn = null;
+            serviceReady = false;
         }
         super.onDestroy();
     }
@@ -714,49 +704,39 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         activeConsentDialog = null;
     }
 
-    private void requestRuntimePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this,
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
-            }
-        }
-    }
-
     private void triggerScan() {
-        if (syncService != null) {
-            syncService.getProtocol().triggerAnnounce();
+        if (serviceReady) {
+            syncConn.triggerAnnounce();
             Toast.makeText(this, "Scanning Wi-Fi…", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private SyncProtocol.PeerInfo getPrimarySelectedPeer() {
+    private MiquSyncClient.PeerInfo getPrimarySelectedPeer() {
         if (targetPublic) return null;
-        List<SyncProtocol.PeerInfo> sel = getSelectedPeersList();
+        List<MiquSyncClient.PeerInfo> sel = getSelectedPeersList();
         return sel.isEmpty() ? null : sel.get(0);
     }
 
-    private SyncProtocol.PeerInfo findFirstOnlineTrustedOrSelected() {
-        SyncProtocol.PeerInfo sel = getPrimarySelectedPeer();
+    private MiquSyncClient.PeerInfo findFirstOnlineTrustedOrSelected() {
+        MiquSyncClient.PeerInfo sel = getPrimarySelectedPeer();
         if (sel != null && sel.isTrusted && sel.online) return sel;
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             if (p.isTrusted && p.online) return p;
         }
         return null;
     }
 
-    private List<SyncProtocol.PeerInfo> getSelectedPeersList() {
-        List<SyncProtocol.PeerInfo> out = new ArrayList<>();
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+    private List<MiquSyncClient.PeerInfo> getSelectedPeersList() {
+        List<MiquSyncClient.PeerInfo> out = new ArrayList<>();
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             if (selectedSessionIds.contains(p.sessionId)) out.add(p);
         }
         return out;
     }
 
-    private SyncProtocol.PeerInfo findPeerByAliasPrefix(String textAfterAt) {
+    private MiquSyncClient.PeerInfo findPeerByAliasPrefix(String textAfterAt) {
         String low = textAfterAt.toLowerCase(Locale.ROOT);
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             String pLow = p.alias.toLowerCase(Locale.ROOT);
             if (low.equals(pLow) || (low.startsWith(pLow) && isMentionBoundary(textAfterAt.charAt(p.alias.length())))) {
                 return p;
@@ -769,14 +749,14 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         return Character.isWhitespace(c) || c == ',' || c == '.' || c == '!' || c == '?' || c == ':';
     }
 
-    private SyncProtocol.PeerInfo findPeerByWord(String word) {
+    private MiquSyncClient.PeerInfo findPeerByWord(String word) {
         if (word.isEmpty()) return null;
         String wLow = word.toLowerCase(Locale.ROOT);
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             if (p.alias.toLowerCase(Locale.ROOT).equals(wLow)) return p;
         }
-        SyncProtocol.PeerInfo match = null;
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        MiquSyncClient.PeerInfo match = null;
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             String pLow = p.alias.toLowerCase(Locale.ROOT);
             int dotIdx = pLow.indexOf(" · ");
             String shortName = dotIdx > 0 ? pLow.substring(0, dotIdx).trim() : pLow;
@@ -789,7 +769,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     private void updateTargetUi() {
-        SyncProtocol.PeerInfo sel = getPrimarySelectedPeer();
+        MiquSyncClient.PeerInfo sel = getPrimarySelectedPeer();
         if (sel == null) {
             etMessage.setHint("Message All Nearby…");
             contextBar.setVisibility(View.GONE);
@@ -816,7 +796,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             btnContextAction.setTextColor(ContextCompat.getColor(this, R.color.on_primary));
             btnContextAction.setOnClickListener(v -> showActionsSheet());
         } else {
-            String shortName = SyncForegroundService.extractDeviceName(sel.alias);
+            String shortName = MiquSyncClient.extractDeviceName(sel.alias);
             if (shortName.isEmpty()) shortName = sel.alias;
             etMessage.setHint("Message " + shortName + "…");
             contextBar.setBackgroundResource(R.drawable.bg_card_nearby);
@@ -853,7 +833,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
 
     private static class TargetResult {
         boolean isPublic;
-        final List<SyncProtocol.PeerInfo> peers = new ArrayList<>();
+        final List<MiquSyncClient.PeerInfo> peers = new ArrayList<>();
         String cleanText;
     }
 
@@ -879,7 +859,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                     continue;
                 }
 
-                SyncProtocol.PeerInfo fullMatch = findPeerByAliasPrefix(afterAt);
+                MiquSyncClient.PeerInfo fullMatch = findPeerByAliasPrefix(afterAt);
                 if (fullMatch != null) {
                     if (!res.peers.contains(fullMatch)) res.peers.add(fullMatch);
                     i += 1 + fullMatch.alias.length();
@@ -893,7 +873,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 int endWord = rawWord.length();
                 while (endWord > 0 && isMentionBoundary(rawWord.charAt(endWord - 1))) endWord--;
                 String cleanWord = rawWord.substring(0, endWord);
-                SyncProtocol.PeerInfo wordMatch = findPeerByWord(cleanWord);
+                MiquSyncClient.PeerInfo wordMatch = findPeerByWord(cleanWord);
                 if (wordMatch != null) {
                     if (!res.peers.contains(wordMatch)) res.peers.add(wordMatch);
                     i = sp;
@@ -919,7 +899,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         if (targetPublic) {
             res.isPublic = true;
         } else {
-            List<SyncProtocol.PeerInfo> sel = getSelectedPeersList();
+            List<MiquSyncClient.PeerInfo> sel = getSelectedPeersList();
             if (!sel.isEmpty()) {
                 res.isPublic = false;
                 res.peers.addAll(sel);
@@ -941,8 +921,8 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         }
     }
 
-    private void ensureRemoteAppsLoaded(SyncProtocol.PeerInfo peer) {
-        if (syncService == null || peer == null) return;
+    private void ensureRemoteAppsLoaded(MiquSyncClient.PeerInfo peer) {
+        if (!serviceReady || peer == null) return;
         if (!peer.isTrusted) {
             Toast.makeText(this, "Pair with " + peer.alias + " first", Toast.LENGTH_SHORT).show();
             return;
@@ -950,7 +930,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         if (remoteAppsCache.containsKey(peer.sessionId)) return;
         if (peer.sessionId.equals(fetchingSessionId)) return;
         fetchingSessionId = peer.sessionId;
-        syncService.getProtocol().fetchRemoteApps(peer, (ok, apps, err) -> runOnUiThread(() -> {
+        syncConn.fetchRemoteApps(peer.sessionId, (ok, apps, err) -> {
             if (peer.sessionId.equals(fetchingSessionId)) fetchingSessionId = "";
             if (!ok) {
                 Toast.makeText(this, "Could not load apps: " + err, Toast.LENGTH_SHORT).show();
@@ -958,7 +938,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             }
             remoteAppsCache.put(peer.sessionId, apps);
             updateInlinePicker();
-        }));
+        });
     }
 
     private void updateInlinePicker() {
@@ -975,7 +955,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
 
                 if (rest.startsWith("@")) {
                     String afterAt = rest.substring(1);
-                    SyncProtocol.PeerInfo targetPeer = findPeerByAliasPrefix(afterAt);
+                    MiquSyncClient.PeerInfo targetPeer = findPeerByAliasPrefix(afterAt);
                     if (targetPeer != null && (afterAt.length() == targetPeer.alias.length()
                             || afterAt.charAt(targetPeer.alias.length()) == ' ')) {
                         String appQuery = afterAt.length() > targetPeer.alias.length()
@@ -1026,7 +1006,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
 
     private void showTrustedPeerPicker(String query, String commandPrefix) {
         pickerItems.clear();
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             if (!p.isTrusted || !p.online) continue;
             if (query.isEmpty() || p.alias.toLowerCase(Locale.ROOT).contains(query)) {
                 PickerItem item = new PickerItem();
@@ -1053,7 +1033,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             item.token = "@all ";
             pickerItems.add(item);
         }
-        for (SyncProtocol.PeerInfo p : currentPeers) {
+        for (MiquSyncClient.PeerInfo p : currentPeers) {
             if (query.isEmpty() || p.alias.toLowerCase(Locale.ROOT).contains(query)) {
                 PickerItem item = new PickerItem();
                 item.kind = PickerKind.MENTION;
@@ -1068,9 +1048,9 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         showPicker(commandPrefix != null ? "Select device" : "Send to");
     }
 
-    private void showRemoteAppPicker(SyncProtocol.PeerInfo peer, String query) {
+    private void showRemoteAppPicker(MiquSyncClient.PeerInfo peer, String query) {
         ensureRemoteAppsLoaded(peer);
-        List<SyncProtocol.RemoteAppInfo> cached = remoteAppsCache.get(peer.sessionId);
+        List<MiquSyncClient.RemoteAppInfo> cached = remoteAppsCache.get(peer.sessionId);
         pickerItems.clear();
         if (cached == null) {
             PickerItem loading = new PickerItem();
@@ -1082,7 +1062,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             showPicker("Apps on " + peer.alias);
             return;
         }
-        for (SyncProtocol.RemoteAppInfo app : cached) {
+        for (MiquSyncClient.RemoteAppInfo app : cached) {
             if (query.isEmpty()
                     || app.name.toLowerCase(Locale.ROOT).contains(query)
                     || app.id.toLowerCase(Locale.ROOT).contains(query)) {
@@ -1128,7 +1108,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 pickerContainer.setVisibility(View.GONE);
                 return;
             }
-            SyncProtocol.PeerInfo target = findFirstOnlineTrustedOrSelected();
+            MiquSyncClient.PeerInfo target = findFirstOnlineTrustedOrSelected();
             if (target != null) {
                 String next = cmd + " @" + target.alias + " ";
                 etMessage.setText(next);
@@ -1176,16 +1156,15 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         pickerContainer.setVisibility(View.GONE);
     }
 
-    private void launchRemoteAppFromChat(SyncProtocol.PeerInfo peer, SyncProtocol.RemoteAppInfo app) {
-        if (syncService == null) return;
-        syncService.getProtocol().launchRemoteApp(peer, app.id, (ok, err) -> runOnUiThread(() -> {
+    private void launchRemoteAppFromChat(MiquSyncClient.PeerInfo peer, MiquSyncClient.RemoteAppInfo app) {
+        if (!serviceReady) return;
+        syncConn.launchRemoteApp(peer.sessionId, app.id, (ok, err) -> {
             if (ok) {
-                syncService.pushActivity(peer.alias, "mTLS", "Launched " + app.name,
-                        SyncForegroundService.EntryKind.SENT, SyncForegroundService.Scope.TRUSTED, "", "");
+                syncConn.pushActivity(peer.alias, "mTLS", "Launched " + app.name, "SENT", "TRUSTED", "", "");
             } else {
                 Toast.makeText(this, "Launch failed: " + err, Toast.LENGTH_SHORT).show();
             }
-        }));
+        });
     }
 
     private boolean executeSlashCommand(String raw) {
@@ -1196,10 +1175,10 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             return true;
         }
         if (low.equals("/pair")) {
-            SyncProtocol.PeerInfo target = getPrimarySelectedPeer();
+            MiquSyncClient.PeerInfo target = getPrimarySelectedPeer();
             if (target == null || target.isTrusted) {
                 target = null;
-                for (SyncProtocol.PeerInfo p : currentPeers) {
+                for (MiquSyncClient.PeerInfo p : currentPeers) {
                     if (!p.isTrusted) { target = p; break; }
                 }
             }
@@ -1208,9 +1187,9 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             return true;
         }
         if (low.equals("/autoclip") || low.startsWith("/autoclip ")) {
-            if (syncService != null) {
-                boolean next = low.endsWith("on") ? true : (low.endsWith("off") ? false : !syncService.isAutoClipboard());
-                syncService.setAutoClipboard(next);
+            if (serviceReady) {
+                boolean next = low.endsWith("on") ? true : (low.endsWith("off") ? false : !syncConn.isAutoClipboard());
+                syncConn.setAutoClipboard(next);
                 Toast.makeText(this, next ? "Auto-clip ON (My Devices)" : "Auto-clip OFF", Toast.LENGTH_SHORT).show();
             }
             return true;
@@ -1226,19 +1205,18 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 Toast.makeText(this, "Usage: /type @device <text>", Toast.LENGTH_SHORT).show();
                 return true;
             }
-            if (syncService == null || tr.peers.isEmpty()) {
+            if (!serviceReady || tr.peers.isEmpty()) {
                 Toast.makeText(this, "Select a paired device first", Toast.LENGTH_SHORT).show();
                 return true;
             }
-            for (SyncProtocol.PeerInfo p : tr.peers) {
+            for (MiquSyncClient.PeerInfo p : tr.peers) {
                 if (!p.isTrusted) {
                     Toast.makeText(this, "Pair with " + p.alias + " first", Toast.LENGTH_SHORT).show();
                     continue;
                 }
-                syncService.pushActivity(p.alias, "mTLS", "Typed: " + tr.cleanText,
-                        SyncForegroundService.EntryKind.SENT, SyncForegroundService.Scope.TRUSTED, "", "");
-                syncService.getProtocol().sendRemoteType(p, tr.cleanText, "private", (ok, err) -> {
-                    if (!ok) runOnUiThread(() -> Toast.makeText(this, "Remote type failed: " + err, Toast.LENGTH_SHORT).show());
+                syncConn.pushActivity(p.alias, "mTLS", "Typed: " + tr.cleanText, "SENT", "TRUSTED", "", "");
+                syncConn.sendRemoteType(p.sessionId, tr.cleanText, "private", (ok, err) -> {
+                    if (!ok) Toast.makeText(this, "Remote type failed: " + err, Toast.LENGTH_SHORT).show();
                 });
             }
             return true;
@@ -1251,7 +1229,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 return true;
             }
             String afterAt = rest.substring(1);
-            SyncProtocol.PeerInfo peer = findPeerByAliasPrefix(afterAt);
+            MiquSyncClient.PeerInfo peer = findPeerByAliasPrefix(afterAt);
             if (peer == null) {
                 Toast.makeText(this, "Unknown device", Toast.LENGTH_SHORT).show();
                 return true;
@@ -1263,9 +1241,9 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 showRemoteAppPicker(peer, "");
                 return true;
             }
-            List<SyncProtocol.RemoteAppInfo> cached = remoteAppsCache.get(peer.sessionId);
+            List<MiquSyncClient.RemoteAppInfo> cached = remoteAppsCache.get(peer.sessionId);
             if (cached != null) {
-                for (SyncProtocol.RemoteAppInfo a : cached) {
+                for (MiquSyncClient.RemoteAppInfo a : cached) {
                     if (a.name.toLowerCase(Locale.ROOT).contains(appQuery)
                             || a.id.toLowerCase(Locale.ROOT).contains(appQuery)) {
                         launchRemoteAppFromChat(peer, a);
@@ -1282,7 +1260,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     private void sendChat() {
-        if (syncService == null) return;
+        if (!serviceReady) return;
         String raw = etMessage.getText().toString();
         String trimmed = raw.trim();
 
@@ -1302,30 +1280,30 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         if (!hasText && !hasFile) return;
 
         TargetResult tr = resolveTarget(raw);
-        if (tr.isPublic && syncService.getProtocol().getNearbyPeersSnapshot().isEmpty()) {
+        if (tr.isPublic && syncConn.getNearbyPeers().isEmpty()) {
             Toast.makeText(this, "No Nearby devices online — tap Scan", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        SyncForegroundService.Scope scope;
+        String scope;
         String targetTitle;
         String targetDeviceSub;
         if (tr.isPublic) {
-            scope = SyncForegroundService.Scope.PUBLIC;
+            scope = "PUBLIC";
             targetTitle = "All Nearby";
             targetDeviceSub = "Wi-Fi";
         } else if (tr.peers.size() == 1) {
-            SyncProtocol.PeerInfo p = tr.peers.get(0);
-            scope = p.isTrusted ? SyncForegroundService.Scope.TRUSTED : SyncForegroundService.Scope.PRIVATE;
-            targetTitle = p.isTrusted ? p.alias : SyncForegroundService.extractRandomName(p.alias);
-            targetDeviceSub = p.isTrusted ? "mTLS" : SyncForegroundService.extractDeviceName(p.alias);
+            MiquSyncClient.PeerInfo p = tr.peers.get(0);
+            scope = p.isTrusted ? "TRUSTED" : "PRIVATE";
+            targetTitle = p.isTrusted ? p.alias : MiquSyncClient.extractRandomName(p.alias);
+            targetDeviceSub = p.isTrusted ? "mTLS" : MiquSyncClient.extractDeviceName(p.alias);
         } else {
-            scope = SyncForegroundService.Scope.MULTI;
+            scope = "MULTI";
             StringBuilder sbNames = new StringBuilder();
             for (int i = 0; i < tr.peers.size(); i++) {
                 if (i > 0) sbNames.append(", ");
-                SyncProtocol.PeerInfo p = tr.peers.get(i);
-                sbNames.append(p.isTrusted ? p.alias : SyncForegroundService.extractRandomName(p.alias));
+                MiquSyncClient.PeerInfo p = tr.peers.get(i);
+                sbNames.append(p.isTrusted ? p.alias : MiquSyncClient.extractRandomName(p.alias));
             }
             targetTitle = sbNames.toString();
             targetDeviceSub = "";
@@ -1339,47 +1317,49 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             pendingAttachmentName = "";
             pendingAttachmentMeta = "";
             attachmentBar.setVisibility(View.GONE);
-            if (tr.isPublic) {
-                syncService.getProtocol().broadcastFileNearby(fileUri);
-            } else {
-                String protoScope = tr.peers.size() == 1 ? "private" : "public";
-                for (SyncProtocol.PeerInfo p : tr.peers) {
-                    syncService.getProtocol().sendFile(p, fileUri, protoScope);
+            final boolean fPublic = tr.isPublic;
+            final List<MiquSyncClient.PeerInfo> fPeers = new ArrayList<>(tr.peers);
+            final MiquSyncClient.SyncConnection fConn = syncConn;
+            new Thread(() -> {
+                if (fPublic) {
+                    fConn.broadcastFileNearby(fileUri);
+                } else {
+                    String protoScope = fPeers.size() == 1 ? "private" : "public";
+                    for (MiquSyncClient.PeerInfo p : fPeers) {
+                        fConn.sendFile(p.sessionId, fileUri, protoScope);
+                    }
                 }
-            }
+            }, "miqusync-send-file").start();
         }
 
         etMessage.setText("");
         pickerContainer.setVisibility(View.GONE);
 
         if (hasFile) {
-            syncService.pushActivity(targetTitle, targetDeviceSub, tr.cleanText,
-                    SyncForegroundService.EntryKind.SENT, scope, attachName, attachMeta);
+            syncConn.pushActivity(targetTitle, targetDeviceSub, tr.cleanText, "SENT", scope, attachName, attachMeta);
         }
 
         if (!tr.cleanText.isEmpty()) {
             if (tr.isPublic) {
-                syncService.getProtocol().broadcastChatNearby(tr.cleanText,
-                        () -> {
-                            if (!hasFile) {
-                                syncService.pushActivity(targetTitle, targetDeviceSub, tr.cleanText,
-                                        SyncForegroundService.EntryKind.SENT, scope, "", "");
-                            }
-                        },
-                        () -> runOnUiThread(() -> Toast.makeText(this, "No Nearby devices reached", Toast.LENGTH_SHORT).show()));
+                syncConn.broadcastChatNearby(tr.cleanText, (ok, err) -> {
+                    if (ok && !hasFile) {
+                        syncConn.pushActivity(targetTitle, targetDeviceSub, tr.cleanText, "SENT", scope, "", "");
+                    } else if (!ok) {
+                        Toast.makeText(this, "No Nearby devices reached", Toast.LENGTH_SHORT).show();
+                    }
+                });
             } else {
                 String protoScope = tr.peers.size() == 1 ? "private" : "public";
                 final boolean[] logged = {hasFile};
-                for (SyncProtocol.PeerInfo p : tr.peers) {
-                    syncService.getProtocol().sendChat(p, tr.cleanText, protoScope,
-                            () -> {
-                                if (!logged[0]) {
-                                    logged[0] = true;
-                                    syncService.pushActivity(targetTitle, targetDeviceSub, tr.cleanText,
-                                            SyncForegroundService.EntryKind.SENT, scope, "", "");
-                                }
-                            },
-                            () -> runOnUiThread(() -> Toast.makeText(this, "Send failed", Toast.LENGTH_SHORT).show()));
+                for (MiquSyncClient.PeerInfo p : tr.peers) {
+                    syncConn.sendChat(p.sessionId, tr.cleanText, protoScope, (ok, err) -> {
+                        if (ok && !logged[0]) {
+                            logged[0] = true;
+                            syncConn.pushActivity(targetTitle, targetDeviceSub, tr.cleanText, "SENT", scope, "", "");
+                        } else if (!ok) {
+                            Toast.makeText(this, "Send failed", Toast.LENGTH_SHORT).show();
+                        }
+                    });
                 }
             }
         }
@@ -1433,13 +1413,13 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     @Override
-    public void onPeersUpdated(List<SyncProtocol.PeerInfo> allPeers) {
+    public void onPeersUpdated(List<MiquSyncClient.PeerInfo> allPeers) {
         currentPeers.clear();
         currentPeers.addAll(allPeers);
 
-        List<SyncProtocol.PeerInfo> trustedOnline = new ArrayList<>();
-        List<SyncProtocol.PeerInfo> nearby = new ArrayList<>();
-        for (SyncProtocol.PeerInfo p : allPeers) {
+        List<MiquSyncClient.PeerInfo> trustedOnline = new ArrayList<>();
+        List<MiquSyncClient.PeerInfo> nearby = new ArrayList<>();
+        for (MiquSyncClient.PeerInfo p : allPeers) {
             if (p.isTrusted && p.online) trustedOnline.add(p);
             else if (!p.isTrusted) nearby.add(p);
         }
@@ -1451,7 +1431,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         }
 
         selectedSessionIds.removeIf(id -> {
-            for (SyncProtocol.PeerInfo p : allPeers) {
+            for (MiquSyncClient.PeerInfo p : allPeers) {
                 if (p.sessionId.equals(id)) return false;
             }
             return true;
@@ -1473,7 +1453,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         // Group 1: MY DEVICES (paired)
         if (!trustedOnline.isEmpty()) {
             peersContainer.addView(makeSectionLabel("MY DEVICES", R.color.private_accent));
-            for (SyncProtocol.PeerInfo p : trustedOnline) {
+            for (MiquSyncClient.PeerInfo p : trustedOnline) {
                 boolean sel = !targetPublic && selectedSessionIds.contains(p.sessionId);
                 Chip chip = makeStyledChip(p.alias, R.drawable.ic_lock, sel, true);
                 chip.setOnClickListener(v -> {
@@ -1510,7 +1490,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         });
         peersContainer.addView(allChip);
 
-        for (SyncProtocol.PeerInfo p : nearby) {
+        for (MiquSyncClient.PeerInfo p : nearby) {
             boolean sel = !targetPublic && selectedSessionIds.contains(p.sessionId);
             int iconRes = "android".equals(p.platform) ? R.drawable.ic_phone_24 : R.drawable.ic_computer_24;
             Chip chip = makeStyledChip(p.alias, iconRes, sel, false);
@@ -1534,7 +1514,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
         welcomeCard.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (!empty) return;
 
-        SyncProtocol.PeerInfo sel = getPrimarySelectedPeer();
+        MiquSyncClient.PeerInfo sel = getPrimarySelectedPeer();
         if (sel != null && !sel.isTrusted) {
             btnWelcomePrimary.setText("Pair " + sel.alias);
             btnWelcomePrimary.setOnClickListener(v -> startPairing(sel));
@@ -1545,7 +1525,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     @Override
-    public void onActivityAdded(SyncForegroundService.ActivityEntry entry) {
+    public void onActivityAdded(MiquSyncClient.ActivityEntry entry) {
         activityItems.add(entry);
         activityAdapter.notifyDataSetChanged();
         updateWelcomeCard();
@@ -1567,27 +1547,29 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     }
 
     @Override
-    public void onPairConfirmRequested(String peerName, String platform, String sasCode,
-                                       SyncForegroundService.DecisionCallback callback) {
+    public void onPairConfirmRequested(long reqId, String peerName, String platform, String sasCode) {
         if (isFinishing() || isDestroyed()) return;
         dismissActiveDialog();
 
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_pair_sas, null);
         ((TextView) dialogView.findViewById(R.id.tvPairPeerInfo)).setText(peerName + " (" + platform + ")");
-        ((TextView) dialogView.findViewById(R.id.tvPairSasCode)).setText(SyncProtocol.formatSasCode(sasCode));
+        ((TextView) dialogView.findViewById(R.id.tvPairSasCode)).setText(MiquSyncClient.formatSasCode(sasCode));
 
         activeConsentDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Pair Device?")
                 .setView(dialogView)
                 .setCancelable(false)
-                .setPositiveButton("Match & Trust", (d, which) -> callback.onDecision(true))
-                .setNegativeButton("Cancel", (d, which) -> callback.onDecision(false))
+                .setPositiveButton("Match & Trust", (d, which) -> {
+                    if (syncConn != null) syncConn.resolveDecision(reqId, true);
+                })
+                .setNegativeButton("Cancel", (d, which) -> {
+                    if (syncConn != null) syncConn.resolveDecision(reqId, false);
+                })
                 .show();
     }
 
     @Override
-    public void onIncomingFileConsentRequested(String peerAlias, String filename, long sizeBytes,
-                                                 SyncForegroundService.DecisionCallback callback) {
+    public void onIncomingFileConsentRequested(long reqId, String peerAlias, String filename, long sizeBytes) {
         if (isFinishing() || isDestroyed()) return;
         dismissActiveDialog();
 
@@ -1596,8 +1578,12 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
                 .setTitle("Incoming File (Nearby)")
                 .setMessage(peerAlias + " wants to send:\n\n" + filename + " (" + sizeStr + ")\n\nPair this device to auto-accept future files.")
                 .setCancelable(false)
-                .setPositiveButton("Accept", (d, which) -> callback.onDecision(true))
-                .setNegativeButton("Decline", (d, which) -> callback.onDecision(false))
+                .setPositiveButton("Accept", (d, which) -> {
+                    if (syncConn != null) syncConn.resolveDecision(reqId, true);
+                })
+                .setNegativeButton("Decline", (d, which) -> {
+                    if (syncConn != null) syncConn.resolveDecision(reqId, false);
+                })
                 .show();
     }
 
@@ -1609,10 +1595,10 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     @Override
     public void onServiceStopping() {
         dismissActiveDialog();
-        if (bound) {
-            try { unbindService(serviceConnection); } catch (Exception ignored) {}
-            bound = false;
-            syncService = null;
+        serviceReady = false;
+        if (syncConn != null) {
+            syncConn.close();
+            syncConn = null;
         }
         finishAndRemoveTask();
     }

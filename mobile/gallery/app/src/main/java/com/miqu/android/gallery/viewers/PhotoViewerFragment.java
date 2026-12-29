@@ -1,8 +1,11 @@
 package com.miqu.android.gallery.viewers;
 
 import android.annotation.SuppressLint;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentUris;
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.BitmapFactory;
 import android.graphics.PointF;
@@ -23,6 +26,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -35,10 +39,12 @@ import androidx.fragment.app.Fragment;
 import com.alexvasilkov.gestures.GestureController;
 import com.alexvasilkov.gestures.State;
 import com.alexvasilkov.gestures.views.GestureImageView;
+import com.google.android.material.chip.Chip;
 import com.miqu.android.gallery.R;
 import com.miqu.android.gallery.galleryview.GalleryMediaItem;
 import com.miqu.android.gallery.utils.OCRCheck;
 import com.miqu.android.gallery.utils.SharedMediaPool;
+import com.miqu.android.services.client.MiquServicesClient;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -92,6 +98,15 @@ public class PhotoViewerFragment extends Fragment {
     private ExecutorService ssvExecutor;
     private boolean ssvLoaded = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+
+    // OCR & TTS via Miqu Services
+    private MiquServicesClient.OcrConnection ocrConn;
+    private MiquServicesClient.VoiceConnection voiceConn;
+    private volatile String activeOcrRequestId;
+    private String extractedOcrText = "";
+    private boolean isOcrRunning = false;
+    private boolean isOcrSpeaking = false;
+    private String pendingSpeakText;
 
     // -------------------------------------------------------------------------
     // Initialization & Lifecycle
@@ -156,6 +171,22 @@ public class PhotoViewerFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (activeOcrRequestId != null && ocrConn != null) {
+            ocrConn.cancel(activeOcrRequestId);
+            activeOcrRequestId = null;
+        }
+        if (ocrConn != null) {
+            ocrConn.close();
+            ocrConn = null;
+        }
+        if (voiceConn != null) {
+            voiceConn.stopSpeaking();
+            voiceConn.close();
+            voiceConn = null;
+        }
+        pendingSpeakText = null;
+        isOcrSpeaking = false;
+        isOcrRunning = false;
         if (ssvExecutor != null) {
             ssvExecutor.shutdownNow();
             ssvExecutor = null;
@@ -698,6 +729,13 @@ public class PhotoViewerFragment extends Fragment {
 
         LinearLayout ocrHeader = bottomDetailsPanel.findViewById(R.id.ocr_header);
         View ocrExpandableContainer = bottomDetailsPanel.findViewById(R.id.ocr_expandable_container);
+        TextView ocrStatusHint = bottomDetailsPanel.findViewById(R.id.ocr_status_hint);
+        View ocrProgress = bottomDetailsPanel.findViewById(R.id.ocr_progress);
+        TextView ocrResultText = bottomDetailsPanel.findViewById(R.id.ocr_result_text);
+        View ocrActionsScroll = bottomDetailsPanel.findViewById(R.id.ocr_actions_scroll);
+        Chip chipCopy = bottomDetailsPanel.findViewById(R.id.chip_copy);
+        Chip chipRead = bottomDetailsPanel.findViewById(R.id.chip_read);
+        Chip chipTranslate = bottomDetailsPanel.findViewById(R.id.chip_translate);
 
         TextView dimensionsText = bottomDetailsPanel.findViewById(R.id.dimensions_text);
         TextView resolutionText = bottomDetailsPanel.findViewById(R.id.resolution_text);
@@ -705,16 +743,48 @@ public class PhotoViewerFragment extends Fragment {
         TextView pathText = bottomDetailsPanel.findViewById(R.id.path_text);
 
         OCRCheck ocrCheck = new OCRCheck();
-        boolean isOcrAvailable = ocrCheck.isOCRTextAvailable(requireContext(), currentUri);
+        boolean isOcrAvailable = ocrCheck.isServiceInstalled(requireContext());
 
         if (!isOcrAvailable) {
             ocrHeader.setVisibility(View.GONE);
             ocrExpandableContainer.setVisibility(View.GONE);
         } else {
             ocrHeader.setVisibility(View.VISIBLE);
-            bottomDetailsPanel.findViewById(R.id.chip_copy).setOnClickListener(v -> {});
-            bottomDetailsPanel.findViewById(R.id.chip_read).setOnClickListener(v -> {});
-            bottomDetailsPanel.findViewById(R.id.chip_translate).setOnClickListener(v -> {});
+            ocrExpandableContainer.setVisibility(View.GONE);
+            ocrStatusHint.setText("Tap to extract text");
+            ocrStatusHint.setOnClickListener(null);
+            ocrStatusHint.setClickable(false);
+            ocrProgress.setVisibility(View.GONE);
+            ocrActionsScroll.setVisibility(View.GONE);
+            extractedOcrText = "";
+
+            ocrHeader.setOnClickListener(v -> {
+                if (isOcrRunning) return;
+                if (!extractedOcrText.isEmpty()) {
+                    ocrExpandableContainer.setVisibility(
+                            ocrExpandableContainer.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                    return;
+                }
+                runGalleryOcr(ocrStatusHint, ocrProgress, ocrExpandableContainer, ocrResultText, ocrActionsScroll);
+            });
+
+            chipCopy.setOnClickListener(v -> {
+                if (extractedOcrText.isEmpty()) return;
+                Context ctx = getContext();
+                if (ctx == null) return;
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Image text", extractedOcrText));
+                    Toast.makeText(ctx, "Text copied", Toast.LENGTH_SHORT).show();
+                }
+            });
+
+            chipRead.setOnClickListener(v -> toggleReadOcrText(chipRead));
+
+            chipTranslate.setOnClickListener(v -> {
+                if (extractedOcrText.isEmpty()) return;
+                launchTranslateForText(extractedOcrText);
+            });
         }
 
         java.text.SimpleDateFormat sdfDate = new java.text.SimpleDateFormat("MMMM dd, yyyy", java.util.Locale.getDefault());
@@ -917,6 +987,174 @@ public class PhotoViewerFragment extends Fragment {
     private void toggleDarkMode() {
         isDarkMode = !isDarkMode;
         if (interactionListener != null) interactionListener.onRequestDarkMode(isDarkMode);
+    }
+
+    private void runGalleryOcr(
+            TextView statusHint,
+            View progress,
+            View container,
+            TextView resultText,
+            View actionsScroll) {
+        Context ctx = getContext();
+        if (ctx == null || currentUri == null || ssvExecutor == null || ssvExecutor.isShutdown()) {
+            return;
+        }
+        if (ocrConn == null) {
+            ocrConn = new MiquServicesClient.OcrConnection(ctx);
+        }
+        final Uri targetUri = currentUri;
+        final String reqId = "gallery-" + System.currentTimeMillis();
+        activeOcrRequestId = reqId;
+        isOcrRunning = true;
+        statusHint.setText("Extracting text…");
+        progress.setVisibility(View.VISIBLE);
+
+        ssvExecutor.execute(() -> {
+            String errorMsg = null;
+            String text = "";
+            boolean dataMissing = false;
+            try {
+                if (!ocrConn.isReady(5_000L)) {
+                    dataMissing = true;
+                    errorMsg = "Download OCR language data in Miqu Services first.";
+                } else {
+                    text = ocrConn.recognizeUri(reqId, targetUri, "eng", 15_000L).trim();
+                }
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "OCR failed";
+                if (msg.contains(MiquServicesClient.OCR_ERR_DATA_MISSING)) {
+                    dataMissing = true;
+                    errorMsg = "Download OCR language data in Miqu Services first.";
+                } else {
+                    errorMsg = msg;
+                }
+            }
+
+            final String fText = text;
+            final String fError = errorMsg;
+            final boolean fMissing = dataMissing;
+            uiHandler.post(() -> {
+                isOcrRunning = false;
+                if (!isAdded() || bottomDetailsPanel == null) return;
+                progress.setVisibility(View.GONE);
+                if (!reqId.equals(activeOcrRequestId)) return;
+                activeOcrRequestId = null;
+
+                if (fError != null) {
+                    statusHint.setText(fMissing ? "Set up OCR in Miqu Services" : "Extraction failed");
+                    resultText.setText(fError);
+                    actionsScroll.setVisibility(View.GONE);
+                    container.setVisibility(View.VISIBLE);
+                    if (fMissing) {
+                        statusHint.setOnClickListener(v -> MiquServicesClient.openServicesApp(requireContext()));
+                    }
+                    return;
+                }
+                if (fText.isEmpty()) {
+                    statusHint.setText("No text found");
+                    resultText.setText("No readable text detected in this image.");
+                    actionsScroll.setVisibility(View.GONE);
+                    container.setVisibility(View.VISIBLE);
+                    return;
+                }
+                extractedOcrText = fText;
+                statusHint.setText("Tap to show / hide");
+                resultText.setText(fText);
+                actionsScroll.setVisibility(View.VISIBLE);
+                container.setVisibility(View.VISIBLE);
+            });
+        });
+    }
+
+    private void toggleReadOcrText(Chip chipRead) {
+        if (extractedOcrText.isEmpty()) return;
+        Context ctx = getContext();
+        if (ctx == null) return;
+
+        if (isOcrSpeaking && voiceConn != null) {
+            voiceConn.stopSpeaking();
+            isOcrSpeaking = false;
+            pendingSpeakText = null;
+            chipRead.setText("Read aloud");
+            return;
+        }
+
+        if (voiceConn == null) {
+            voiceConn = new MiquServicesClient.VoiceConnection(ctx, new MiquServicesClient.VoiceListener() {
+                @Override
+                public void onConnected() {
+                    if (pendingSpeakText != null && voiceConn != null) {
+                        String text = pendingSpeakText;
+                        pendingSpeakText = null;
+                        voiceConn.speak("gallery-ocr", text, "en", true);
+                    }
+                }
+
+                @Override
+                public void onSpeakStart(String requestId) {
+                    isOcrSpeaking = true;
+                    if (isAdded()) chipRead.setText("Stop");
+                }
+
+                @Override
+                public void onSpeakDone(String requestId) {
+                    isOcrSpeaking = false;
+                    if (isAdded()) chipRead.setText("Read aloud");
+                }
+
+                @Override
+                public void onSpeakError(String requestId, String message) {
+                    isOcrSpeaking = false;
+                    pendingSpeakText = null;
+                    if (isAdded()) {
+                        chipRead.setText("Read aloud");
+                        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                    }
+                }
+
+                @Override
+                public void onServiceMissing() {
+                    isOcrSpeaking = false;
+                    pendingSpeakText = null;
+                    if (isAdded()) {
+                        chipRead.setText("Read aloud");
+                        MiquServicesClient.toastInstallRequired(requireContext());
+                    }
+                }
+            });
+        }
+
+        isOcrSpeaking = true;
+        chipRead.setText("Stop");
+        if (voiceConn.isConnected()) {
+            voiceConn.speak("gallery-ocr", extractedOcrText, "en", true);
+        } else {
+            pendingSpeakText = extractedOcrText;
+            voiceConn.bind();
+        }
+    }
+
+    private void launchTranslateForText(String text) {
+        Context ctx = getContext();
+        if (ctx == null) return;
+        Intent intent = new Intent(Intent.ACTION_PROCESS_TEXT);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_PROCESS_TEXT, text);
+        intent.putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true);
+
+        Intent targeted = new Intent(intent);
+        targeted.setClassName(
+                "com.miqu.android.thalamus",
+                "com.miqu.android.thalamus.textprocessors.translate.Translate");
+        try {
+            if (targeted.resolveActivity(ctx.getPackageManager()) != null) {
+                startActivity(targeted);
+                return;
+            }
+            startActivity(Intent.createChooser(intent, "Translate text"));
+        } catch (Exception e) {
+            Toast.makeText(ctx, "No translation app available", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void cleanUpViews() {

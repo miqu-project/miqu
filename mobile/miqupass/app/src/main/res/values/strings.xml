@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Miqu Pass</string>
+    <string name="autofill_service_label">Miqu Pass Autofill</string>
+
+    <!-- Home -->
+    <string name="hub_subtitle">Offline autofill &amp; password vault</string>
+    <string name="hub_section_vault">Autofill &amp; Vault</string>
+    <string name="hub_credentials_title">Credential Vault</string>
+    <string name="hub_add_credential_title">Add new credential</string>
+    <string name="hub_add_credential_subtitle">Save an app package or website login</string>
+    <string name="hub_enable_action">Enable</string>
+    <string name="hub_footer">Offline only · Zero network permission · No cloud backup</string>
+
+    <!-- Credential Vault -->
+    <string name="vault_title">Credential Vault</string>
+    <string name="vault_search_hint">Search apps, domains, or usernames</string>
+    <string name="vault_empty_title">No credentials saved yet</string>
+    <string name="vault_empty_subtitle">Logins saved via Miqu Pass Autofill or added manually will appear here.</string>
+    <string name="vault_empty_search_title">No matching entries</string>
+    <string name="vault_empty_search_subtitle">Try a different label, domain, or username.</string>
+    <string name="vault_add_fab">Add login</string>
+
+    <!-- Add / Edit Credential -->
+    <string name="editor_title_new">New Credential</string>
+    <string name="editor_title_edit">Edit Credential</string>
+    <string name="editor_type_app">App</string>
+    <string name="editor_type_web">Website</string>
+    <string name="editor_save">Save Credential</string>
+    <string name="editor_generate">Generate</string>
+</resources>

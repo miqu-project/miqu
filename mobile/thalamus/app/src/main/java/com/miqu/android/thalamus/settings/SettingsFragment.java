@@ -26,9 +26,9 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.miqu.android.services.client.MiquServicesClient;
 import com.miqu.android.thalamus.R;
 import com.miqu.android.thalamus.ThalamusContract;
-import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 import com.miqu.android.thalamus.location.LocationFeatureHelper;
 import com.miqu.android.thalamus.search.MediaStoreFileSearch;
 
@@ -46,7 +46,6 @@ public class SettingsFragment extends Fragment {
     private SettingsToolsSections toolsSections;
     private String currentSection;
 
-    private ActivityResultLauncher<Intent> tesseractPickerLauncher;
     private ActivityResultLauncher<Intent> allFilesPermissionLauncher;
     private ActivityResultLauncher<String> readStoragePermissionLauncher;
     private ActivityResultLauncher<String[]> runtimePermissionLauncher;
@@ -66,16 +65,6 @@ public class SettingsFragment extends Fragment {
         systemSections = new SettingsSystemSections(this, fileIndexer);
         toolsSections = new SettingsToolsSections(this, fileIndexer);
 
-        tesseractPickerLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                        Uri uri = result.getData().getData();
-                        if (uri != null) {
-                            toolsSections.importTesseractFromUri(uri);
-                        }
-                    }
-                });
         allFilesPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> refreshPermissionScreens());
@@ -251,9 +240,9 @@ public class SettingsFragment extends Fragment {
             rootDefineRow.setSummary(enabledCount + " of 3 display sections enabled");
         }
         if (rootLensRow != null) {
-            rootLensRow.setSummary(TessDataManager.isInstalled(ctx)
-                    ? "Tesseract OCR ready ✓"
-                    : "Offline OCR setup required");
+            rootLensRow.setSummary(MiquServicesClient.isInstalled(ctx)
+                    ? "Powered by Miqu Services"
+                    : "Install Miqu Services for offline OCR");
         }
     }
 
@@ -269,13 +258,6 @@ public class SettingsFragment extends Fragment {
         if (getActivity() instanceof SettingsActivity) {
             ((SettingsActivity) getActivity()).openSection(section);
         }
-    }
-
-    void launchTesseractPicker() {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("*/*");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        tesseractPickerLauncher.launch(Intent.createChooser(intent, "Select eng.traineddata"));
     }
 
     void requestRuntimePermission(@NonNull String[] permissions) {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <permission
         android:name="com.miqu.android.services.permission.USE_SERVICES"
@@ -9,15 +10,28 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Optional: enables true silent background clipboard sync on Android 10+ when granted via ADB -->
+    <uses-permission
+        android:name="android.permission.READ_LOGS"
+        tools:ignore="ProtectedPermissions" />
 
     <attribution
         android:tag="voice"
         android:label="@string/attribution_voice" />
 
-    <!-- Needed inside Miqu Services for platform TTS/STT fallback -->
+    <!-- Needed inside Miqu Services for platform TTS/STT fallback and opening MiquSync frontend -->
     <queries>
+        <package android:name="com.miqu.android.miqusync" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -38,7 +52,7 @@
         android:theme="@style/Theme.MiquServices">
 
         <activity
-            android:name=".autofill.MyAutofillSettingsActivity"
+            android:name=".ServicesHomeActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -51,26 +65,17 @@
             android:exported="false" />
 
         <activity
-            android:name=".autofill.PasswordActivity"
+            android:name=".ocr.OcrManagerActivity"
             android:exported="false" />
 
         <activity
-            android:name=".autofill.NewPasswordActivity"
-            android:exported="false" />
-
-        <service
-            android:name=".autofill.MyAutofillService"
-            android:exported="true"
-            android:label="Miqu Autofill"
-            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.autofill.AutofillService" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.autofill"
-                android:resource="@xml/autofill_service_config" />
-        </service>
+            android:name=".sync.SendClipboardActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MiquServices.Translucent" />
 
         <service
             android:name=".voice.MiquVoiceService"
@@ -89,6 +94,38 @@
             <intent-filter>
                 <action android:name="com.miqu.android.services.action.ONNX_SERVICE" />
             </intent-filter>
+        </service>
+
+        <service
+            android:name=".ocr.MiquOcrService"
+            android:exported="true"
+            android:permission="com.miqu.android.services.permission.USE_SERVICES">
+            <intent-filter>
+                <action android:name="com.miqu.android.services.action.OCR_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".sync.SyncForegroundService"
+            android:exported="true"
+            android:foregroundServiceType="dataSync"
+            android:permission="com.miqu.android.services.permission.USE_SERVICES">
+            <intent-filter>
+                <action android:name="com.miqu.android.services.action.SYNC_SERVICE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".sync.RemoteTypeAccessibilityService"
+            android:exported="true"
+            android:label="MiquSync Remote Type"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_type_service" />
         </service>
     </application>
 

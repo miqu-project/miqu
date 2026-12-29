@@ -4,7 +4,6 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -15,13 +14,11 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.miqu.android.services.client.MiquServicesClient;
 import com.miqu.android.thalamus.ThalamusContract;
 import com.miqu.android.thalamus.ai.AiApiClient;
 import com.miqu.android.thalamus.assistant.EcosystemFeedbackReceiver;
 import com.miqu.android.thalamus.assistant.command.InputCommandRouter;
-import com.miqu.android.thalamus.assistant.vision.ImageDecodeUtils;
-import com.miqu.android.thalamus.assistant.vision.OcrProcessor;
-import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
@@ -45,7 +42,8 @@ public class ProcessInputService extends Service {
     private AssistantTtsController ttsController;
     private final Object ocrLock = new Object();
     private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
-    @Nullable private OcrProcessor ocrProcessor;
+    private MiquServicesClient.OcrConnection ocrConn;
+    @Nullable private String activeOcrRequestId;
     @Nullable private Future<?> activeOcrFuture;
     private volatile boolean serviceDestroyed = false;
     private Call activeCall;
@@ -57,6 +55,8 @@ public class ProcessInputService extends Service {
         powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         commandRouter = new InputCommandRouter(this);
         ttsController = new AssistantTtsController(this);
+        ocrConn = new MiquServicesClient.OcrConnection(this);
+        ocrConn.bind();
     }
 
     @Override
@@ -112,6 +112,9 @@ public class ProcessInputService extends Service {
         serviceDestroyed = true;
         cancelActiveCall();
         ocrExecutor.shutdownNow();
+        if (ocrConn != null) {
+            ocrConn.close();
+        }
         if (ttsController != null) {
             ttsController.shutdown();
         }
@@ -207,9 +210,9 @@ public class ProcessInputService extends Service {
     }
 
     private void runOcr(@NonNull Uri imageUri, long requestToken) {
-        if (!TessDataManager.isInstalled(this)) {
+        if (!MiquServicesClient.isInstalled(this)) {
             if (requestToken == activeRequestToken) {
-                processOutputText("Please set up offline OCR in Settings → Lens Settings first.", false, null);
+                processOutputText(MiquServicesClient.MSG_INSTALL_REQUIRED, false, null);
             }
             return;
         }
@@ -229,44 +232,41 @@ public class ProcessInputService extends Service {
         if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
             return;
         }
-        Bitmap bitmap = ImageDecodeUtils.decodeOrientedBitmap(this, imageUri);
-        if (bitmap == null) {
-            if (!serviceDestroyed && requestToken == activeRequestToken) {
-                processOutputText("Could not read attached image.", false, null);
-            }
-            return;
-        }
-        OcrProcessor processor = null;
-        try {
-            if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
+        String reqId = "proc-" + requestToken;
+        synchronized (ocrLock) {
+            if (serviceDestroyed || requestToken != activeRequestToken) {
                 return;
             }
-            OcrProcessor previous;
-            OcrProcessor created = new OcrProcessor(this, extractedText -> {
-                if (serviceDestroyed || requestToken != activeRequestToken) {
-                    return;
+            activeOcrRequestId = reqId;
+        }
+        try {
+            if (!ocrConn.isReady(5_000L)) {
+                if (!serviceDestroyed && requestToken == activeRequestToken) {
+                    processOutputText("Please set up OCR language data in Miqu Services first.", false, null);
                 }
-                String cleaned = extractedText != null ? extractedText.trim() : "";
-                processOutputText(cleaned.isEmpty() ? "No text found in the image." : cleaned, false, null);
-            });
-            synchronized (ocrLock) {
-                if (serviceDestroyed || requestToken != activeRequestToken || Thread.currentThread().isInterrupted()) {
-                    created.recycle();
-                    return;
+                return;
+            }
+            String extractedText = ocrConn.recognizeUri(reqId, imageUri, "eng", 15_000L);
+            if (serviceDestroyed || requestToken != activeRequestToken) {
+                return;
+            }
+            String cleaned = extractedText.trim();
+            processOutputText(cleaned.isEmpty() ? "No text found in the image." : cleaned, false, null);
+        } catch (Exception e) {
+            Log.e(TAG, "Miqu Services OCR error", e);
+            if (!serviceDestroyed && requestToken == activeRequestToken) {
+                String msg = e.getMessage() != null ? e.getMessage() : "OCR failed";
+                if (msg.contains(MiquServicesClient.OCR_ERR_DATA_MISSING)) {
+                    processOutputText("Please set up OCR language data in Miqu Services first.", false, null);
+                } else {
+                    processOutputText("Could not extract text: " + msg, false, null);
                 }
-                previous = ocrProcessor;
-                ocrProcessor = created;
-                processor = created;
             }
-            if (previous != null) {
-                previous.recycle();
-            }
-            processor.processImage(bitmap);
         } finally {
-            if (!bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
             synchronized (ocrLock) {
+                if (reqId.equals(activeOcrRequestId)) {
+                    activeOcrRequestId = null;
+                }
                 if (requestToken == activeRequestToken) {
                     activeOcrFuture = null;
                 }
@@ -445,19 +445,17 @@ public class ProcessInputService extends Service {
             activeCall.cancel();
             activeCall = null;
         }
-        final OcrProcessor processorToStop;
+        final String reqToCancel;
         synchronized (ocrLock) {
             if (activeOcrFuture != null) {
                 activeOcrFuture.cancel(true);
                 activeOcrFuture = null;
             }
-            processorToStop = ocrProcessor;
-            ocrProcessor = null;
+            reqToCancel = activeOcrRequestId;
+            activeOcrRequestId = null;
         }
-        if (processorToStop != null) {
-            // Abort native Tesseract immediately without blocking the main thread on tessLock.
-            processorToStop.cancel();
-            new Thread(processorToStop::recycle, "ocr-recycle").start();
+        if (reqToCancel != null && ocrConn != null) {
+            ocrConn.cancel(reqToCancel);
         }
     }
 

@@ -3,7 +3,6 @@ package com.miqu.android.thalamus.settings;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.text.TextUtils;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -11,13 +10,11 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.miqu.android.services.client.MiquServicesClient;
 import com.miqu.android.thalamus.R;
 import com.miqu.android.thalamus.ThalamusContract;
-import com.miqu.android.thalamus.assistant.vision.TessDataManager;
 import com.miqu.android.thalamus.search.MediaStoreFileSearch;
 import com.miqu.android.thalamus.textprocessors.define.DictionaryApiClient;
 
@@ -25,8 +22,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-
-import okhttp3.Call;
 
 /**
  * Builds and refreshes the Search, Web Search, AI Provider, Translation, Definition,
@@ -558,132 +553,50 @@ final class SettingsToolsSections {
         SettingsUiHelper.addSectionHeader(col, "Offline OCR Data", true);
         LinearLayout card = SettingsUiHelper.addCardGroup(col);
         lensTesseractRow = SettingsUiHelper.addRow(card, R.drawable.ic_lens,
-                "Tesseract English data",
+                "OCR engine (Miqu Services)",
                 "Checking...",
                 0,
-                v -> showTesseractOptionsDialog());
+                v -> MiquServicesClient.openServicesApp(fragment.requireContext()));
         updateTesseractStatus();
     }
 
     void updateTesseractStatus() {
         if (!fragment.isAdded() || lensTesseractRow == null) return;
-        boolean installed = TessDataManager.isInstalled(fragment.requireContext());
-        lensTesseractRow.setSummary(installed
-                ? "Installed (eng.traineddata • " + TessDataManager.getInstalledSizeLabel(fragment.requireContext()) + ")"
-                : "Required for offline OCR — tap to download or import");
-        lensTesseractRow.setStatusBadge(installed);
-    }
-
-    void importTesseractFromUri(@NonNull Uri uri) {
-        if (!fragment.isAdded()) return;
-        Toast.makeText(fragment.requireContext(), "Importing eng.traineddata...", Toast.LENGTH_SHORT).show();
-        TessDataManager.importFromUri(fragment.requireContext(), uri, new TessDataManager.OperationCallback() {
-            @Override
-            public void onSuccess() {
-                if (!fragment.isAdded()) return;
-                Toast.makeText(fragment.requireContext(), "Tesseract OCR data installed", Toast.LENGTH_SHORT).show();
-                updateTesseractStatus();
-            }
-
-            @Override
-            public void onError(@NonNull String message) {
-                if (!fragment.isAdded()) return;
-                Toast.makeText(fragment.requireContext(), message, Toast.LENGTH_LONG).show();
-                updateTesseractStatus();
-            }
-        });
-    }
-
-    private void showTesseractOptionsDialog() {
-        Context ctx = fragment.requireContext();
-        boolean exists = TessDataManager.isInstalled(ctx);
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(ctx)
-                .setTitle("Tesseract English OCR")
-                .setMessage(exists
-                        ? "eng.traineddata (" + TessDataManager.getInstalledSizeLabel(ctx) + ") is installed and ready for offline Lens OCR.\n\nYou can re-download, import a local file, or remove it."
-                        : "Lens uses Tesseract for offline text recognition.\n\nDownload eng.traineddata (~4.1 MB) directly or import a local .traineddata file.")
-                .setPositiveButton("Download (~4 MB)", (dialog, which) -> startTesseractDownload())
-                .setNeutralButton(exists ? "Replace file" : "Import file", (dialog, which) -> fragment.launchTesseractPicker());
-        if (exists) {
-            builder.setNegativeButton("Remove", (dialog, which) -> {
-                if (TessDataManager.deleteTrainedData(ctx)) {
-                    Toast.makeText(ctx, "Tesseract data removed", Toast.LENGTH_SHORT).show();
-                }
-                updateTesseractStatus();
-            });
-        } else {
-            builder.setNegativeButton("Cancel", null);
+        Context ctx = fragment.requireContext().getApplicationContext();
+        if (!MiquServicesClient.isInstalled(ctx)) {
+            lensTesseractRow.setSummary("Miqu Services not installed");
+            lensTesseractRow.setStatusBadge(false);
+            return;
         }
-        builder.show();
-    }
-
-    private void startTesseractDownload() {
-        if (!fragment.isAdded()) return;
-        Context ctx = fragment.requireContext();
-        int pad = SettingsUiHelper.dp(ctx, 24);
-
-        LinearLayout container = new LinearLayout(ctx);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(pad, pad / 2, pad, pad / 2);
-
-        TextView statusText = new TextView(ctx);
-        statusText.setText("Connecting...");
-        container.addView(statusText);
-
-        LinearProgressIndicator progressBar = new LinearProgressIndicator(ctx);
-        progressBar.setIndeterminate(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = pad / 2;
-        progressBar.setLayoutParams(lp);
-        container.addView(progressBar);
-
-        final Call[] activeCall = new Call[1];
-        AlertDialog progressDialog = new MaterialAlertDialogBuilder(ctx)
-                .setTitle("Downloading eng.traineddata")
-                .setView(container)
-                .setCancelable(false)
-                .setNegativeButton("Cancel", (d, w) -> {
-                    if (activeCall[0] != null) {
-                        activeCall[0].cancel();
-                    }
-                })
-                .show();
-
-        activeCall[0] = TessDataManager.downloadEngTrainedData(ctx, new TessDataManager.DownloadCallback() {
-            @Override
-            public void onProgress(int percent, long downloadedBytes, long totalBytes) {
-                if (!fragment.isAdded() || !progressDialog.isShowing()) return;
-                if (percent >= 0) {
-                    progressBar.setIndeterminate(false);
-                    progressBar.setProgress(percent);
-                    statusText.setText(String.format(Locale.US,
-                            "Downloading... %d%% (%.1f / %.1f MB)",
-                            percent,
-                            downloadedBytes / (1024.0 * 1024.0),
-                            totalBytes / (1024.0 * 1024.0)));
+        new Thread(() -> {
+            MiquServicesClient.OcrConnection conn = new MiquServicesClient.OcrConnection(ctx);
+            boolean ready = false;
+            String summary = "Tap to open Miqu Services → OCR & Text";
+            try {
+                ready = conn.isReady(2_500L);
+                String status = conn.getStatusSummary(2_500L);
+                if (ready) {
+                    summary = status.isEmpty()
+                            ? "Ready via Miqu Services"
+                            : "Ready via Miqu Services (" + status + ")";
                 } else {
-                    statusText.setText(String.format(Locale.US,
-                            "Downloading... %.1f MB", downloadedBytes / (1024.0 * 1024.0)));
+                    summary = "Language data missing — tap to set up in Miqu Services";
                 }
+            } catch (Exception e) {
+                summary = "Unable to reach Miqu Services OCR";
+            } finally {
+                conn.close();
             }
-
-            @Override
-            public void onSuccess() {
-                if (progressDialog.isShowing()) progressDialog.dismiss();
-                if (!fragment.isAdded()) return;
-                Toast.makeText(fragment.requireContext(), "Tesseract OCR data installed", Toast.LENGTH_SHORT).show();
-                updateTesseractStatus();
+            final boolean fReady = ready;
+            final String fSummary = summary;
+            if (fragment.getActivity() != null) {
+                fragment.getActivity().runOnUiThread(() -> {
+                    if (!fragment.isAdded() || lensTesseractRow == null) return;
+                    lensTesseractRow.setSummary(fSummary);
+                    lensTesseractRow.setStatusBadge(fReady);
+                });
             }
-
-            @Override
-            public void onError(@NonNull String message) {
-                if (progressDialog.isShowing()) progressDialog.dismiss();
-                if (!fragment.isAdded()) return;
-                Toast.makeText(fragment.requireContext(), message, Toast.LENGTH_LONG).show();
-                updateTesseractStatus();
-            }
-        });
+        }, "ocr-status-check").start();
     }
 
     // -------------------------------------------------------------------------
