@@ -247,12 +247,36 @@ void set_system_clipboard(const std::string& text) {
     }
 }
 
+std::string truncate_utf8(const std::string& s, size_t max_bytes) {
+    if (s.size() <= max_bytes) return s;
+    size_t cut = max_bytes;
+    // Do not split a multi-byte UTF-8 sequence.
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
+    if (cut == 0) cut = max_bytes;
+    return s.substr(0, cut) + "…";
+}
+
 void send_desktop_notify(const std::string& title, const std::string& body) {
-    std::thread([title, body]() {
+    std::string safe_title = truncate_utf8(title, 80);
+    std::string safe_body = truncate_utf8(body, 240);
+    std::thread([safe_title, safe_body]() {
         pid_t pid = ::fork();
         if (pid == 0) {
+            int devnull_in = ::open("/dev/null", O_RDONLY);
+            if (devnull_in >= 0) {
+                ::dup2(devnull_in, STDIN_FILENO);
+                ::close(devnull_in);
+            }
+            int devnull_out = ::open("/dev/null", O_WRONLY);
+            if (devnull_out >= 0) {
+                ::dup2(devnull_out, STDOUT_FILENO);
+                ::dup2(devnull_out, STDERR_FILENO);
+                ::close(devnull_out);
+            }
             ::execlp("notify-send", "notify-send", "-a", "MiquSync", "-u", "normal",
-                     title.c_str(), body.c_str(), nullptr);
+                     "--", safe_title.c_str(), safe_body.c_str(), nullptr);
             ::_exit(127);
         } else if (pid > 0) {
             int st = 0;
@@ -348,8 +372,9 @@ public:
                                       const std::string& text, bool is_trusted) {
             std::string ui_scope = is_trusted ? "trusted" : (scope == "private" ? "private" : "public");
             record_and_broadcast_activity(peer_alias, text, "received", ui_scope, "", "", "");
-            if (!has_connected_clients()) {
-                send_desktop_notify("MiquSync: " + peer_alias, text);
+            if (!has_focused_client()) {
+                std::string sender = is_trusted ? peer_alias : (peer_alias + " (Nearby)");
+                send_desktop_notify(sender, text);
             }
         };
 
@@ -383,8 +408,9 @@ public:
             } else if (finished && !is_upload) {
                 std::string ui_scope = is_trusted ? "trusted" : (scope == "private" ? "private" : "public");
                 record_and_broadcast_activity(peer_alias, "", "received", ui_scope, filename, format_bytes(total), "");
-                if (!has_connected_clients()) {
-                    send_desktop_notify("MiquSync: File received", filename + " from " + peer_alias);
+                if (!has_focused_client()) {
+                    std::string sender = is_trusted ? peer_alias : (peer_alias + " (Nearby)");
+                    send_desktop_notify("File from " + sender, filename + " (" + format_bytes(total) + ")");
                 }
             }
         };
@@ -507,7 +533,7 @@ public:
 
             {
                 std::lock_guard<std::mutex> lock(m_clients_mutex);
-                m_clients.push_back(client_fd);
+                m_clients.push_back({client_fd, false});
             }
             std::thread(&MiquSyncDaemon::handle_client, this, client_fd).detach();
         }
@@ -527,12 +553,17 @@ public:
         m_sync.stop();
         {
             std::lock_guard<std::mutex> lock(m_clients_mutex);
-            for (int fd : m_clients) ::close(fd);
+            for (const auto& c : m_clients) ::close(c.fd);
             m_clients.clear();
         }
     }
 
 private:
+    struct ClientConn {
+        int fd = -1;
+        bool focused = false;
+    };
+
     static bool is_existing_daemon_alive(const std::string& path) {
         if (!fs::exists(path)) return false;
         int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
@@ -545,15 +576,31 @@ private:
         return ok;
     }
 
-    bool has_connected_clients() {
+    bool has_focused_client() {
         std::lock_guard<std::mutex> lock(m_clients_mutex);
-        return !m_clients.empty();
+        for (const auto& c : m_clients) {
+            if (c.focused) return true;
+        }
+        return false;
+    }
+
+    void set_client_focused(int fd, bool focused) {
+        std::lock_guard<std::mutex> lock(m_clients_mutex);
+        for (auto& c : m_clients) {
+            if (c.fd == fd) {
+                c.focused = focused;
+                break;
+            }
+        }
     }
 
     void remove_client(int fd) {
         {
             std::lock_guard<std::mutex> lock(m_clients_mutex);
-            m_clients.erase(std::remove(m_clients.begin(), m_clients.end(), fd), m_clients.end());
+            m_clients.erase(
+                std::remove_if(m_clients.begin(), m_clients.end(),
+                               [fd](const ClientConn& c) { return c.fd == fd; }),
+                m_clients.end());
         }
         ::close(fd);
     }
@@ -564,8 +611,8 @@ private:
         std::lock_guard<std::mutex> lock(m_clients_mutex);
         std::lock_guard<std::mutex> wlock(m_write_mutex);
         for (auto it = m_clients.begin(); it != m_clients.end();) {
-            if (!miqusync::ipc::write_all_fd(*it, line.data(), line.size())) {
-                ::close(*it);
+            if (!miqusync::ipc::write_all_fd(it->fd, line.data(), line.size())) {
+                ::close(it->fd);
                 it = m_clients.erase(it);
             } else {
                 ++it;
@@ -819,6 +866,8 @@ private:
                 }
             }
             if (cb) cb(accepted);
+        } else if (cmd == "set_focused") {
+            set_client_focused(fd, msg.get("value").as_bool(false));
         } else if (cmd == "shutdown") {
             g_running = false;
         }
@@ -1069,7 +1118,7 @@ private:
 
     std::mutex m_clients_mutex;
     std::mutex m_write_mutex;
-    std::vector<int> m_clients;
+    std::vector<ClientConn> m_clients;
 
     std::mutex m_history_mutex;
     std::deque<miqusync::json::Object> m_history;

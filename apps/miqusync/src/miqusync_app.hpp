@@ -83,6 +83,7 @@ private:
     bool m_discoverable = true;
     bool m_auto_clipboard = true;
     bool m_suppress_switch_cb = false;
+    bool m_window_focused = false;
 
     std::vector<miqusync::PeerInfo> m_trusted_peers;
     std::vector<miqusync::PeerInfo> m_nearby_peers;

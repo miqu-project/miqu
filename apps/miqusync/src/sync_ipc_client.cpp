@@ -107,6 +107,7 @@ void SyncIpcClient::request_state() { send_cmd({{"cmd", "get_state"}}); }
 void SyncIpcClient::scan() { send_cmd({{"cmd", "scan"}}); }
 void SyncIpcClient::set_discoverable(bool val) { send_cmd({{"cmd", "set_discoverable"}, {"value", val}}); }
 void SyncIpcClient::set_auto_clipboard(bool val) { send_cmd({{"cmd", "set_auto_clipboard"}, {"value", val}}); }
+void SyncIpcClient::set_focused(bool val) { send_cmd({{"cmd", "set_focused"}, {"value", val}}); }
 void SyncIpcClient::pair(const std::string& session_id) { send_cmd({{"cmd", "pair"}, {"session_id", session_id}}); }
 void SyncIpcClient::unpair(const std::string& cert_fp) { send_cmd({{"cmd", "unpair"}, {"cert_fp", cert_fp}}); }
 

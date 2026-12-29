@@ -262,6 +262,14 @@ bool MiquSyncApp::init() {
         ->onClose([this]() {
             if (m_engine) m_engine->quit();
         })
+        ->onKeyboardEnter([this]() {
+            m_window_focused = true;
+            m_ipc.set_focused(true);
+        })
+        ->onKeyboardLeave([this]() {
+            m_window_focused = false;
+            m_ipc.set_focused(false);
+        })
         ->build();
 
     if (!m_window) return false;
@@ -784,6 +792,7 @@ void MiquSyncApp::connect_daemon() {
             m_suppress_switch_cb = true;
             m_auto_clip_switch->set_checked(m_auto_clipboard);
             m_suppress_switch_cb = false;
+            m_ipc.set_focused(m_window_focused);
 
             std::string short_fp = m_identity_fp.size() >= 12 ? m_identity_fp.substr(0, 12) : m_identity_fp;
             m_device_id_label->set_text("miqusyncd · ID " + short_fp + " · :" + std::to_string(m_trusted_port));
@@ -811,6 +820,7 @@ void MiquSyncApp::connect_daemon() {
             m_suppress_switch_cb = true;
             m_auto_clip_switch->set_checked(auto_clip);
             m_suppress_switch_cb = false;
+            m_ipc.set_focused(m_window_focused);
             update_visibility_button();
             refresh_peers_ui();
         });

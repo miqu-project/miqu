@@ -143,6 +143,7 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             syncService = binder.getService();
             bound = true;
             syncService.setUiObserver(MainActivity.this);
+            syncService.setUiVisible(true);
 
             SyncProtocol proto = syncService.getProtocol();
             updatePrivacyBadge();
@@ -650,8 +651,17 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
             bannerOverlay.setVisibility(Settings.canDrawOverlays(this) ? View.GONE : View.VISIBLE);
         }
         if (syncService != null) {
+            syncService.setUiVisible(true);
             syncService.ensureClipboardLogWatcher();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        if (syncService != null) {
+            syncService.setUiVisible(false);
+        }
+        super.onPause();
     }
 
     @Override
@@ -670,7 +680,10 @@ public class MainActivity extends AppCompatActivity implements SyncForegroundSer
     protected void onDestroy() {
         dismissActiveDialog();
         if (bound) {
-            if (syncService != null) syncService.setUiObserver(null);
+            if (syncService != null) {
+                syncService.setUiVisible(false);
+                syncService.setUiObserver(null);
+            }
             unbindService(serviceConnection);
             bound = false;
         }

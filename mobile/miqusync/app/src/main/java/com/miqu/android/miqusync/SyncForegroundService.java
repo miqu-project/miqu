@@ -34,10 +34,12 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
 
     private static final String CHANNEL_ID = "miqusync_service";
     private static final String ALERT_CHANNEL_ID = "miqusync_alerts";
+    private static final String MESSAGES_CHANNEL_ID = "miqusync_messages";
     private static final int NOTIF_ID = 4101;
     private static final int SEND_CLIP_REQ_CODE = 4102;
     private static final int PAIR_NOTIF_ID = 4103;
     private static final int FILE_NOTIF_ID = 4104;
+    private static final int MSG_NOTIF_BASE = 4200;
 
     public static final int CLIP_SKIPPED = 0;
     public static final int CLIP_EMPTY = -1;
@@ -131,6 +133,9 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
     private ClipboardManager clipboardManager;
     private String lastClipHash = "";
     private boolean autoClipboard = true;
+    private volatile boolean uiVisible = false;
+    private final java.util.Set<Integer> activeMessageNotifIds =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private UiObserver uiObserver;
 
     private Thread logcatWatchThread;
@@ -197,6 +202,19 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
 
     public void setUiObserver(UiObserver observer) {
         this.uiObserver = observer;
+    }
+
+    public void setUiVisible(boolean visible) {
+        this.uiVisible = visible;
+        if (visible) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                for (Integer id : activeMessageNotifIds) {
+                    nm.cancel(id);
+                }
+            }
+            activeMessageNotifIds.clear();
+        }
     }
 
     public List<ActivityEntry> getActivityLogSnapshot() {
@@ -368,9 +386,14 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
     @Override
     public void onChatReceived(String peerAlias, String scope, String text, boolean isTrusted) {
         Scope s = isTrusted ? Scope.TRUSTED : ("private".equals(scope) ? Scope.PRIVATE : Scope.PUBLIC);
-        pushActivity(isTrusted ? peerAlias : extractRandomName(peerAlias),
+        String sender = isTrusted ? peerAlias : extractRandomName(peerAlias);
+        pushActivity(sender,
                 isTrusted ? "mTLS" : extractDeviceName(peerAlias),
                 text, EntryKind.RECEIVED, s, "", "");
+        if (!uiVisible && text != null && !text.isEmpty()) {
+            String title = isTrusted ? sender : (sender + " (Nearby)");
+            showMessageNotification(sender, title, text);
+        }
     }
 
     @Override
@@ -399,9 +422,14 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
             pushActivity("System", "Transfer failed: " + filename + " (" + peerAlias + ")", EntryKind.SYSTEM);
         } else if (finished && !isUpload) {
             Scope s = isTrusted ? Scope.TRUSTED : ("private".equals(scope) ? Scope.PRIVATE : Scope.PUBLIC);
-            pushActivity(isTrusted ? peerAlias : extractRandomName(peerAlias),
+            String sender = isTrusted ? peerAlias : extractRandomName(peerAlias);
+            pushActivity(sender,
                     isTrusted ? "mTLS" : extractDeviceName(peerAlias),
                     "", EntryKind.RECEIVED, s, filename, "Saved to Downloads/MiquSync");
+            if (!uiVisible) {
+                String title = isTrusted ? ("File from " + sender) : ("File from " + sender + " (Nearby)");
+                showMessageNotification("file:" + sender, title, filename + " · Saved to Downloads/MiquSync");
+            }
         }
     }
 
@@ -515,6 +543,36 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
         if (nm != null) nm.cancel(id);
     }
 
+    private void showMessageNotification(String key, String title, String body) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        int notifId = MSG_NOTIF_BASE + ((key != null ? key.hashCode() : 0) & 0x3FF);
+        String preview = body.length() > 240 ? (body.substring(0, 240) + "…") : body;
+
+        Intent openIntent = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(
+                this, notifId, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification notif = new NotificationCompat.Builder(this, MESSAGES_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(preview)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(preview))
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+                .setContentIntent(openPi)
+                .build();
+        try {
+            nm.notify(notifId, notif);
+            activeMessageNotifIds.add(notifId);
+        } catch (SecurityException ignored) {
+            // POST_NOTIFICATIONS denied on Android 13+
+        }
+    }
+
     private void showDecisionNotification(int notifId, long reqId, String title, String body,
                                           String allowLabel, String denyLabel) {
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -564,6 +622,10 @@ public class SyncForegroundService extends Service implements SyncProtocol.Liste
                 NotificationChannel alertCh = new NotificationChannel(
                         ALERT_CHANNEL_ID, "MiquSync Pairing & File Requests", NotificationManager.IMPORTANCE_HIGH);
                 nm.createNotificationChannel(alertCh);
+
+                NotificationChannel msgCh = new NotificationChannel(
+                        MESSAGES_CHANNEL_ID, "MiquSync Messages & Files", NotificationManager.IMPORTANCE_HIGH);
+                nm.createNotificationChannel(msgCh);
             }
         }
     }
