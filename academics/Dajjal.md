@@ -12,7 +12,7 @@
 5. [Analysis (Strictly From the *Ṣaḥīḥayn*)](#5-analysis-strictly-from-the-ṣaḥīḥayn)
 6. [Final Verdict on the Dajjāl (*Ṣaḥīḥayn* Only)](#6-final-verdict-on-the-dajjāl-ṣaḥīḥayn-only)
 7. [Standalone Reference: جَسَد (*Jasad*) — Preserved Verdicts](#7-standalone-reference-جَسَد-jasad--preserved-verdicts)
-8. [Sūrat al-Kahf (18:1–10 & 18:101–110): Pure Lexical + *Ṣaḥīḥayn* Summary](#8-sūrat-al-kahf-18110--18101110-pure-lexical--ṣaḥīḥayn-summary)
+8. [Sūrat al-Kahf (18:1–10 & 18:101–110): Lexical and Thematic Analysis + *Ṣaḥīḥayn* Summary](#8-sūrat-al-kahf-18110--18101110-lexical-and-thematic-analysis--ṣaḥīḥayn-summary)
 
 ---
 
@@ -57,7 +57,7 @@ Every entry in this document is governed by four strict rules:
 | **Speed of Travel** | *Muslim* 2937 | ***"Like a cloud driven by the wind"*** (*ka-l-ghaythi istadbarathu al-rīḥ*). | **Explicit Simile** (`ka-`): describes rapid movement; does not specify a vehicle |
 | **Followers** | *Muslim* 2944 | Followed by **70,000 Jews of Isfahan** wearing Persian shawls (*ṭayālisah*). | **Literal** |
 
-### C. Historical Geography Note: *Spāhān* (Isfahan) in the 7th Century *(Background Context Only — Not Hadith Text)*
+### C. Historical & Contemporary Context: *Spāhān* (Isfahan) *(Not a Prophetic Chronological Test)*
 
 - **Two-tier historic map (Sasanian era, *Encyclopædia Iranica* / Abū Nu‘aym):**
   1. **Broader *Spāhān* province (*ostān*):** Stretched **west→east** from **Hamadān** to the borders of **Kermān**, and **north→south** from **Rayy (modern Tehran region) & Qomis** to the borders of **Fārs & Khūzestān**—lying **100% inside modern Iran** (no cross-border extension).
@@ -69,7 +69,7 @@ Every entry in this document is governed by four strict rules:
   - **Net baseline:** Even under the widest historic map, today's population sits at a **~3.5× to 8× gap** below 70,000. Whether the hadith refers to the city border or wider region—and whether the future 70,000 are native descendants or gathered there later—remains **unspecified** in the *Ṣaḥīḥayn*.
   - **Practical status *(as of Dec 2026)*:** Neither modern Isfahan nor historic *Spāhān* satisfies the 70,000 mark today. Reaching it literally would require a major future demographic shift—such as mass migration, displacement, regional war, or major political upheaval—the exact cause and timing of which are not specified in the *Ṣaḥīḥayn*.
 
-### D. Additional *Ṣaḥīḥayn* Analyzable Facts & Geographic Route *(as of Dec 2026)*
+### D. Additional *Ṣaḥīḥayn* Analyzable Facts & Geographic Route *(Modern Status = Context Only, Not a Timeline)*
 
 #### 1. Three Environmental Checkpoints in *Jassāsah* (*Ṣaḥīḥ Muslim* 2942)
 
@@ -161,9 +161,9 @@ He demands worship as "Lord," backed by the visible powers above.
    - Both appear back-to-back in the same dream circling the Ka‘bah (*Bukhārī* 7128; *Muslim* 169).
    - The Dajjāl's only stated end is at the hands of ‘Īsā ibn Maryam (*Muslim* 2897, 2937).
 
-### 5.1 Arabic vs. English: Why `"False Messiah"` Overstates the Text
+### 5.1 Arabic vs. English: Scope and Limits of `"False Messiah"`
 
-The English rendering **`"False Messiah"`** compresses two distinct Arabic words into a single assumption—nudging readers to think the *Ṣaḥīḥayn* explicitly depict him campaigning as *"the promised Messiah."* Strictly from the Arabic lexicon and the *Ṣaḥīḥayn*:
+The English rendering **`"False Messiah"`** is an established interpretive translation of `الْمَسِيحُ الدَّجَّالُ` in religious usage—yet readers should avoid mistaking it for an explicit verbatim claim quoted from the Dajjāl's mouth. Strictly from the Arabic lexicon and the *Ṣaḥīḥayn*:
 
 | Arabic Word | Root | Core Lexical Meaning |
 |---|---|---|
@@ -184,7 +184,7 @@ Strictly from *Ṣaḥīḥ al-Bukhārī* and *Ṣaḥīḥ Muslim*, **al-Masī�
 
 ### 6.1 Identification & Disqualification Checklist (*Ṣaḥīḥayn* Only)
 
-Following the exact verification logic used by Ibn Ṣayyād (*Muslim* 2927), identifying any man as **the** *al-Masīḥ al-Dajjāl* requires **all** criteria simultaneously—partial matches do not qualify.
+*Scope note: The following is a **composite identification framework** assembled from separate Ṣaḥīḥayn narrations. It is **not** itself a formally prescribed prophetic checklist, nor does the Ibn Ṣayyād episode (*Muslim* 2927) establish every item below as a simultaneous verification requirement.*
 
 **Required Physical & Personal Profile:**
 1. Literal human male (*rajul* / *shābb* / *a‘ẓamu insānin*), large-bodied/bulky (*rajulun jasīmun*) (*Bukhārī* 7128; *Muslim* 169, 2937, 2942).
@@ -207,11 +207,13 @@ Following the exact verification logic used by Ibn Ṣayyād (*Muslim* 2927), id
 **Explicit Rule-Out Rules — Separated by Permanent ("Zero Potency") vs. Current-State:**
 
 *A. Permanent / Irreversible Disqualifiers (**Zero Potency** — cannot ever become him):*
-- **Already has biological children** (*Muslim* 2927 — irreversible; explicitly used by Ibn Ṣayyād against himself after the Prophet's death).
-- **Already entered Makkah or Madīnah** (*Bukhārī* 1881–1882; *Muslim* 2927, 2938 — also used by Ibn Ṣayyād as an irreversible disqualifier).
+- **Already has biological children** (*Muslim* 2927 — irreversible; cited by Ibn Ṣayyād against himself after the Prophet's death).
 - **Not a literal human male** (e.g., AI model, corporation, software, abstract system, or woman) (*Bukhārī* 7128; *Muslim* 169, 2937, 2942).
 - **Already died** any death other than dissolving *"like salt in water"* before **‘Īsā ibn Maryam** and being slain at **Bāb Ludd** (*Muslim* 2897, 2937).
 - **Already completed an active lordship-claiming emergence** lasting beyond the extended 40-day window (*1 year + 1 month + 1 week + 37 normal days* ≈ **~428–439 normal days / ~14–14.5 months**, lunar to solar), or without **70,000 Jews of Isfahan** (*Muslim* 2944), without the **three tremors** outside Madīnah (*Muslim* 2938), or after killing the believing young man a **second time** (*Muslim* 2938).
+
+*A2. Nuanced / Contested Pre-Emergence Rule:*
+- **Having entered Makkah or Madīnah *prior* to emergence:** The *Ṣaḥīḥayn* explicitly establish that the Dajjāl cannot enter Makkah or Madīnah **during his emergence and trial** (*Bukhārī* 1881–1882; *Muslim* 2938). They do **not** explicitly rule out whether he could ever have been in either city *before* emergence—though Ibn Ṣayyād himself appealed to living in Madīnah and setting out for Makkah as a defense (*Muslim* 2927). Accordingly, this is treated here as **explicit during emergence**, and **not definitively settled pre-emergence**.
 
 *B. Current-State Non-Matches (Rules Out *"Is Him Right Now"* — Does **Not** Mathematically Prove Zero Future Potency):*
 - **Two intact eyes today** — *Ṣaḥīḥayn* do not explicitly state he was *born* one-eyed; a living person does not match *now*, though eye loss could theoretically occur later.
@@ -221,7 +223,7 @@ Following the exact verification logic used by Ibn Ṣayyād (*Muslim* 2927), id
 
 *C. Pre-Emergence & Chronology Caution:*
 - Having been alive or visible **before** emerging does **not** rule someone out (*Muslim* 2942 shows him alive pre-emergence; the 40-day clock measures his **emergence**, not his lifespan).
-- In Ibn Ṣayyād's case (*Bukhārī* 1354; *Muslim* 2924–2931, 2927), suspicion arose while he was a child before all criteria crystallized; **the child-disqualifier itself (*Muslim* 2927) was applied only when he was already an adult with children in Madīnah.**
+- In Ibn Ṣayyād's case (*Bukhārī* 1354; *Muslim* 2924–2931, 2927), suspicion arose while he was a child—and the *Ṣaḥīḥayn* do **not** stamp a unified revelation chronology showing how many later Dajjāl descriptions (e.g., *Muslim* 2942, after Tamīm al-Dārī's late Madīnan conversion, ~9 AH) had already been given at that moment. Accordingly, the childhood episode carries **low weight for characterizing the Dajjāl today**; **the child-disqualifier itself (*Muslim* 2927) was cited only later, when he was already an adult with children after the Prophet's death.**
 
 *(Linguistic note: any deceiver can be called a **`dajjāl`** generically, but **the** end-times `al-Masīḥ al-Dajjāl` requires the complete profile above.)*
 
@@ -247,6 +249,19 @@ Applying the **Zero-Potency vs. Current-State** split honestly (and excluding al
 **Bigger-Picture Verdict (Unbiased & *Ṣaḥīḥayn*-Bounded):**
 Across **all eight figures**—and across every AI model, corporation, or political system—there is **zero positive evidence** matching *al-Masīḥ al-Dajjāl*. Seven are permanently ruled out by confirmed biological children (*Muslim* 2927). For Altman, because biological paternity is not publicly confirmed, he cannot be permanently ruled out on that criterion alone—though he **does not match any active criterion today** (*Jassāsah* confinement, distinct build/hair/complexion/eye defect, `ك ف ر` forehead mark, 70,000 Jews of Isfahan, extended 40-day emergence, lordship claim, or *fitnah* powers). Serious concerns about AI centralization, surveillance, or geopolitics belong in **ethics, policy, and security analysis**—not in assigning the prophetic identity of *al-Masīḥ al-Dajjāl* to living public figures.
 
+### 6.3 Prophetic Balance: Vigilance Without Panic
+
+Taken together, the *Ṣaḥīḥayn* hold **urgency** and **calm verification** in balance—rejecting both sensational panic and complacency:
+
+- **Real vigilance (never asleep):** During the solar eclipse (*kusūf*), the Prophet ﷺ himself hurried out in alarm (*fazi‘an*), fearing the Hour might be arriving, and immediately directed people to prayer, *dhikr*, and charity (*Bukhārī* 1059; *Muslim* 912). Likewise, the Companions took the Dajjāl warning seriously enough to scrutinize Ibn Ṣayyād (*Bukhārī* 1354; *Muslim* 2924–2931).
+- **Ordered checkpoints (never panicking over headlines):** At the same time, the *Ṣaḥīḥayn* repeatedly frame end-times events conditionally (*"the Hour will not be established until…"*) and supply verifiable markers—the three *Jassāsah* checkpoints (*Muslim* 2942), the 70,000 Jews of Isfahan (*Muslim* 2944), and the disqualifiers applied in *Muslim* 2927. Those markers do **not** offer a calendar guarantee of *"X safe years"*, but they do steady the heart against premature hysteria.
+- **Practical takeaway — always ready for three realities:**
+  1. **One's own death** (the personal hour that can arrive at any moment),
+  2. ***Al-Dajjāl*** (by guarding against deception, reciting Sūrat al-Kahf [*Muslim* 809], and seeking refuge in prayer), and
+  3. ***Al-Qiyāmah*** (the Hour, whose exact timing remains with Allah).
+
+  *(Honest note: the three-item list above is a concise practical synthesis—not a verbatim numbered quote—though all three converge inside the daily final-tashahhud refuge of `Muslim 588`: protection from Hellfire, the punishment of the grave, the trials of life and death, and the trial of al-Masīḥ al-Dajjāl.)*
+
 ---
 
 ## 7. Standalone Reference: جَسَد (*Jasad*) — Preserved Verdicts
@@ -255,7 +270,7 @@ Across **all eight figures**—and across every AI model, corporation, or politi
 
 ### 7.1 Verdict From the Qur’an Only
 
-Strictly from the Qur’an’s four occurrences (**7:148, 20:88, 21:8, 38:34**), **جَسَد (*jasad*)** is a **concrete, visible, material body or physical form considered purely as a vessel—neutral as to whether it possesses a *rūḥ* (soul)**: it names the mortal, eating physical body of human prophets (**21:8**), a crafted lifeless golden form capable of emitting sound (*khuwār*) without returning speech, guidance, harm, or benefit (**7:148, 20:88**), and an unspecified (*mubham*) physical form abruptly cast by Allah onto Prophet Sulaymān’s seat/domain of authority (*kursī*) as a decisive trial (*fitnah*) that triggered immediate repentance (*anāb*) and a prayer for unmatched sovereignty (*mulk*) (**38:34–35**). Beyond naming an outward physical vessel sitting at the center of vulnerability, mimicry, or test, the Qur’an assigns no inherent soul, independent speech, or agency to the word *jasad* itself.
+Strictly from the Qur’an’s four occurrences (**7:148, 20:88, 21:8, 38:34**), **جَسَد (*jasad*)** denotes a **concrete, visible, corporeal/bodily form whose particular condition—living, lifeless, functioning, or unspecified—is determined by the surrounding context rather than by the noun alone**: it names the mortal, eating physical body of human prophets (**21:8**), a crafted lifeless golden form capable of emitting sound (*khuwār*) without returning speech, guidance, harm, or benefit (**7:148, 20:88**), and an unspecified (*mubham*) physical form abruptly cast by Allah onto Prophet Sulaymān’s seat/domain of authority (*kursī*) as a decisive trial (*fitnah*) that triggered immediate repentance (*anāb*) and a prayer for unmatched sovereignty (*mulk*) (**38:34–35**). Beyond naming a corporeal form placed at the center of vulnerability, mimicry, or test, the Qur’an assigns no inherent soul, independent speech, or agency to the word *jasad* itself.
 
 *(Note: For **38:34**, the exact appearance and nature of the **jasad** remain **mubham**—and **38:34** mentions no sound at all; only **7:148** and **20:88** explicitly mention sound without returning speech.)*
 
@@ -276,9 +291,9 @@ Strictly from these two *Ṣaḥīḥayn* narrations, **الجَسَد (*al-jasa
 
 ---
 
-## 8. Sūrat al-Kahf (18:1–10 & 18:101–110): Pure Lexical + *Ṣaḥīḥayn* Summary
+## 8. Sūrat al-Kahf (18:1–10 & 18:101–110): Lexical and Thematic Analysis + *Ṣaḥīḥayn* Summary
 
-*(Linked to the Dajjāl dossier strictly through **Ṣaḥīḥ Muslim 809**, which promises protection—`‘iṣmah`—from his `fitnah` to those who memorize the first ten or last ten verses.)*
+*(Linked to the Dajjāl dossier strictly through **Ṣaḥīḥ Muslim 809**, which promises protection—`‘iṣmah`—from his `fitnah` to those who memorize the first ten or last ten verses. Note: the mirroring table below records **analytical lexical and thematic correspondences**, not an explicitly declared structural diagram in the Qur'an itself.)*
 
 ### 8.1 Honest Textual Boundary
 - Neither **18:1–10** nor **18:101–110** explicitly mentions *al-Dajjāl*, `د-ج-ل`, one-eyedness, `ك ف ر` on a forehead, Isfahan, Bāb Ludd, or two rivers.
@@ -319,4 +334,4 @@ Lexically, **18:1–10** and **18:101–110** form a **straight-edged, anti-dece
 
 ---
 
-*Last audited: December 31, 2026. Sources restricted strictly to the Qur'an and Ṣaḥīḥayn (Ṣaḥīḥ al-Bukhārī & Ṣaḥīḥ Muslim), with modern demographic and geographic figures (as of late Dec 2026) labeled as background context only. The standalone `jasad` verdicts in Section 7 remain strictly independent of the Dajjāl dossier.*
+*Last audited: December 31, 2026. Sources restricted strictly to the Qur'an and Ṣaḥīḥayn (Ṣaḥīḥ al-Bukhārī & Ṣaḥīḥ Muslim), with modern demographic, geographic, and environmental figures (as of late Dec 2026) labeled as non-chronological background context only. Hadith numbers follow standard online/Darussalam conventions and may vary slightly across printed editions. The standalone `jasad` verdicts in Section 7 remain strictly independent of the Dajjāl dossier.*
