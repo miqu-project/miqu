@@ -64,9 +64,41 @@ Every entry follows three rules:
 | **Ascent Beyond the First Sky** | ***Bukhārī* 3887; *Muslim* 162–164** | Even during *al-Isrā’ wa al-Mi‘rāj*, the Prophet ﷺ ascended past the lowest heaven and through the seven heavens **solely by divine permission, conveyance (*al-Burāq*), and Jibrīl's escort**—each gate asked *"Has he been summoned?"* |
 | **Seven Layered Heavens** | **Qur'an 67:3, 71:15** | Seven heavens arranged in layers; repeated human sight returns ***"exhausted and humbled"*** (**67:4**) when searching for any flaw. |
 
-- **Explicitly stated:** Neither **jinn** (despite far greater speed and non-corporeal capability than humans) nor humans can breach the guarded heavenly gates or traverse beyond the lowest sky on their own authority.
-- **Note on `bi-sulṭān` (55:33):** Classical exegesis overwhelmingly reads `sulṭān` as **divine decree/permission** (and highlights the following warning of smoke and molten brass in **55:35** on the Day of Judgment). A secondary modern reading notes humanity's limited technological reach *within* the lower physical cosmos—so it is important not to flatten **55:33** into a simplistic ban on rockets.
+- **Explicitly stated (keeping the two texts distinct):**
+  - The *shuhub* / guarded-sky verses (**15:16–18, 37:6–10, 72:8–9**) specifically address **jinn** attempting to eavesdrop on revelation—they do **not** mention human rocketry or spacecraft.
+  - **55:33** addresses **both jinn and mankind** regarding passing beyond the regions of the heavens and earth without *sulṭān*.
+  - ***Al-Isrā’ wa al-Mi‘rāj*** (*Bukhārī* 3887; *Muslim* 162–164) establishes the clearest permission boundary for a **living human soul**: even the Prophet ﷺ ascended past the lowest heaven only when escorted and cleared gate by gate (*"Has he been summoned?"*). No living soul simply trespasses across those gates uninvited.
+- **Note on `bi-sulṭān` (55:33):** Classical exegesis overwhelmingly reads `sulṭān` as **divine decree/permission** (pointing to **55:35**'s warning on the Day of Judgment). It should not be flattened into a ban on rockets.
 - **Open / Not restricted:** Satellites, telescopes, lunar missions, and interplanetary travel (e.g., Mars) all operate strictly **inside** the observable lowest heaven (`al-samā’ al-dunyā`).
+
+### 3.1 Detailed Discussion: Cosmic Horizons & Permission Gates *(Conceptual Reflection — Not Explicit Tafsīr)*
+
+Putting the scriptural text beside modern cosmology surfaces a rich conceptual parallel—provided we keep **explicit revelation**, **established physics**, and **analogy** strictly separated.
+
+#### A. What the Texts Actually Lock Down
+1. **The *shuhub* guard passages address *jinn*, not rockets:** **15:16–18, 37:6–10,** and **72:8–9** specifically describe jinn attempting to climb and eavesdrop on heavenly decrees/revelation, only to be repelled by piercing flames (`shuhub`). These verses never talk about human rocketry, satellites, or space probes.
+2. **Permission, not propulsion, opens the upper gates:** **55:33** widens the challenge to **both jinn and mankind** (`يَا مَعْشَرَ الْجِنِّ وَالْإِنسِ`), making passage conditional on **`bi-sulṭān`** (authority/permission). That principle is demonstrated concretely in ***al-Isrā’ wa al-Mi‘rāj*** (*Bukhārī* 3887; *Muslim* 162–164): even a **living human soul**—the Prophet ﷺ himself—did not pass beyond the lowest heaven by force or speed. At every single gate, Jibrīl asked for entry and the gatekeepers asked, ***"Has he been summoned?"*** No living soul simply trespasses past those gates uninvited.
+
+#### B. Stars Everywhere We Look — Confined to *al-Samā’ al-Dunyā*?
+- **37:6** and **67:5** state that Allah adorned **`al-samā’ al-dunyā`** (the **lowest / nearest** heaven) with stars and lamps (`kawākib` / `maṣābīḥ`).
+- In modern astronomy, every deep-field survey—from Hubble to the James Webb Space Telescope—scans billions of light-years in every direction and continues finding **galaxies, nebulae, and stars filling the entire observable cosmos**. No telescope has ever spotted an "empty border" or a doorway opening onto a second realm beyond the stars.
+- **Thought worth pausing on:** *If* every star and galaxy visible to us sits inside `al-samā’ al-dunyā`, then every photograph astronomy has ever taken—and every spacecraft humanity can ever build—remains **entirely inside Layer 1**.
+
+#### C. Built-In Locks Inside Spacetime (`c`, Expansion & Horizons)
+Even before asking what lies beyond the first sky, physics itself embeds three overlapping ceilings straight into spacetime:
+
+| Physical Limit | What It Does | Effect on Human Reach |
+|---|---|---|
+| **Speed of Light (`c`)** | Caps local velocity of matter, spacecraft, and signals at ~300,000 km/s | Makes interstellar—let alone intergalactic—travel practically impossible within human lifespans. |
+| **Expanding Universe & Particle Horizon (~46.5 Bly radius)** | Space stretches over cosmic time, pulling distant galaxies away faster than `c` | Draws an unbreachable **observational shell** around us: light from beyond ~46.5 billion light-years has not had time to reach Earth in 13.8 billion years. |
+| **Cosmic Event Horizon (~16–18 Bly today)** | Because expansion is *accelerating*, the distance beyond which light emitted *today* can never arrive | Even launching a ship at `0.9999c` **right now** could never catch up to galaxies past this threshold—they slip permanently out of causal reach. |
+
+Taken together, humanity isn't merely short on better engines. **The geometry of spacetime itself** enforces a receding causal wall that no civilization can outrun locally.
+
+#### D. Honest Boundary (Do Not Overclaim)
+- **Not named in revelation:** The Qur'an does **not** mention the speed of light (`c`), dark energy, the ~46.5 Bly particle horizon, or relativistic spacetime expansion.
+- **Horizon ≠ spatial wall:** Seeing stars up to our particle horizon does **not** prove the physical universe *ends* there—only that our **causal view** stops there. Beyond it, the same physical universe may continue vastly further (or indefinitely).
+- **Bottom line:** Read as a **modern conceptual reflection** (not a forced *tafsīr* or "scientific miracle"), the parallel is remarkably crisp: *even inside the lowest sky, creation lives within hard speed, visibility, and permission boundaries it did not write and cannot override.*
 
 ---
 
