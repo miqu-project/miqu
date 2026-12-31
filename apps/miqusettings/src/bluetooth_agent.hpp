@@ -55,7 +55,7 @@ private:
     sdbus::ObjectPath m_agent_path{"/org/bluez/miqusettings/agent"};
 
     std::atomic<bool> m_running{false};
-    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 
     std::function<void(const std::string&, const std::string&, uint32_t, ConfirmCallback)> m_on_request_confirmation;
     std::function<void(const std::string&, const std::string&, uint32_t)> m_on_display_passkey;

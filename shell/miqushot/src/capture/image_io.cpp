@@ -4,7 +4,10 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <csignal>
 #include <ctime>
+#include <fcntl.h>
 #include <filesystem>
 #include <iostream>
 #include <sys/wait.h>
@@ -19,7 +22,7 @@ namespace {
 
 bool pipe_bytes_to_command(const char* cmd, const char* const argv[], const uint8_t* data, size_t len) {
     int pipefd[2];
-    if (pipe(pipefd) != 0) return false;
+    if (pipe2(pipefd, O_CLOEXEC) != 0) return false;
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -37,17 +40,20 @@ bool pipe_bytes_to_command(const char* cmd, const char* const argv[], const uint
     }
 
     close(pipefd[0]);
+    auto prev_sigpipe = std::signal(SIGPIPE, SIG_IGN);
     size_t written = 0;
     while (written < len) {
         ssize_t n = write(pipefd[1], data + written, len - written);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         written += static_cast<size_t>(n);
     }
     close(pipefd[1]);
+    std::signal(SIGPIPE, prev_sigpipe);
 
     int status = 0;
-    waitpid(pid, &status, 0);
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return written == len && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 cairo_status_t png_write_to_vec(void* closure, const unsigned char* data, unsigned int length) {
@@ -169,9 +175,8 @@ void send_notification(const std::string& summary, const std::string& body, cons
         _exit(127);
     }
     if (pid > 0) {
-        // Reap non-blocking or wait briefly; notify-send exits immediately after D-Bus call.
         int status = 0;
-        waitpid(pid, &status, 0);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
 }
 

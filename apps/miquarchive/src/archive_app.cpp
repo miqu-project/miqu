@@ -239,13 +239,16 @@ void ArchiveApp::open_archive(const fs::path& path) {
     if (m_busy) return;
     set_busy(true, "Reading " + path.filename().string() + "...");
 
-    ThreadPool::get().enqueue([this, path]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    ThreadPool::get().enqueue([this, alive, engine, path]() {
         std::vector<ArchiveItem> items;
         std::string err;
         bool ok = ArchiveEngine::list_archive(path, items, err);
 
-        if (m_engine) {
-            m_engine->post([this, path, ok, items = std::move(items), err]() mutable {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, path, ok, items = std::move(items), err]() mutable {
+                if (!alive || !alive->load()) return;
                 set_busy(false);
                 if (!ok) {
                     update_status("Failed to open: " + err);
@@ -360,11 +363,16 @@ void ArchiveApp::rebuild_list() {
 
 void ArchiveApp::prompt_open_archive() {
     if (m_busy) return;
+    set_busy(true, "Choosing archive...");
     std::string start_dir = m_current_archive.empty() ? "" : m_current_archive.parent_path().string();
-    ThreadPool::get().enqueue([this, start_dir]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    ThreadPool::get().enqueue([this, alive, engine, start_dir]() {
         PortalPickResult pick = PortalFileChooser::pick_open_file("Open Archive", start_dir);
-        if (m_engine) {
-            m_engine->post([this, pick]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, pick]() {
+                if (!alive || !alive->load()) return;
+                set_busy(false);
                 if (pick.accepted && !pick.path.empty()) {
                     open_archive(fs::path(pick.path));
                 }
@@ -383,22 +391,26 @@ void ArchiveApp::extract_here() {
 
     set_busy(true, "Extracting to " + dest_dir.filename().string() + "...");
     fs::path archive_copy = m_current_archive;
+    auto alive = m_alive;
+    auto engine = m_engine;
 
-    ThreadPool::get().enqueue([this, archive_copy, dest_dir]() {
+    ThreadPool::get().enqueue([this, alive, engine, archive_copy, dest_dir]() {
         ArchiveOpResult res = ArchiveEngine::extract_archive(
             archive_copy, dest_dir,
-            [this](size_t done, size_t total, const std::string& cur) {
-                if (m_engine) {
+            [this, alive, engine](size_t done, size_t total, const std::string& cur) {
+                if (engine && alive && alive->load()) {
                     float pct = (total > 0) ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
-                    m_engine->post([this, pct, cur]() {
+                    engine->post([this, alive, pct, cur]() {
+                        if (!alive || !alive->load()) return;
                         if (m_progress_bar) m_progress_bar->set_progress(pct);
                         update_status("Extracting: " + cur);
                     });
                 }
             });
 
-        if (m_engine) {
-            m_engine->post([this, res, dest_dir]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, res, dest_dir]() {
+                if (!alive || !alive->load()) return;
                 set_busy(false);
                 if (res.ok) {
                     update_status("Extracted " + std::to_string(res.entries_processed) + " items to " + dest_dir.string());
@@ -416,35 +428,49 @@ void ArchiveApp::prompt_extract_to() {
         return;
     }
 
+    set_busy(true, "Choosing destination folder...");
     std::string start_dir = m_current_archive.parent_path().string();
     std::string suggested = m_current_archive.stem().string();
     fs::path archive_copy = m_current_archive;
+    auto alive = m_alive;
+    auto engine = m_engine;
 
-    ThreadPool::get().enqueue([this, start_dir, suggested, archive_copy]() {
+    ThreadPool::get().enqueue([this, alive, engine, start_dir, suggested, archive_copy]() {
         PortalPickResult pick = PortalFileChooser::pick_save_file("Choose Extraction Folder Name", suggested, start_dir);
-        if (!pick.accepted || pick.path.empty()) return;
+        if (!pick.accepted || pick.path.empty()) {
+            if (engine && alive && alive->load()) {
+                engine->post([this, alive]() {
+                    if (!alive || !alive->load()) return;
+                    set_busy(false, "Cancelled");
+                });
+            }
+            return;
+        }
         fs::path dest_dir(pick.path);
 
-        if (m_engine) {
-            m_engine->post([this, dest_dir]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, dest_dir]() {
+                if (!alive || !alive->load()) return;
                 set_busy(true, "Extracting to " + dest_dir.filename().string() + "...");
             });
         }
 
         ArchiveOpResult res = ArchiveEngine::extract_archive(
             archive_copy, dest_dir,
-            [this](size_t done, size_t total, const std::string& cur) {
-                if (m_engine) {
+            [this, alive, engine](size_t done, size_t total, const std::string& cur) {
+                if (engine && alive && alive->load()) {
                     float pct = (total > 0) ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
-                    m_engine->post([this, pct, cur]() {
+                    engine->post([this, alive, pct, cur]() {
+                        if (!alive || !alive->load()) return;
                         if (m_progress_bar) m_progress_bar->set_progress(pct);
                         update_status("Extracting: " + cur);
                     });
                 }
             });
 
-        if (m_engine) {
-            m_engine->post([this, res, dest_dir]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, res, dest_dir]() {
+                if (!alive || !alive->load()) return;
                 set_busy(false);
                 if (res.ok) {
                     update_status("Extracted " + std::to_string(res.entries_processed) + " items to " + dest_dir.string());
@@ -458,40 +484,62 @@ void ArchiveApp::prompt_extract_to() {
 
 void ArchiveApp::prompt_create_archive(const std::vector<fs::path>& sources) {
     if (m_busy) return;
+    set_busy(true, "Preparing archive...");
     std::vector<fs::path> src_copy = sources;
-    ThreadPool::get().enqueue([this, src_copy]() mutable {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    ThreadPool::get().enqueue([this, alive, engine, src_copy]() mutable {
         if (src_copy.empty()) {
             PortalPickResult src_pick = PortalFileChooser::pick_open_file("Select File to Compress", "");
-            if (!src_pick.accepted || src_pick.path.empty()) return;
+            if (!src_pick.accepted || src_pick.path.empty()) {
+                if (engine && alive && alive->load()) {
+                    engine->post([this, alive]() {
+                        if (!alive || !alive->load()) return;
+                        set_busy(false, "Cancelled");
+                    });
+                }
+                return;
+            }
             src_copy.emplace_back(src_pick.path);
         }
 
         std::string default_name = src_copy[0].filename().string() + ".tar.gz";
         std::string start_dir = src_copy[0].parent_path().string();
         PortalPickResult out_pick = PortalFileChooser::pick_save_file("Save Archive As (.tar.gz / .zip)", default_name, start_dir);
-        if (!out_pick.accepted || out_pick.path.empty()) return;
+        if (!out_pick.accepted || out_pick.path.empty()) {
+            if (engine && alive && alive->load()) {
+                engine->post([this, alive]() {
+                    if (!alive || !alive->load()) return;
+                    set_busy(false, "Cancelled");
+                });
+            }
+            return;
+        }
 
         fs::path out_path(out_pick.path);
-        if (m_engine) {
-            m_engine->post([this, out_path]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, out_path]() {
+                if (!alive || !alive->load()) return;
                 set_busy(true, "Creating " + out_path.filename().string() + "...");
             });
         }
 
         ArchiveOpResult res = ArchiveEngine::create_archive(
             src_copy, out_path,
-            [this](size_t done, size_t total, const std::string& cur) {
-                if (m_engine) {
+            [this, alive, engine](size_t done, size_t total, const std::string& cur) {
+                if (engine && alive && alive->load()) {
                     float pct = (total > 0) ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
-                    m_engine->post([this, pct, cur]() {
+                    engine->post([this, alive, pct, cur]() {
+                        if (!alive || !alive->load()) return;
                         if (m_progress_bar) m_progress_bar->set_progress(pct);
                         update_status("Compressing: " + cur);
                     });
                 }
             });
 
-        if (m_engine) {
-            m_engine->post([this, res, out_path]() {
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive, res, out_path]() {
+                if (!alive || !alive->load()) return;
                 set_busy(false);
                 if (res.ok) {
                     open_archive(out_path);

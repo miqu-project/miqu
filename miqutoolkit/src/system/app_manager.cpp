@@ -5,6 +5,7 @@
 #include "miqutoolkit/core/app_engine.hpp"
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <set>
 #include <algorithm>
@@ -385,7 +386,15 @@ void AppManager::rescan_internal() {
     m_scanned = true;
 }
 
+namespace {
+std::mutex& app_manager_mutex() {
+    static std::mutex s_mutex;
+    return s_mutex;
+}
+} // namespace
+
 const std::vector<DesktopApp>& AppManager::get_installed_apps(bool force_rescan) {
+    std::lock_guard<std::mutex> lock(app_manager_mutex());
     if (!m_scanned || force_rescan) {
         rescan_internal();
     }
@@ -394,14 +403,19 @@ const std::vector<DesktopApp>& AppManager::get_installed_apps(bool force_rescan)
 
 void AppManager::scan_async(std::function<void(const std::vector<DesktopApp>&)> callback) {
     ThreadPool::get().enqueue([this, callback]() {
-        rescan_internal();
+        std::vector<DesktopApp> snapshot;
+        {
+            std::lock_guard<std::mutex> lock(app_manager_mutex());
+            rescan_internal();
+            snapshot = m_apps;
+        }
         if (callback) {
             if (AppEngine::instance()) {
-                AppEngine::instance()->post([this, callback]() {
-                    callback(this->m_apps);
+                AppEngine::instance()->post([callback, snapshot = std::move(snapshot)]() {
+                    callback(snapshot);
                 });
             } else {
-                callback(this->m_apps);
+                callback(snapshot);
             }
         }
     });

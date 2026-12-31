@@ -412,7 +412,7 @@ std::pair<std::unique_ptr<PdfDocument>, PdfError> PdfDocument::open_fd(
     }
 
     struct stat st{};
-    if (::fstat(fd, &st) != 0 || st.st_size <= 0) {
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
         if (take_ownership) ::close(fd);
         return {nullptr, PdfError::IoError};
     }
@@ -559,7 +559,8 @@ bool PdfDocument::render_region(int page_index,
                                 bool night_mode,
                                 bool render_annotations) {
     if (!m_impl || !out_pixels || full_page_w <= 0 || full_page_h <= 0 ||
-        clip_w <= 0 || clip_h <= 0 || out_stride < clip_w * 4) {
+        clip_w <= 0 || clip_h <= 0 || out_stride <= 0 ||
+        static_cast<size_t>(clip_w) > static_cast<size_t>(out_stride) / 4) {
         return false;
     }
 

@@ -5,6 +5,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <cstring>
+#include <cerrno>
+#include <poll.h>
+#include <sys/eventfd.h>
 #include <chrono>
 #include <thread>
 
@@ -17,11 +20,46 @@ DBusManager::~DBusManager() {
 }
 
 bool DBusManager::init() {
+    m_wakeup_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (m_wakeup_fd < 0) {
+        std::cerr << "[miquidle] Warning: Failed to create eventfd: " << strerror(errno) << "\n";
+        return false;
+    }
+
     int r = sd_bus_open_system(&m_bus);
     if (r < 0) {
         std::cerr << "[miquidle] Warning: Failed to connect to system bus: " << strerror(-r) << "\n";
+        close(m_wakeup_fd);
+        m_wakeup_fd = -1;
         return false;
     }
+
+    // Resolve current logind session path so Lock/Unlock signals are scoped to our session.
+    std::string session_path;
+    {
+        sd_bus_error err = SD_BUS_ERROR_NULL;
+        sd_bus_message* reply = nullptr;
+        int sr = sd_bus_call_method(
+            m_bus,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+            "GetSessionByPID",
+            &err,
+            &reply,
+            "u",
+            static_cast<uint32_t>(getpid())
+        );
+        if (sr >= 0 && reply) {
+            const char* p = nullptr;
+            if (sd_bus_message_read(reply, "o", &p) >= 0 && p) {
+                session_path = p;
+            }
+        }
+        sd_bus_error_free(&err);
+        if (reply) sd_bus_message_unref(reply);
+    }
+    const char* match_path = session_path.empty() ? nullptr : session_path.c_str();
 
     // Match PrepareForSleep
     r = sd_bus_match_signal(
@@ -43,7 +81,7 @@ bool DBusManager::init() {
         m_bus,
         &m_lock_slot,
         "org.freedesktop.login1",
-        nullptr,
+        match_path,
         "org.freedesktop.login1.Session",
         "Lock",
         handle_session_lock,
@@ -57,7 +95,7 @@ bool DBusManager::init() {
         m_bus,
         &m_unlock_slot,
         "org.freedesktop.login1",
-        nullptr,
+        match_path,
         "org.freedesktop.login1.Session",
         "Unlock",
         handle_session_unlock,
@@ -76,11 +114,18 @@ bool DBusManager::init() {
 }
 
 void DBusManager::stop() {
-    if (!m_running) return;
-    m_running = false;
+    if (!m_running.exchange(false)) {
+        if (m_wakeup_fd >= 0) {
+            close(m_wakeup_fd);
+            m_wakeup_fd = -1;
+        }
+        return;
+    }
 
-    if (m_bus) {
-        sd_bus_close(m_bus);
+    if (m_wakeup_fd >= 0) {
+        uint64_t val = 1;
+        ssize_t ignored = write(m_wakeup_fd, &val, sizeof(val));
+        (void)ignored;
     }
 
     if (m_thread.joinable()) {
@@ -106,29 +151,48 @@ void DBusManager::stop() {
         sd_bus_flush_close_unref(m_bus);
         m_bus = nullptr;
     }
+    if (m_wakeup_fd >= 0) {
+        close(m_wakeup_fd);
+        m_wakeup_fd = -1;
+    }
 }
 
 void DBusManager::run_worker() {
-    while (m_running) {
-        int r = sd_bus_process(m_bus, nullptr);
-        if (r < 0) {
-            if (m_running) {
-                std::cerr << "[miquidle] D-Bus process error: " << strerror(-r) << "\n";
+    while (m_running.load()) {
+        while (m_running.load()) {
+            int r = sd_bus_process(m_bus, nullptr);
+            if (r < 0) {
+                if (m_running.load()) {
+                    std::cerr << "[miquidle] D-Bus process error: " << strerror(-r) << "\n";
+                }
+                return;
             }
-            break;
+            if (r == 0) break;
         }
-        if (r > 0) {
-            // Further work queued to be dispatched immediately
-            continue;
-        }
+        if (!m_running.load()) break;
 
-        // Wait with 250ms timeout to periodically check m_running
-        r = sd_bus_wait(m_bus, 250000);
-        if (r < 0 && -r != EINTR) {
-            if (m_running) {
-                std::cerr << "[miquidle] D-Bus wait error: " << strerror(-r) << "\n";
-            }
+        int bus_fd = sd_bus_get_fd(m_bus);
+        int events = sd_bus_get_events(m_bus);
+        uint64_t timeout_usec = UINT64_MAX;
+        sd_bus_get_timeout(m_bus, &timeout_usec);
+        int timeout_ms = (timeout_usec == UINT64_MAX) ? -1 : static_cast<int>(timeout_usec / 1000);
+
+        struct pollfd fds[2];
+        fds[0] = {bus_fd, static_cast<short>(events), 0};
+        fds[1] = {m_wakeup_fd, POLLIN, 0};
+
+        int pr = poll(fds, 2, timeout_ms);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
             break;
+        }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            break;
+        }
+        if (fds[1].revents & POLLIN) {
+            uint64_t val = 0;
+            ssize_t ignored = read(m_wakeup_fd, &val, sizeof(val));
+            (void)ignored;
         }
     }
 }
@@ -179,7 +243,7 @@ void DBusManager::take_sleep_inhibitor() {
     }
 
     sd_bus_error_free(&error);
-    sd_bus_message_unref(reply);
+    if (reply) sd_bus_message_unref(reply);
 }
 
 void DBusManager::release_sleep_inhibitor() {

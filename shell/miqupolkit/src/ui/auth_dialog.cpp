@@ -146,7 +146,7 @@ void AuthDialogManager::show_dialog(
             submit_password();
         })
         ->build();
-    m_auth_btn->set_custom_colors(config->colors.primary, config->colors.background);
+    m_auth_btn->set_custom_colors(config->colors.primary, config->colors.on_primary);
 
     auto buttonLayout = LinearLayoutBuilder::create()
         ->orientation(Orientation::Horizontal)

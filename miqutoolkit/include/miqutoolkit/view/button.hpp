@@ -152,6 +152,10 @@ public:
     bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
     bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
     bool on_key(const KeyPressEvent& event) override;
+    PointerShape get_cursor_shape(int lx, int ly) const override {
+        (void)lx; (void)ly;
+        return is_enabled() ? PointerShape::Pointer : PointerShape::Default;
+    }
 
 private:
     std::string m_text;

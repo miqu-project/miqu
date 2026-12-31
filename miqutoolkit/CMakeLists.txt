@@ -153,6 +153,7 @@ add_custom_command(
 # Shared Library
 add_library(miqutoolkit SHARED
     src/core/app_engine.cpp
+    src/core/animator.cpp
     src/core/window.cpp
     src/core/file_opener.cpp
     src/core/config.cpp
@@ -188,6 +189,15 @@ add_library(miqutoolkit SHARED
     src/view/spinner.cpp
     src/view/popup_window.cpp
     src/view/popup_menu.cpp
+    src/view/check_box.cpp
+    src/view/radio_button.cpp
+    src/view/badge.cpp
+    src/view/flow_layout.cpp
+    src/view/accordion.cpp
+    src/view/split_view.cpp
+    src/view/toolbar.cpp
+    src/view/dialog.cpp
+    src/view/toast.cpp
     src/view/tooltip_view.cpp
     src/view/tooltip_manager.cpp
     src/system/window_manager.cpp
@@ -266,6 +276,10 @@ configure_file(
 # CLI Diagnostics & Management Tool
 add_executable(miqutoolkit-cli src/tools/miqutoolkit_cli.cpp)
 target_link_libraries(miqutoolkit-cli PRIVATE miqutoolkit)
+target_compile_definitions(miqutoolkit-cli PRIVATE MIQUTOOLKIT_VERSION="${PROJECT_VERSION}")
+set_target_properties(miqutoolkit-cli PROPERTIES
+    INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR};${CMAKE_INSTALL_FULL_LIBDIR}"
+)
 
 # Installation Rules
 install(TARGETS miqutoolkit miqutoolkit-cli

@@ -37,5 +37,5 @@ Config location: `~/.config/miquidle/miquidle.conf`.
 cmake --build build --target miquidle
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

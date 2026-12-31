@@ -82,6 +82,14 @@ public:
     virtual bool on_pinch_begin(int lx, int ly, uint32_t fingers) { (void)lx; (void)ly; (void)fingers; return false; }
     virtual bool on_pinch_update(int lx, int ly, double scale, double dx, double dy) { (void)lx; (void)ly; (void)scale; (void)dx; (void)dy; return false; }
     virtual bool on_pinch_end(bool cancelled) { (void)cancelled; return false; }
+    virtual PointerShape get_cursor_shape(int lx, int ly) const {
+        (void)lx; (void)ly;
+        return PointerShape::Default;
+    }
+    virtual void on_touch_cancel() {
+        // Cancel gesture/pressed feedback without firing a click or value change.
+        on_mouse_move(-99999, -99999, m_bounds);
+    }
     virtual bool on_touch(const TouchEvent& event, const Rect& bounds) {
         if (!is_visible() || !is_enabled()) return false;
         auto self = shared_from_this();
@@ -94,8 +102,10 @@ public:
             case TouchPhase::Motion:
                 return on_mouse_move(lx, ly, bounds);
             case TouchPhase::Up:
-            case TouchPhase::Cancel:
                 return on_mouse_button(lx, ly, MouseButton::Left, false, bounds);
+            case TouchPhase::Cancel:
+                on_touch_cancel();
+                return true;
         }
         return false;
     }

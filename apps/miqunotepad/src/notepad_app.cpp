@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <thread>
+#include <unistd.h>
 
 namespace miqu {
 
@@ -49,7 +50,7 @@ bool NotepadApp::init() {
         ->keyboardInteractive(true)
         ->contentView(m_root_layout)
         ->onClose([this]() {
-            if (m_engine) m_engine->quit();
+            request_quit();
         })
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             return handle_key_press(ev);
@@ -382,8 +383,18 @@ void NotepadApp::setup_ui() {
                 return;
             }
         }
-        FileOpener::launch_xdg_open(href);
-        update_status("Opened link: " + href);
+        std::string scheme;
+        auto colon = href.find(':');
+        if (colon != std::string::npos) {
+            scheme = href.substr(0, colon);
+            for (char& ch : scheme) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+            FileOpener::launch_xdg_open(href);
+            update_status("Opened link: " + href);
+        } else {
+            update_status("Blocked unsupported link scheme: " + href);
+        }
     });
 
     m_scroll_view = ScrollViewBuilder::create()
@@ -581,6 +592,7 @@ void NotepadApp::confirm_discard_then(std::function<void()> next_action) {
                     next_action();
                 }
             } else {
+                m_pending_after_save = next_action;
                 save_with_portal();
             }
         })
@@ -697,8 +709,15 @@ void NotepadApp::save_with_portal() {
                 return;
             }
             if (res.accepted && !res.path.empty()) {
-                save_file(res.path);
+                if (save_file(res.path) && m_pending_after_save) {
+                    auto cb = std::move(m_pending_after_save);
+                    m_pending_after_save = nullptr;
+                    cb();
+                } else {
+                    m_pending_after_save = nullptr;
+                }
             } else {
+                m_pending_after_save = nullptr;
                 update_status("Ready");
             }
         });
@@ -732,6 +751,12 @@ void NotepadApp::handle_prompt_submit() {
 
 bool NotepadApp::open_file(const std::string& path) {
     std::string expanded = FsUtils::expand_user_path(path);
+    std::error_code ec;
+    auto st = fs::status(expanded, ec);
+    if (ec || !fs::is_regular_file(st)) {
+        update_status("Cannot open non-regular or missing file: " + path);
+        return false;
+    }
     std::ifstream file(expanded, std::ios::in | std::ios::binary);
     if (!file.is_open()) {
         update_status("Error opening file: " + path);
@@ -763,15 +788,30 @@ bool NotepadApp::save_file(const std::string& path) {
     }
 
     std::string expanded = FsUtils::expand_user_path(target);
-    std::ofstream file(expanded, std::ios::out | std::ios::binary | std::ios::trunc);
-    if (!file.is_open()) {
-        update_status("Error saving file: " + target);
+    std::string tmp_path = expanded + ".tmp." + std::to_string(::getpid());
+    std::error_code ec;
+    {
+        std::ofstream file(tmp_path, std::ios::out | std::ios::binary | std::ios::trunc);
+        if (!file.is_open()) {
+            update_status("Error saving file: " + target);
+            return false;
+        }
+        const std::string& content = m_editor->get_text();
+        file.write(content.data(), static_cast<std::streamsize>(content.size()));
+        file.flush();
+        if (!file.good()) {
+            file.close();
+            fs::remove(tmp_path, ec);
+            update_status("Error writing file: " + target);
+            return false;
+        }
+    }
+    fs::rename(tmp_path, expanded, ec);
+    if (ec) {
+        fs::remove(tmp_path, ec);
+        update_status("Error committing saved file: " + target);
         return false;
     }
-
-    const std::string& content = m_editor->get_text();
-    file.write(content.data(), content.size());
-    file.close();
 
     m_current_file_path = expanded;
     m_is_modified = false;
@@ -998,6 +1038,10 @@ bool NotepadApp::handle_key_press(const KeyPressEvent& ev) {
         }
         if (ev.has_shift() && (ev.keysym == XKB_KEY_m || ev.keysym == XKB_KEY_M)) {
             toggle_reading_mode();
+            return true;
+        }
+        if (ev.keysym == XKB_KEY_q || ev.keysym == XKB_KEY_Q) {
+            request_quit();
             return true;
         }
     }

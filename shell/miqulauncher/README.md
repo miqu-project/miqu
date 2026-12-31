@@ -44,5 +44,5 @@ Config location: `~/.config/miqulauncher/miqulauncher.conf`.
 cmake --build build --target miqulauncher
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

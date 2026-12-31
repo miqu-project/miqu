@@ -4,6 +4,7 @@
 #include <set>
 #include <unordered_set>
 #include <algorithm>
+#include <mutex>
 #include <unistd.h>
 #include <cstdlib>
 #include <miqutoolkit/system/app_manager.hpp>
@@ -12,16 +13,20 @@ namespace miqu {
 
 namespace fs = std::filesystem;
 
+static std::mutex s_mutex;
 static std::vector<std::string> s_binaries;
 static std::vector<BinaryInfo> s_binary_entries;
 static bool s_loaded = false;
 
 static std::string to_lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     return s;
 }
 
 static void ensure_binaries_loaded() {
+    std::lock_guard<std::mutex> lock(s_mutex);
     if (s_loaded) return;
 
     const char* path_env = getenv("PATH");

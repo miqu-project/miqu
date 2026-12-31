@@ -3,6 +3,7 @@
 #include <miqutoolkit/core/fs_utils.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -20,9 +21,26 @@ std::string trim(const std::string& s) {
     return s.substr(start, end - start + 1);
 }
 
+std::string strip_comment(const std::string& s) {
+    bool in_single = false;
+    bool in_double = false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        char c = s[i];
+        if (c == '\'' && !in_double) in_single = !in_single;
+        else if (c == '"' && !in_single) in_double = !in_double;
+        else if (c == '#' && !in_single && !in_double) {
+            // Preserve hex color values like #ff4444 (only strip comment at start or after whitespace).
+            if (i == 0 || std::isspace(static_cast<unsigned char>(s[i - 1]))) {
+                return s.substr(0, i);
+            }
+        }
+    }
+    return s;
+}
+
 bool parse_bool(const std::string& v, bool fallback) {
     std::string l = v;
-    std::transform(l.begin(), l.end(), l.begin(), ::tolower);
+    std::transform(l.begin(), l.end(), l.begin(), [](unsigned char c) { return std::tolower(c); });
     if (l == "true" || l == "1" || l == "yes" || l == "on") return true;
     if (l == "false" || l == "0" || l == "no" || l == "off") return false;
     return fallback;
@@ -39,7 +57,8 @@ void ShotConfig::load(const std::string& custom_path) {
     std::string target_conf = custom_path;
     if (target_conf.empty()) {
         std::string user_conf = miqu::FsUtils::get_user_config_file("miqushot");
-        target_conf = fs::exists(user_conf) ? user_conf : miqu::FsUtils::get_system_config_file("miqushot");
+        std::error_code ec;
+        target_conf = fs::exists(user_conf, ec) ? user_conf : miqu::FsUtils::get_system_config_file("miqushot");
     }
     m_active_conf_path = target_conf;
 
@@ -51,15 +70,17 @@ void ShotConfig::load(const std::string& custom_path) {
     if (in.is_open()) {
         std::string line;
         while (std::getline(in, line)) {
-            auto hash_pos = line.find('#');
-            if (hash_pos != std::string::npos) line = line.substr(0, hash_pos);
-            line = trim(line);
+            line = trim(strip_comment(line));
             if (line.empty() || line[0] == '[') continue;
 
             auto eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string key = trim(line.substr(0, eq));
             std::string val = trim(line.substr(eq + 1));
+            if (val.size() >= 2 && ((val.front() == '"' && val.back() == '"') ||
+                                    (val.front() == '\'' && val.back() == '\''))) {
+                val = val.substr(1, val.size() - 2);
+            }
 
             if (key == "save_dir") save_dir = val;
             else if (key == "filename_format") filename_format = val;

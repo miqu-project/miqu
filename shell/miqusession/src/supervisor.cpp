@@ -16,6 +16,8 @@
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -56,7 +58,7 @@ const char* status_name(ServiceStatus st) {
 }
 
 bool has_shell_metachars(const std::string& cmd) {
-    return cmd.find_first_of(";&|<>()$`\\*?[]{}~") != std::string::npos;
+    return cmd.find_first_of(";&|<>()$`\\*?[]{}~=") != std::string::npos;
 }
 
 } // namespace
@@ -147,7 +149,10 @@ bool Supervisor::setup_control_socket() {
     }
     std::strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
 
-    if (bind(m_ctrl_fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
+    mode_t old_umask = umask(0077);
+    int br = bind(m_ctrl_fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
+    umask(old_umask);
+    if (br < 0) {
         std::cerr << "[miqusession] Failed to bind control socket '" << sock_path << "': " << std::strerror(errno) << "\n";
         close(m_ctrl_fd);
         m_ctrl_fd = -1;
@@ -424,6 +429,10 @@ void Supervisor::handle_control_client() {
     int client = accept4(m_ctrl_fd, nullptr, nullptr, SOCK_CLOEXEC);
     if (client < 0) return;
 
+    timeval tv{2, 0};
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
     char buf[256];
     ssize_t n = read(client, buf, sizeof(buf) - 1);
     std::string response;
@@ -584,11 +593,15 @@ int Supervisor::run() {
 
 int Supervisor::send_control_command(const std::string& command) {
     std::string sock_path = control_socket_path();
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         std::cerr << "[miqusession] Failed to create client socket: " << std::strerror(errno) << "\n";
         return 1;
     }
+
+    timeval tv{2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
     struct sockaddr_un addr{};
     addr.sun_family = AF_UNIX;

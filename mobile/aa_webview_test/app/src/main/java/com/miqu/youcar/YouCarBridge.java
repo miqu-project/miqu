@@ -33,6 +33,15 @@ public class YouCarBridge {
     private final String homeAssetUrl;
     private final boolean isCarMode;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile String currentUrl = "";
+
+    public void setCurrentUrl(String url) {
+        this.currentUrl = url != null ? url : "";
+    }
+
+    private boolean isTrustedAsset() {
+        return currentUrl.startsWith("file:///android_asset/");
+    }
 
     public YouCarBridge(Context context, WebView webView, YouCarPrefs prefs, String homeAssetUrl, boolean isCarMode) {
         this.context = context;
@@ -44,6 +53,7 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public String getState() {
+        if (!isTrustedAsset()) return "{}";
         JSONObject root = new JSONObject();
         try {
             root.put("isCarMode", isCarMode);
@@ -70,6 +80,7 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public String checkRoot() {
+        if (!isTrustedAsset()) return "{\"suBinaryFound\":false,\"suGranted\":false,\"detail\":\"Blocked on remote origin\"}";
         JSONObject result = new JSONObject();
         boolean binaryFound = hasSuBinary();
         boolean suGranted = false;
@@ -107,6 +118,7 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public void saveSettings(String startMode, String homeUrl, boolean desktopMode, boolean floatingNav) {
+        if (!isTrustedAsset()) return;
         prefs.setStartMode(startMode);
         prefs.setHomeUrl(homeUrl);
         prefs.setDesktopMode(desktopMode);
@@ -116,11 +128,13 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public void saveBookmarks(String json) {
+        if (!isTrustedAsset()) return;
         prefs.setBookmarksJson(json);
     }
 
     @JavascriptInterface
     public void saveRootSteps(String json) {
+        if (!isTrustedAsset()) return;
         prefs.setRootStepsJson(json);
     }
 
@@ -172,9 +186,13 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public void openExternalUrl(String url) {
+        if (!isTrustedAsset() || url == null) return;
+        Uri parsed = Uri.parse(url);
+        String scheme = parsed.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return;
         mainHandler.post(() -> {
             try {
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                Intent intent = new Intent(Intent.ACTION_VIEW, parsed);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(intent);
             } catch (Exception e) {
@@ -185,6 +203,7 @@ public class YouCarBridge {
 
     @JavascriptInterface
     public void openAndroidAutoSettings() {
+        if (!isTrustedAsset()) return;
         mainHandler.post(() -> {
             try {
                 Intent intent = context.getPackageManager().getLaunchIntentForPackage(AA_PACKAGE);

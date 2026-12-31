@@ -14,6 +14,7 @@ find_package(Threads REQUIRED)
 if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
 endif()
+pkg_check_modules(GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 
 add_executable(miqugallery
     src/main.cpp
@@ -26,8 +27,8 @@ target_include_directories(miqugallery PRIVATE
 
 target_link_libraries(miqugallery PRIVATE
     PkgConfig::MIQUTOOLKIT
+    PkgConfig::GDK_PIXBUF
     Threads::Threads
-    stdc++fs
 )
 
 # Local in-tree dev tree fallback

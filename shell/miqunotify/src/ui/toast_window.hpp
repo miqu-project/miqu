@@ -5,8 +5,7 @@
 #include <miqutoolkit/view/linear_layout.hpp>
 #include <vector>
 #include <memory>
-#include <atomic>
-#include <thread>
+#include <cstdint>
 
 namespace miqunotify {
 
@@ -30,9 +29,8 @@ private:
     std::shared_ptr<miqu::LinearLayout> m_stack_layout;
     std::vector<std::shared_ptr<ToastView>> m_toasts;
 
-    std::thread m_timer_thread;
-    std::atomic<bool> m_timer_running{false};
-    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
+    uint64_t m_timer_id = 0;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace miqunotify

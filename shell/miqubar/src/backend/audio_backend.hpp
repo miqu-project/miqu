@@ -58,6 +58,7 @@ private:
     std::thread m_monitor_thread;
     pid_t m_sub_pid{-1};
     int m_pipe_fd{-1};
+    int m_wake_fd{-1};
 
     // Dispatch thread for coalescing slider volume changes
     std::thread m_dispatch_thread;

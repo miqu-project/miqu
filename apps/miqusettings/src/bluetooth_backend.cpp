@@ -4,6 +4,10 @@
 #include <sdbus-c++/sdbus-c++.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <memory>
 #include <filesystem>
 #include <sstream>
@@ -659,13 +663,45 @@ bool BluetoothBackend::forget_device(const std::string& mac) {
         }
     }
 
-    run_cmd("bluetoothctl remove " + mac + " 2>/dev/null");
+    exec_capture({"bluetoothctl", "remove", mac});
     return true;
 }
 
 void BluetoothBackend::copy_to_clipboard(const std::string& text) {
-    std::string cmd = "printf '%s' \"" + text + "\" | miquclip copy 2>/dev/null &";
-    std::system(cmd.c_str());
+    if (text.empty()) return;
+    int pfd[2];
+    if (::pipe2(pfd, O_CLOEXEC) != 0) return;
+    pid_t pid = ::fork();
+    if (pid == 0) {
+        ::dup2(pfd[0], STDIN_FILENO);
+        ::close(pfd[0]);
+        ::close(pfd[1]);
+        int devnull = ::open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDOUT_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO) ::close(devnull);
+        }
+        ::execlp("miquclip", "miquclip", "copy", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    ::close(pfd[0]);
+    if (pid > 0) {
+        size_t off = 0;
+        while (off < text.size()) {
+            ssize_t n = ::write(pfd[1], text.data() + off, text.size() - off);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            off += static_cast<size_t>(n);
+        }
+        ::close(pfd[1]);
+        int st = 0;
+        while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    } else {
+        ::close(pfd[1]);
+    }
 }
 
 void BluetoothBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {

@@ -121,9 +121,9 @@ pid_t SessionRunner::launch_user_session(const UserInfo& user,
                 chdir("/tmp");
             }
 
-            // Exec session command
+            // Exec session command (use Wayland wrapper only for Wayland sessions)
             std::string session_wrapper = "/usr/lib/miqudm/wayland-session";
-            if (fs::exists(session_wrapper, ec)) {
+            if (session.is_wayland && fs::exists(session_wrapper, ec)) {
                 execl(session_wrapper.c_str(), session_wrapper.c_str(), "/bin/sh", "-c", session.exec.c_str(), nullptr);
             }
             execl("/bin/sh", "sh", "-c", session.exec.c_str(), nullptr);

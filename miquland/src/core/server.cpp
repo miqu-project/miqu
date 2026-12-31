@@ -141,15 +141,27 @@ Server::Server() {
     wl_list_init(&m_xdg_activation_request_activate_listener.link);
     wl_list_init(&m_cursor_shape_request_set_shape_listener.link);
     wl_list_init(&m_new_virtual_keyboard_listener.link);
+    wl_list_init(&m_foreign_toplevel_capture_request_listener.link);
 }
 
 Server::~Server() {
+    if (m_sigint_source) {
+        wl_event_source_remove(m_sigint_source);
+        m_sigint_source = nullptr;
+    }
+    if (m_sigterm_source) {
+        wl_event_source_remove(m_sigterm_source);
+        m_sigterm_source = nullptr;
+    }
     if (m_shutdown_timer) {
         wl_event_source_remove(m_shutdown_timer);
         m_shutdown_timer = nullptr;
     }
     if (m_config_reload_timer) wl_event_source_remove(m_config_reload_timer);
     if (m_config_event_source) wl_event_source_remove(m_config_event_source);
+    if (m_session_lock) {
+        m_session_lock.reset();
+    }
     for (int wd : m_inotify_sourced_wds) {
         if (wd >= 0 && m_inotify_fd >= 0) inotify_rm_watch(m_inotify_fd, wd);
     }
@@ -210,6 +222,10 @@ Server::~Server() {
         delete dec_wrapper;
     }
 
+    if (m_scene) {
+        wlr_scene_node_destroy(&m_scene->tree.node);
+        m_scene = nullptr;
+    }
     if (m_wlr_allocator) wlr_allocator_destroy(m_wlr_allocator);
     if (m_wlr_renderer) wlr_renderer_destroy(m_wlr_renderer);
     if (m_wlr_backend) wlr_backend_destroy(m_wlr_backend);
@@ -226,6 +242,12 @@ bool Server::init() {
     }
 
     m_wl_event_loop = wl_display_get_event_loop(m_wl_display);
+    auto sig_cb = [](int /*sig*/, void* data) -> int {
+        static_cast<Server*>(data)->terminate();
+        return 0;
+    };
+    m_sigint_source = wl_event_loop_add_signal(m_wl_event_loop, SIGINT, sig_cb, this);
+    m_sigterm_source = wl_event_loop_add_signal(m_wl_event_loop, SIGTERM, sig_cb, this);
 
     m_wlr_backend = wlr_backend_autocreate(m_wl_event_loop, nullptr);
     if (!m_wlr_backend) {
@@ -512,7 +534,9 @@ void Server::update_sourced_file_watches() {
     }
 
     // Only churn kernel inotify watches if the list of loaded sourced files actually changed
-    if (new_sourced == m_watched_sourced_files) {
+    // or a previously watched sourced descriptor was invalidated by IN_IGNORED.
+    if (new_sourced == m_watched_sourced_files &&
+        m_inotify_sourced_wds.size() == m_watched_sourced_files.size()) {
         return;
     }
 
@@ -555,6 +579,11 @@ int Server::handle_config_inotify(int fd, uint32_t mask, void* data) {
                 if (server->m_inotify_parent_wd >= 0 && event->wd == server->m_inotify_parent_wd) {
                     server->m_inotify_parent_wd = -1;
                 }
+                server->m_inotify_sourced_wds.erase(
+                    std::remove(server->m_inotify_sourced_wds.begin(),
+                                server->m_inotify_sourced_wds.end(),
+                                event->wd),
+                    server->m_inotify_sourced_wds.end());
                 continue;
             }
 

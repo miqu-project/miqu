@@ -27,6 +27,7 @@ private:
         int fd = -1;
         struct wl_event_source* event_source = nullptr;
         std::vector<uint8_t> rx_buffer;
+        std::vector<uint8_t> tx_buffer;
         std::unordered_set<std::string> subscriptions;
     };
 

@@ -2,6 +2,7 @@
 
 #include "archive_engine.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -24,6 +25,7 @@ class ArchiveApp {
 public:
     ArchiveApp(std::shared_ptr<AppEngine> engine, std::vector<std::string> initial_paths,
                InitialArchiveAction initial_action = InitialArchiveAction::Default);
+    ~ArchiveApp() { if (m_alive) m_alive->store(false); }
     static std::filesystem::path default_extract_dest(const std::filesystem::path& archive_path);
     bool init();
     void sync_theme();
@@ -70,6 +72,7 @@ private:
     std::vector<ArchiveItem> m_all_items;
     std::vector<ArchiveItem> m_visible_items;
     bool m_busy = false;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqu

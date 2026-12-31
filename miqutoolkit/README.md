@@ -54,6 +54,6 @@ int main(int argc, char** argv) {
 cmake --build build --target miqutoolkit
 
 # Standalone build & install:
-./make.sh
-sudo ./make.sh
+cd .. && ./install.sh
+cd .. && sudo ./install.sh
 ```

@@ -135,13 +135,14 @@ std::string sanitize_filename(const std::string& raw) {
 }
 
 std::string make_unique_path(const fs::path& dir, const std::string& filename) {
+    std::error_code ec;
     fs::path target = dir / filename;
-    if (!fs::exists(target)) return target.string();
+    if (!fs::exists(target, ec)) return target.string();
     std::string stem = target.stem().string();
     std::string ext = target.extension().string();
     for (int i = 1; i < 10000; ++i) {
         fs::path cand = dir / (stem + " (" + std::to_string(i) + ")" + ext);
-        if (!fs::exists(cand)) return cand.string();
+        if (!fs::exists(cand, ec)) return cand.string();
     }
     return target.string();
 }
@@ -417,7 +418,8 @@ bool SyncEngine::init_persistent_identity() {
     EVP_PKEY* pkey = nullptr;
     X509* cert = nullptr;
 
-    if (fs::exists(key_path) && fs::exists(cert_path)) {
+    std::error_code exists_ec;
+    if (fs::exists(key_path, exists_ec) && fs::exists(cert_path, exists_ec)) {
         FILE* kf = ::fopen(key_path.c_str(), "r");
         if (kf) {
             pkey = PEM_read_PrivateKey(kf, nullptr, nullptr, nullptr);

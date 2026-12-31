@@ -37,5 +37,5 @@ Config location: `~/.config/miqubar/miqubar.conf` (automatically watched via ino
 cmake --build build --target miqubar
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

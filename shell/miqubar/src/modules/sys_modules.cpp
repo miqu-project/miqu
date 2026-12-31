@@ -159,10 +159,20 @@ BatteryModuleView::BatteryModuleView() {
 }
 
 void BatteryModuleView::update_metrics() {
-    std::string path = "/sys/class/power_supply/BAT0";
-    if (!fs::exists(path)) path = "/sys/class/power_supply/BAT1";
+    std::error_code ec;
+    std::string path;
+    const fs::path power_dir("/sys/class/power_supply");
+    if (fs::exists(power_dir, ec) && fs::is_directory(power_dir, ec)) {
+        for (const auto& entry : fs::directory_iterator(power_dir, ec)) {
+            std::string name = entry.path().filename().string();
+            if (name.rfind("BAT", 0) == 0 && fs::exists(entry.path() / "capacity", ec)) {
+                path = entry.path().string();
+                break;
+            }
+        }
+    }
 
-    if (!fs::exists(path)) {
+    if (path.empty()) {
         m_present = false;
         set_visibility(miqu::Visibility::Gone);
         return;
@@ -247,14 +257,24 @@ void NetworkModuleView::update_metrics() {
             std::string line(buf);
             if (!line.empty() && line.back() == '\n') line.pop_back();
 
-            // e.g. "wifi:connected:MyWiFi" or "ethernet:connected:Wired"
-            size_t p1 = line.find(':');
-            if (p1 == std::string::npos) continue;
-            std::string type = line.substr(0, p1);
-            size_t p2 = line.find(':', p1 + 1);
-            if (p2 == std::string::npos) continue;
-            std::string state = line.substr(p1 + 1, p2 - p1 - 1);
-            std::string conn = line.substr(p2 + 1);
+            // e.g. "wifi:connected:My\:WiFi" — split on unescaped ':'
+            std::vector<std::string> fields;
+            std::string cur;
+            for (size_t i = 0; i < line.size(); ++i) {
+                if (line[i] == '\\' && i + 1 < line.size() && (line[i + 1] == ':' || line[i + 1] == '\\')) {
+                    cur.push_back(line[++i]);
+                } else if (line[i] == ':') {
+                    fields.push_back(std::move(cur));
+                    cur.clear();
+                } else {
+                    cur.push_back(line[i]);
+                }
+            }
+            fields.push_back(std::move(cur));
+            if (fields.size() < 3) continue;
+            const std::string& type = fields[0];
+            const std::string& state = fields[1];
+            const std::string& conn = fields[2];
 
             if (state == "connected") {
                 m_connected = true;
@@ -499,7 +519,7 @@ void BrightnessModuleView::update_metrics() {
 }
 
 void BrightnessModuleView::set_brightness(int pct) {
-    m_brightness = std::clamp(pct, 5, 100);
+    m_brightness = std::clamp(pct, 1, 100);
     BacklightBackend::set_brightness(m_brightness);
 
     apply_brightness_icon(this, m_brightness);
@@ -542,8 +562,11 @@ void ClockModuleView::update_time() {
 
     std::string text = cfg.clock_stacked ? (m_time_str + "\n" + m_date_str)
                                          : (m_time_str + "  " + m_date_str);
-    set_text(text);
-    set_tooltip(m_date_str + "  " + m_time_str);
+    if (text != get_text()) {
+        set_text(text);
+        set_tooltip(m_date_str + "  " + m_time_str);
+        request_redraw();
+    }
 }
 
 
@@ -579,7 +602,8 @@ void NotificationModuleView::update_metrics() {
     int unread = 0;
     int dnd_int = 0;
 
-    if (!state_path.empty() && fs::exists(state_path)) {
+    std::error_code ec;
+    if (!state_path.empty() && fs::exists(state_path, ec)) {
         std::ifstream file(state_path);
         if (file.is_open()) {
             file >> unread >> dnd_int;

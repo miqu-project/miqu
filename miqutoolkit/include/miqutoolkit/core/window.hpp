@@ -2,6 +2,7 @@
 
 #include "miqutoolkit/view/view.hpp"
 #include "miqutoolkit/view/layout_params.hpp"
+#include "miqutoolkit/core/animator.hpp"
 #include "miqutoolkit/core/shm_pool.hpp"
 #include "miqutoolkit/core/types.hpp"
 #include <wayland-client.h>
@@ -115,6 +116,10 @@ public:
 
     void schedule_redraw();
     void refresh_theme();
+    AnimationController& animator() { return m_animator; }
+    uint64_t animate(float from, float to, int duration_ms, Easing easing,
+                     AnimationController::UpdateFn on_update,
+                     AnimationController::DoneFn on_done = nullptr);
     std::shared_ptr<View> root_view() const { return m_root_view; }
 
     void set_on_close(std::function<void()> cb) { m_on_close = std::move(cb); }
@@ -268,6 +273,8 @@ private:
     struct wl_surface* m_cursor_surface = nullptr;
     uint32_t m_pointer_enter_serial = 0;
     bool m_busy_cursor = false;
+    PointerShape m_pointer_shape = PointerShape::Default;
+    AnimationController m_animator;
 
     void update_cursor(uint32_t serial);
 

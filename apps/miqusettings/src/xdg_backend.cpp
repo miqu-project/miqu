@@ -1,6 +1,7 @@
 #include "xdg_backend.hpp"
 #include "process_utils.hpp"
 #include "process_utils.hpp"
+#include "process_utils.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -243,9 +244,9 @@ std::string XdgBackend::get_default_desktop_id(const std::string& primary_mime) 
         }
     }
 
-    // Fallback: query xdg-mime
-    std::string cmd = "xdg-mime query default \"" + primary_mime + "\" 2>/dev/null";
-    std::string res = run_shell_capture(cmd, true);
+    // Fallback: query xdg-mime safely without shell interpolation
+    std::string res = exec_capture({"xdg-mime", "query", "default", primary_mime}).stdout_str;
+    while (!res.empty() && (res.back() == '\r' || res.back() == '\n')) res.pop_back();
     if (!res.empty()) {
         std::lock_guard<std::mutex> lock(s_xdg_mutex);
         s_defaults[primary_mime] = res;

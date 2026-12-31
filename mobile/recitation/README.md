@@ -2,7 +2,7 @@
 
 > **Offline Quran Study Companion, Word-by-Word Morphology & Audio Reciter**
 
-`recitation` is an offline Quran study platform and Arabic linguistic analysis application for Android, built in Kotlin and Material Design 3.
+`recitation` is an offline Quran study platform and Arabic linguistic analysis application for Android, built in Java with XML Views and Material Design 3.
 
 Website & Documentation: [**miqu-project.github.io**](https://miqu-project.github.io)
 

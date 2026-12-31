@@ -70,6 +70,7 @@ static void print_usage(const char* prog) {
 }
 
 int main(int argc, char* argv[]) {
+    std::signal(SIGPIPE, SIG_IGN);
     std::signal(SIGINT, sig_handler);
     std::signal(SIGTERM, sig_handler);
 

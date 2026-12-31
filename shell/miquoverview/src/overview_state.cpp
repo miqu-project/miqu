@@ -372,6 +372,7 @@ void OverviewState::close(size_t target_ws_id, miquland::View* focus_view) {
     if (OverviewConfig::get().animation()) {
         m_is_animating = true;
         m_is_closing = true;
+        m_pending_focus_view = focus_view;
         double dur = static_cast<double>(OverviewConfig::get().duration());
         m_anim_id = m_api->schedule_animation(
             dur,
@@ -379,33 +380,44 @@ void OverviewState::close(size_t target_ws_id, miquland::View* focus_view) {
             [this](float progress) {
                 apply_animation_step(progress, false);
             },
-            [this, target_ws_id, focus_view]() {
+            [this, target_ws_id]() {
                 m_is_animating = false;
                 m_is_closing = false;
                 m_anim_id = 0;
-                finish_close(target_ws_id, focus_view);
+                miquland::View* fv = m_pending_focus_view;
+                m_pending_focus_view = nullptr;
+                finish_close(target_ws_id, fv);
             }
         );
     } else {
+        m_pending_focus_view = nullptr;
         finish_close(target_ws_id, focus_view);
+    }
+}
+
+void OverviewState::force_close() {
+    if (!m_api) return;
+    if (m_is_animating && m_anim_id != 0) {
+        m_api->cancel_animation(m_anim_id);
+        m_anim_id = 0;
+    }
+    m_is_animating = false;
+    m_is_closing = false;
+    m_pending_focus_view = nullptr;
+    if (m_is_open) {
+        finish_close(0, nullptr);
     }
 }
 
 void OverviewState::finish_close(size_t target_ws_id, miquland::View* focus_view) {
     auto* wm = m_api->get_workspace_manager();
 
-    // 1. Restore views geometry and exit overview scale mode safely
+    // 1. Restore views geometry and exit overview scale mode safely (preserve custom window opacity!)
     for (const auto& svi : m_saved_views) {
         if (!svi.view || !svi.view->get_scene_tree()) continue;
 
         svi.view->set_overview_scaled(false);
         wlr_scene_node_set_position(&svi.view->get_scene_tree()->node, svi.orig_x, svi.orig_y);
-
-        float full_op = 1.0f;
-        wlr_scene_node_for_each_buffer(&svi.view->get_scene_tree()->node, [](struct wlr_scene_buffer* buf, int sx, int sy, void* udata) {
-            float op = *static_cast<float*>(udata);
-            wlr_scene_buffer_set_opacity(buf, op);
-        }, &full_op);
     }
     m_saved_views.clear();
 
@@ -492,7 +504,11 @@ void OverviewState::finish_close(size_t target_ws_id, miquland::View* focus_view
 }
 
 void OverviewState::handle_view_destroyed(miquland::View* view) {
-    if (!m_is_open || !view) return;
+    if (!view) return;
+    if (m_pending_focus_view == view) {
+        m_pending_focus_view = nullptr;
+    }
+    if (!m_is_open) return;
 
     m_saved_views.erase(
         std::remove_if(m_saved_views.begin(), m_saved_views.end(),

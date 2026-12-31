@@ -82,25 +82,39 @@ BINARIES=(
     "miqutoolkit-cli"
     # Shell & Daemons
     "miqubar"
+    "miqubg"
+    "miquclip"
+    "miqucolorpicker"
     "miqudesk"
-    "miqulauncher"
-    "miquoverview"
-    "miqunotify"
-    "miqupower"
     "miqudm"
     "miqudm-greeter"
-    "miqubg"
-    "miqulock"
     "miquidle"
+    "miqulauncher"
+    "miqulock"
+    "miqunotify"
+    "miquoverview"
     "miqupolkit"
-    # Applications
-    "miqusettings"
-    "miqufiles"
-    "miqumusic"
-    "miqureader"
+    "miqupower"
+    "miqusession"
+    "miqushot"
+    "miqusunset"
+    "xdg-desktop-portal-miqu"
+    # Shared helpers
     "miquvoice-fetch-models"
-    # Legacy & Retired
+    # Applications
+    "miquarchive"
+    "miqucalc"
+    "miqufiles"
     "miqugallery"
+    "miqumusic"
+    "miqunotepad"
+    "miqupaint"
+    "miqureader"
+    "miqusettings"
+    "miqusync"
+    "miqusyncd"
+    "miquthalamus"
+    # Legacy & Retired
     "miquinfo"
     "miqutheme"
     "miqutest"
@@ -120,7 +134,10 @@ echo ""
 echo "----------------------------------------------------------------"
 echo "==> [3/8] Purging shared libraries & pkg-config (/usr/lib)..."
 echo "----------------------------------------------------------------"
-for lib in /usr/lib/libmiqu* /usr/lib64/libmiqu*; do
+for lib in /usr/lib/libmiqu* /usr/lib64/libmiqu* \
+           /usr/lib/libpdfium.so* /usr/lib64/libpdfium.so* \
+           /usr/lib/libsherpa-onnx* /usr/lib64/libsherpa-onnx* \
+           /usr/lib/libonnxruntime* /usr/lib64/libonnxruntime*; do
     remove_path "$lib"
 done
 remove_path "/usr/lib/pkgconfig/miqutoolkit.pc"
@@ -145,7 +162,11 @@ echo ""
 echo "----------------------------------------------------------------"
 echo "==> [5/8] Purging system data & configs (/usr/share, /etc)..."
 echo "----------------------------------------------------------------"
-for datadir in /usr/share/miqu* /usr/share/wayland-sessions/miquland.desktop /usr/share/xdg-desktop-portal/miquland*; do
+for datadir in /usr/share/miqu* /usr/share/wayland-sessions/miquland.desktop \
+               /usr/share/xdg-desktop-portal/miquland* \
+               /usr/share/xdg-desktop-portal/portals/miqu.portal \
+               /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.miqu.service \
+               /usr/share/icons/miqu-cursors*; do
     remove_path "$datadir"
 done
 
@@ -158,6 +179,8 @@ done
 remove_path "/usr/lib/systemd/system/miqudm.service"
 remove_path "/usr/lib/systemd/system-sleep/miqu-resume-i2c-hid"
 remove_path "/usr/lib/systemd/user/miqupolkit.service"
+remove_path "/usr/lib/systemd/user/miqusyncd.service"
+remove_path "/usr/lib/systemd/user/xdg-desktop-portal-miqu.service"
 remove_path "/etc/pam.d/miqudm"
 remove_path "/etc/pam.d/miqudm-greeter"
 remove_path "/etc/miqudm"
@@ -196,10 +219,6 @@ if [ "$PURGE_USER_DATA" = true ]; then
 else
     echo "  [i] Skipping user configs (~/.config/miqu*). Run with --purge-user-data to remove."
 fi
-
-# Clean leftover build directories in workspace
-remove_path "${ROOT_DIR}/.old_miqu-linux-apps"
-remove_path "${ROOT_DIR}/.old_miqutoolkit"
 
 # ------------------------------------------------------------------------------
 # 8. Refresh System Caches

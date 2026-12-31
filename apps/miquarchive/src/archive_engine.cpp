@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -17,6 +18,33 @@ namespace fs = std::filesystem;
 namespace miqu {
 
 namespace {
+
+struct ArchiveReadDeleter {
+    void operator()(struct archive* a) const {
+        if (a) archive_read_free(a);
+    }
+};
+struct ArchiveWriteDeleter {
+    void operator()(struct archive* a) const {
+        if (a) archive_write_free(a);
+    }
+};
+struct ArchiveEntryDeleter {
+    void operator()(struct archive_entry* e) const {
+        if (e) archive_entry_free(e);
+    }
+};
+using ArchiveReadPtr = std::unique_ptr<struct archive, ArchiveReadDeleter>;
+using ArchiveWritePtr = std::unique_ptr<struct archive, ArchiveWriteDeleter>;
+using ArchiveEntryPtr = std::unique_ptr<struct archive_entry, ArchiveEntryDeleter>;
+
+bool is_safe_relative_path(const fs::path& p) {
+    if (p.empty() || p.is_absolute()) return false;
+    for (const auto& comp : p) {
+        if (comp == "..") return false;
+    }
+    return true;
+}
 
 std::string normalize_archive_path(std::string p) {
     while (!p.empty() && (p.front() == '/' || p.front() == '.')) {
@@ -31,7 +59,30 @@ std::string normalize_archive_path(std::string p) {
     while (!p.empty() && p.back() == '/') {
         p.pop_back();
     }
-    return p;
+    if (p.empty()) return "";
+    fs::path rel(p);
+    if (!is_safe_relative_path(rel)) {
+        return "";
+    }
+    std::string norm = rel.lexically_normal().generic_string();
+    if (norm.empty() || norm == "." || !is_safe_relative_path(fs::path(norm))) {
+        return "";
+    }
+    return norm;
+}
+
+bool is_safe_link_target(const fs::path& dest_root, const fs::path& entry_path, const std::string& target) {
+    if (target.empty()) return false;
+    fs::path t(target);
+    if (t.is_absolute()) return false;
+    fs::path resolved = (entry_path.parent_path() / t).lexically_normal();
+    fs::path root_norm = dest_root.lexically_normal();
+    auto r_it = root_norm.begin();
+    auto p_it = resolved.begin();
+    for (; r_it != root_norm.end(); ++r_it, ++p_it) {
+        if (p_it == resolved.end() || *p_it != *r_it) return false;
+    }
+    return true;
 }
 
 std::string to_lower_copy(std::string s) {
@@ -84,26 +135,28 @@ bool ArchiveEngine::list_archive(const fs::path& archive_path,
     out_items.clear();
     out_error.clear();
 
-    struct archive* a = archive_read_new();
-    archive_read_support_filter_all(a);
-    archive_read_support_format_all(a);
+    ArchiveReadPtr a(archive_read_new());
+    if (!a) {
+        out_error = "Failed to allocate archive reader";
+        return false;
+    }
+    archive_read_support_filter_all(a.get());
+    archive_read_support_format_all(a.get());
 
-    if (archive_read_open_filename(a, archive_path.c_str(), 16384) != ARCHIVE_OK) {
-        const char* err = archive_error_string(a);
+    if (archive_read_open_filename(a.get(), archive_path.c_str(), 16384) != ARCHIVE_OK) {
+        const char* err = archive_error_string(a.get());
         out_error = err ? err : "Failed to open archive";
-        archive_read_free(a);
         return false;
     }
 
     std::unordered_set<std::string> seen;
     struct archive_entry* entry = nullptr;
     while (true) {
-        int r = archive_read_next_header(a, &entry);
+        int r = archive_read_next_header(a.get(), &entry);
         if (r == ARCHIVE_EOF) break;
         if (r < ARCHIVE_OK) {
-            const char* err = archive_error_string(a);
+            const char* err = archive_error_string(a.get());
             out_error = err ? err : "Failed to read archive entry";
-            archive_read_free(a);
             return false;
         }
 
@@ -137,11 +190,10 @@ bool ArchiveEngine::list_archive(const fs::path& archive_path,
                 pos = norm.find('/', pos + 1);
             }
         }
-        archive_read_data_skip(a);
+        archive_read_data_skip(a.get());
     }
 
-    archive_read_close(a);
-    archive_read_free(a);
+    archive_read_close(a.get());
     return true;
 }
 
@@ -166,94 +218,96 @@ ArchiveOpResult ArchiveEngine::extract_archive(
         return res;
     }
 
-    struct archive* a = archive_read_new();
-    archive_read_support_filter_all(a);
-    archive_read_support_format_all(a);
+    ArchiveReadPtr a(archive_read_new());
+    ArchiveWritePtr ext(archive_write_disk_new());
+    if (!a || !ext) {
+        res.error = "Failed to initialize libarchive";
+        return res;
+    }
+    archive_read_support_filter_all(a.get());
+    archive_read_support_format_all(a.get());
 
-    struct archive* ext = archive_write_disk_new();
-    archive_write_disk_set_options(ext,
+    archive_write_disk_set_options(ext.get(),
         ARCHIVE_EXTRACT_TIME |
         ARCHIVE_EXTRACT_PERM |
-        ARCHIVE_EXTRACT_ACL |
-        ARCHIVE_EXTRACT_FFLAGS |
         ARCHIVE_EXTRACT_SECURE_NODOTDOT |
-        ARCHIVE_EXTRACT_SECURE_SYMLINKS);
-    archive_write_disk_set_standard_lookup(ext);
+        ARCHIVE_EXTRACT_SECURE_SYMLINKS |
+        ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS);
+    archive_write_disk_set_standard_lookup(ext.get());
 
-    if (archive_read_open_filename(a, archive_path.c_str(), 16384) != ARCHIVE_OK) {
-        const char* err = archive_error_string(a);
+    if (archive_read_open_filename(a.get(), archive_path.c_str(), 16384) != ARCHIVE_OK) {
+        const char* err = archive_error_string(a.get());
         res.error = err ? err : "Failed to open archive";
-        archive_read_free(a);
-        archive_write_free(ext);
         return res;
     }
 
     struct archive_entry* entry = nullptr;
     size_t count = 0;
     while (true) {
-        int r = archive_read_next_header(a, &entry);
+        int r = archive_read_next_header(a.get(), &entry);
         if (r == ARCHIVE_EOF) break;
         if (r < ARCHIVE_OK) {
-            const char* err = archive_error_string(a);
+            const char* err = archive_error_string(a.get());
             res.error = err ? err : "Error reading archive header";
-            archive_read_free(a);
-            archive_write_free(ext);
             return res;
         }
 
         const char* raw_path = archive_entry_pathname(entry);
         std::string rel = normalize_archive_path(raw_path ? raw_path : "");
-        if (!rel.empty()) {
-            fs::path out_path = dest_dir / rel;
-            archive_entry_set_pathname(entry, out_path.c_str());
-
-            // Also rewrite hardlink targets if present
-            if (const char* hl = archive_entry_hardlink(entry)) {
-                std::string hl_rel = normalize_archive_path(hl);
-                if (!hl_rel.empty()) {
-                    fs::path hl_out = dest_dir / hl_rel;
-                    archive_entry_set_hardlink(entry, hl_out.c_str());
-                }
-            }
-
-            if (on_progress) {
-                on_progress(count, total, rel);
-            }
-
-            r = archive_write_header(ext, entry);
-            if (r < ARCHIVE_OK) {
-                const char* err = archive_error_string(ext);
-                res.error = err ? err : "Error writing extracted file";
-                archive_read_free(a);
-                archive_write_free(ext);
-                return res;
-            }
-            if (archive_entry_size(entry) > 0) {
-                r = copy_archive_data(a, ext);
-                if (r < ARCHIVE_OK) {
-                    const char* err = archive_error_string(ext);
-                    res.error = err ? err : "Error extracting file data";
-                    archive_read_free(a);
-                    archive_write_free(ext);
-                    return res;
-                }
-            }
-            r = archive_write_finish_entry(ext);
-            if (r < ARCHIVE_OK) {
-                const char* err = archive_error_string(ext);
-                res.error = err ? err : "Error finishing extracted file";
-                archive_read_free(a);
-                archive_write_free(ext);
-                return res;
-            }
-            ++count;
+        if (rel.empty()) {
+            archive_read_data_skip(a.get());
+            continue;
         }
+
+        fs::path out_path = dest_dir / rel;
+        // Reject escaping symlinks and hardlinks
+        if (const char* sl = archive_entry_symlink(entry)) {
+            if (!is_safe_link_target(dest_dir, out_path, sl)) {
+                res.error = "Refused unsafe symlink target escaping destination: " + std::string(sl);
+                return res;
+            }
+        }
+        if (const char* hl = archive_entry_hardlink(entry)) {
+            std::string hl_rel = normalize_archive_path(hl);
+            if (hl_rel.empty()) {
+                res.error = "Refused unsafe hardlink target escaping destination: " + std::string(hl);
+                return res;
+            }
+            fs::path hl_out = dest_dir / hl_rel;
+            archive_entry_set_hardlink(entry, hl_out.c_str());
+        }
+
+        archive_entry_set_pathname(entry, out_path.c_str());
+
+        if (on_progress) {
+            on_progress(count, total, rel);
+        }
+
+        r = archive_write_header(ext.get(), entry);
+        if (r < ARCHIVE_OK) {
+            const char* err = archive_error_string(ext.get());
+            res.error = err ? err : "Error writing extracted file";
+            return res;
+        }
+        if (archive_entry_size(entry) > 0) {
+            r = copy_archive_data(a.get(), ext.get());
+            if (r < ARCHIVE_OK) {
+                const char* err = archive_error_string(ext.get());
+                res.error = err ? err : "Error extracting file data";
+                return res;
+            }
+        }
+        r = archive_write_finish_entry(ext.get());
+        if (r < ARCHIVE_OK) {
+            const char* err = archive_error_string(ext.get());
+            res.error = err ? err : "Error finishing extracted file";
+            return res;
+        }
+        ++count;
     }
 
-    archive_read_close(a);
-    archive_read_free(a);
-    archive_write_close(ext);
-    archive_write_free(ext);
+    archive_read_close(a.get());
+    archive_write_close(ext.get());
 
     if (on_progress) {
         on_progress(total, total, "Done");
@@ -351,7 +405,7 @@ ArchiveOpResult ArchiveEngine::create_archive(
         }
 
         if (archive_write_header(a, entry) == ARCHIVE_OK && S_ISREG(st.st_mode)) {
-            int fd = ::open(se.disk_path.c_str(), O_RDONLY);
+            int fd = ::open(se.disk_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
             if (fd >= 0) {
                 ssize_t len = 0;
                 while ((len = ::read(fd, buf, sizeof(buf))) > 0) {

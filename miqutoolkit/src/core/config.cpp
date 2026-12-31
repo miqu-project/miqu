@@ -7,6 +7,7 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 
@@ -28,8 +29,8 @@ static std::string expand_path(const std::string& path) {
 
     std::string result = path;
 
-    // 1. Expand ~ or ~username
-    if (result[0] == '~') {
+    // 1. Expand ~ (only standalone ~ or ~/...)
+    if (result[0] == '~' && (result.size() == 1 || result[1] == '/')) {
         const char* home = getenv("HOME");
         if (home) {
             result = std::string(home) + result.substr(1);
@@ -52,7 +53,7 @@ static std::string expand_path(const std::string& path) {
                 continue;
             }
         } else {
-            while (end < result.size() && (std::isalnum(result[end]) || result[end] == '_')) {
+            while (end < result.size() && (std::isalnum(static_cast<unsigned char>(result[end])) || result[end] == '_')) {
                 end++;
             }
             var_name = result.substr(pos + 1, end - pos - 1);
@@ -82,7 +83,8 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
     if (depth > 10) return;
 
     std::string expanded = expand_path(path);
-    if (!fs::exists(expanded)) return;
+    std::error_code exists_ec;
+    if (!fs::exists(expanded, exists_ec)) return;
 
     std::string canonical_path;
     try {
@@ -112,14 +114,16 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
         // Section header [section]
         if (line.front() == '[' && line.back() == ']') {
             current_section = trim_str(line.substr(1, line.size() - 2));
-            std::transform(current_section.begin(), current_section.end(), current_section.begin(), ::tolower);
+            std::transform(current_section.begin(), current_section.end(), current_section.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             continue;
         }
 
         // Section header section { ... }
         if (line.back() == '{') {
             current_section = trim_str(line.substr(0, line.size() - 1));
-            std::transform(current_section.begin(), current_section.end(), current_section.begin(), ::tolower);
+            std::transform(current_section.begin(), current_section.end(), current_section.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             continue;
         }
         if (line == "}") {
@@ -132,7 +136,8 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
 
         std::string key = trim_str(line.substr(0, eq_pos));
         std::string val = trim_str(line.substr(eq_pos + 1));
-        std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
         // Strip inline comments from values
         size_t c_pos = std::string::npos;
@@ -151,15 +156,16 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
 
         if (key == "source" || key == "include") {
             std::string inc_path = expand_path(val);
-            if (!fs::exists(inc_path)) {
+            std::error_code inc_ec;
+            if (!fs::exists(inc_path, inc_ec)) {
                 // Try relative to current file directory
                 fs::path rel1 = parent_dir / val;
-                if (fs::exists(rel1)) {
+                if (fs::exists(rel1, inc_ec)) {
                     inc_path = rel1.string();
                 } else if (!config_base.empty()) {
                     // Try relative to ~/.config/miquland/
                     fs::path rel2 = fs::path(config_base) / val;
-                    if (fs::exists(rel2)) {
+                    if (fs::exists(rel2, inc_ec)) {
                         inc_path = rel2.string();
                     }
                 }
@@ -207,26 +213,60 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
             colors.outline_variant = Color::from_hex(val, colors.outline_variant);
         } else if (key == "color_backdrop" || key == "backdrop" || key == "col.backdrop") {
             colors.backdrop = Color::from_hex(val, colors.backdrop);
+        } else if (key == "color_secondary" || key == "secondary" || key == "col.secondary") {
+            colors.secondary = Color::from_hex(val, colors.secondary);
+        } else if (key == "color_on_secondary" || key == "on_secondary") {
+            colors.on_secondary = Color::from_hex(val, colors.on_secondary);
+        } else if (key == "color_secondary_container" || key == "secondary_container") {
+            colors.secondary_container = Color::from_hex(val, colors.secondary_container);
+        } else if (key == "color_on_secondary_container" || key == "on_secondary_container") {
+            colors.on_secondary_container = Color::from_hex(val, colors.on_secondary_container);
+        } else if (key == "color_error" || key == "error" || key == "danger" || key == "col.error") {
+            colors.error = Color::from_hex(val, colors.error);
+        } else if (key == "color_on_error" || key == "on_error") {
+            colors.on_error = Color::from_hex(val, colors.on_error);
+        } else if (key == "color_error_container" || key == "error_container") {
+            colors.error_container = Color::from_hex(val, colors.error_container);
+        } else if (key == "color_on_error_container" || key == "on_error_container") {
+            colors.on_error_container = Color::from_hex(val, colors.on_error_container);
+        } else if (key == "color_success" || key == "success") {
+            colors.success = Color::from_hex(val, colors.success);
+        } else if (key == "color_warning" || key == "warning") {
+            colors.warning = Color::from_hex(val, colors.warning);
+        } else if (key == "color_info" || key == "info") {
+            colors.info = Color::from_hex(val, colors.info);
+        } else if (key == "surface_container_low" || key == "color_surface_container_low") {
+            colors.surface_container_low = Color::from_hex(val, colors.surface_container_low);
+        } else if (key == "surface_container" || key == "color_surface_container") {
+            colors.surface_container = Color::from_hex(val, colors.surface_container);
+        } else if (key == "surface_container_high" || key == "color_surface_container_high") {
+            colors.surface_container_high = Color::from_hex(val, colors.surface_container_high);
+        } else if (key == "shadow" || key == "color_shadow") {
+            colors.shadow = Color::from_hex(val, colors.shadow);
+        } else if (key == "scrim" || key == "color_scrim") {
+            colors.scrim = Color::from_hex(val, colors.scrim);
+        } else if (key == "focus_ring" || key == "color_focus_ring") {
+            colors.focus_ring = Color::from_hex(val, colors.focus_ring);
         } else if (key == "icon_theme") {
             metrics.icon_theme = val;
         } else if (key == "font_family" || key == "font") {
             metrics.font_family = val;
         } else if (key == "font_size") {
-            try { metrics.font_size = std::stoi(val); } catch (...) {}
+            try { metrics.font_size = std::clamp(std::stoi(val), 6, 72); } catch (...) {}
         } else if (key == "h1_size" || key == "heading1_size") {
-            try { metrics.h1_size = std::stoi(val); } catch (...) {}
+            try { metrics.h1_size = std::clamp(std::stoi(val), 8, 96); } catch (...) {}
         } else if (key == "h2_size" || key == "heading2_size") {
-            try { metrics.h2_size = std::stoi(val); } catch (...) {}
+            try { metrics.h2_size = std::clamp(std::stoi(val), 8, 72); } catch (...) {}
         } else if (key == "h3_size" || key == "heading3_size") {
-            try { metrics.h3_size = std::stoi(val); } catch (...) {}
+            try { metrics.h3_size = std::clamp(std::stoi(val), 8, 64); } catch (...) {}
         } else if (key == "caption_size") {
-            try { metrics.caption_size = std::stoi(val); } catch (...) {}
+            try { metrics.caption_size = std::clamp(std::stoi(val), 6, 48); } catch (...) {}
         } else if (key == "window_border_radius" || key == "border_radius" || key == "corner_radius" || key == "rounding") {
-            try { metrics.corner_radius = std::stoi(val); } catch (...) {}
+            try { metrics.corner_radius = std::clamp(std::stoi(val), 0, 64); } catch (...) {}
         } else if (key == "window_border_width" || key == "border_width" || key == "border_size") {
-            try { metrics.border_width = std::stoi(val); } catch (...) {}
+            try { metrics.border_width = std::clamp(std::stoi(val), 0, 16); } catch (...) {}
         } else if (key == "card_elevation" || key == "elevation") {
-            try { metrics.card_elevation = std::stod(val); } catch (...) {}
+            try { metrics.card_elevation = std::max(0.0, std::stod(val)); } catch (...) {}
         } else if (key == "tooltip_opacity") {
             try {
                 double v = std::stod(val);
@@ -235,13 +275,21 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
             } catch (...) {}
         } else if (key == "tooltip_elevation") {
             try { metrics.tooltip_elevation = std::max(0.0, std::stod(val)); } catch (...) {}
+        } else if (key == "animation_enabled" || key == "animations") {
+            std::string lv = val;
+            std::transform(lv.begin(), lv.end(), lv.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            metrics.animation_enabled = (lv == "true" || lv == "1" || lv == "yes" || lv == "on");
+        } else if (key == "animation_duration_ms") {
+            try { metrics.animation_duration_ms = std::clamp(std::stoi(val), 0, 1000); } catch (...) {}
         }
     }
 }
 
 bool Config::load_from_file(const std::string& path) {
     std::string expanded = expand_path(path);
-    if (!fs::exists(expanded)) return false;
+    std::error_code ec;
+    if (!fs::exists(expanded, ec)) return false;
 
     if (path.find("miqutoolkit.conf") == std::string::npos) {
         m_app_config_file = expanded;
@@ -252,9 +300,19 @@ bool Config::load_from_file(const std::string& path) {
     return true;
 }
 
+void Config::remove_change_listener(uint64_t id) {
+    if (id == 0) return;
+    m_change_listeners.erase(
+        std::remove_if(m_change_listeners.begin(), m_change_listeners.end(),
+                       [id](const auto& entry) { return entry.first == id; }),
+        m_change_listeners.end());
+}
+
 void Config::notify_changed() {
     ImageView::clear_cache();
-    for (auto& listener : m_change_listeners) {
+    auto snapshot = m_change_listeners;
+    for (auto& [id, listener] : snapshot) {
+        (void)id;
         if (listener) listener();
     }
 }
@@ -269,7 +327,8 @@ void Config::init_toolkit_defaults() {
     std::string user_cfg_file = user_cfg_dir.empty() ? "" : (user_cfg_dir + "/miqutoolkit.conf");
 
     std::string target_file;
-    if (!user_cfg_file.empty() && fs::exists(user_cfg_file)) {
+    std::error_code ec;
+    if (!user_cfg_file.empty() && fs::exists(user_cfg_file, ec)) {
         // Tier 2: Exclusive User Authority (bypasses system file completely)
         target_file = expand_path(user_cfg_file);
     } else {
@@ -279,11 +338,9 @@ void Config::init_toolkit_defaults() {
             "/etc/xdg/miqutoolkit/miqutoolkit.conf",
             "/etc/miqutoolkit/miqutoolkit.conf",
             "/usr/local/share/miqutoolkit/miqutoolkit.conf",
-            "assets/miqutoolkit.conf",
-            "../assets/miqutoolkit.conf"
         };
         for (const auto& root_file : root_candidates) {
-            if (fs::exists(root_file)) {
+            if (fs::exists(root_file, ec)) {
                 target_file = expand_path(root_file);
                 break;
             }
@@ -292,12 +349,14 @@ void Config::init_toolkit_defaults() {
 
     if (!target_file.empty()) {
         load_config_file_internal(target_file, staging_colors, staging_metrics, staging_files, 0);
+        // Derive cohesive surface container & focus ring tones from active palette
+        // (only overwritten if file didn't supply explicit surface_container_* / focus_ring keys)
     } else {
         std::cerr << "[miqutoolkit] Warning: No miqutoolkit.conf found during config init.\n";
     }
 
     // 2. Re-apply app-specific config file on top of defaults if one was registered
-    if (!m_app_config_file.empty() && fs::exists(m_app_config_file)) {
+    if (!m_app_config_file.empty() && fs::exists(m_app_config_file, ec)) {
         load_config_file_internal(m_app_config_file, staging_colors, staging_metrics, staging_files, 0);
     }
 
@@ -347,7 +406,7 @@ std::string Config::init_user_config(
 
     for (const auto& fname : all_files) {
         fs::path dest = fs::path(user_cfg_dir) / fname;
-        if (fs::exists(dest)) {
+        if (fs::exists(dest, ec)) {
             // Safe Archiving: rename existing file to .bak.<timestamp>
             std::string bak_name = fname + ".bak." + ts;
             fs::path bak_dest = fs::path(user_cfg_dir) / bak_name;
@@ -367,7 +426,7 @@ std::string Config::init_user_config(
         };
 
         for (const auto& cand : candidates) {
-            if (fs::exists(cand)) {
+            if (fs::exists(cand, ec)) {
                 fs::copy_file(cand, dest, fs::copy_options::overwrite_existing, ec);
                 if (!ec) {
                     std::cout << "[" << app_name << "] Initialized default configuration: copied "
@@ -379,7 +438,7 @@ std::string Config::init_user_config(
     }
 
     fs::path primary_dest = fs::path(user_cfg_dir) / primary;
-    if (fs::exists(primary_dest)) {
+    if (fs::exists(primary_dest, ec)) {
         return primary_dest.string();
     }
     return "";

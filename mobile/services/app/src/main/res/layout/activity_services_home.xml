@@ -356,7 +356,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- OCR & Text Row (GroupBottom) -->
+        <!-- OCR & Text Row (GroupMiddle) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_ocr_engine"
             style="@style/Widget.MiquServices.TonalCard"
@@ -365,7 +365,7 @@
             android:layout_marginTop="3dp"
             android:clickable="true"
             android:focusable="true"
-            app:shapeAppearanceOverlay="@style/Shape.MiquServices.GroupBottom">
+            app:shapeAppearanceOverlay="@style/Shape.MiquServices.GroupMiddle">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -408,6 +408,73 @@
 
                 <TextView
                     android:id="@+id/pill_ocr_status"
+                    style="@style/Widget.MiquServices.StatusPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:text="Setup"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_chevron_right_24"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- AI Provider Row (GroupBottom) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_ai_provider"
+            style="@style/Widget.MiquServices.TonalCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:clickable="true"
+            android:focusable="true"
+            app:shapeAppearanceOverlay="@style/Shape.MiquServices.GroupBottom">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="18dp">
+
+                <ImageView
+                    style="@style/Widget.MiquServices.IconBadge"
+                    android:backgroundTint="@color/status_purple_container"
+                    android:src="@drawable/ic_memory_24"
+                    app:tint="@color/status_on_purple_container" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="AI Provider"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/text_ai_summary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Shared cloud or local LLM streaming"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/pill_ai_status"
                     style="@style/Widget.MiquServices.StatusPill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

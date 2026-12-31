@@ -349,7 +349,7 @@ bool WorkspaceButtonView::trigger_overview() {
         return false;
     }
 
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         return false;
     }
@@ -362,6 +362,10 @@ bool WorkspaceButtonView::trigger_overview() {
 
     struct sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
+    if (sock_path.size() >= sizeof(addr.sun_path)) {
+        close(fd);
+        return false;
+    }
     strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
 
     if (connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) != 0) {
@@ -370,7 +374,7 @@ bool WorkspaceButtonView::trigger_overview() {
     }
 
     std::string msg = "dispatch overview_toggle\n";
-    ssize_t ret = write(fd, msg.data(), msg.size());
+    ssize_t ret = send(fd, msg.data(), msg.size(), MSG_NOSIGNAL);
     if (ret != static_cast<ssize_t>(msg.size())) {
         close(fd);
         return false;

@@ -19,7 +19,11 @@ namespace {
 using PangoLayoutPtr = std::unique_ptr<PangoLayout, decltype(&g_object_unref)>;
 using PangoFontDescPtr = std::unique_ptr<PangoFontDescription, decltype(&pango_font_description_free)>;
 
-const Color DANGER_COLOR(0.92f, 0.26f, 0.26f, 1.0f);
+Color get_danger_color() {
+    auto cfg = Config::get();
+    return cfg ? cfg->colors.error : Color(0.85f, 0.19f, 0.15f, 1.0f);
+}
+#define DANGER_COLOR get_danger_color()
 constexpr int SEPARATOR_HEIGHT = 9;
 constexpr int SECTION_HEADER_HEIGHT = 24;
 

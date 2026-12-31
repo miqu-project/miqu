@@ -345,10 +345,10 @@ void Spinner::on_focus_changed(bool focused) {
 }
 
 bool Spinner::on_key(const KeyPressEvent& event) {
-    if (!event.pressed || !has_focus()) return false;
+    if (!is_visible() || !is_enabled() || !event.pressed || !has_focus()) return false;
 
-    // Alt + Down expands the spinner dropdown
-    if (event.has_alt() && (event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_KP_Down)) {
+    if (event.keysym == XKB_KEY_space || event.keysym == XKB_KEY_Return || event.keysym == XKB_KEY_KP_Enter ||
+        event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_KP_Down) {
         if (!m_is_open) {
             open_dropdown();
             return true;

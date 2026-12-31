@@ -3,6 +3,10 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <unordered_set>
 
 namespace miqu {
 
@@ -52,6 +56,22 @@ std::vector<LauncherItem> WebProvider::get_items(const std::string& query) {
 
     // Check if query starts with a bang '!'
     if (query[0] == '!') {
+        if (query == "!") {
+            std::unordered_set<std::string> seen_names;
+            for (const auto& b : s_bangs) {
+                if (!seen_names.insert(b.name).second) continue;
+                LauncherItem item;
+                item.id = "web:" + b.name;
+                item.title = b.prefix + "  —  " + b.name;
+                item.subtitle = "Type " + b.prefix + " <query>";
+                item.return_value = b.url_template;
+                item.icon_name = b.icon;
+                item.badge = "Web";
+                item.category = ItemCategory::Web;
+                items.push_back(std::move(item));
+            }
+            return items;
+        }
         size_t sp = query.find(' ');
         std::string bang = (sp != std::string::npos) ? query.substr(0, sp) : query;
         std::string search_term = (sp != std::string::npos) ? query.substr(sp + 1) : "";
@@ -64,7 +84,9 @@ std::vector<LauncherItem> WebProvider::get_items(const std::string& query) {
             search_term = "";
         }
 
-        std::transform(bang.begin(), bang.end(), bang.begin(), ::tolower);
+        std::transform(bang.begin(), bang.end(), bang.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
 
         for (const auto& b : s_bangs) {
             if (b.prefix == bang) {
@@ -104,8 +126,26 @@ std::vector<LauncherItem> WebProvider::get_items(const std::string& query) {
 
 void WebProvider::activate(const LauncherItem& item) {
     if (item.return_value.empty()) return;
-    std::string cmd = "xdg-open \"" + item.return_value + "\"";
-    AppManager::launch_command(cmd);
+    const std::string& url = item.return_value;
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        pid_t child = fork();
+        if (child == 0) {
+            int dn = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (dn >= 0) {
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                close(dn);
+            }
+            execlp("xdg-open", "xdg-open", url.c_str(), nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
 }
 
 } // namespace miqu

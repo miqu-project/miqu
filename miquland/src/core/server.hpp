@@ -196,6 +196,8 @@ private:
     struct wl_event_source* m_config_reload_timer = nullptr;
     bool m_shutting_down = false;
     struct wl_event_source* m_shutdown_timer = nullptr;
+    struct wl_event_source* m_sigint_source = nullptr;
+    struct wl_event_source* m_sigterm_source = nullptr;
 
     std::unique_ptr<OutputManager> m_output_manager;
     std::unique_ptr<WorkspaceManager> m_workspace_manager;

@@ -114,9 +114,12 @@ bool View::handle_context_click(int lx, int ly, const Rect& bounds) {
         if (menu && m_window) {
             m_active_context_menu = menu;
             auto prev_cb = menu->get_on_dismiss();
-            menu->set_on_dismiss([this, prev_cb]() {
+            std::weak_ptr<View> weak_self = weak_from_this();
+            menu->set_on_dismiss([weak_self, prev_cb]() {
                 if (prev_cb) prev_cb();
-                m_active_context_menu = nullptr;
+                if (auto self = weak_self.lock()) {
+                    self->m_active_context_menu = nullptr;
+                }
             });
             menu->show_at_location(m_window, lx, ly);
             return true;
@@ -266,7 +269,20 @@ void ViewGroup::remove_view(std::shared_ptr<View> child) {
         m_touch_target = nullptr;
         m_active_touch_ids.clear();
     }
+    if (m_window) {
+        for (View* p = m_window->get_focused_view(); p; p = p->get_parent()) {
+            if (p == child.get()) {
+                m_window->clear_focus();
+                break;
+            }
+        }
+    }
+    child->set_window(nullptr);
     child->set_parent(nullptr);
+    m_child_entries.erase(
+        std::remove_if(m_child_entries.begin(), m_child_entries.end(),
+                       [&child](const ChildEntry& e) { return e.view == child; }),
+        m_child_entries.end());
     auto it = std::remove(m_children.begin(), m_children.end(), child);
     if (it != m_children.end()) {
         m_children.erase(it, m_children.end());
@@ -277,8 +293,19 @@ void ViewGroup::clear_views() {
     m_touch_target = nullptr;
     m_active_touch_ids.clear();
     m_mouse_target = nullptr;
+    if (m_window) {
+        for (View* p = m_window->get_focused_view(); p; p = p->get_parent()) {
+            if (p != this && p->get_parent() == this) {
+                m_window->clear_focus();
+                break;
+            }
+        }
+    }
     for (auto& c : m_children) {
-        if (c) c->set_parent(nullptr);
+        if (c) {
+            c->set_window(nullptr);
+            c->set_parent(nullptr);
+        }
     }
     m_children.clear();
     m_child_entries.clear();

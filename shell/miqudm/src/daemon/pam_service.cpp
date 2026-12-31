@@ -17,7 +17,7 @@ int PamService::conv_func(int num_msg, const struct pam_message** msg,
 
     for (int i = 0; i < num_msg; ++i) {
         int style = msg[i]->msg_style;
-        if (style == PAM_PROMPT_ECHO_OFF || style == PAM_PROMPT_ECHO_ON) {
+        if (style == PAM_PROMPT_ECHO_OFF) {
             reply[i].resp = strdup(service->m_password_buffer.c_str());
             reply[i].resp_retcode = 0;
         } else if (style == PAM_ERROR_MSG || style == PAM_TEXT_INFO) {
@@ -186,6 +186,7 @@ std::vector<std::string> PamService::get_env_list() const {
 
     for (char** p = pam_env; *p != nullptr; ++p) {
         envs.emplace_back(*p);
+        free(*p);
     }
     free(pam_env);
     return envs;

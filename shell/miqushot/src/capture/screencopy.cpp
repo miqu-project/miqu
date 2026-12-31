@@ -226,19 +226,21 @@ CairoSurfacePtr convert_shm_to_cairo(const FrameCaptureState& st) {
                 dst_row[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
             }
         } else if (st.format == WL_SHM_FORMAT_BGRX8888) {
-            for (int x = 0; x < w; ++x) {
-                uint32_t p = src_row[x];
-                uint32_t b = (p >> 8) & 0xFFu;
-                uint32_t g = (p >> 16) & 0xFFu;
-                uint32_t r = (p >> 24) & 0xFFu;
-                dst_row[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
-            }
-        } else if (st.format == WL_SHM_FORMAT_RGBX8888) {
+            // Little-endian memory bytes: [X, R, G, B] -> 0xBBGGRRXX
             for (int x = 0; x < w; ++x) {
                 uint32_t p = src_row[x];
                 uint32_t r = (p >> 8) & 0xFFu;
                 uint32_t g = (p >> 16) & 0xFFu;
                 uint32_t b = (p >> 24) & 0xFFu;
+                dst_row[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
+            }
+        } else if (st.format == WL_SHM_FORMAT_RGBX8888) {
+            // Little-endian memory bytes: [X, B, G, R] -> 0xRRGGBBXX
+            for (int x = 0; x < w; ++x) {
+                uint32_t p = src_row[x];
+                uint32_t b = (p >> 8) & 0xFFu;
+                uint32_t g = (p >> 16) & 0xFFu;
+                uint32_t r = (p >> 24) & 0xFFu;
                 dst_row[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
             }
         }

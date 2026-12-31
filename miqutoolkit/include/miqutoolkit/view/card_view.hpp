@@ -44,6 +44,26 @@ public:
     void set_elevation(double elevation) { m_elevation = elevation; }
     double get_elevation() const { return m_elevation; }
 
+    // Opt-in interactive states (eliminates per-app HoverCardView subclasses)
+    void set_hoverable(bool hoverable) { m_hoverable = hoverable; }
+    bool is_hoverable() const { return m_hoverable; }
+    void set_selected(bool selected) {
+        if (m_selected != selected) {
+            m_selected = selected;
+            request_redraw();
+        }
+    }
+    bool is_selected() const { return m_selected; }
+    bool is_hovered() const { return m_hovered; }
+    bool is_pressed() const { return m_pressed; }
+
+    bool on_mouse_move(int lx, int ly, const Rect& bounds) override;
+    bool on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) override;
+    PointerShape get_cursor_shape(int lx, int ly) const override {
+        (void)lx; (void)ly;
+        return (m_on_click || m_hoverable) && is_enabled() ? PointerShape::Pointer : PointerShape::Default;
+    }
+
     void draw(cairo_t* cr, const Rect& bounds) override;
 
     using ViewGroup::add_view;
@@ -74,6 +94,9 @@ public:
 private:
     CardStyle m_style = CardStyle::Filled;
     double m_elevation = -1.0;
+    bool m_hoverable = false;
+    bool m_hovered = false;
+    bool m_selected = false;
 };
 
 class CardViewBuilder : public ViewGroupBuilder<CardViewBuilder, CardView> {
@@ -106,6 +129,16 @@ public:
 
     std::shared_ptr<CardViewBuilder> elevation(double elev) {
         m_view->set_elevation(elev);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<CardViewBuilder> hoverable(bool h = true) {
+        m_view->set_hoverable(h);
+        return shared_from_this();
+    }
+
+    std::shared_ptr<CardViewBuilder> selected(bool s = true) {
+        m_view->set_selected(s);
         return shared_from_this();
     }
 };

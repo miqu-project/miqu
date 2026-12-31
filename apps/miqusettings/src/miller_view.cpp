@@ -1714,6 +1714,14 @@ void MillerView::rebuild_preview_column() {
         render_sound_preview(item, config);
     } else if (item->id == "sound_voice_models") {
         render_voice_models_preview(item, config);
+    } else if (item->id == "ai_onnx_runtime") {
+        render_onnx_runtime_preview(item, config);
+    } else if (item->id == "ai_ocr_check") {
+        render_ocr_check_preview(item, config);
+    } else if (item->id == "sys_location") {
+        render_location_preview(item, config);
+    } else if (item->id == "ai_provider") {
+        render_ai_provider_preview(item, config);
     } else if (item->id == "net_wifi") {
         render_wifi_preview(item, config);
     } else if (item->id == "net_bluetooth") {

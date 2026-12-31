@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Miqu Recitation
+GenericName=Semantic Quran Search
+Comment=Offline semantic search powered by shared ONNX Runtime
+Exec=miqurecitation
+Icon=accessories-dictionary
+Terminal=false
+Categories=Utility;Education;
+Keywords=quran;recitation;semantic;search;miqu;

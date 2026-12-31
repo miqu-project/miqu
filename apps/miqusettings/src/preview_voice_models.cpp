@@ -8,6 +8,7 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -382,6 +383,339 @@ void MillerView::render_voice_models_preview(
         "--stt-only",
         "~135 MB"
     );
+}
+
+namespace {
+
+std::string find_executable_in_path(const std::string& name) {
+    const char* path_env = std::getenv("PATH");
+    if (!path_env || !*path_env) return "";
+    std::istringstream iss(path_env);
+    std::string dir;
+    std::error_code ec;
+    while (std::getline(iss, dir, ':')) {
+        if (dir.empty()) continue;
+        fs::path cand = fs::path(dir) / name;
+        if (fs::is_regular_file(cand, ec) && ::access(cand.c_str(), X_OK) == 0) {
+            return cand.string();
+        }
+    }
+    return "";
+}
+
+std::string find_onnxruntime_so() {
+    const char* candidates[] = {
+        "/usr/lib/libonnxruntime.so",
+        "/usr/lib64/libonnxruntime.so",
+        "/usr/local/lib/libonnxruntime.so",
+        "/usr/local/lib64/libonnxruntime.so",
+        "shared/miquonnx/third_party/linux-x64/lib/libonnxruntime.so",
+        "shared/miquvoice/third_party/sherpa-onnx/linux-x64/lib/libonnxruntime.so",
+    };
+    std::error_code ec;
+    for (const char* p : candidates) {
+        if (fs::is_regular_file(p, ec)) {
+            return std::string(p);
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+void MillerView::render_onnx_runtime_preview(
+    const std::shared_ptr<SettingItem>& item,
+    const std::shared_ptr<Config>& config) {
+    if (!item || !config) return;
+
+    const std::string ort_path = find_onnxruntime_so();
+    const bool ort_ok = !ort_path.empty();
+    uintmax_t ort_bytes = 0;
+    if (ort_ok) {
+        std::error_code ec;
+        ort_bytes = fs::file_size(ort_path, ec);
+    }
+
+    const fs::path user_models = default_models_root();
+    const fs::path sys_models = "/usr/share/miqu/models";
+    std::error_code ec;
+    bool user_models_exists = fs::is_directory(user_models, ec);
+    bool sys_models_exists = fs::is_directory(sys_models, ec);
+
+    auto hero = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(6)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    hero->add_view(TextViewBuilder::create()
+        ->text("ONNX Runtime")
+        ->bold(true)
+        ->textColor(config->colors.on_surface)
+        ->build());
+
+    hero->add_view(TextViewBuilder::create()
+        ->text("Shared local inference runtime (miqu/shared/miquonnx) used by miquvoice and future desktop apps such as recitation.")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->build());
+
+    hero->add_view(TextViewBuilder::create()
+        ->text(ort_ok
+            ? ("Status: Available · " + format_bytes(ort_bytes))
+            : "Status: Not found — run ./install.sh or shared/miquvoice/fetch_sherpa.sh linux-x64")
+        ->caption(true)
+        ->textColor(ort_ok ? config->colors.primary : Color(0.90f, 0.30f, 0.30f, 1.0f))
+        ->build());
+
+    if (ort_ok) {
+        hero->add_view(TextViewBuilder::create()
+            ->text("Library: " + ort_path)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.75f))
+            ->build());
+    }
+
+    add_preview_card(hero);
+
+    auto paths_card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(6)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    paths_card->add_view(TextViewBuilder::create()
+        ->text("Shared Model Search Paths")
+        ->bold(true)
+        ->textColor(config->colors.on_surface)
+        ->build());
+
+    paths_card->add_view(TextViewBuilder::create()
+        ->text("User: " + user_models.string() + (user_models_exists ? " (exists)" : " (not created yet)"))
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->build());
+
+    paths_card->add_view(TextViewBuilder::create()
+        ->text("System fallback: " + sys_models.string() + (sys_models_exists ? " (exists)" : " (not present)"))
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant.with_alpha(0.75f))
+        ->build());
+
+    paths_card->add_view(TextViewBuilder::create()
+        ->text("Note: Unlike Tesseract, ONNX Runtime is pinned alongside sherpa-onnx to avoid ABI mismatches across apps.")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant.with_alpha(0.7f))
+        ->build());
+
+    add_preview_card(paths_card);
+
+    // Installed direct-ONNX app model card: Recitation MiniLM
+    const fs::path rec_user_dir = user_models / "recitation";
+    const fs::path rec_sys_dir = sys_models / "recitation";
+    auto is_rec_model_present = [](const fs::path& d) {
+        std::error_code lec;
+        return fs::is_regular_file(d / "model_int8.onnx", lec) &&
+               fs::is_regular_file(d / "vocab.txt", lec);
+    };
+    fs::path rec_dir = is_rec_model_present(rec_user_dir)
+        ? rec_user_dir
+        : (is_rec_model_present(rec_sys_dir) ? rec_sys_dir : fs::path{});
+    bool rec_ok = !rec_dir.empty();
+    uintmax_t rec_bytes = rec_ok ? dir_size_bytes(rec_dir) : 0;
+
+    auto rec_card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(6)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    auto rec_top = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->spacing(10)
+        ->build();
+    auto rec_left = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->spacing(3)
+        ->build();
+    rec_left->add_view(TextViewBuilder::create()
+        ->text("Recitation MiniLM (int8)")
+        ->bold(true)
+        ->textColor(config->colors.on_surface)
+        ->build());
+    rec_left->add_view(TextViewBuilder::create()
+        ->text("Offline semantic search embeddings for Miqu Recitation (model_int8.onnx + vocab.txt)")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->build());
+    LayoutParams rec_lp;
+    rec_lp.width = static_cast<int>(LayoutDimension::MatchParent);
+    rec_lp.height = static_cast<int>(LayoutDimension::WrapContent);
+    rec_lp.weight = 1.0f;
+    rec_lp.gravity = Gravity::CenterVertical;
+    rec_top->add_view(rec_left, rec_lp);
+    rec_top->add_view(TextViewBuilder::create()
+        ->text(rec_ok ? ("Installed · " + format_bytes(rec_bytes)) : "Not installed · ~22 MB")
+        ->caption(true)
+        ->textColor(rec_ok ? config->colors.primary : config->colors.on_surface_variant.with_alpha(0.7f))
+        ->build());
+    rec_card->add_view(rec_top);
+
+    rec_card->add_view(TextViewBuilder::create()
+        ->text(rec_ok
+            ? rec_dir.string()
+            : ("Expected at " + rec_user_dir.string() + " (or " + rec_sys_dir.string() + ")"))
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant.with_alpha(0.65f))
+        ->build());
+
+    add_preview_card(rec_card);
+}
+
+void MillerView::render_ocr_check_preview(
+    const std::shared_ptr<SettingItem>& item,
+    const std::shared_ptr<Config>& config) {
+    if (!item || !config) return;
+
+    const std::string tess_path = find_executable_in_path("tesseract");
+    const bool tess_ok = !tess_path.empty();
+    std::string version_line;
+    std::string langs_summary;
+
+    if (tess_ok) {
+        ProcessResult ver = exec_capture({tess_path, "--version"});
+        std::string raw_ver = ver.stdout_str.empty() ? ver.stderr_str : ver.stdout_str;
+        std::istringstream viss(raw_ver);
+        std::getline(viss, version_line);
+        while (!version_line.empty() && (version_line.back() == '\r' || version_line.back() == ' ')) {
+            version_line.pop_back();
+        }
+
+        ProcessResult langs = exec_capture({tess_path, "--list-langs"});
+        if (langs.ok()) {
+            std::istringstream liss(langs.stdout_str);
+            std::string line;
+            std::string joined;
+            while (std::getline(liss, line)) {
+                line = StringUtils::trim(line);
+                if (line.empty()) continue;
+                if (line.find("List of available languages") != std::string::npos) continue;
+                if (!joined.empty()) joined += ", ";
+                joined += line;
+            }
+            langs_summary = joined.empty() ? "None found" : joined;
+        }
+    }
+
+    const std::string miqushot_path = find_executable_in_path("miqushot");
+    const std::string grim_path = find_executable_in_path("grim");
+    const std::string slurp_path = find_executable_in_path("slurp");
+    const bool capture_ok = !miqushot_path.empty() || (!grim_path.empty() && !slurp_path.empty());
+
+    auto hero = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(6)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    hero->add_view(TextViewBuilder::create()
+        ->text("OCR (Tesseract)")
+        ->bold(true)
+        ->textColor(config->colors.on_surface)
+        ->build());
+
+    hero->add_view(TextViewBuilder::create()
+        ->text("Desktop apps use the system Tesseract package directly — no Miqu OCR daemon or duplicate tessdata required.")
+        ->caption(true)
+        ->textColor(config->colors.on_surface_variant)
+        ->build());
+
+    hero->add_view(TextViewBuilder::create()
+        ->text(tess_ok
+            ? ("Installed: " + (version_line.empty() ? tess_path : version_line))
+            : "Not installed — install 'tesseract' and language data using your package manager.")
+        ->caption(true)
+        ->textColor(tess_ok ? config->colors.primary : Color(0.90f, 0.30f, 0.30f, 1.0f))
+        ->build());
+
+    if (tess_ok) {
+        hero->add_view(TextViewBuilder::create()
+            ->text("Binary: " + tess_path)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.75f))
+            ->build());
+        if (!langs_summary.empty()) {
+            hero->add_view(TextViewBuilder::create()
+                ->text("Languages: " + langs_summary)
+                ->caption(true)
+                ->textColor(config->colors.on_surface_variant)
+                ->build());
+        }
+    } else {
+        hero->add_view(TextViewBuilder::create()
+            ->text("Example: sudo pacman -S tesseract tesseract-data-eng  |  sudo apt install tesseract-ocr")
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.8f))
+            ->build());
+    }
+
+    auto refresh_btn = ButtonBuilder::create()
+        ->text("Re-check")
+        ->style(ButtonStyle::Outlined)
+        ->padding(14, 5)
+        ->cornerRadius(get_btn_radius(config))
+        ->onClick([this]() {
+            rebuild_preview_column();
+            notify_state_changed();
+            request_redraw();
+        })
+        ->build();
+    hero->add_view(refresh_btn);
+
+    add_preview_card(hero);
+
+    auto cap_card = LinearLayoutBuilder::create()
+        ->orientation(Orientation::Vertical)
+        ->padding(16, 14)
+        ->spacing(6)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+        ->cornerRadius(get_card_radius(config))
+        ->build();
+
+    cap_card->add_view(TextViewBuilder::create()
+        ->text("Screen Region Capture")
+        ->bold(true)
+        ->textColor(config->colors.on_surface)
+        ->build());
+
+    std::string cap_status;
+    if (!miqushot_path.empty()) {
+        cap_status = "Ready via miqushot (" + miqushot_path + ")";
+    } else if (!grim_path.empty() && !slurp_path.empty()) {
+        cap_status = "Ready via grim + slurp";
+    } else {
+        cap_status = "Missing — install 'miqushot' or 'grim' + 'slurp' for screen region OCR.";
+    }
+    cap_card->add_view(TextViewBuilder::create()
+        ->text(cap_status)
+        ->caption(true)
+        ->textColor(capture_ok ? config->colors.primary : config->colors.on_surface_variant)
+        ->build());
+
+    add_preview_card(cap_card);
 }
 
 } // namespace miqu

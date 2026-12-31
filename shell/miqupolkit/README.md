@@ -37,5 +37,5 @@ Config location: `~/.config/miqupolkit/miqupolkit.conf`.
 cmake --build build --target miqupolkit
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

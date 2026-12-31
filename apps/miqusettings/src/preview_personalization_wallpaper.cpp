@@ -171,7 +171,7 @@ static bool sync_miqubg_wallpaper_config(const std::string& image_path, const st
     std::error_code ec;
     if (!fs::exists(bg_dir, ec) || !fs::exists(bg_dir / "miqubg.conf", ec)) {
         // Fresh install: initialize complete standard configuration via miqubg
-        std::system("miqubg --init-config >/dev/null 2>&1");
+        exec_capture({"miqubg", "--init-config"});
     }
     if (!fs::exists(bg_dir, ec)) {
         fs::create_directories(bg_dir, ec);
@@ -277,8 +277,8 @@ static bool sync_miqubg_wallpaper_config(const std::string& image_path, const st
     out.close();
 
     // If miqubg daemon is not currently running, launch it in the background
-    if (std::system("miqubg status >/dev/null 2>&1") != 0) {
-        std::system("miqubg >/dev/null 2>&1 &");
+    if (!exec_capture({"miqubg", "status"}).ok()) {
+        exec_detached({"miqubg"});
     }
 
     return true;
@@ -772,10 +772,14 @@ static void update_electron_ide_theme(bool dark_mode, const SchemeFullData& data
                               "\",\"primary\":\"" + primary_hex +
                               "\",\"foregroundOverride\":\"" + fg_hex + "\"}}}}";
 
-        std::string cmd = "curl -k -s --connect-timeout 1 -m 2 -X POST '" + rpc_url +
-                          "' -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1' -H 'X-Codeium-Csrf-Token: " +
-                          token + "' -d '" + payload + "' >/dev/null 2>&1 &";
-        std::system(cmd.c_str());
+        exec_detached({
+            "curl", "-k", "-s", "--connect-timeout", "1", "-m", "2",
+            "-X", "POST", rpc_url,
+            "-H", "Content-Type: application/json",
+            "-H", "Connect-Protocol-Version: 1",
+            "-H", "X-Codeium-Csrf-Token: " + token,
+            "-d", payload
+        });
     }
 }
 
@@ -902,28 +906,32 @@ static bool apply_scheme_preset(const std::string& scheme_id, bool dark_mode, bo
     std::string opp_gtk_theme = dark_mode ? "Adwaita" : "Adwaita-dark";
 
     // Touch user gtk.css files so file monitors detect the updated stylesheet
-    std::string touch_cmd = "touch " + std::string(home) + "/.config/gtk-3.0/gtk.css " + std::string(home) + "/.config/gtk-4.0/gtk.css 2>/dev/null; ";
+    exec_capture({"touch", std::string(home) + "/.config/gtk-3.0/gtk.css",
+                  std::string(home) + "/.config/gtk-4.0/gtk.css"});
 
     // Pulse the theme settings to force GTK 3 & 4 D-Bus reload signals across all windows
-    std::string gsettings_cmd =
-        touch_cmd +
-        "gsettings set org.gnome.desktop.interface color-scheme '" + opp_scheme + "' 2>/dev/null; "
-        "gsettings set org.gnome.desktop.interface gtk-theme '" + opp_gtk_theme + "' 2>/dev/null; "
-        "sleep 0.05; "
-        "gsettings set org.gnome.desktop.interface color-scheme '" + scheme + "' 2>/dev/null; "
-        "gsettings set org.gnome.desktop.interface gtk-theme '" + gtk_theme + "' 2>/dev/null &";
-    std::system(gsettings_cmd.c_str());
+    std::thread([opp_scheme, opp_gtk_theme, scheme, gtk_theme]() {
+        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", opp_scheme});
+        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", opp_gtk_theme});
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme});
+        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme});
+    }).detach();
 
     // Restart xdg-desktop-portal-gtk daemon so file chooser dialogs immediately reflect the active theme
-    std::system("systemctl --user restart xdg-desktop-portal-gtk 2>/dev/null || pkill -f xdg-desktop-portal-gtk 2>/dev/null &");
+    std::thread([]() {
+        if (!exec_capture({"systemctl", "--user", "restart", "xdg-desktop-portal-gtk"}).ok()) {
+            exec_detached({"pkill", "-x", "xdg-desktop-portal-gtk"});
+        }
+    }).detach();
 
     // Live-reload running kitty terminals with updated colors and transparency
-    std::system("killall -SIGUSR1 kitty 2>/dev/null &");
+    exec_detached({"killall", "-SIGUSR1", "kitty"});
 
     // Send desktop notification via notify-send
     if (show_notification) {
-        std::string notif_cmd = "notify-send -t 2000 -i preferences-desktop-theme \"Theme Applied\" \"Active Scheme: " + data.display_name + " (" + mode_str + ")\" 2>/dev/null &";
-        std::system(notif_cmd.c_str());
+        exec_detached({"notify-send", "-t", "2000", "-i", "preferences-desktop-theme",
+                       "Theme Applied", "Active Scheme: " + data.display_name + " (" + mode_str + ")"});
     }
 
     // Update Electron / IDE theme
@@ -954,7 +962,7 @@ MiquToolkitSourceSetupResult ensure_miqutoolkit_source_enabled() {
     std::error_code ec;
 
     if (!fs::is_regular_file(tk_conf, ec)) {
-        std::system("miqutoolkit-cli --init-config >/dev/null 2>&1");
+        exec_capture({"miqutoolkit-cli", "--init-config"});
         if (!fs::is_regular_file(tk_conf, ec)) {
             fs::create_directories(tk_dir, ec);
             for (const char* p : {

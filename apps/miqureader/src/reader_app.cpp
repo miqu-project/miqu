@@ -39,6 +39,15 @@ std::string format_file_size(uintmax_t bytes) {
 
 void spawn_xdg_open(const std::string& uri) {
     if (uri.empty()) return;
+    std::string scheme;
+    auto colon = uri.find(':');
+    if (colon != std::string::npos) {
+        scheme = uri.substr(0, colon);
+        for (char& ch : scheme) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (scheme != "http" && scheme != "https" && scheme != "mailto") {
+        return;
+    }
     pid_t pid = ::fork();
     if (pid == 0) {
         ::setsid();
@@ -61,6 +70,7 @@ ReaderApp::ReaderApp(std::shared_ptr<AppEngine> engine, std::string initial_pdf_
     : m_engine(std::move(engine)), m_current_path(std::move(initial_pdf_path)) {}
 
 ReaderApp::~ReaderApp() {
+    if (m_alive) m_alive->store(false);
     stop_speaking();
     if (m_search_timer_id != 0 && m_engine) {
         m_engine->cancel_delayed(m_search_timer_id);
@@ -523,17 +533,19 @@ void ReaderApp::run_search(const std::string& query, bool advance_if_same) {
     const int total_pages = m_metadata.page_count;
     update_status("Searching...");
 
-    enqueue_work([this, doc, query, gen, total_pages]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    enqueue_work([this, alive, engine, doc, query, gen, total_pages]() {
         std::vector<pdf::PdfSearchMatch> all;
         for (int p = 0; p < total_pages; ++p) {
-            if (m_search_gen.load() != gen) return;
+            if (!alive || !alive->load() || m_search_gen.load() != gen) return;
             auto page_matches = doc->search_page(p, query);
             all.insert(all.end(), page_matches.begin(), page_matches.end());
         }
-        if (m_search_gen.load() != gen) return;
+        if (!alive || !alive->load() || m_search_gen.load() != gen || !engine) return;
 
-        m_engine->post([this, gen, all = std::move(all)]() mutable {
-            if (m_search_gen.load() != gen) return;
+        engine->post([this, alive, gen, all = std::move(all)]() mutable {
+            if (!alive || !alive->load() || m_search_gen.load() != gen) return;
             m_search_matches = std::move(all);
             m_active_match = m_search_matches.empty() ? -1 : 0;
             m_canvas->set_search_matches(m_search_matches, m_active_match);
@@ -616,32 +628,41 @@ void ReaderApp::toggle_speak_aloud() {
         return;
     }
 
+    std::error_code dir_ec;
     std::string model_dir = voice::VoiceEngine::default_models_root() + "/kitten";
-    if (!fs::is_directory(model_dir)) {
+    if (!fs::is_directory(model_dir, dir_ec)) {
         model_dir = "/usr/share/miqu/models/kitten";
     }
-    if (!fs::is_directory(model_dir)) {
+    if (!fs::is_directory(model_dir, dir_ec)) {
         update_status("Voice model missing — download in Miqu Settings → Sound → Voice & AI Models");
         return;
     }
 
-    m_is_speaking.store(true);
+    bool expected = false;
+    if (!m_is_speaking.compare_exchange_strong(expected, true)) {
+        return;
+    }
     if (m_speak_btn) {
         m_speak_btn->set_icon("media-playback-stop-symbolic");
     }
     update_status("Speaking page " + std::to_string(page + 1) + "...");
 
-    m_tts_thread = std::thread([this, text = std::move(text), model_dir]() {
+    auto alive = m_alive;
+    auto engine = m_engine;
+    m_tts_thread = std::thread([this, alive, engine, text = std::move(text), model_dir]() {
         std::string err;
         if (!m_voice_engine.is_tts_loaded()) {
             voice::TtsConfig cfg;
             cfg.model_dir = model_dir;
             if (!m_voice_engine.load_tts(cfg, &err)) {
-                m_engine->post([this, err]() {
-                    m_is_speaking.store(false);
-                    if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
-                    update_status("Voice error: " + err);
-                });
+                if (engine && alive && alive->load()) {
+                    engine->post([this, alive, err]() {
+                        if (!alive || !alive->load()) return;
+                        m_is_speaking.store(false);
+                        if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
+                        update_status("Voice error: " + err);
+                    });
+                }
                 return;
             }
         }
@@ -651,35 +672,45 @@ void ReaderApp::toggle_speak_aloud() {
         spec.rate = static_cast<uint32_t>(m_voice_engine.tts_sample_rate());
         spec.channels = 1;
         int pa_err = 0;
-        pa_simple* pa = pa_simple_new(nullptr, "miqureader", PA_STREAM_PLAYBACK,
-                                      nullptr, "Speak Aloud", &spec, nullptr, nullptr, &pa_err);
+        struct PaSimpleDeleter {
+            void operator()(pa_simple* p) const { if (p) pa_simple_free(p); }
+        };
+        std::unique_ptr<pa_simple, PaSimpleDeleter> pa(
+            pa_simple_new(nullptr, "miqureader", PA_STREAM_PLAYBACK,
+                          nullptr, "Speak Aloud", &spec, nullptr, nullptr, &pa_err));
         if (!pa) {
             std::string pa_msg = pa_strerror(pa_err);
-            m_engine->post([this, pa_msg]() {
-                m_is_speaking.store(false);
-                if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
-                update_status("Audio error: " + pa_msg);
-            });
+            if (engine && alive && alive->load()) {
+                engine->post([this, alive, pa_msg]() {
+                    if (!alive || !alive->load()) return;
+                    m_is_speaking.store(false);
+                    if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
+                    update_status("Audio error: " + pa_msg);
+                });
+            }
             return;
         }
 
         m_voice_engine.synthesize(text, 1.0f, 0, [&](const float* samples, int32_t n, int32_t /*sr*/) {
-            if (!m_is_speaking.load()) return false;
+            if (!m_is_speaking.load() || !alive || !alive->load()) return false;
             int werr = 0;
-            return pa_simple_write(pa, samples, static_cast<size_t>(n) * sizeof(float), &werr) >= 0;
+            return pa_simple_write(pa.get(), samples, static_cast<size_t>(n) * sizeof(float), &werr) >= 0;
         }, &err);
 
-        if (m_is_speaking.load()) {
+        if (m_is_speaking.load() && alive && alive->load()) {
             int derr = 0;
-            pa_simple_drain(pa, &derr);
+            pa_simple_drain(pa.get(), &derr);
         }
-        pa_simple_free(pa);
+        pa.reset();
 
-        m_engine->post([this]() {
-            m_is_speaking.store(false);
-            if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
-            update_status("");
-        });
+        if (engine && alive && alive->load()) {
+            engine->post([this, alive]() {
+                if (!alive || !alive->load()) return;
+                m_is_speaking.store(false);
+                if (m_speak_btn) m_speak_btn->set_icon("audio-volume-high-symbolic");
+                update_status("");
+            });
+        }
     });
 }
 

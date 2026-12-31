@@ -4,6 +4,9 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <unordered_set>
 
 namespace miqu {
@@ -11,7 +14,9 @@ namespace miqu {
 namespace fs = std::filesystem;
 
 static std::string to_lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     return s;
 }
 
@@ -175,7 +180,9 @@ void FileProvider::index_recent_files() {
         seen.insert(decoded);
 
         if (fs::exists(decoded, ec)) {
+            ec.clear();
             bool is_dir = fs::is_directory(decoded, ec);
+            ec.clear();
             fs::path p(decoded);
             std::string filename = p.filename().string();
             std::string parent = p.parent_path().string();
@@ -246,19 +253,25 @@ void FileProvider::index_user_directories() {
 
                 // Skip hidden files and common cache/build trees
                 if (filename.empty() || filename[0] == '.') {
+                    ec.clear();
                     if (entry.is_directory(ec)) it.pop();
+                    ec.clear();
                     continue;
                 }
                 if (filename == "node_modules" || filename == "build" || filename == "target" ||
                     filename == "__pycache__" || filename == ".git" || filename == "cache") {
+                    ec.clear();
                     if (entry.is_directory(ec)) it.pop();
+                    ec.clear();
                     continue;
                 }
 
                 if (seen.find(path_str) != seen.end()) continue;
                 seen.insert(path_str);
 
+                ec.clear();
                 bool is_dir = entry.is_directory(ec);
+                ec.clear();
                 FileRecord rec;
                 rec.full_path = path_str;
                 rec.filename = filename;
@@ -396,8 +409,25 @@ std::vector<LauncherItem> FileProvider::get_items(const std::string& query) {
 
 void FileProvider::activate(const LauncherItem& item) {
     if (item.exec_cmd.empty()) return;
-    std::string cmd = "xdg-open \"" + item.exec_cmd + "\"";
-    AppManager::launch_command(cmd);
+    std::string target = item.exec_cmd;
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        pid_t child = fork();
+        if (child == 0) {
+            int dn = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (dn >= 0) {
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                close(dn);
+            }
+            execlp("xdg-open", "xdg-open", target.c_str(), nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
 }
 
 } // namespace miqu

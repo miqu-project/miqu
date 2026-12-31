@@ -64,17 +64,17 @@ private:
     }
 
     double parse_term() {
-        double left = parse_power();
+        double left = parse_unary();
         while (true) {
             skip_ws();
             if (match('*')) {
-                left *= parse_power();
+                left *= parse_unary();
             } else if (match('/')) {
-                double rhs = parse_power();
+                double rhs = parse_unary();
                 if (rhs == 0.0) throw std::runtime_error("Division by zero");
                 left /= rhs;
             } else if (match('%')) {
-                double rhs = parse_power();
+                double rhs = parse_unary();
                 if (rhs == 0.0) throw std::runtime_error("Modulo by zero");
                 left = std::fmod(left, rhs);
             } else {
@@ -84,21 +84,21 @@ private:
         return left;
     }
 
-    double parse_power() {
-        double base = parse_unary();
-        skip_ws();
-        if (match('^')) {
-            double exp = parse_power(); // right-associative
-            return std::pow(base, exp);
-        }
-        return base;
-    }
-
     double parse_unary() {
         skip_ws();
         if (match('+')) return parse_unary();
         if (match('-')) return -parse_unary();
-        return parse_primary();
+        return parse_power();
+    }
+
+    double parse_power() {
+        double base = parse_primary();
+        skip_ws();
+        if (match('^')) {
+            double exp = parse_unary(); // right-associative; allows 2^-3 and -2^2 = -4
+            return std::pow(base, exp);
+        }
+        return base;
     }
 
     double parse_primary() {
@@ -143,7 +143,13 @@ private:
                     }
                 }
             }
-            return std::stod(m_expr.substr(start, m_pos - start));
+            try {
+                return std::stod(m_expr.substr(start, m_pos - start));
+            } catch (const std::out_of_range&) {
+                throw std::runtime_error("Number out of range");
+            } catch (const std::invalid_argument&) {
+                throw std::runtime_error("Invalid number");
+            }
         }
 
         // Identifier: constants or functions
@@ -234,7 +240,7 @@ std::string normalize_operators(const std::string& in) {
 std::string CalcEngine::format_number(double val) {
     if (std::isnan(val)) return "Error";
     if (std::isinf(val)) return val > 0 ? "Infinity" : "-Infinity";
-    if (std::fabs(val) < 1e-13) val = 0.0;
+    if (val == 0.0) val = 0.0;
 
     std::ostringstream oss;
     oss << std::setprecision(12) << val;

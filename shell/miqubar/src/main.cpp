@@ -9,17 +9,11 @@
 #include <string>
 
 static std::shared_ptr<miqu::AppEngine> s_engine;
-static miqubar::BarWindow* s_bar = nullptr;
 
 static void signal_handler(int sig) {
     if (sig == SIGINT || sig == SIGTERM) {
         if (s_engine) {
             s_engine->quit();
-        }
-    } else if (sig == SIGHUP || sig == SIGUSR2) {
-        if (s_bar) {
-            miqubar::BarConfig::get().load();
-            s_bar->request_redraw();
         }
     }
 }
@@ -52,10 +46,11 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[miqubar] Starting Wayland taskbar & status panel..." << std::endl;
 
+    std::signal(SIGPIPE, SIG_IGN);
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
-    std::signal(SIGHUP, signal_handler);
-    std::signal(SIGUSR2, signal_handler);
+    std::signal(SIGHUP, SIG_IGN);
+    std::signal(SIGUSR2, SIG_IGN);
 
     // 1. Initialize toolkit engine (loads miqutoolkit.conf chain)
     s_engine = miqu::AppEngine::create();
@@ -78,7 +73,6 @@ int main(int argc, char* argv[]) {
 
     // 4. Initialize BarWindow
     auto bar = std::make_unique<miqubar::BarWindow>(s_engine.get());
-    s_bar = bar.get();
 
     s_engine->add_theme_change_listener([&bar]() {
         miqubar::BarConfig::get().sync_defaults_from_toolkit();

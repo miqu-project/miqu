@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <unistd.h>
+#include <sys/wait.h>
 
 namespace miqu {
 
@@ -29,23 +30,41 @@ static std::string replace_all(std::string str, const std::string& from, const s
     return str;
 }
 
-static void spawn_detached_shell(const std::string& cmd,
-                                 const std::string& item_val = "",
-                                 const std::string& title_val = "",
-                                 const std::string& exec_val = "",
-                                 const std::string& desktop_val = "",
-                                 const std::string& action_val = "") {
+static void set_item_env(const std::string& item_val,
+                         const std::string& title_val,
+                         const std::string& subtitle_val,
+                         const std::string& exec_val,
+                         const std::string& id_val,
+                         const std::string& desktop_val,
+                         const std::string& action_val) {
+    setenv("MIQU_ITEM", item_val.c_str(), 1);
+    setenv("MIQU_TITLE", title_val.c_str(), 1);
+    setenv("MIQU_SUBTITLE", subtitle_val.c_str(), 1);
+    setenv("MIQU_EXEC", exec_val.c_str(), 1);
+    setenv("MIQU_ID", id_val.c_str(), 1);
+    setenv("MIQU_DESKTOP", desktop_val.c_str(), 1);
+    setenv("MIQU_ACTION", action_val.c_str(), 1);
+}
+
+static void spawn_shell_with_env(const std::string& cmd,
+                                 bool wait_for_exit,
+                                 const std::string& item_val,
+                                 const std::string& title_val,
+                                 const std::string& subtitle_val,
+                                 const std::string& exec_val,
+                                 const std::string& id_val,
+                                 const std::string& desktop_val,
+                                 const std::string& action_val) {
     if (cmd.empty()) return;
     pid_t pid = fork();
     if (pid == 0) {
-        setsid();
-        if (!item_val.empty()) setenv("MIQU_ITEM", item_val.c_str(), 1);
-        if (!title_val.empty()) setenv("MIQU_TITLE", title_val.c_str(), 1);
-        if (!exec_val.empty()) setenv("MIQU_EXEC", exec_val.c_str(), 1);
-        if (!desktop_val.empty()) setenv("MIQU_DESKTOP", desktop_val.c_str(), 1);
-        if (!action_val.empty()) setenv("MIQU_ACTION", action_val.c_str(), 1);
+        if (!wait_for_exit) setsid();
+        set_item_env(item_val, title_val, subtitle_val, exec_val, id_val, desktop_val, action_val);
         execl("/bin/sh", "sh", "-c", cmd.c_str(), nullptr);
         _exit(127);
+    } else if (pid > 0 && wait_for_exit) {
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
 }
 
@@ -56,7 +75,8 @@ static void copy_to_clipboard(const std::string& text) {
         setsid();
         setenv("MIQU_CLIP_TEXT", text.c_str(), 1);
         execl("/bin/sh", "sh", "-c",
-              "if command -v wl-copy >/dev/null 2>&1; then printf '%s' \"$MIQU_CLIP_TEXT\" | wl-copy; "
+              "if command -v miquclip >/dev/null 2>&1; then printf '%s' \"$MIQU_CLIP_TEXT\" | miquclip copy; "
+              "elif command -v wl-copy >/dev/null 2>&1; then printf '%s' \"$MIQU_CLIP_TEXT\" | wl-copy; "
               "elif command -v xclip >/dev/null 2>&1; then printf '%s' \"$MIQU_CLIP_TEXT\" | xclip -selection clipboard; fi",
               nullptr);
         _exit(127);
@@ -505,14 +525,27 @@ ActionExecutionResult ContextActionResolver::execute(
     };
 
     if (!action.command.empty()) {
-        std::string cmd = expand_template(action.command);
-        if (action.refresh) {
-            int rc = system(cmd.c_str());
-            (void)rc;
-        } else {
-            spawn_detached_shell(cmd, item_val, item.title, item.exec_cmd, desktop_path,
-                                 action.id.empty() ? action.label : action.id);
-        }
+        // Map placeholders to quoted env-var references to prevent shell injection.
+        auto expand_shell_template = [](std::string tmpl) {
+            auto sub = [&](const std::string& ph, const std::string& var) {
+                std::string quoted = "\"" + var + "\"";
+                tmpl = replace_all(std::move(tmpl), "'" + ph + "'", quoted);
+                tmpl = replace_all(std::move(tmpl), "\"" + ph + "\"", quoted);
+                tmpl = replace_all(std::move(tmpl), ph, quoted);
+            };
+            sub("{item}", "$MIQU_ITEM");
+            sub("{title}", "$MIQU_TITLE");
+            sub("{subtitle}", "$MIQU_SUBTITLE");
+            sub("{exec}", "$MIQU_EXEC");
+            sub("{id}", "$MIQU_ID");
+            sub("{desktop}", "$MIQU_DESKTOP");
+            sub("{action}", "$MIQU_ACTION");
+            return tmpl;
+        };
+        std::string cmd = expand_shell_template(action.command);
+        spawn_shell_with_env(cmd, action.refresh, item_val, item.title, item.subtitle,
+                             item.exec_cmd, item.id, desktop_path,
+                             action.id.empty() ? action.label : action.id);
         return res;
     }
 

@@ -23,7 +23,7 @@ int main(int argc, char* argv[]) {
         print_usage(argv[0]);
         return 0;
     } else if (arg == "-v" || arg == "--version") {
-        std::cout << "miqutoolkit 1.0.0\n";
+        std::cout << "miqutoolkit " << MIQUTOOLKIT_VERSION << "\n";
         return 0;
     } else if (arg == "--init-config") {
         std::string res = miqu::Config::init_user_config("miqutoolkit", "miqutoolkit.conf");

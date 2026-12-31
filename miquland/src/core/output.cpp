@@ -304,19 +304,19 @@ bool Output::set_gamma_temperature(int temp_k) {
         m_gamma_transform = nullptr;
     }
 
-    if (temp_k < 6500 && temp_k >= 1000) {
+    if (temp_k != 6500 && temp_k >= 1000 && temp_k <= 10000) {
         double r_ref, g_ref, b_ref;
         kelvin_to_rgb(6500.0, r_ref, g_ref, b_ref);
 
         double r_raw, g_raw, b_raw;
         kelvin_to_rgb(static_cast<double>(temp_k), r_raw, g_raw, b_raw);
 
-        double r_scale = std::clamp(r_raw / r_ref, 0.0, 1.0);
-        double g_scale = std::clamp(g_raw / g_ref, 0.0, 1.0);
-        double b_scale = std::clamp(b_raw / b_ref, 0.0, 1.0);
+        double r_scale = std::clamp(r_raw / std::max(1.0, r_ref), 0.0, 1.0);
+        double g_scale = std::clamp(g_raw / std::max(1.0, g_ref), 0.0, 1.0);
+        double b_scale = std::clamp(b_raw / std::max(1.0, b_ref), 0.0, 1.0);
 
         size_t ramp_size = wlr_output_get_gamma_size(m_wlr_output);
-        if (ramp_size == 0) ramp_size = 256;
+        if (ramp_size < 2) ramp_size = 256;
 
         std::vector<uint16_t> r_lut(ramp_size);
         std::vector<uint16_t> g_lut(ramp_size);
@@ -339,14 +339,10 @@ bool Output::set_gamma_temperature(int temp_k) {
     bool ok = wlr_output_commit_state(m_wlr_output, &state);
     wlr_output_state_finish(&state);
 
-    if (!ok && m_gamma_transform) {
-        m_software_gamma = true;
-    } else {
-        m_software_gamma = false;
-    }
+    m_software_gamma = (!ok && m_gamma_transform != nullptr);
 
     wlr_output_schedule_frame(m_wlr_output);
-    return true;
+    return ok;
 }
 
 void Output::handle_request_state(struct wl_listener* listener, void* data) {

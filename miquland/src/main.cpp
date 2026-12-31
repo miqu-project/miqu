@@ -4,14 +4,6 @@
 #include <iostream>
 #include <string>
 
-static miquland::Server* g_server = nullptr;
-
-static void handle_signal(int sig) {
-    if (g_server) {
-        g_server->terminate();
-    }
-}
-
 static void print_usage(const char* prog) {
     std::cout << "Usage: " << prog << " [options]\n\n"
               << "Options:\n"
@@ -42,12 +34,9 @@ int main(int argc, char* argv[]) {
     miquland::Config::get().load();
 
     miquland::Server server;
-    g_server = &server;
 
-    struct sigaction sa = {};
-    sa.sa_handler = handle_signal;
-    sigaction(SIGINT, &sa, nullptr);
-    sigaction(SIGTERM, &sa, nullptr);
+    // Never allow a disconnecting IPC client to kill the compositor with SIGPIPE.
+    std::signal(SIGPIPE, SIG_IGN);
 
     // Automatically reap child processes without creating zombies
     struct sigaction sa_chld = {};

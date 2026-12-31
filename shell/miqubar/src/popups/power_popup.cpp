@@ -115,7 +115,9 @@ void PowerPopupView::trigger_action(const std::string& action_name) {
     if (action_name == "lock") {
         miqu::AppManager::launch_command("miqulock &");
     } else if (action_name == "suspend") {
-        miqu::AppManager::launch_command("systemctl suspend &");
+        miqu::AppManager::launch_command("miqupower --suspend");
+    } else if (action_name == "hibernate") {
+        miqu::AppManager::launch_command("miqupower --hibernate");
     } else if (action_name == "shutdown") {
         miqu::AppManager::launch_command("miqupower --shutdown");
     } else if (action_name == "reboot") {

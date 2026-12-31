@@ -32,7 +32,11 @@ target_include_directories(miquvoice
         "${MIQUVOICE_INCLUDE_DIR}"
 )
 
-target_link_libraries(miquvoice PUBLIC sherpa_onnx_c_api)
+if(TARGET miquonnx)
+    target_link_libraries(miquvoice PUBLIC sherpa_onnx_c_api miquonnx)
+else()
+    target_link_libraries(miquvoice PUBLIC sherpa_onnx_c_api)
+endif()
 target_compile_options(miquvoice PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter)
 
 option(MIQUVOICE_BUILD_SMOKE_TEST "Build miquvoice_smoke CLI tool" ON)
@@ -46,9 +50,16 @@ if(MIQUVOICE_BUILD_SMOKE_TEST)
 endif()
 
 include(GNUInstallDirs)
-install(FILES
-    "${MIQUVOICE_LIB_DIR}/libsherpa-onnx-c-api.so"
-    "${MIQUVOICE_LIB_DIR}/libonnxruntime.so"
-    DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-)
+if(TARGET miquonnx)
+    install(FILES
+        "${MIQUVOICE_LIB_DIR}/libsherpa-onnx-c-api.so"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    )
+else()
+    install(FILES
+        "${MIQUVOICE_LIB_DIR}/libsherpa-onnx-c-api.so"
+        "${MIQUVOICE_LIB_DIR}/libonnxruntime.so"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    )
+endif()
 install(PROGRAMS fetch_models.sh DESTINATION "${CMAKE_INSTALL_BINDIR}" RENAME miquvoice-fetch-models)

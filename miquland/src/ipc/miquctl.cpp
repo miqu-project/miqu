@@ -248,13 +248,13 @@ void print_help(const char* prog) {
               << "  exec <command>            Execute a program in the compositor environment\n"
               << "  shutdown [options]        Gracefully close all windows, exit miquland, and\n"
               << "                            optionally trigger power actions:\n"
-              << "                              --timeout <ms>   Wait timeout for apps (default: 3000)\n"
+              << "                              --timeout <ms>   Wait timeout for apps (default: 2500)\n"
               << "                              --force          Immediate exit without waiting for apps\n"
               << "                              --dry-run        List windows that would be closed\n"
               << "                              --no-exit        Close all windows without exiting miquland\n"
               << "                              --post-cmd <cmd> Execute command after exit (e.g. reboot)\n\n"
               << "Event Streaming:\n"
-              << "  subscribe <events...>     Subscribe and stream real-time events (workspace, window, monitor)\n";
+              << "  subscribe <events...>     Subscribe and stream real-time events (workspace, window, monitor, shutdown, all)\n";
 }
 
 int do_subscribe(const std::string& socket_path, const std::vector<std::string>& events) {

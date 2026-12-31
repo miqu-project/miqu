@@ -135,8 +135,12 @@ bool PaintCanvasView::load_image(const std::string& path) {
     int w = gdk_pixbuf_get_width(pb.get());
     int h = gdk_pixbuf_get_height(pb.get());
     int n_ch = gdk_pixbuf_get_n_channels(pb.get());
+    int bps = gdk_pixbuf_get_bits_per_sample(pb.get());
     int rowstride = gdk_pixbuf_get_rowstride(pb.get());
     const guchar* pixels = gdk_pixbuf_get_pixels(pb.get());
+    if (!pixels || w <= 0 || h <= 0 || w > 16384 || h > 16384 || n_ch < 3 || bps != 8 || rowstride < w * n_ch) {
+        return false;
+    }
 
     commit_selection();
     commit_text();
@@ -197,10 +201,13 @@ bool PaintCanvasView::save_image(const std::string& path) const {
     const uint8_t* src = cairo_image_surface_get_data(m_surface.get());
     int src_stride = cairo_image_surface_get_stride(m_surface.get());
 
-    GObjectPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, m_canvas_w, m_canvas_h));
+    const bool is_jpeg = (ext == "jpg" || ext == "jpeg");
+    const bool has_alpha = !is_jpeg;
+    GObjectPtr<GdkPixbuf> pb(gdk_pixbuf_new(GDK_COLORSPACE_RGB, has_alpha ? TRUE : FALSE, 8, m_canvas_w, m_canvas_h));
     if (!pb) return false;
     guchar* dst = gdk_pixbuf_get_pixels(pb.get());
     int dst_stride = gdk_pixbuf_get_rowstride(pb.get());
+    const int dch = has_alpha ? 4 : 3;
 
     for (int y = 0; y < m_canvas_h; ++y) {
         const uint32_t* srow = reinterpret_cast<const uint32_t*>(src + y * src_stride);
@@ -211,19 +218,27 @@ bool PaintCanvasView::save_image(const std::string& path) const {
             uint8_t r = (px >> 16) & 0xFF;
             uint8_t g = (px >> 8) & 0xFF;
             uint8_t b = px & 0xFF;
-            if (a > 0 && a < 255) {
-                r = static_cast<uint8_t>(std::min(255, (r * 255) / a));
-                g = static_cast<uint8_t>(std::min(255, (g * 255) / a));
-                b = static_cast<uint8_t>(std::min(255, (b * 255) / a));
+            if (has_alpha) {
+                if (a > 0 && a < 255) {
+                    r = static_cast<uint8_t>(std::min(255, (r * 255) / a));
+                    g = static_cast<uint8_t>(std::min(255, (g * 255) / a));
+                    b = static_cast<uint8_t>(std::min(255, (b * 255) / a));
+                }
+                drow[x * dch + 0] = r;
+                drow[x * dch + 1] = g;
+                drow[x * dch + 2] = b;
+                drow[x * dch + 3] = a;
+            } else {
+                // Composite premultiplied ARGB onto white for opaque JPEG output
+                uint8_t inv_a = static_cast<uint8_t>(255 - a);
+                drow[x * dch + 0] = static_cast<uint8_t>(std::min(255, r + inv_a));
+                drow[x * dch + 1] = static_cast<uint8_t>(std::min(255, g + inv_a));
+                drow[x * dch + 2] = static_cast<uint8_t>(std::min(255, b + inv_a));
             }
-            drow[x * 4 + 0] = r;
-            drow[x * 4 + 1] = g;
-            drow[x * 4 + 2] = b;
-            drow[x * 4 + 3] = a;
         }
     }
 
-    const char* fmt = (ext == "jpg" || ext == "jpeg") ? "jpeg"
+    const char* fmt = is_jpeg ? "jpeg"
                     : (ext == "bmp") ? "bmp"
                     : (ext == "webp") ? "webp"
                     : "png";

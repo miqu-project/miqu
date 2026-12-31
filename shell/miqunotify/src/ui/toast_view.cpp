@@ -5,6 +5,26 @@
 
 namespace miqunotify {
 
+namespace {
+
+std::string escape_markup(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (char c : input) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&apos;"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 ToastView::ToastView(
     Notification notif,
     int timeout_ms,
@@ -30,7 +50,7 @@ ToastView::ToastView(
     set_radius(tk->metrics.corner_radius > 0 ? tk->metrics.corner_radius : 12);
     set_card_background_color(tk->colors.background);
     if (m_notif.urgency == Urgency::Critical) {
-        set_stroke(1.5, miqu::Color(0.9f, 0.25f, 0.25f, 0.7f));
+        set_stroke(1.5, tk->colors.error.with_alpha(0.8f));
     } else {
         set_stroke(tk->metrics.border_width > 0 ? tk->metrics.border_width : 1, tk->colors.outline_variant);
     }
@@ -46,11 +66,11 @@ ToastView::ToastView(
     header_layout->set_gravity(miqu::Gravity::CenterVertical);
     header_layout->set_divider_spacing(8);
 
-    // Icon
+    // Icon: only auto-tint symbolic monochrome icons, never full-color app icons/images
     std::string icon_src = !m_notif.app_icon.empty() ? m_notif.app_icon : "dialog-information";
     auto icon_view = std::make_shared<miqu::ImageView>(icon_src);
     icon_view->set_target_size(22);
-    icon_view->set_auto_tint(true);
+    icon_view->set_auto_tint(icon_src.find("-symbolic") != std::string::npos);
     header_layout->add_view(icon_view, miqu::LayoutParams(22, 22));
 
     // App name
@@ -92,10 +112,10 @@ ToastView::ToastView(
         text_container->add_view(m_summary_view, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
     }
 
-    // Body
+    // Body (escape untrusted markup so invalid XML/ampersands never drop text)
     if (!m_notif.body.empty()) {
         m_body_view = std::make_shared<miqu::TextView>();
-        m_body_view->set_markup(m_notif.body);
+        m_body_view->set_markup(escape_markup(m_notif.body));
         m_body_view->set_text_size(tk->metrics.font_size > 0 ? tk->metrics.font_size : 11);
         m_body_view->set_text_color(tk->colors.on_surface_variant);
         text_container->add_view(m_body_view, miqu::LayoutParams(static_cast<int>(miqu::LayoutDimension::MatchParent), static_cast<int>(miqu::LayoutDimension::WrapContent)));
@@ -204,7 +224,7 @@ void ToastView::draw(cairo_t* cr, const miqu::Rect& bounds) {
         double bar_y = bounds.y + bounds.height - 5.0;
 
         auto tk = miqu::Config::get();
-        miqu::Color bar_col = (m_notif.urgency == Urgency::Critical) ? miqu::Color(0.9f, 0.2f, 0.2f, 0.8f) : tk->colors.primary.with_alpha(0.6f);
+        miqu::Color bar_col = (m_notif.urgency == Urgency::Critical) ? tk->colors.error.with_alpha(0.85f) : tk->colors.primary.with_alpha(0.6f);
 
         cairo_save(cr);
         cairo_set_source_rgba(cr, bar_col.r, bar_col.g, bar_col.b, bar_col.a);

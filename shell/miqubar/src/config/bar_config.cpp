@@ -39,16 +39,30 @@ void BarConfig::sync_defaults_from_toolkit() {
 }
 
 static std::string trim(const std::string& str) {
-    size_t first = str.find_first_not_of(" \t\r\n\"'");
+    size_t first = str.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return "";
-    size_t last = str.find_last_not_of(" \t\r\n\"'");
-    return str.substr(first, (last - first + 1));
+    size_t last = str.find_last_not_of(" \t\r\n");
+    std::string out = str.substr(first, (last - first + 1));
+    if (out.size() >= 2 && ((out.front() == '"' && out.back() == '"') || (out.front() == '\'' && out.back() == '\''))) {
+        out = out.substr(1, out.size() - 2);
+    }
+    return out;
 }
 
 static bool parse_bool(const std::string& val) {
     std::string s = val;
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     return (s == "true" || s == "1" || s == "yes" || s == "on");
+}
+
+static int parse_int(const std::string& val, int fallback, int min_v, int max_v = 100000) {
+    try {
+        return std::clamp(std::stoi(val), min_v, max_v);
+    } catch (...) {
+        return fallback;
+    }
 }
 
 void BarConfig::load(const std::string& custom_path) {
@@ -63,19 +77,20 @@ void BarConfig::load(const std::string& custom_path) {
     padding_bottom = 4;
     padding_left = 6;
     padding_right = 6;
+    std::error_code ec;
     std::string path_to_load = custom_path;
     if (path_to_load.empty()) {
         std::string user_conf = miqu::FsUtils::get_user_config_file("miqubar");
-        path_to_load = fs::exists(user_conf) ? user_conf : miqu::FsUtils::get_system_config_file("miqubar");
+        path_to_load = (!user_conf.empty() && fs::exists(user_conf, ec)) ? user_conf : miqu::FsUtils::get_system_config_file("miqubar");
     }
 
-    if (!path_to_load.empty() && fs::exists(path_to_load)) {
+    if (!path_to_load.empty() && fs::exists(path_to_load, ec)) {
         miqu::Config::get()->load_from_file(path_to_load);
     }
 
     sync_defaults_from_toolkit();
 
-    if (path_to_load.empty() || !fs::exists(path_to_load)) {
+    if (path_to_load.empty() || !fs::exists(path_to_load, ec)) {
         return;
     }
 
@@ -95,7 +110,7 @@ void BarConfig::load(const std::string& custom_path) {
         std::string val = trim(trimmed.substr(eq + 1));
 
         if (key == "position") position = val;
-        else if (key == "height") height = std::max(24, std::stoi(val));
+        else if (key == "height") height = parse_int(val, height, 24, 200);
         else if (key == "reserve_space") reserve_space = parse_bool(val);
         else if (key == "exclusive_zone") {
             if (val == "0" || val == "-1" || val == "false") reserve_space = false;
@@ -129,58 +144,58 @@ void BarConfig::load(const std::string& custom_path) {
             }
         }
         else if (key == "miqubar_outline") miqubar_outline = parse_bool(val);
-        else if (key == "margin_top") margin_top = std::max(0, std::stoi(val));
-        else if (key == "margin_bottom") margin_bottom = std::max(0, std::stoi(val));
-        else if (key == "margin_left") margin_left = std::max(0, std::stoi(val));
-        else if (key == "margin_right") margin_right = std::max(0, std::stoi(val));
+        else if (key == "margin_top") margin_top = parse_int(val, margin_top, 0, 200);
+        else if (key == "margin_bottom") margin_bottom = parse_int(val, margin_bottom, 0, 200);
+        else if (key == "margin_left") margin_left = parse_int(val, margin_left, 0, 200);
+        else if (key == "margin_right") margin_right = parse_int(val, margin_right, 0, 200);
         else if (key == "margin_horizontal") {
-            int mh = std::max(0, std::stoi(val));
+            int mh = parse_int(val, margin_left, 0, 200);
             margin_left = mh;
             margin_right = mh;
         }
         else if (key == "margin_vertical") {
-            int mv = std::max(0, std::stoi(val));
+            int mv = parse_int(val, margin_top, 0, 200);
             margin_top = mv;
             margin_bottom = mv;
         }
-        else if (key == "padding_top") padding_top = std::max(0, std::stoi(val));
-        else if (key == "padding_bottom") padding_bottom = std::max(0, std::stoi(val));
-        else if (key == "padding_left") padding_left = std::max(0, std::stoi(val));
-        else if (key == "padding_right") padding_right = std::max(0, std::stoi(val));
+        else if (key == "padding_top") padding_top = parse_int(val, padding_top, 0, 100);
+        else if (key == "padding_bottom") padding_bottom = parse_int(val, padding_bottom, 0, 100);
+        else if (key == "padding_left") padding_left = parse_int(val, padding_left, 0, 100);
+        else if (key == "padding_right") padding_right = parse_int(val, padding_right, 0, 100);
         else if (key == "padding_horizontal") {
-            int ph = std::max(0, std::stoi(val));
+            int ph = parse_int(val, padding_left, 0, 100);
             padding_left = ph;
             padding_right = ph;
         }
         else if (key == "padding_vertical") {
-            int pv = std::max(0, std::stoi(val));
+            int pv = parse_int(val, padding_top, 0, 100);
             padding_top = pv;
             padding_bottom = pv;
         }
         else if (key == "show_start") show_start = parse_bool(val);
         else if (key == "start_icon") start_icon = val;
         else if (key == "launcher_cmd") launcher_cmd = val;
-        else if (key == "icon_size") icon_size = std::stoi(val);
+        else if (key == "icon_size") icon_size = parse_int(val, icon_size, 12, 64);
         else if (key == "show_workspace_btn") show_workspace_btn = parse_bool(val);
         else if (key == "workspace_display") workspace_display = val;
         else if (key == "hover_flyout") hover_flyout = parse_bool(val);
         else if (key == "show_search") show_search = parse_bool(val);
         else if (key == "search_style") search_style = val;
         else if (key == "search_cmd") search_cmd = val;
-        else if (key == "search_width") search_width = std::max(40, std::stoi(val));
+        else if (key == "search_width") search_width = parse_int(val, search_width, 40, 600);
         else if (key == "search_placeholder") search_placeholder = val;
         else if (key == "show_taskbar") show_taskbar = parse_bool(val);
         else if (key == "group_apps") group_apps = parse_bool(val);
         else if (key == "icon_only") icon_only = parse_bool(val);
-        else if (key == "max_title_chars") max_title_chars = std::stoi(val);
-        else if (key == "item_max_width") item_max_width = std::stoi(val);
+        else if (key == "max_title_chars") max_title_chars = parse_int(val, max_title_chars, 4, 128);
+        else if (key == "item_max_width") item_max_width = parse_int(val, item_max_width, 40, 600);
         else if (key == "show_active_underline") show_active_underline = parse_bool(val);
         else if (key == "middle_click_close") middle_click_close = parse_bool(val);
         else if (key == "show_hover_popup") show_hover_popup = parse_bool(val);
-        else if (key == "hover_popup_max_width") hover_popup_max_width = std::max(120, std::stoi(val));
-        else if (key == "hover_delay_ms") hover_delay_ms = std::max(50, std::stoi(val));
+        else if (key == "hover_popup_max_width") hover_popup_max_width = parse_int(val, hover_popup_max_width, 120, 800);
+        else if (key == "hover_delay_ms") hover_delay_ms = parse_int(val, hover_delay_ms, 50, 5000);
         else if (key == "show_media") show_media = parse_bool(val);
-        else if (key == "media_max_chars") media_max_chars = std::max(8, std::stoi(val));
+        else if (key == "media_max_chars") media_max_chars = parse_int(val, media_max_chars, 8, 120);
         else if (key == "show_cpu") show_cpu = parse_bool(val);
         else if (key == "show_memory") show_memory = parse_bool(val);
         else if (key == "show_network") show_network = parse_bool(val);
@@ -194,7 +209,7 @@ void BarConfig::load(const std::string& custom_path) {
         else if (key == "clock_stacked") clock_stacked = parse_bool(val);
         else if (key == "time_format") time_format = val;
         else if (key == "date_format") date_format = val;
-        else if (key == "telemetry_interval_ms") telemetry_interval_ms = std::max(500, std::stoi(val));
+        else if (key == "telemetry_interval_ms") telemetry_interval_ms = parse_int(val, telemetry_interval_ms, 500, 60000);
     }
 }
 

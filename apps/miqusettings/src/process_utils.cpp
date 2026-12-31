@@ -194,21 +194,38 @@ bool atomic_write_file(const std::string& target_path, const std::string& conten
         }
     }
 
-    std::string tmp_path = target_path + ".tmp." + std::to_string(::getpid());
-    {
-        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) {
+    std::string tmpl = target_path + ".tmp.XXXXXX";
+    std::vector<char> tmpl_buf(tmpl.begin(), tmpl.end());
+    tmpl_buf.push_back('\0');
+    int fd = ::mkstemp(tmpl_buf.data());
+    if (fd < 0) {
+        if (out_error) *out_error = std::strerror(errno);
+        return false;
+    }
+    std::string tmp_path(tmpl_buf.data());
+
+    size_t written = 0;
+    while (written < content.size()) {
+        ssize_t n = ::write(fd, content.data() + written, content.size() - written);
+        if (n < 0) {
+            if (errno == EINTR) continue;
             if (out_error) *out_error = std::strerror(errno);
-            return false;
-        }
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        out.flush();
-        if (!out.good()) {
-            if (out_error) *out_error = std::strerror(errno);
-            out.close();
+            ::close(fd);
             fs::remove(tmp_path, ec);
             return false;
         }
+        written += static_cast<size_t>(n);
+    }
+    if (::fsync(fd) != 0) {
+        if (out_error) *out_error = std::strerror(errno);
+        ::close(fd);
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    if (::close(fd) != 0) {
+        if (out_error) *out_error = std::strerror(errno);
+        fs::remove(tmp_path, ec);
+        return false;
     }
 
     fs::rename(tmp_path, target_path, ec);

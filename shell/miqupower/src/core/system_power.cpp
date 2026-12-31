@@ -1,13 +1,16 @@
 #include "core/system_power.hpp"
 #include "config/power_config.hpp"
+#include <miqutoolkit/core/app_engine.hpp>
 
 #include <iostream>
 #include <sstream>
 #include <vector>
 #include <cstring>
 #include <cstdlib>
+#include <cerrno>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <poll.h>
 #include <glob.h>
@@ -119,11 +122,15 @@ bool SystemPower::send_ipc_command(const std::string& cmd, std::string& response
     std::string sock_path = find_socket_path();
     if (sock_path.empty()) return false;
 
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
 
     struct sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
+    if (sock_path.size() >= sizeof(addr.sun_path)) {
+        close(fd);
+        return false;
+    }
     std::strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
 
     if (connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
@@ -157,7 +164,7 @@ bool SystemPower::send_ipc_command(const std::string& cmd, std::string& response
     }
 
     response.clear();
-    if (resp_hdr.payload_len > 0) {
+    if (resp_hdr.payload_len > 0 && resp_hdr.payload_len <= 16u * 1024u * 1024u) {
         std::vector<char> buf(resp_hdr.payload_len);
         size_t total_read = 0;
         while (total_read < resp_hdr.payload_len) {
@@ -204,8 +211,22 @@ std::vector<AppInfo> SystemPower::get_running_apps() {
 
 void SystemPower::run_command(const std::string& cmd) {
     if (cmd.empty()) return;
-    int ret = system(cmd.c_str());
-    (void)ret;
+    bool bg = false;
+    std::string exec_cmd = cmd;
+    while (!exec_cmd.empty() && (exec_cmd.back() == ' ' || exec_cmd.back() == '\t')) exec_cmd.pop_back();
+    if (!exec_cmd.empty() && exec_cmd.back() == '&') {
+        bg = true;
+        exec_cmd.pop_back();
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (bg) setsid();
+        execl("/bin/sh", "sh", "-c", exec_cmd.c_str(), nullptr);
+        _exit(127);
+    } else if (pid > 0 && !bg) {
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
 }
 
 void SystemPower::execute_graceful_teardown(
@@ -214,48 +235,65 @@ void SystemPower::execute_graceful_teardown(
     std::function<void(const std::string& status, const std::string& subtitle)> on_status_update,
     std::function<void()> on_finished
 ) {
-    std::thread([this, timeout_ms, post_cmd, on_status_update, on_finished]() {
-        if (on_status_update) {
-            on_status_update("Closing Applications...", "Gracefully saving session and closing open windows");
+    auto post_status = [on_status_update](std::string title, std::string sub) {
+        if (!on_status_update) return;
+        if (auto* engine = AppEngine::instance()) {
+            engine->post([on_status_update, title = std::move(title), sub = std::move(sub)]() {
+                on_status_update(title, sub);
+            });
         }
+    };
+    auto post_finished = [on_finished]() {
+        if (!on_finished) return;
+        if (auto* engine = AppEngine::instance()) {
+            engine->post([on_finished]() { on_finished(); });
+        }
+    };
+
+    std::thread([this, timeout_ms, post_cmd, post_status, post_finished]() {
+        post_status("Closing Applications...", "Gracefully saving session and closing open windows");
 
         std::string sock_path = find_socket_path();
         if (!sock_path.empty()) {
-            int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+            int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
             if (fd >= 0) {
                 struct sockaddr_un addr{};
                 addr.sun_family = AF_UNIX;
-                std::strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
+                if (sock_path.size() < sizeof(addr.sun_path)) {
+                    std::strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
 
-                if (connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
-                    std::string req = "shutdown " + std::to_string(timeout_ms);
-                    IpcHeader hdr{};
-                    std::memcpy(hdr.magic, IPC_MAGIC, 4);
-                    hdr.type = 0;
-                    hdr.payload_len = static_cast<uint32_t>(req.length());
+                    if (connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
+                        std::string req = "shutdown " + std::to_string(timeout_ms);
+                        IpcHeader hdr{};
+                        std::memcpy(hdr.magic, IPC_MAGIC, 4);
+                        hdr.type = 0;
+                        hdr.payload_len = static_cast<uint32_t>(req.length());
 
-                    write(fd, &hdr, sizeof(hdr));
-                    write(fd, req.data(), req.length());
+                        ssize_t ignored = write(fd, &hdr, sizeof(hdr));
+                        (void)ignored;
+                        ignored = write(fd, req.data(), req.length());
+                        (void)ignored;
 
-                    // Wait for server to finish graceful teardown
-                    char dummy[256];
-                    while (read(fd, dummy, sizeof(dummy)) > 0) {}
+                        // Wait for server to finish graceful teardown
+                        char dummy[256];
+                        while (true) {
+                            ssize_t r = read(fd, dummy, sizeof(dummy));
+                            if (r < 0 && errno == EINTR) continue;
+                            if (r <= 0) break;
+                        }
+                    }
                 }
                 close(fd);
             }
         }
 
-        if (on_status_update) {
-            on_status_update("Teardown Complete", "Proceeding with system power transition...");
-        }
+        post_status("Teardown Complete", "Proceeding with system power transition...");
 
         if (!post_cmd.empty()) {
             run_command(post_cmd);
         }
 
-        if (on_finished) {
-            on_finished();
-        }
+        post_finished();
     }).detach();
 }
 

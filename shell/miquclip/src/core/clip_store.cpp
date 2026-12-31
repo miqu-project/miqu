@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -46,7 +49,8 @@ ClipConfig ClipConfig::load() {
     std::string user_path = get_xdg_dir("XDG_CONFIG_HOME", ".config") + "/miquclip/miquclip.conf";
     std::string sys_path = "/usr/share/miquclip/miquclip.conf";
 
-    std::string path = fs::exists(user_path) ? user_path : (fs::exists(sys_path) ? sys_path : "");
+    std::error_code ec;
+    std::string path = fs::exists(user_path, ec) ? user_path : (fs::exists(sys_path, ec) ? sys_path : "");
     if (path.empty()) return cfg;
 
     std::ifstream in(path);
@@ -86,6 +90,8 @@ ClipStore::ClipStore(const ClipConfig& cfg) : m_cfg(cfg) {
 void ClipStore::ensure_dirs() {
     std::error_code ec;
     fs::create_directories(m_blobs_dir, ec);
+    chmod(m_data_dir.c_str(), 0700);
+    chmod(m_blobs_dir.c_str(), 0700);
 }
 
 std::string ClipStore::make_blob_path(uint64_t id, const std::string& mime) const {
@@ -200,7 +206,8 @@ void ClipStore::reload() {
         } catch (...) {
             continue;
         }
-        if (fs::exists(e.blob_path)) {
+        std::error_code ec;
+        if (fs::exists(e.blob_path, ec)) {
             m_next_id = std::max(m_next_id, e.id + 1);
             m_entries.push_back(std::move(e));
         }
@@ -210,8 +217,11 @@ void ClipStore::reload() {
 void ClipStore::save_index() {
     ensure_dirs();
     std::string tmp_path = m_index_path + ".tmp";
+    bool ok = false;
     {
+        mode_t old_umask = umask(0077);
         std::ofstream out(tmp_path, std::ios::trunc);
+        umask(old_umask);
         for (const auto& e : m_entries) {
             out << e.id << '\t'
                 << e.timestamp << '\t'
@@ -221,9 +231,16 @@ void ClipStore::save_index() {
                 << e.byte_size << '\t'
                 << escape_field(e.preview) << '\n';
         }
+        out.flush();
+        ok = out.good();
     }
+    chmod(tmp_path.c_str(), 0600);
     std::error_code ec;
-    fs::rename(tmp_path, m_index_path, ec);
+    if (ok) {
+        fs::rename(tmp_path, m_index_path, ec);
+    } else {
+        fs::remove(tmp_path, ec);
+    }
 }
 
 uint64_t ClipStore::add_entry(const std::string& mime, const std::vector<uint8_t>& data) {
@@ -274,10 +291,19 @@ uint64_t ClipStore::add_entry(const std::string& mime, const std::vector<uint8_t
 
     ensure_dirs();
     {
+        mode_t old_umask = umask(0077);
         std::ofstream out(e.blob_path, std::ios::binary | std::ios::trunc);
+        umask(old_umask);
         if (!out.is_open()) return 0;
         out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        out.flush();
+        if (!out.good()) {
+            std::error_code ec;
+            fs::remove(e.blob_path, ec);
+            return 0;
+        }
     }
+    chmod(e.blob_path.c_str(), 0600);
 
     auto insert_pos = m_entries.begin();
     while (insert_pos != m_entries.end() && insert_pos->pinned) ++insert_pos;
@@ -390,8 +416,12 @@ std::string ClipStore::picker_pid_path() {
 }
 
 bool ClipStore::send_daemon_command(const std::string& cmd, std::string* out_reply) {
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
+
+    timeval tv{2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -408,18 +438,29 @@ bool ClipStore::send_daemon_command(const std::string& cmd, std::string* out_rep
     }
 
     std::string msg = cmd + "\n";
-    ssize_t sent = write(fd, msg.data(), msg.size());
-    if (sent < 0) {
-        close(fd);
-        return false;
+    size_t off = 0;
+    while (off < msg.size()) {
+        ssize_t sent = write(fd, msg.data() + off, msg.size() - off);
+        if (sent < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return false;
+        }
+        off += static_cast<size_t>(sent);
     }
 
     if (out_reply) {
         out_reply->clear();
         char buf[1024];
-        ssize_t n;
-        while ((n = read(fd, buf, sizeof(buf))) > 0) {
-            out_reply->append(buf, static_cast<size_t>(n));
+        while (true) {
+            ssize_t n = read(fd, buf, sizeof(buf));
+            if (n > 0) {
+                out_reply->append(buf, static_cast<size_t>(n));
+            } else if (n < 0 && errno == EINTR) {
+                continue;
+            } else {
+                break;
+            }
         }
     }
     close(fd);

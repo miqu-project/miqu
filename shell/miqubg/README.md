@@ -144,8 +144,8 @@ Config location: `~/.config/miqubg/miqubg.conf`.
 cmake --build build --target miqubg
 
 # Standalone build:
-./make.sh
+cd ../.. && ./install.sh
 
 # Install system-wide:
-sudo ./make.sh
+cd ../.. && sudo ./install.sh
 ```

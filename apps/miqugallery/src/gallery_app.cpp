@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <iomanip>
+#include <fstream>
 #include <sstream>
 #include <thread>
 #include <unistd.h>
@@ -110,13 +111,37 @@ GalleryApp::~GalleryApp() {
 bool GalleryApp::init() {
     if (!m_engine) return false;
 
+    int win_w = 1020;
+    int win_h = 700;
+    {
+        std::string user_conf = FsUtils::get_user_config_file("miqugallery");
+        std::error_code conf_ec;
+        std::string conf_path = fs::exists(user_conf, conf_ec) ? user_conf : FsUtils::get_system_config_file("miqugallery");
+        std::ifstream cf(conf_path);
+        if (cf.is_open()) {
+            std::string line;
+            while (std::getline(cf, line)) {
+                auto hash = line.find('#');
+                if (hash != std::string::npos) line.resize(hash);
+                auto eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                std::string k = StringUtils::trim(line.substr(0, eq));
+                std::string v = StringUtils::trim(line.substr(eq + 1));
+                try {
+                    if (k == "window_width") win_w = std::clamp(std::stoi(v), 480, 3840);
+                    else if (k == "window_height") win_h = std::clamp(std::stoi(v), 360, 2160);
+                } catch (...) {}
+            }
+        }
+    }
+
     setup_ui();
 
     m_window = WindowBuilder::create()
         ->title("Gallery")
         ->appId("miqugallery")
         ->role(WindowRole::Toplevel)
-        ->preferredSize(1020, 700)
+        ->preferredSize(win_w, win_h)
         ->closeOnEscape(false)
         ->keyboardInteractive(true)
         ->contentView(m_root_layout)
@@ -130,7 +155,8 @@ bool GalleryApp::init() {
             bool alt = (m_window && m_window->has_alt());
 
             if (m_nav_view && m_nav_view->can_go_back()) {
-                if (ev.keysym == XKB_KEY_BackSpace) {
+                if (ev.keysym == XKB_KEY_BackSpace || ev.keysym == XKB_KEY_Escape ||
+                    (alt && ev.keysym == XKB_KEY_Left)) {
                     m_nav_view->pop();
                     return true;
                 }
@@ -1144,8 +1170,8 @@ void GalleryApp::sync_theme() {
             }
         }
     }
-    load_image();
     if (m_canvas_frame) m_canvas_frame->request_redraw();
+    if (m_root_layout) m_root_layout->request_redraw();
 }
 
 } // namespace miqu

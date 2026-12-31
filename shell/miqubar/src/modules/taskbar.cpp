@@ -10,11 +10,34 @@
 #include "miqutoolkit/core/window.hpp"
 #include "miqutoolkit/system/app_manager.hpp"
 #include "miqutoolkit/view/divider_view.hpp"
+#include "miqutoolkit/view/scroll_view.hpp"
 #include <algorithm>
 #include <cctype>
 #include <iostream>
 
 namespace miqubar {
+
+namespace {
+std::string to_lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+std::string truncate_utf8_chars(const std::string& s, size_t max_chars) {
+    size_t chars = 0, i = 0;
+    while (i < s.size()) {
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {
+            if (chars == max_chars) break;
+            ++chars;
+        }
+        ++i;
+    }
+    if (i >= s.size()) return s;
+    return s.substr(0, i) + "…";
+}
+} // namespace
 
 class WindowRowView : public miqu::LinearLayout {
 public:
@@ -216,8 +239,8 @@ public:
         } else {
             if (m_windows.size() == 1) {
                 std::string title = m_windows[0].title;
-                if (cfg.max_title_chars > 0 && static_cast<int>(title.length()) > cfg.max_title_chars) {
-                    title = title.substr(0, cfg.max_title_chars) + "…";
+                if (cfg.max_title_chars > 0) {
+                    title = truncate_utf8_chars(title, static_cast<size_t>(cfg.max_title_chars));
                 }
                 set_text(title);
             } else {
@@ -409,12 +432,16 @@ TaskbarView::TaskbarView() : LinearLayout(miqu::Orientation::Horizontal) {
         });
     }
 
-    miqu::Config::get()->add_change_listener([this]() {
+    m_config_listener_id = miqu::Config::get()->add_managed_change_listener([this]() {
         sync_theme();
     });
 }
 
 TaskbarView::~TaskbarView() {
+    if (m_config_listener_id != 0) {
+        miqu::Config::get()->remove_change_listener(m_config_listener_id);
+        m_config_listener_id = 0;
+    }
     hide_context_menu();
     hide_group_popup();
 }
@@ -480,9 +507,21 @@ void TaskbarView::on_item_hover(TaskbarItemButton* btn, bool hovered) {
         }
 
         int delay = m_preview_window ? 80 : cfg.hover_delay_ms;
-        m_hover_timer_id = engine->post_delayed(delay, [this, btn]() {
+        uint64_t expected_gen = m_sync_gen;
+        m_hover_timer_id = engine->post_delayed(delay, [this, btn, expected_gen]() {
             m_hover_timer_id = 0;
-            show_group_popup(btn);
+            if (m_sync_gen != expected_gen) return;
+            bool still_alive = false;
+            size_t count = get_child_count();
+            for (size_t i = 0; i < count; ++i) {
+                if (get_child_at(i).get() == btn) {
+                    still_alive = true;
+                    break;
+                }
+            }
+            if (still_alive) {
+                show_group_popup(btn);
+            }
         });
     } else {
         if (m_hover_timer_id != 0) {
@@ -522,6 +561,8 @@ void TaskbarView::sync_theme() {
 }
 
 void TaskbarView::sync_windows() {
+    ++m_sync_gen;
+    m_preview_anchor = nullptr;
     clear_views();
     auto mgr = miqu::WindowManager::get();
     if (mgr) {
@@ -540,7 +581,7 @@ void TaskbarView::sync_windows() {
             if (win.app_id.empty() && win.title.empty()) {
                 continue;
             }
-            std::string key = !win.app_id.empty() ? win.app_id : win.title;
+            std::string key = to_lower_ascii(!win.app_id.empty() ? win.app_id : win.title);
 
             auto it = group_index.find(key);
             if (it != group_index.end()) {
@@ -642,7 +683,7 @@ void TaskbarView::show_group_popup(TaskbarItemButton* anchor) {
     if (!icon_path.empty()) {
         auto icon_view = std::make_shared<miqu::ImageView>(icon_path);
         icon_view->set_target_size(20);
-        icon_view->set_auto_tint(true);
+        icon_view->set_auto_tint(false);
         icon_view->set_layout_params(miqu::LayoutParams(20, 20));
         header->add_view(icon_view);
     }
@@ -723,7 +764,13 @@ void TaskbarView::show_group_popup(TaskbarItemButton* anchor) {
     ));
     root_layout->add_view(divider);
 
-    // 2. Table rows (WindowRowView)
+    // 2. Table rows (WindowRowView), wrapped in ScrollView if needed
+    auto rows_box = std::make_shared<miqu::LinearLayout>(miqu::Orientation::Vertical);
+    rows_box->set_divider_spacing(3);
+    rows_box->set_layout_params(miqu::LayoutParams(
+        static_cast<int>(miqu::LayoutDimension::MatchParent),
+        static_cast<int>(miqu::LayoutDimension::WrapContent)
+    ));
     int row_idx = 1;
     for (const auto& win : windows) {
         auto row = std::make_shared<WindowRowView>(
@@ -738,13 +785,27 @@ void TaskbarView::show_group_popup(TaskbarItemButton* anchor) {
                 hide_group_popup();
             }
         );
-        root_layout->add_view(row);
+        rows_box->add_view(row);
+    }
+
+    int popup_w = std::clamp(cfg.hover_popup_max_width > 0 ? cfg.hover_popup_max_width : 340, 280, 420);
+    int raw_h = 36 + 6 + static_cast<int>(windows.size()) * 38 + 16;
+    int popup_h = std::min(520, raw_h);
+
+    if (raw_h > 520) {
+        auto scroll = miqu::ScrollViewBuilder::create()
+            ->contentView(rows_box)
+            ->scrollbar(true)
+            ->build();
+        scroll->set_layout_params(miqu::LayoutParams(
+            static_cast<int>(miqu::LayoutDimension::MatchParent), 0, 1.0f
+        ));
+        root_layout->add_view(scroll);
+    } else {
+        root_layout->add_view(rows_box);
     }
 
     card->add_view(root_layout);
-
-    int popup_w = std::clamp(cfg.hover_popup_max_width > 0 ? cfg.hover_popup_max_width : 340, 280, 420);
-    int popup_h = 36 + 6 + static_cast<int>(windows.size()) * 38 + 16;
 
     miqu::Rect anchor_bounds = anchor->get_bounds();
     bool is_top = (cfg.position == "top");
@@ -822,7 +883,7 @@ void TaskbarView::show_context_menu(const std::vector<miqu::WindowInfo>& win_gro
             })
             ->focusable(false);
         if (destructive) {
-            builder->customColors(miqu::Color(0, 0, 0, 0), miqu::Color(0.92f, 0.26f, 0.26f, 1.0f));
+            builder->customColors(miqu::Color(0, 0, 0, 0), config->colors.error);
         }
         auto btn = builder->build();
         btn->set_layout_params(miqu::LayoutParams(
@@ -919,20 +980,25 @@ void TaskbarView::show_context_menu(const std::vector<miqu::WindowInfo>& win_gro
 std::string TaskbarView::resolve_window_icon(const miqu::WindowInfo& win) {
     if (win.app_id.empty()) return "";
 
-    auto it = m_icon_path_cache.find(win.app_id);
+    std::string key = to_lower_ascii(win.app_id);
+    auto it = m_icon_path_cache.find(key);
     if (it != m_icon_path_cache.end()) {
         return it->second;
     }
 
     std::string path = miqu::ImageView::resolve_icon_path(win.app_id);
+    if (path.empty()) {
+        path = miqu::ImageView::resolve_icon_path(key);
+    }
 
     if (path.empty()) {
         auto* app_mgr = miqu::AppManager::get();
         if (app_mgr) {
             const auto& apps = app_mgr->get_installed_apps();
             for (const auto& app : apps) {
-                if (app.id == win.app_id || app.id == (win.app_id + ".desktop") ||
-                    app.name == win.app_id) {
+                std::string app_id_l = to_lower_ascii(app.id);
+                std::string app_name_l = to_lower_ascii(app.name);
+                if (app_id_l == key || app_id_l == (key + ".desktop") || app_name_l == key) {
                     if (!app.icon_path.empty()) {
                         path = app.icon_path;
                         break;
@@ -945,7 +1011,7 @@ std::string TaskbarView::resolve_window_icon(const miqu::WindowInfo& win) {
         }
     }
 
-    m_icon_path_cache[win.app_id] = path;
+    m_icon_path_cache[key] = path;
     return path;
 }
 

@@ -36,5 +36,5 @@ Config location: `~/.config/miqusettings/miqusettings.conf`.
 cmake --build build --target miqusettings
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

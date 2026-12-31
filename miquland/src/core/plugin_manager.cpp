@@ -134,6 +134,12 @@ void PluginManager::schedule_frame() {
 }
 
 bool PluginManager::load_plugin(const std::string& path) {
+    for (const auto& existing : m_loaded_plugins) {
+        if (existing.path == path) {
+            return true;
+        }
+    }
+
     void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
         log_error("Failed to load plugin " + path + ": " + dlerror());
@@ -150,6 +156,14 @@ bool PluginManager::load_plugin(const std::string& path) {
     PluginInfo* info = init_func(this);
     if (!info) {
         log_error("Plugin " + path + " init returned null info");
+        m_dispatchers.clear();
+        m_pointer_button_hooks.clear();
+        m_pointer_motion_hooks.clear();
+        m_pointer_axis_hooks.clear();
+        m_key_hooks.clear();
+        m_touchpad_swipe_hooks.clear();
+        m_touch_gesture_hooks.clear();
+        m_view_destroy_hooks.clear();
         dlclose(handle);
         return false;
     }
@@ -192,6 +206,16 @@ void PluginManager::unload_all() {
         return;
     }
 
+    // Clear all hooks & dispatchers BEFORE invoking exit_func()/dlclose() so nothing calls unmapped code.
+    m_dispatchers.clear();
+    m_pointer_button_hooks.clear();
+    m_pointer_motion_hooks.clear();
+    m_pointer_axis_hooks.clear();
+    m_key_hooks.clear();
+    m_touchpad_swipe_hooks.clear();
+    m_touch_gesture_hooks.clear();
+    m_view_destroy_hooks.clear();
+
     for (auto it = m_loaded_plugins.rbegin(); it != m_loaded_plugins.rend(); ++it) {
         if (it->exit_func) {
             it->exit_func();
@@ -201,27 +225,19 @@ void PluginManager::unload_all() {
         }
     }
     m_loaded_plugins.clear();
-
-    m_dispatchers.clear();
-    m_pointer_button_hooks.clear();
-    m_pointer_motion_hooks.clear();
-    m_pointer_axis_hooks.clear();
-    m_key_hooks.clear();
-    m_touchpad_swipe_hooks.clear();
-    m_touch_gesture_hooks.clear();
-    m_view_destroy_hooks.clear();
 }
 
 void PluginManager::handle_idle_reload(void* data) {
     auto* self = static_cast<PluginManager*>(data);
-    if (self->m_idle_reload_source) {
-        wl_event_source_remove(self->m_idle_reload_source);
-        self->m_idle_reload_source = nullptr;
-    }
+    // libwayland automatically frees one-shot idle sources after this callback returns;
+    // never call wl_event_source_remove() here (double-free).
+    self->m_idle_reload_source = nullptr;
     if (self->m_pending_reload) {
         self->m_pending_reload = false;
         self->unload_all();
-        self->load_configured_plugins();
+        if (!self->m_pending_reload) {
+            self->load_configured_plugins();
+        }
     }
 }
 
@@ -244,7 +260,9 @@ void PluginManager::sync_configured_plugins() {
     }
     if (changed) {
         unload_all();
-        load_configured_plugins();
+        if (!m_pending_reload) {
+            load_configured_plugins();
+        }
     }
 }
 
@@ -252,7 +270,8 @@ bool PluginManager::execute_dispatcher(const std::string& name) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
     auto it = m_dispatchers.find(name);
     if (it != m_dispatchers.end()) {
-        it->second();
+        auto fn = it->second;
+        fn();
         return true;
     }
     return false;
@@ -264,8 +283,9 @@ bool PluginManager::has_dispatcher(const std::string& name) const {
 
 bool PluginManager::dispatch_pointer_button(double lx, double ly, uint32_t button, bool pressed) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_pointer_button_hooks.rbegin(); it != m_pointer_button_hooks.rend(); ++it) {
-        if ((*it)(lx, ly, button, pressed)) {
+    auto snapshot = m_pointer_button_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(lx, ly, button, pressed)) {
             return true;
         }
     }
@@ -274,8 +294,9 @@ bool PluginManager::dispatch_pointer_button(double lx, double ly, uint32_t butto
 
 bool PluginManager::dispatch_pointer_motion(double lx, double ly) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_pointer_motion_hooks.rbegin(); it != m_pointer_motion_hooks.rend(); ++it) {
-        if ((*it)(lx, ly)) {
+    auto snapshot = m_pointer_motion_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(lx, ly)) {
             return true;
         }
     }
@@ -284,8 +305,9 @@ bool PluginManager::dispatch_pointer_motion(double lx, double ly) {
 
 bool PluginManager::dispatch_pointer_axis(double lx, double ly, double delta_x, double delta_y) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_pointer_axis_hooks.rbegin(); it != m_pointer_axis_hooks.rend(); ++it) {
-        if ((*it)(lx, ly, delta_x, delta_y)) {
+    auto snapshot = m_pointer_axis_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(lx, ly, delta_x, delta_y)) {
             return true;
         }
     }
@@ -294,8 +316,9 @@ bool PluginManager::dispatch_pointer_axis(double lx, double ly, double delta_x, 
 
 bool PluginManager::dispatch_key(uint32_t keysym, uint32_t modifiers, bool pressed) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_key_hooks.rbegin(); it != m_key_hooks.rend(); ++it) {
-        if ((*it)(keysym, modifiers, pressed)) {
+    auto snapshot = m_key_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(keysym, modifiers, pressed)) {
             return true;
         }
     }
@@ -304,8 +327,9 @@ bool PluginManager::dispatch_key(uint32_t keysym, uint32_t modifiers, bool press
 
 bool PluginManager::dispatch_touchpad_swipe(const SwipeEvent& event) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_touchpad_swipe_hooks.rbegin(); it != m_touchpad_swipe_hooks.rend(); ++it) {
-        if ((*it)(event)) {
+    auto snapshot = m_touchpad_swipe_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(event)) {
             return true;
         }
     }
@@ -314,8 +338,9 @@ bool PluginManager::dispatch_touchpad_swipe(const SwipeEvent& event) {
 
 bool PluginManager::dispatch_touch_gesture(const TouchGestureEvent& event) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_touch_gesture_hooks.rbegin(); it != m_touch_gesture_hooks.rend(); ++it) {
-        if ((*it)(event)) {
+    auto snapshot = m_touch_gesture_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+        if (*it && (*it)(event)) {
             return true;
         }
     }
@@ -324,7 +349,8 @@ bool PluginManager::dispatch_touch_gesture(const TouchGestureEvent& event) {
 
 void PluginManager::dispatch_view_destroy(View* view) {
     PluginDispatchGuard guard(m_in_plugin_dispatch);
-    for (auto it = m_view_destroy_hooks.rbegin(); it != m_view_destroy_hooks.rend(); ++it) {
+    auto snapshot = m_view_destroy_hooks;
+    for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
         if (*it) {
             (*it)(view);
         }

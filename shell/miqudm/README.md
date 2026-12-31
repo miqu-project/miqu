@@ -37,5 +37,5 @@ Config location: `/etc/miqudm/miqudm.conf`.
 cmake --build build --target miqudm
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

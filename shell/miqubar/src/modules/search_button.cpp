@@ -2,8 +2,36 @@
 #include "../config/bar_config.hpp"
 #include "miqutoolkit/core/config.hpp"
 #include "miqutoolkit/system/app_manager.hpp"
+#include <cctype>
+#include <csignal>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 
 namespace miqubar {
+
+namespace {
+bool toggle_process_by_name(const std::string& bin_name) {
+    if (bin_name.empty()) return false;
+    std::error_code ec;
+    pid_t self = getpid();
+    bool found = false;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc", ec)) {
+        std::string dname = entry.path().filename().string();
+        if (dname.empty() || !std::isdigit(static_cast<unsigned char>(dname[0]))) continue;
+        pid_t pid = 0;
+        try { pid = static_cast<pid_t>(std::stoi(dname)); } catch (...) { continue; }
+        if (pid <= 0 || pid == self) continue;
+        std::ifstream comm(entry.path() / "comm");
+        std::string name;
+        if (comm >> name && name == bin_name) {
+            kill(pid, SIGTERM);
+            found = true;
+        }
+    }
+    return found;
+}
+} // namespace
 
 SearchButtonView::SearchButtonView() {
     sync_style();
@@ -75,10 +103,7 @@ void SearchButtonView::launch_search() {
         bin_name = bin_name.substr(slash_pos + 1);
     }
 
-    std::string check_cmd = "pgrep -x " + bin_name + " >/dev/null 2>&1";
-    if (std::system(check_cmd.c_str()) == 0) {
-        std::string kill_cmd = "pkill -x " + bin_name + " 2>/dev/null";
-        std::system(kill_cmd.c_str());
+    if (toggle_process_by_name(bin_name)) {
         return;
     }
 

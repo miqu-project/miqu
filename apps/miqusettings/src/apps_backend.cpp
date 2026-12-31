@@ -1,5 +1,6 @@
 #include "apps_backend.hpp"
 #include "process_utils.hpp"
+#include <miqutoolkit/core/string_utils.hpp>
 #include <filesystem>
 #include <mutex>
 #include <fstream>
@@ -15,6 +16,39 @@
 namespace miqu {
 
 namespace fs = std::filesystem;
+
+static bool is_safe_path_segment(const std::string& name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    for (unsigned char c : name) {
+        if (c == '/' || c == '\\' || c < 0x20 || c == 0x7F) return false;
+    }
+    return name.find("..") == std::string::npos;
+}
+
+static std::string json_escape_str(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out;
+}
 
 struct DesktopEntry {
     std::string id;
@@ -163,7 +197,7 @@ std::string AppsBackend::resolve_binary_path(const std::string& exec_cmd) {
     } else if (const char* h = getenv("HOME"); h && fs::exists(std::string(h) + "/.local/bin/" + token)) {
         candidate = std::string(h) + "/.local/bin/" + token;
     } else {
-        candidate = run_cmd("which " + token + " 2>/dev/null");
+        candidate = StringUtils::trim(exec_capture({"which", token}).stdout_str);
     }
 
     if (candidate.empty()) return "";
@@ -373,13 +407,20 @@ std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_system_package_items(
 
 void AppsBackend::populate_app_details(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     if (info.binary_path.empty() && !info.package_name.empty()) {
-        std::string ql = run_cmd("pacman -Ql " + info.package_name + " 2>/dev/null | grep '/usr/bin/' | head -n 1");
-        size_t sp = ql.find(' ');
-        if (sp != std::string::npos) {
-            std::string candidate = ql.substr(sp + 1);
-            if (fs::is_regular_file(candidate)) {
-                info.binary_path = candidate;
-                info.exec_cmd = candidate;
+        std::string ql_all = exec_capture({"pacman", "-Ql", info.package_name}).stdout_str;
+        std::stringstream ql_ss(ql_all);
+        std::string line;
+        while (std::getline(ql_ss, line)) {
+            if (line.find("/usr/bin/") == std::string::npos) continue;
+            size_t sp = line.find(' ');
+            if (sp != std::string::npos) {
+                std::string candidate = line.substr(sp + 1);
+                std::error_code ec;
+                if (fs::is_regular_file(candidate, ec)) {
+                    info.binary_path = candidate;
+                    info.exec_cmd = candidate;
+                    break;
+                }
             }
         }
     }
@@ -398,7 +439,8 @@ void AppsBackend::populate_app_details(InstalledAppInfo& info, std::vector<Telem
 
 void AppsBackend::query_flatpak_metadata(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     std::string id = fs::path(info.desktop_file).stem().string();
-    std::string out = run_cmd("flatpak info " + id + " 2>/dev/null");
+    if (!is_safe_path_segment(id)) return;
+    std::string out = exec_capture({"flatpak", "info", id}).stdout_str;
     if (out.empty()) return;
 
     std::stringstream ss(out);
@@ -418,7 +460,8 @@ void AppsBackend::query_flatpak_metadata(InstalledAppInfo& info, std::vector<Tel
 
 void AppsBackend::query_pacman_metadata(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     if (info.package_name.empty() && !info.desktop_file.empty()) {
-        std::string q_out = run_cmd("pacman -Qo " + info.desktop_file + " 2>/dev/null");
+        std::string q_out = exec_capture({"pacman", "-Qo", info.desktop_file}).stdout_str;
+        while (!q_out.empty() && (q_out.back() == '\r' || q_out.back() == '\n')) q_out.pop_back();
         size_t owned_pos = q_out.find("is owned by ");
         if (owned_pos != std::string::npos) {
             std::string pkg_str = q_out.substr(owned_pos + 12);
@@ -434,7 +477,7 @@ void AppsBackend::query_pacman_metadata(InstalledAppInfo& info, std::vector<Tele
 
     if (info.package_name.empty()) return;
 
-    std::string i_out = run_cmd("pacman -Qi " + info.package_name + " 2>/dev/null");
+    std::string i_out = exec_capture({"pacman", "-Qi", info.package_name}).stdout_str;
     std::stringstream ss(i_out);
     std::string line, licenses, arch, packager, url, depends;
     while (std::getline(ss, line)) {
@@ -629,8 +672,8 @@ bool AppsBackend::clear_cache(const InstalledAppInfo& info, std::string& error_m
 
     std::string bin_name = fs::path(info.binary_path).filename().string();
     std::vector<std::string> paths;
-    if (!bin_name.empty()) paths.push_back(std::string(home) + "/.cache/" + bin_name);
-    if (!info.package_name.empty() && info.package_name != bin_name) {
+    if (is_safe_path_segment(bin_name)) paths.push_back(std::string(home) + "/.cache/" + bin_name);
+    if (is_safe_path_segment(info.package_name) && info.package_name != bin_name) {
         paths.push_back(std::string(home) + "/.cache/" + info.package_name);
     }
 
@@ -735,8 +778,13 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     }
 
     std::string bin_name = fs::path(binary_path).filename().string();
+    if (!is_safe_path_segment(bin_name)) {
+        message = "Cannot set network policy: invalid binary name";
+        return false;
+    }
     std::string real_bin = resolve_real_executable(binary_path);
     std::string real_name = !real_bin.empty() ? fs::path(real_bin).filename().string() : bin_name;
+    if (!is_safe_path_segment(real_name)) real_name = bin_name;
 
     // The rule name in OpenSnitch MUST match the filename without .json ("miqu-" + bin_name)
     // so OpenSnitch deleteRule can cleanly unload the rule from memory when removed.
@@ -745,7 +793,8 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     std::string legacy_block = "/etc/opensnitchd/rules/miqu-block-" + bin_name + ".json";
     std::string legacy_local = "/etc/opensnitchd/rules/miqu-local-" + bin_name + ".json";
 
-    bool opensnitch_installed = !run_cmd("which opensnitchd 2>/dev/null").empty() || fs::exists("/etc/opensnitchd");
+    std::error_code snitch_ec;
+    bool opensnitch_installed = exec_capture({"which", "opensnitchd"}).ok() || fs::exists("/etc/opensnitchd", snitch_ec);
     if (!opensnitch_installed) {
         message = "Network policy set to " + policy + " (Install 'opensnitch' to enforce firewall rules)";
         return true;
@@ -791,19 +840,19 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
 
     if (policy == "Block") {
         out << "{\n"
-            << "  \"name\": \"miqu-" << bin_name << "\",\n"
+            << "  \"name\": \"miqu-" << json_escape_str(bin_name) << "\",\n"
             << "  \"enabled\": true,\n"
             << "  \"action\": \"deny\",\n"
             << "  \"duration\": \"always\",\n"
             << "  \"operator\": {\n"
             << "    \"type\": \"" << op_type << "\",\n"
             << "    \"operand\": \"process.path\",\n"
-            << "    \"data\": \"" << op_data << "\"\n"
+            << "    \"data\": \"" << json_escape_str(op_data) << "\"\n"
             << "  }\n"
             << "}\n";
     } else if (policy == "Local Only") {
         out << "{\n"
-            << "  \"name\": \"miqu-" << bin_name << "\",\n"
+            << "  \"name\": \"miqu-" << json_escape_str(bin_name) << "\",\n"
             << "  \"enabled\": true,\n"
             << "  \"action\": \"allow\",\n"
             << "  \"duration\": \"always\",\n"
@@ -814,7 +863,7 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
             << "      {\n"
             << "        \"type\": \"" << op_type << "\",\n"
             << "        \"operand\": \"process.path\",\n"
-            << "        \"data\": \"" << op_data << "\"\n"
+            << "        \"data\": \"" << json_escape_str(op_data) << "\"\n"
             << "      },\n"
             << "      {\n"
             << "        \"type\": \"network\",\n"

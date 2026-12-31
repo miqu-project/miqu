@@ -122,13 +122,12 @@ int append_uris_variant(sd_bus_message* m, const std::vector<std::string>& uris)
     return sd_bus_message_close_container(m); // e
 }
 
-const sd_bus_vtable kFileChooserVtable[] = {
-    SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("OpenFile", "osssa{sv}", "ua{sv}", nullptr, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("SaveFile", "osssa{sv}", "ua{sv}", nullptr, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("SaveFiles", "osssa{sv}", "ua{sv}", nullptr, SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_VTABLE_END
-};
+int get_portal_version(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                       const char* /*property*/, sd_bus_message* reply, void* /*userdata*/,
+                       sd_bus_error* /*ret_error*/) {
+    uint32_t version = 4;
+    return sd_bus_message_append(reply, "u", version);
+}
 
 } // namespace
 
@@ -163,9 +162,9 @@ bool PortalDBusService::start(OpenChooserCallback on_open_chooser, CloseRequestC
         SD_BUS_METHOD("OpenFile", "osssa{sv}", "ua{sv}", PortalDBusService::method_open_file, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("SaveFile", "osssa{sv}", "ua{sv}", PortalDBusService::method_save_file, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("SaveFiles", "osssa{sv}", "ua{sv}", PortalDBusService::method_save_files, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_PROPERTY("version", "u", get_portal_version, 0, SD_BUS_VTABLE_PROPERTY_CONST),
         SD_BUS_VTABLE_END
     };
-    (void)kFileChooserVtable;
 
     r = sd_bus_add_object_vtable(m_bus, &m_portal_slot, kObjectPath, kFileChooserIface, vtable, this);
     if (r < 0) {
@@ -268,10 +267,10 @@ void PortalDBusService::run_worker() {
         uint64_t timeout_usec = 0;
         sd_bus_get_timeout(m_bus, &timeout_usec);
 
-        int timeout_ms = 500;
+        int timeout_ms = -1;
         if (timeout_usec != UINT64_MAX) {
             uint64_t ms = timeout_usec / 1000;
-            timeout_ms = static_cast<int>(std::min<uint64_t>(ms, 500));
+            timeout_ms = static_cast<int>(std::min<uint64_t>(ms, INT32_MAX));
         }
 
         struct pollfd fds[2];
@@ -284,6 +283,13 @@ void PortalDBusService::run_worker() {
         fds[1].revents = 0;
 
         int pr = poll(fds, 2, timeout_ms);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            break;
+        }
         if (pr > 0 && (fds[1].revents & POLLIN)) {
             uint64_t val = 0;
             ssize_t n = read(m_wakeup_fd, &val, sizeof(val));

@@ -1,10 +1,13 @@
 #include "ipc.hpp"
+#include <sys/eventfd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <cstdlib>
 #include <iostream>
 #include <cstring>
+#include <cerrno>
 #include <vector>
 #include <poll.h>
 
@@ -25,7 +28,7 @@ std::string IPC::get_socket_path() {
 bool IPC::send_command(const std::string& command, std::string& response) {
     std::string sock_path = get_socket_path();
 
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
 
     struct timeval tv;
@@ -37,6 +40,10 @@ bool IPC::send_command(const std::string& command, std::string& response) {
     struct sockaddr_un addr;
     std::memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    if (sock_path.size() >= sizeof(addr.sun_path)) {
+        close(fd);
+        return false;
+    }
     std::strncpy(addr.sun_path, sock_path.c_str(), sizeof(addr.sun_path) - 1);
 
     if (connect(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
@@ -49,7 +56,7 @@ bool IPC::send_command(const std::string& command, std::string& response) {
         msg += '\n';
     }
 
-    ssize_t sent = write(fd, msg.c_str(), msg.size());
+    ssize_t sent = send(fd, msg.c_str(), msg.size(), MSG_NOSIGNAL);
     if (sent < 0) {
         close(fd);
         return false;
@@ -103,6 +110,12 @@ bool IPCServer::start() {
     struct sockaddr_un addr;
     std::memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    if (m_socket_path.size() >= sizeof(addr.sun_path)) {
+        std::cerr << "[miqubg] IPC socket path too long: " << m_socket_path << std::endl;
+        close(m_server_fd);
+        m_server_fd = -1;
+        return false;
+    }
     std::strncpy(addr.sun_path, m_socket_path.c_str(), sizeof(addr.sun_path) - 1);
 
     if (bind(m_server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
@@ -112,8 +125,19 @@ bool IPCServer::start() {
         return false;
     }
 
+    chmod(m_socket_path.c_str(), 0600);
+
     if (listen(m_server_fd, 16) < 0) {
         std::cerr << "[miqubg] Failed to listen on IPC socket: " << strerror(errno) << std::endl;
+        close(m_server_fd);
+        m_server_fd = -1;
+        unlink(m_socket_path.c_str());
+        return false;
+    }
+
+    m_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (m_wake_fd < 0) {
+        std::cerr << "[miqubg] Failed to create IPC wake eventfd: " << strerror(errno) << std::endl;
         close(m_server_fd);
         m_server_fd = -1;
         unlink(m_socket_path.c_str());
@@ -126,35 +150,56 @@ bool IPCServer::start() {
 }
 
 void IPCServer::stop() {
-    if (!m_running) return;
-    m_running = false;
+    if (!m_running.exchange(false)) return;
 
-    if (m_server_fd >= 0) {
-        shutdown(m_server_fd, SHUT_RDWR);
-        close(m_server_fd);
-        m_server_fd = -1;
+    if (m_wake_fd >= 0) {
+        uint64_t val = 1;
+        ssize_t ignored = write(m_wake_fd, &val, sizeof(val));
+        (void)ignored;
     }
 
     if (m_thread.joinable()) {
         m_thread.join();
     }
 
+    if (m_wake_fd >= 0) {
+        close(m_wake_fd);
+        m_wake_fd = -1;
+    }
+    if (m_server_fd >= 0) {
+        shutdown(m_server_fd, SHUT_RDWR);
+        close(m_server_fd);
+        m_server_fd = -1;
+    }
+
     unlink(m_socket_path.c_str());
 }
 
 void IPCServer::listen_loop() {
-    while (m_running) {
-        struct pollfd pfd;
-        pfd.fd = m_server_fd;
-        pfd.events = POLLIN;
-        pfd.revents = 0;
+    while (m_running.load()) {
+        struct pollfd pfds[2];
+        pfds[0].fd = m_server_fd;
+        pfds[0].events = POLLIN;
+        pfds[0].revents = 0;
+        pfds[1].fd = m_wake_fd;
+        pfds[1].events = POLLIN;
+        pfds[1].revents = 0;
 
-        int ret = poll(&pfd, 1, 500);
+        int ret = poll(pfds, 2, -1);
         if (ret < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (ret == 0 || !(pfd.revents & POLLIN)) {
+        if (pfds[1].revents & POLLIN) {
+            uint64_t val = 0;
+            ssize_t ignored = read(m_wake_fd, &val, sizeof(val));
+            (void)ignored;
+            if (!m_running.load()) break;
+        }
+        if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            break;
+        }
+        if (!(pfds[0].revents & POLLIN)) {
             continue;
         }
 
@@ -183,7 +228,8 @@ void IPCServer::listen_loop() {
             if (resp.empty() || resp.back() != '\n') {
                 resp += '\n';
             }
-            write(client_fd, resp.c_str(), resp.size());
+            ssize_t ignored = send(client_fd, resp.c_str(), resp.size(), MSG_NOSIGNAL);
+            (void)ignored;
         }
 
         close(client_fd);

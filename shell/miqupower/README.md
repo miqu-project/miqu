@@ -35,5 +35,5 @@ Config location: `~/.config/miqupower/miqupower.conf`.
 cmake --build build --target miqupower
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

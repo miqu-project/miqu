@@ -362,7 +362,7 @@ void PaintApp::setup_ui() {
 
     m_canvas = std::make_shared<PaintCanvasView>(m_app_config.canvas_width, m_app_config.canvas_height);
     m_canvas->set_on_state_changed([this]() {
-        m_is_modified = true;
+        m_is_modified = (m_canvas && m_canvas->can_undo());
         update_title();
         update_tool_buttons();
         update_status_bar(m_last_cx, m_last_cy, m_last_inside);

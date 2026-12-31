@@ -7,5 +7,6 @@ Name: miqutoolkit
 Description: High-level C++ UI Toolkit for Miquland and Wayland Layer-Shell applications
 Version: @PROJECT_VERSION@
 Requires: wayland-client wayland-cursor xkbcommon cairo pangocairo gdk-pixbuf-2.0
+Requires.private: libsystemd
 Libs: -L${libdir} -lmiqutoolkit
 Cflags: -I${includedir}

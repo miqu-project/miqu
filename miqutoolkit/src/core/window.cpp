@@ -110,8 +110,10 @@ const struct xdg_toplevel_listener Window::s_xdg_toplevel_listener = {
     },
     .close = [](void* data, struct xdg_toplevel*) {
         auto* self = static_cast<Window*>(data);
+        auto keep_alive = self->shared_from_this();
         if (self->m_on_close) {
-            self->m_on_close();
+            auto cb = self->m_on_close;
+            cb();
         }
         self->close();
     },
@@ -129,8 +131,10 @@ const struct xdg_popup_listener Window::s_xdg_popup_listener = {
     },
     .popup_done = [](void* data, struct xdg_popup*) {
         auto* self = static_cast<Window*>(data);
+        auto keep_alive = self->shared_from_this();
         if (self->m_on_close) {
-            self->m_on_close();
+            auto cb = self->m_on_close;
+            cb();
         }
         self->close();
     },
@@ -148,7 +152,9 @@ const struct zwlr_layer_surface_v1_listener Window::s_layer_surface_listener = {
         }
 
         if (!self->m_shm_pool) {
-            self->m_shm_pool = std::make_unique<ShmPool>(AppEngine::instance()->get_shm(), self->m_width, self->m_height, self->m_scale);
+            auto* eng = AppEngine::instance();
+            if (!eng || !eng->get_shm()) return;
+            self->m_shm_pool = std::make_unique<ShmPool>(eng->get_shm(), self->m_width, self->m_height, self->m_scale);
         } else {
             self->m_shm_pool->resize(self->m_width, self->m_height, self->m_scale);
         }
@@ -158,8 +164,10 @@ const struct zwlr_layer_surface_v1_listener Window::s_layer_surface_listener = {
     },
     .closed = [](void* data, struct zwlr_layer_surface_v1* surface) {
         auto* self = static_cast<Window*>(data);
+        auto keep_alive = self->shared_from_this();
         if (self->m_on_close) {
-            self->m_on_close();
+            auto cb = self->m_on_close;
+            cb();
         }
         self->close();
     }
@@ -284,6 +292,12 @@ const struct wl_pointer_listener Window::s_pointer_listener = {
         if (self->m_root_view) {
             if (self->m_root_view->on_mouse_move(self->m_last_x, self->m_last_y, self->m_allocated_content_bounds)) {
                 self->schedule_redraw();
+            }
+            auto hit = self->m_root_view->find_view_at(static_cast<int>(self->m_last_x), static_cast<int>(self->m_last_y));
+            PointerShape desired = hit ? hit->get_cursor_shape(static_cast<int>(self->m_last_x), static_cast<int>(self->m_last_y)) : PointerShape::Default;
+            if (desired != self->m_pointer_shape) {
+                self->m_pointer_shape = desired;
+                self->update_cursor(self->m_pointer_enter_serial);
             }
         }
     },
@@ -524,8 +538,13 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
         munmap(map_shm, size);
         ::close(fd);
 
-        if (self->m_xkb_state) xkb_state_unref(self->m_xkb_state);
-        self->m_xkb_state = xkb_state_new(self->m_xkb_keymap);
+        if (self->m_xkb_state) {
+            xkb_state_unref(self->m_xkb_state);
+            self->m_xkb_state = nullptr;
+        }
+        if (self->m_xkb_keymap) {
+            self->m_xkb_state = xkb_state_new(self->m_xkb_keymap);
+        }
     },
     .enter = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface* surface, struct wl_array*) {
         auto* self = static_cast<Window*>(data);
@@ -534,6 +553,7 @@ const struct wl_keyboard_listener Window::s_keyboard_listener = {
         if (self->m_on_keyboard_enter) {
             self->m_on_keyboard_enter();
         }
+        self->schedule_redraw();
     },
     .leave = [](void* data, struct wl_keyboard*, uint32_t, struct wl_surface* surface) {
         auto* self = static_cast<Window*>(data);
@@ -860,7 +880,8 @@ const struct wl_callback_listener Window::s_frame_listener = {
             wl_callback_destroy(self->m_frame_callback);
             self->m_frame_callback = nullptr;
         }
-        if (self->m_needs_redraw) {
+        bool anims_active = self->m_animator.step();
+        if (self->m_needs_redraw || anims_active) {
             self->render_frame();
         }
     }
@@ -1120,6 +1141,11 @@ void Window::show() {
 }
 
 void Window::set_content_view(std::shared_ptr<View> view) {
+    if (m_root_view == view) return;
+    if (m_root_view) {
+        clear_focus();
+        m_root_view->set_window(nullptr);
+    }
     m_root_view = view;
     if (m_root_view) {
         m_root_view->set_window(this);
@@ -1138,6 +1164,14 @@ void Window::schedule_redraw() {
 
 void Window::refresh_theme() {
     schedule_redraw();
+}
+
+uint64_t Window::animate(float from, float to, int duration_ms, Easing easing,
+                         AnimationController::UpdateFn on_update,
+                         AnimationController::DoneFn on_done) {
+    uint64_t id = m_animator.animate(from, to, duration_ms, easing, std::move(on_update), std::move(on_done));
+    schedule_redraw();
+    return id;
 }
 
 void Window::render_frame() {
@@ -1555,9 +1589,21 @@ void Window::update_cursor(uint32_t serial) {
         struct wp_cursor_shape_device_v1* device =
             wp_cursor_shape_manager_v1_get_pointer(engine->get_cursor_shape_manager(), m_pointer);
         if (device) {
-            uint32_t shape = m_busy_cursor
-                ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_PROGRESS
-                : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+            uint32_t shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+            if (m_busy_cursor) {
+                shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_PROGRESS;
+            } else {
+                switch (m_pointer_shape) {
+                    case PointerShape::Pointer:          shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
+                    case PointerShape::Text:             shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
+                    case PointerShape::Grab:             shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB; break;
+                    case PointerShape::Grabbing:         shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING; break;
+                    case PointerShape::ResizeHorizontal: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE; break;
+                    case PointerShape::ResizeVertical:   shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE; break;
+                    case PointerShape::Default:
+                    default:                             shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT; break;
+                }
+            }
             wp_cursor_shape_device_v1_set_shape(device, serial, shape);
             wp_cursor_shape_device_v1_destroy(device);
             return;
@@ -1885,7 +1931,11 @@ void Window::dispatch_key_event(const KeyPressEvent& event) {
     }
 
     if (event.pressed && m_close_on_escape && event.keysym == XKB_KEY_Escape) {
-        if (m_on_close) m_on_close();
+        auto keep_alive = shared_from_this();
+        if (m_on_close) {
+            auto cb = m_on_close;
+            cb();
+        }
         close();
         return;
     }
@@ -2092,20 +2142,25 @@ void Window::handle_key_event(uint32_t keycode, bool pressed) {
             int interval_ms = (m_repeat_rate > 0) ? std::max(10, 1000 / m_repeat_rate) : 40;
             auto* engine = AppEngine::instance();
             if (engine) {
-                m_repeat_delay_timer_id = engine->post_delayed(m_repeat_delay, [this, interval_ms]() {
-                    m_repeat_delay_timer_id = 0;
-                    if (m_repeat_keycode == 0) return;
+                std::weak_ptr<Window> weak_self = weak_from_this();
+                m_repeat_delay_timer_id = engine->post_delayed(m_repeat_delay, [weak_self, interval_ms]() {
+                    auto self = weak_self.lock();
+                    if (!self) return;
+                    self->m_repeat_delay_timer_id = 0;
+                    if (self->m_repeat_keycode == 0) return;
 
-                    dispatch_key_event(m_repeat_event);
+                    self->dispatch_key_event(self->m_repeat_event);
 
                     auto* eng = AppEngine::instance();
-                    if (!eng) return;
-                    m_repeat_interval_timer_id = eng->add_repeating_timer(interval_ms, [this]() {
-                        if (m_repeat_keycode == 0) {
-                            stop_key_repeat();
+                    if (!eng || self->m_repeat_keycode == 0) return;
+                    self->m_repeat_interval_timer_id = eng->add_repeating_timer(interval_ms, [weak_self]() {
+                        auto s = weak_self.lock();
+                        if (!s) return;
+                        if (s->m_repeat_keycode == 0) {
+                            s->stop_key_repeat();
                             return;
                         }
-                        dispatch_key_event(m_repeat_event);
+                        s->dispatch_key_event(s->m_repeat_event);
                     });
                 });
             }

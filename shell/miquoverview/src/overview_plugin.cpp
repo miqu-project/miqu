@@ -67,7 +67,7 @@ MIQU_PLUGIN_EXPORT miquland::PluginInfo* miqu_plugin_init(miquland::PluginAPI* a
 
 MIQU_PLUGIN_EXPORT void miqu_plugin_exit() {
     if (OverviewState::get().is_active()) {
-        OverviewState::get().close();
+        OverviewState::get().force_close();
     }
     OverviewConfig::get().cleanup_watcher();
 }

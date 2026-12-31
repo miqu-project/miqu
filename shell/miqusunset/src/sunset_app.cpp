@@ -251,9 +251,9 @@ void SunsetApp::reload_config() {
 
 void SunsetApp::evaluate_and_schedule(bool force_apply) {
     if (!m_config.enabled) {
-        if (force_apply && m_last_applied_kelvin != m_config.day_temp) {
-            if (run_miquctl_gamma(m_config.day_temp, m_config.day_temp, m_config.debug)) {
-                m_last_applied_kelvin = m_config.day_temp;
+        if (force_apply && m_last_applied_kelvin != 0) {
+            if (run_miquctl_gamma(0, 6500, m_config.debug)) {
+                m_last_applied_kelvin = 0;
             }
         }
         // Disarm schedule timer while disabled
@@ -265,17 +265,27 @@ void SunsetApp::evaluate_and_schedule(bool force_apply) {
     std::time_t now = std::time(nullptr);
     ScheduleState state = evaluate_schedule(m_config, now);
 
+    bool applied = true;
     if (force_apply || state.target_kelvin != m_last_applied_kelvin) {
         if (m_config.debug) {
             std::cout << "[miqusunset] Phase=" << phase_to_string(state.phase)
                       << " Target=" << state.target_kelvin << "K\n";
         }
-        if (run_miquctl_gamma(state.target_kelvin, m_config.day_temp, m_config.debug)) {
+        applied = run_miquctl_gamma(state.target_kelvin, m_config.day_temp, m_config.debug);
+        if (applied) {
             m_last_applied_kelvin = state.target_kelvin;
         }
     }
 
-    arm_schedule_timer(state.next_wake);
+    // Back off briefly if the compositor IPC wasn't ready yet instead of sleeping until next transition.
+    static int s_retry_sec = 1;
+    if (!applied) {
+        arm_schedule_timer(now + s_retry_sec);
+        s_retry_sec = std::min(s_retry_sec * 2, 30);
+    } else {
+        s_retry_sec = 1;
+        arm_schedule_timer(state.next_wake);
+    }
 }
 
 void SunsetApp::arm_schedule_timer(std::time_t wake_time) {
@@ -307,7 +317,7 @@ void SunsetApp::disarm_debounce_timer() {
 
 bool SunsetApp::apply_once(const Config& config) {
     if (!config.enabled) {
-        return run_miquctl_gamma(config.day_temp, config.day_temp, config.debug);
+        return run_miquctl_gamma(0, 6500, config.debug);
     }
     std::time_t now = std::time(nullptr);
     ScheduleState state = evaluate_schedule(config, now);
@@ -315,7 +325,8 @@ bool SunsetApp::apply_once(const Config& config) {
 }
 
 bool SunsetApp::run_miquctl_gamma(int kelvin, int day_temp, bool debug) {
-    std::string arg = (kelvin >= 6500 && day_temp >= 6500)
+    (void)day_temp;
+    std::string arg = (kelvin <= 0 || kelvin == 6500)
         ? "off"
         : std::to_string(kelvin);
 
@@ -326,6 +337,9 @@ bool SunsetApp::run_miquctl_gamma(int kelvin, int day_temp, bool debug) {
     }
 
     if (pid == 0) {
+        sigset_t empty;
+        sigemptyset(&empty);
+        sigprocmask(SIG_SETMASK, &empty, nullptr);
         if (!debug) {
             int devnull = open("/dev/null", O_WRONLY);
             if (devnull >= 0) {

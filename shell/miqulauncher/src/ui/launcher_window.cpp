@@ -188,7 +188,7 @@ bool LauncherWindow::init() {
     // Since layer surface drop shadow and blur are handled by miquland.conf layer rules,
     // and rootCard fills the window bounds, disable CardView internal software elevation
     // to prevent unwanted shadow rendering in the transparent corner margins.
-    auto rootCard = CardViewBuilder::create()
+    m_root_card = CardViewBuilder::create()
         ->backgroundColor(config->colors.background)
         ->stroke(config->metrics.border_width, config->colors.outline)
         ->cornerRadius(config->metrics.corner_radius)
@@ -200,7 +200,7 @@ bool LauncherWindow::init() {
     m_context_menu = std::make_shared<ContextMenuOverlay>();
 
     auto rootStack = FrameLayoutBuilder::create()
-        ->addView(rootCard, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
+        ->addView(m_root_card, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
         ->addView(m_context_menu, LayoutParams(static_cast<int>(LayoutDimension::MatchParent), static_cast<int>(LayoutDimension::MatchParent)))
         ->build();
 
@@ -558,19 +558,48 @@ void LauncherWindow::open_context_menu(size_t index, int x, int y) {
     }
 }
 
+void LauncherWindow::sync_theme() {
+    auto config = Config::get();
+    if (m_root_card) {
+        m_root_card->set_card_background_color(config->colors.background);
+        m_root_card->set_stroke(config->metrics.border_width, config->colors.outline);
+        m_root_card->set_radius(config->metrics.corner_radius);
+    }
+    if (m_list) {
+        m_list->set_item_corner_radius(config->metrics.corner_radius);
+    }
+    if (m_mode_cycle_btn) {
+        m_mode_cycle_btn->set_corner_radius(config->metrics.corner_radius);
+        m_mode_cycle_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_mode_cycle_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
+    }
+    if (m_view_toggle_btn) {
+        m_view_toggle_btn->set_corner_radius(config->metrics.corner_radius);
+        m_view_toggle_btn->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_view_toggle_btn->set_hover_color(config->colors.surface_variant.with_alpha(0.70f));
+    }
+    refresh_current_mode();
+}
+
 void LauncherWindow::handle_submit(const std::string& query) {
     const auto& mode = m_config.modes[m_active_mode_index];
-
-    if (mode.type == ModeType::Run && !query.empty()) {
-        m_run_provider.launch_raw(query);
-        m_engine->quit();
-        return;
-    }
 
     int sel_idx = m_is_list_view ? (m_list ? m_list->get_selected_index() : -1)
                                   : (m_grid ? m_grid->get_selected_index() : -1);
     std::shared_ptr<View> sel_item = m_is_list_view ? (m_list ? m_list->get_selected_item() : nullptr)
                                                     : (m_grid ? m_grid->get_selected_item() : nullptr);
+
+    if (mode.type == ModeType::Run && !query.empty()) {
+        // Launch the highlighted item when the user entered a single-token match; run raw for commands with args.
+        if (query.find(' ') == std::string::npos && sel_item && sel_idx >= 0 &&
+            sel_idx < static_cast<int>(m_current_items.size())) {
+            handle_item_click(static_cast<size_t>(sel_idx), sel_item);
+            return;
+        }
+        m_run_provider.launch_raw(query);
+        m_engine->quit();
+        return;
+    }
 
     if (mode.type == ModeType::Dmenu) {
         if (sel_item && sel_idx >= 0) {

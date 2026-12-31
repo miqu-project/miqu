@@ -320,7 +320,7 @@ bool Config::should_float(const std::string& app_id, const std::string& title) c
     for (const auto& r : m_window_rules) {
         if (r.rule == "float") {
             if (matches_target(r.target, app_id) || matches_target(r.target, title)) {
-                return true;
+                return (r.extra.empty() || r.extra == "true" || r.extra == "1" || r.extra == "yes");
             }
         }
     }
@@ -2484,7 +2484,7 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
 
     // Top-level properties in windowrule
     if (key == "float") {
-        file_rules.push_back({ "float", target, "" });
+        file_rules.push_back({ "float", target, value });
         has_rules_in_file = true;
     } else if (key == "workspace") {
         file_rules.push_back({ "workspace", target, value });
@@ -2493,7 +2493,7 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
         file_rules.push_back({ "opacity", target, value });
         has_rules_in_file = true;
     } else if (key == "center") {
-        file_rules.push_back({ "center", target, "" });
+        file_rules.push_back({ "center", target, value });
         has_rules_in_file = true;
     } else if (key == "size") {
         file_rules.push_back({ "size", target, value });

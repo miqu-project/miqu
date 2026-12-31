@@ -4,6 +4,39 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+void spawn_bt_detached(const std::vector<std::string>& args) {
+    if (args.empty()) return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        pid_t pid2 = fork();
+        if (pid2 == 0) {
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) {
+                dup2(dn, STDIN_FILENO);
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                if (dn > STDERR_FILENO) close(dn);
+            }
+            std::vector<char*> argv;
+            argv.reserve(args.size() + 1);
+            for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+            argv.push_back(nullptr);
+            execvp(argv[0], argv.data());
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
+}
+} // namespace
 #include <sstream>
 #include <iostream>
 
@@ -179,8 +212,7 @@ void BluetoothPopupView::setup_ui() {
             }
             btn->set_on_click_listener([this, mac = dev.mac, conn = dev.is_connected]() {
                 std::string action = conn ? "disconnect" : "connect";
-                std::string cmd = "bluetoothctl " + action + " " + mac + " 2>/dev/null &";
-                std::system(cmd.c_str());
+                spawn_bt_detached({"bluetoothctl", action, mac});
                 if (m_on_close) m_on_close();
             });
             btn->set_focusable(false);
@@ -204,7 +236,7 @@ void BluetoothPopupView::setup_ui() {
     btn_settings->set_content_gravity(Gravity::Center);
     btn_settings->set_flat(true);
     btn_settings->set_on_click_listener([this]() {
-        std::system("miqusettings -p bluetooth 2>/dev/null || miqusettings 2>/dev/null &");
+        spawn_bt_detached({"miqusettings", "--page", "bluetooth"});
         if (m_on_close) m_on_close();
     });
     btn_settings->set_focusable(false);

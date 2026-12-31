@@ -22,13 +22,11 @@ import com.miqu.android.thalamus.core.EdgeToEdgeHelper;
 public class AboutActivity extends AppCompatActivity {
 
     private static final String[] LICENSE_LIBRARIES = {
-            "Tesseract4Android & Tesseract OCR (Apache-2.0)",
-            "Retrofit & Converter-Gson (Apache-2.0)",
+            "Tesseract OCR (via Miqu Services, Apache-2.0)",
+            "OkHttp (Apache-2.0)",
             "Gson (Apache-2.0)",
-            "Glide (BSD-2-Clause / MIT / Apache-2.0)",
             "jsoup (MIT)",
-            "Volley (Apache-2.0)",
-            "AndroidX, CameraX & Material Components (Apache-2.0)"
+            "AndroidX & Material Components (Apache-2.0)"
     };
 
     private static final String APACHE_2_0_NOTICE =
@@ -122,19 +120,15 @@ public class AboutActivity extends AppCompatActivity {
     private static String getLicenseText(int index) {
         switch (index) {
             case 0:
-                return "Tesseract4Android (cz.adaptech.tesseract4android)\nCopyright Adaptech s.r.o. / Tesseract OCR Authors\n\n" + APACHE_2_0_NOTICE;
+                return "Tesseract OCR (hosted by Miqu Services)\nCopyright Tesseract OCR Authors\n\n" + APACHE_2_0_NOTICE;
             case 1:
-                return "Retrofit & Converter-Gson (com.squareup.retrofit2)\nCopyright Square, Inc.\n\n" + APACHE_2_0_NOTICE;
+                return "OkHttp (com.squareup.okhttp3:okhttp)\nCopyright Square, Inc.\n\n" + APACHE_2_0_NOTICE;
             case 2:
                 return "Gson (com.google.code.gson:gson)\nCopyright Google Inc.\n\n" + APACHE_2_0_NOTICE;
             case 3:
-                return "Glide (com.github.bumptech.glide:glide)\nCopyright 2014 Google, Inc. / Sam Judd\n\n" + APACHE_2_0_NOTICE;
-            case 4:
                 return "jsoup (org.jsoup:jsoup)\nCopyright 2009-2022 Jonathan Hedley\n\n" + MIT_NOTICE;
-            case 5:
-                return "Volley (com.android.volley:volley)\nCopyright Google Inc.\n\n" + APACHE_2_0_NOTICE;
             default:
-                return "AndroidX, CameraX & Material Components for Android\nCopyright The Android Open Source Project\n\n" + APACHE_2_0_NOTICE;
+                return "AndroidX & Material Components for Android\nCopyright The Android Open Source Project\n\n" + APACHE_2_0_NOTICE;
         }
     }
 

@@ -198,15 +198,21 @@ void ExplorerView::render_text_preview(const std::shared_ptr<FileItem>& item, co
         std::string file_path = item->path.string();
         ThreadPool::get().enqueue([this, weak_self, gen, item, file_path]() {
             std::string content;
-            std::ifstream ifs(file_path, std::ios::binary);
-            if (ifs.is_open()) {
-                content.resize(MAX_PREVIEW_BYTES);
-                ifs.read(content.data(), static_cast<std::streamsize>(MAX_PREVIEW_BYTES));
-                size_t got = static_cast<size_t>(ifs.gcount());
-                content.resize(got);
-                if (ifs.peek() != EOF) {
-                    content += "\n\n... (preview truncated at 64 KB)";
+            std::error_code ec;
+            auto st = fs::status(file_path, ec);
+            if (!ec && fs::is_regular_file(st)) {
+                std::ifstream ifs(file_path, std::ios::binary);
+                if (ifs.is_open()) {
+                    content.resize(MAX_PREVIEW_BYTES);
+                    ifs.read(content.data(), static_cast<std::streamsize>(MAX_PREVIEW_BYTES));
+                    size_t got = static_cast<size_t>(ifs.gcount());
+                    content.resize(got);
+                    if (ifs.peek() != EOF) {
+                        content += "\n\n... (preview truncated at 64 KB)";
+                    }
                 }
+            } else {
+                content = "(Preview unavailable for non-regular file)";
             }
             if (auto* eng = AppEngine::instance()) {
                 eng->post([this, weak_self, gen, item, content = std::move(content)]() mutable {

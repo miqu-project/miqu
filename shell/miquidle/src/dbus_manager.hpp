@@ -35,6 +35,7 @@ private:
     sd_bus_slot* m_lock_slot = nullptr;
     sd_bus_slot* m_unlock_slot = nullptr;
     int m_inhibitor_fd = -1;
+    int m_wakeup_fd = -1;
 
     std::atomic<bool> m_running{false};
     std::thread m_thread;

@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace miqubar {
 
@@ -58,9 +61,26 @@ BacklightInfo BacklightBackend::get_info() {
 }
 
 void BacklightBackend::set_brightness(int percent) {
-    int p = std::clamp(percent, 5, 100);
-    std::string cmd = "brightnessctl set " + std::to_string(p) + "% -q >/dev/null 2>&1 &";
-    std::system(cmd.c_str());
+    int p = std::clamp(percent, 1, 100);
+    std::string pct_arg = std::to_string(p) + "%";
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        pid_t child = fork();
+        if (child == 0) {
+            int dn = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (dn >= 0) {
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                close(dn);
+            }
+            execlp("brightnessctl", "brightnessctl", "set", pct_arg.c_str(), "-q", nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
 }
 
 } // namespace miqubar

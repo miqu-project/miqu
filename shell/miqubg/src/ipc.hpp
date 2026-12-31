@@ -31,6 +31,7 @@ private:
     CommandHandler m_handler;
     std::string m_socket_path;
     int m_server_fd = -1;
+    int m_wake_fd = -1;
     std::atomic<bool> m_running{false};
     std::thread m_thread;
 };

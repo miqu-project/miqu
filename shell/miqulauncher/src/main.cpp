@@ -54,6 +54,11 @@ int main(int argc, char* argv[]) {
     if (!launcher->init()) {
         return 1;
     }
+    engine->add_theme_change_listener([weak_l = std::weak_ptr<miqu::LauncherWindow>(launcher)]() {
+        if (auto l = weak_l.lock()) {
+            l->sync_theme();
+        }
+    });
     auto t_launcher_init = std::chrono::steady_clock::now();
 
     if (auto_exit) {

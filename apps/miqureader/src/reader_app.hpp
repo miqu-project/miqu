@@ -120,6 +120,7 @@ private:
     std::deque<std::function<void()>> m_work_queue;
     bool m_stop_worker = false;
     std::thread m_worker_thread;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace miqu

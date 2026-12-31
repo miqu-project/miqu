@@ -44,5 +44,5 @@ Config location: `~/.config/miqunotify/miqunotify.conf`.
 cmake --build build --target miqunotify
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

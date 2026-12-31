@@ -8,9 +8,39 @@ namespace miqubar {
 namespace {
 
 std::string truncate_utf8_approx(const std::string& s, size_t max_chars) {
-    if (s.size() <= max_chars) return s;
-    if (max_chars <= 3) return s.substr(0, max_chars);
-    return s.substr(0, max_chars - 3) + "...";
+    size_t chars = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {
+            if (chars == max_chars) break;
+            ++chars;
+        }
+        ++i;
+    }
+    if (i >= s.size()) return s;
+    if (max_chars <= 3) {
+        size_t cut = 0;
+        size_t c = 0;
+        while (cut < s.size()) {
+            if ((static_cast<unsigned char>(s[cut]) & 0xC0) != 0x80) {
+                if (c == max_chars) break;
+                ++c;
+            }
+            ++cut;
+        }
+        return s.substr(0, cut);
+    }
+    size_t target = max_chars - 3;
+    size_t cut = 0;
+    size_t c = 0;
+    while (cut < s.size()) {
+        if ((static_cast<unsigned char>(s[cut]) & 0xC0) != 0x80) {
+            if (c == target) break;
+            ++c;
+        }
+        ++cut;
+    }
+    return s.substr(0, cut) + "...";
 }
 
 } // namespace

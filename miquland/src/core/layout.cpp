@@ -68,7 +68,7 @@ std::vector<struct wlr_box> Layout::calculate_spiral(
         double ratio = (i == 0) ? split_ratio : ((i == 1) ? secondary_ratio : 0.5);
 
         if (split_horizontal) {
-            int total_w = std::max(40, cur.width - gap);
+            int total_w = std::max(80, cur.width - gap);
             int split_w = std::clamp(static_cast<int>(total_w * ratio), 40, total_w - 40);
             int rest_w = total_w - split_w;
 
@@ -76,7 +76,7 @@ std::vector<struct wlr_box> Layout::calculate_spiral(
             cur.x += split_w + gap;
             cur.width = rest_w;
         } else {
-            int total_h = std::max(40, cur.height - gap);
+            int total_h = std::max(80, cur.height - gap);
             int split_h = std::clamp(static_cast<int>(total_h * ratio), 40, total_h - 40);
             int rest_h = total_h - split_h;
 
@@ -101,7 +101,7 @@ std::vector<struct wlr_box> Layout::calculate_stack(
     boxes.reserve(count);
 
     if (split_mode == SplitMode::Vertical) {
-        int total_h = std::max(50, box.height - gap);
+        int total_h = std::max(100, box.height - gap);
         int master_h = std::clamp(static_cast<int>(total_h * split_ratio), 50, total_h - 50);
         int stack_h = total_h - master_h;
 
@@ -128,7 +128,7 @@ std::vector<struct wlr_box> Layout::calculate_stack(
             }
         }
     } else {
-        int total_w = std::max(50, box.width - gap);
+        int total_w = std::max(100, box.width - gap);
         int master_w = std::clamp(static_cast<int>(total_w * split_ratio), 50, total_w - 50);
         int stack_w = total_w - master_w;
 
@@ -168,7 +168,7 @@ std::vector<struct wlr_box> Layout::calculate_bstack(
     std::vector<struct wlr_box> boxes;
     boxes.reserve(count);
 
-    int total_h = std::max(50, box.height - gap);
+    int total_h = std::max(100, box.height - gap);
     int master_h = std::clamp(static_cast<int>(total_h * split_ratio), 50, total_h - 50);
     int stack_h = total_h - master_h;
 
@@ -201,7 +201,7 @@ std::vector<struct wlr_box> Layout::calculate_centeredmaster(
     boxes.reserve(count);
 
     if (count == 2) {
-        int total_w = std::max(50, box.width - gap);
+        int total_w = std::max(100, box.width - gap);
         int w1 = std::clamp(static_cast<int>(total_w * split_ratio), 50, total_w - 50);
         int w2 = total_w - w1;
         boxes.push_back({ box.x, box.y, w1, box.height });
@@ -210,7 +210,7 @@ std::vector<struct wlr_box> Layout::calculate_centeredmaster(
     }
 
     int total_gaps_h = 2 * gap;
-    int avail_w = std::max(100, box.width - total_gaps_h);
+    int avail_w = std::max(150, box.width - total_gaps_h);
     int master_w = std::clamp(static_cast<int>(avail_w * split_ratio), 50, avail_w - 100);
     int side_total_w = avail_w - master_w;
     int left_w = side_total_w / 2;

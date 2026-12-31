@@ -39,5 +39,5 @@ Config location: `~/.config/miquoverview/miquoverview.conf`.
 cmake --build build --target miquoverview
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

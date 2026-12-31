@@ -27,6 +27,8 @@ import java.io.File;
 import java.util.ArrayDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.miqu.android.services.aidl.IMiquAiCallback;
+import com.miqu.android.services.aidl.IMiquAiService;
 import com.miqu.android.services.aidl.IMiquOcrService;
 import com.miqu.android.services.aidl.IMiquOnnxService;
 import com.miqu.android.services.aidl.IMiquVoiceCallback;
@@ -43,6 +45,7 @@ public final class MiquServicesClient {
     public static final String ACTION_VOICE_SERVICE = "com.miqu.android.services.action.VOICE_SERVICE";
     public static final String ACTION_ONNX_SERVICE = "com.miqu.android.services.action.ONNX_SERVICE";
     public static final String ACTION_OCR_SERVICE = "com.miqu.android.services.action.OCR_SERVICE";
+    public static final String ACTION_AI_SERVICE = "com.miqu.android.services.action.AI_SERVICE";
     public static final String PERMISSION_USE_SERVICES = "com.miqu.android.services.permission.USE_SERVICES";
     public static final String MSG_INSTALL_REQUIRED = "Install Miqu Services to enable this feature.";
     public static final String ONNX_ERR_MODEL_NOT_LOADED = "MODEL_NOT_LOADED";
@@ -629,6 +632,144 @@ public final class MiquServicesClient {
 
         public void cancel(@NonNull String requestId) {
             IMiquOcrService s = service;
+            if (s != null) {
+                try {
+                    s.cancel(requestId);
+                } catch (RemoteException ignored) {}
+            }
+        }
+
+        public void close() {
+            service = null;
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (IllegalArgumentException ignored) {}
+                bound = false;
+            }
+        }
+    }
+
+    public interface AiStreamListener {
+        default void onModelResolved(String source, String model, boolean isLocal) {}
+        void onChunk(String delta);
+        void onDone();
+        void onError(String error);
+    }
+
+    public static final class AiConnection {
+        private final Context appContext;
+        private volatile IMiquAiService service;
+        private volatile boolean bound = false;
+
+        private final ServiceConnection conn = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                service = IMiquAiService.Stub.asInterface(binder);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+            }
+
+            @Override
+            public void onBindingDied(ComponentName name) {
+                service = null;
+                close();
+            }
+
+            @Override
+            public void onNullBinding(ComponentName name) {
+                service = null;
+                close();
+            }
+        };
+
+        public AiConnection(@NonNull Context context) {
+            this.appContext = context.getApplicationContext();
+        }
+
+        public synchronized boolean bind() {
+            if (!isInstalled(appContext)) return false;
+            if (service != null) return true;
+            if (bound) {
+                try {
+                    appContext.unbindService(conn);
+                } catch (IllegalArgumentException ignored) {}
+                bound = false;
+            }
+            Intent intent = new Intent(ACTION_AI_SERVICE);
+            intent.setPackage(SERVICES_PACKAGE);
+            try {
+                bound = appContext.bindService(intent, conn, Context.BIND_AUTO_CREATE);
+                return bound;
+            } catch (SecurityException se) {
+                return false;
+            }
+        }
+
+        @NonNull
+        public IMiquAiService awaitService(long timeoutMs) throws Exception {
+            if (service == null && !bind()) {
+                throw new IllegalStateException(MSG_INSTALL_REQUIRED);
+            }
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (service == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(25);
+            }
+            IMiquAiService s = service;
+            if (s == null) {
+                throw new IllegalStateException("Unable to connect to Miqu Services AI");
+            }
+            return s;
+        }
+
+        @NonNull
+        public String getStatusJson(long timeoutMs) throws Exception {
+            String json = awaitService(timeoutMs).getStatusJson();
+            return json != null ? json : "{}";
+        }
+
+        public void chatStream(
+                @NonNull String requestId,
+                @NonNull String messagesJson,
+                @Nullable String systemPrompt,
+                long timeoutMs,
+                @NonNull AiStreamListener listener) {
+            try {
+                IMiquAiService s = awaitService(timeoutMs);
+                s.chatStream(requestId, messagesJson, systemPrompt != null ? systemPrompt : "",
+                        new IMiquAiCallback.Stub() {
+                            @Override
+                            public void onModelResolved(String id, String source, String model, boolean isLocal) {
+                                listener.onModelResolved(source != null ? source : "", model != null ? model : "", isLocal);
+                            }
+
+                            @Override
+                            public void onChunk(String id, String delta) {
+                                if (delta != null && !delta.isEmpty()) {
+                                    listener.onChunk(delta);
+                                }
+                            }
+
+                            @Override
+                            public void onDone(String id) {
+                                listener.onDone();
+                            }
+
+                            @Override
+                            public void onError(String id, String error) {
+                                listener.onError(error != null ? error : "AI request failed");
+                            }
+                        });
+            } catch (Exception e) {
+                listener.onError(e.getMessage() != null ? e.getMessage() : "Unable to reach Miqu Services AI");
+            }
+        }
+
+        public void cancel(@NonNull String requestId) {
+            IMiquAiService s = service;
             if (s != null) {
                 try {
                     s.cancel(requestId);

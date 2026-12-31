@@ -1735,20 +1735,29 @@ void AnimationManager::tick(double now_ms) {
     });
     m_closing_layer_animations.erase(it_closing, m_closing_layer_animations.end());
 
-    // 5b. Generic / Plugin animations
-    for (auto& anim : m_generic_animations) {
-        if (anim.completed) continue;
+    // 5b. Generic / Plugin animations (snapshot IDs so callbacks can safely schedule/cancel animations)
+    std::vector<uint64_t> gen_ids;
+    gen_ids.reserve(m_generic_animations.size());
+    for (const auto& anim : m_generic_animations) {
+        if (!anim.completed) gen_ids.push_back(anim.id);
+    }
+    for (uint64_t gid : gen_ids) {
+        auto it = std::find_if(m_generic_animations.begin(), m_generic_animations.end(),
+                               [gid](const GenericAnimation& a) { return a.id == gid; });
+        if (it == m_generic_animations.end() || it->completed) continue;
         bool done = false;
-        float progress = calculate_anim_progress(now_ms, anim.start_time_ms, anim.duration_ms, done);
-        float eased = anim.easing_fn ? anim.easing_fn(progress) : progress;
-        if (anim.on_step) {
-            anim.on_step(eased);
-        }
+        float progress = calculate_anim_progress(now_ms, it->start_time_ms, it->duration_ms, done);
+        float eased = it->easing_fn ? it->easing_fn(progress) : progress;
+        auto on_step = it->on_step;
+        auto on_complete = it->on_complete;
         if (done) {
-            anim.completed = true;
-            if (anim.on_complete) {
-                completions.push_back(anim.on_complete);
-            }
+            it->completed = true;
+        }
+        if (on_step) {
+            on_step(eased);
+        }
+        if (done && on_complete) {
+            completions.push_back(std::move(on_complete));
         }
     }
     auto it_gen = std::remove_if(m_generic_animations.begin(), m_generic_animations.end(), [](const GenericAnimation& a) {

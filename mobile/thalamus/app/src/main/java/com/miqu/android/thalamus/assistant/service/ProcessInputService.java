@@ -43,6 +43,8 @@ public class ProcessInputService extends Service {
     private final Object ocrLock = new Object();
     private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
     private MiquServicesClient.OcrConnection ocrConn;
+    private MiquServicesClient.AiConnection aiConn;
+    @Nullable private String activeAiRequestId;
     @Nullable private String activeOcrRequestId;
     @Nullable private Future<?> activeOcrFuture;
     private volatile boolean serviceDestroyed = false;
@@ -57,6 +59,8 @@ public class ProcessInputService extends Service {
         ttsController = new AssistantTtsController(this);
         ocrConn = new MiquServicesClient.OcrConnection(this);
         ocrConn.bind();
+        aiConn = new MiquServicesClient.AiConnection(this);
+        aiConn.bind();
     }
 
     @Override
@@ -114,6 +118,9 @@ public class ProcessInputService extends Service {
         ocrExecutor.shutdownNow();
         if (ocrConn != null) {
             ocrConn.close();
+        }
+        if (aiConn != null) {
+            aiConn.close();
         }
         if (ttsController != null) {
             ttsController.shutdown();
@@ -275,20 +282,21 @@ public class ProcessInputService extends Service {
     }
 
     private void runAi(@NonNull String rawPrompt, long requestToken) {
-        if (!AiApiClient.isConfigured(this)) {
+        if (!MiquServicesClient.isInstalled(this)) {
             if (requestToken != activeRequestToken) {
                 return;
             }
-            activeCall = null;
-            processOutputText(
-                    "No LLM is configured yet. Open Settings → AI Provider to choose a cloud provider or Local / Custom — or use \"search <query>\" to search the web.",
-                    false,
-                    ThalamusContract.MESSAGE_ACTION_OPEN_AI_SETTINGS);
+            processOutputText(MiquServicesClient.MSG_INSTALL_REQUIRED, false, null);
             return;
         }
-        SharedPreferences prefs = getSharedPreferences(ThalamusContract.PREFS_SETTINGS, MODE_PRIVATE);
-        boolean briefAnswers = prefs.getBoolean(ThalamusContract.KEY_AI_BRIEF_ANSWERS, true);
-        String prompt = briefAnswers ? rawPrompt + ". Please answer briefly." : rawPrompt;
+        if (aiConn == null) {
+            aiConn = new MiquServicesClient.AiConnection(this);
+            aiConn.bind();
+        }
+
+        final String reqId = "ai_" + requestToken + "_" + System.nanoTime();
+        activeAiRequestId = reqId;
+        activeCall = null;
 
         final boolean speakLive = !isScreenInteractive()
                 || VoiceModePreferences.getVoiceMode(getApplicationContext());
@@ -296,7 +304,7 @@ public class ProcessInputService extends Service {
             ttsController.startStream();
         }
         final AtomicReference<AiApiClient.ModelInfo> modelInfoRef =
-                new AtomicReference<>(AiApiClient.getActiveModelInfo(this));
+                new AtomicReference<>(new AiApiClient.ModelInfo("Miqu Services", "", false));
         if (isScreenInteractive()) {
             sendStreamBroadcast("", modelInfoRef.get(), true, false, true);
         }
@@ -304,59 +312,107 @@ public class ProcessInputService extends Service {
         final StringBuilder fullReply = new StringBuilder();
         final StringBuilder sentenceBuffer = new StringBuilder();
 
-        activeCall = new AiApiClient(this).streamAI(prompt, new AiApiClient.AiStreamCallback() {
-            @Override
-            public void onModelResolved(@NonNull AiApiClient.ModelInfo modelInfo) {
-                if (requestToken != activeRequestToken) return;
-                modelInfoRef.set(modelInfo);
+        ocrExecutor.execute(() -> {
+            if (requestToken != activeRequestToken || serviceDestroyed) {
+                return;
             }
-
-            @Override
-            public void onChunk(@NonNull String delta) {
-                if (requestToken != activeRequestToken) return;
-                fullReply.append(delta);
-                if (isScreenInteractive()) {
-                    sendStreamBroadcast(fullReply.toString(), modelInfoRef.get(), false, false, true);
-                }
-                if (speakLive) {
-                    sentenceBuffer.append(delta);
-                    flushCompletedSentences(sentenceBuffer, false);
-                }
-            }
-
-            @Override
-            public void onDone() {
-                if (requestToken != activeRequestToken) return;
-                activeCall = null;
-                String finalText = fullReply.toString().trim();
-                if (isScreenInteractive()) {
-                    sendStreamBroadcast(
-                            finalText.isEmpty() ? "(No response)" : finalText,
-                            modelInfoRef.get(),
+            String messagesJson;
+            boolean briefAnswers = true;
+            try {
+                org.json.JSONObject status = new org.json.JSONObject(aiConn.getStatusJson(8_000L));
+                boolean configured = status.optBoolean("configured", false);
+                briefAnswers = status.optBoolean("briefAnswers", true);
+                if (!configured) {
+                    if (requestToken != activeRequestToken) return;
+                    activeAiRequestId = null;
+                    processOutputText(
+                            "No LLM is configured in Miqu Services. Open Miqu Services → AI Provider to choose a cloud provider or Local / Custom — or use \"search <query>\" to search the web.",
                             false,
-                            true,
-                            false);
+                            null);
+                    return;
                 }
-                if (speakLive) {
-                    flushCompletedSentences(sentenceBuffer, true);
-                    ttsController.finishStream();
-                }
-            }
+                String src = status.optString("source", "AI");
+                String mdl = status.optString("model", "");
+                boolean loc = status.optBoolean("isLocal", false);
+                modelInfoRef.set(new AiApiClient.ModelInfo(src, mdl, loc));
 
-            @Override
-            public void onError(@NonNull String error) {
+                String prompt = briefAnswers ? rawPrompt + ". Please answer briefly." : rawPrompt;
+                messagesJson = new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("role", "user").put("content", prompt))
+                        .toString();
+            } catch (Exception e) {
                 if (requestToken != activeRequestToken) return;
-                activeCall = null;
+                activeAiRequestId = null;
                 if (speakLive) {
                     ttsController.shutdown();
                 }
-                String bodyText = fullReply.length() > 0 ? fullReply + "\n\n" + error : error;
+                String err = e.getMessage() != null ? e.getMessage() : "Unable to connect to Miqu Services AI";
                 if (isScreenInteractive()) {
-                    sendStreamBroadcast(bodyText, modelInfoRef.get(), false, true, false);
+                    sendStreamBroadcast(err, modelInfoRef.get(), false, true, false);
                 } else {
-                    ttsController.speak(error);
+                    ttsController.speak(err);
                 }
+                return;
             }
+
+            if (requestToken != activeRequestToken || serviceDestroyed) {
+                return;
+            }
+
+            aiConn.chatStream(reqId, messagesJson, "", 8_000L, new MiquServicesClient.AiStreamListener() {
+                @Override
+                public void onModelResolved(String source, String model, boolean isLocal) {
+                    if (requestToken != activeRequestToken) return;
+                    modelInfoRef.set(new AiApiClient.ModelInfo(source, model, isLocal));
+                }
+
+                @Override
+                public void onChunk(String delta) {
+                    if (requestToken != activeRequestToken) return;
+                    fullReply.append(delta);
+                    if (isScreenInteractive()) {
+                        sendStreamBroadcast(fullReply.toString(), modelInfoRef.get(), false, false, true);
+                    }
+                    if (speakLive) {
+                        sentenceBuffer.append(delta);
+                        flushCompletedSentences(sentenceBuffer, false);
+                    }
+                }
+
+                @Override
+                public void onDone() {
+                    if (requestToken != activeRequestToken) return;
+                    activeAiRequestId = null;
+                    String finalText = fullReply.toString().trim();
+                    if (isScreenInteractive()) {
+                        sendStreamBroadcast(
+                                finalText.isEmpty() ? "(No response)" : finalText,
+                                modelInfoRef.get(),
+                                false,
+                                true,
+                                false);
+                    }
+                    if (speakLive) {
+                        flushCompletedSentences(sentenceBuffer, true);
+                        ttsController.finishStream();
+                    }
+                }
+
+                @Override
+                public void onError(String error) {
+                    if (requestToken != activeRequestToken) return;
+                    activeAiRequestId = null;
+                    if (speakLive) {
+                        ttsController.shutdown();
+                    }
+                    String bodyText = fullReply.length() > 0 ? fullReply + "\n\n" + error : error;
+                    if (isScreenInteractive()) {
+                        sendStreamBroadcast(bodyText, modelInfoRef.get(), false, true, false);
+                    } else {
+                        ttsController.speak(error);
+                    }
+                }
+            });
         });
     }
 
@@ -444,6 +500,11 @@ public class ProcessInputService extends Service {
         if (activeCall != null) {
             activeCall.cancel();
             activeCall = null;
+        }
+        String aiToCancel = activeAiRequestId;
+        activeAiRequestId = null;
+        if (aiToCancel != null && aiConn != null) {
+            aiConn.cancel(aiToCancel);
         }
         final String reqToCancel;
         synchronized (ocrLock) {

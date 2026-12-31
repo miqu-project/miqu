@@ -65,8 +65,8 @@ std::string BluetoothAgent::resolve_device_name(const sdbus::ObjectPath& path, c
 
 bool BluetoothAgent::start() {
     if (m_running) return true;
-    m_alive = std::make_shared<bool>(true);
-    std::weak_ptr<bool> weak_alive = m_alive;
+    m_alive = std::make_shared<std::atomic<bool>>(true);
+    std::weak_ptr<std::atomic<bool>> weak_alive = m_alive;
 
     try {
         m_connection = sdbus::createSystemBusConnection();
@@ -287,7 +287,7 @@ bool BluetoothAgent::start() {
                             return;
                         }
                     }
-                    result.returnResults();
+                    result.returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "No service authorization handler available"));
                 }),
             sdbus::registerMethod("Cancel")
                 .implementedAs([this, weak_alive]() {
@@ -324,7 +324,7 @@ bool BluetoothAgent::start() {
 }
 
 void BluetoothAgent::stop() {
-    if (m_alive) *m_alive = false;
+    if (m_alive) m_alive->store(false);
     if (!m_running && !m_connection) return;
     m_running = false;
 

@@ -42,6 +42,8 @@ private:
 
     std::vector<std::shared_ptr<ActionCard>> m_action_cards;
     int m_selected_index = 0;
+    bool m_in_progress = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     PowerAction m_pending_action = PowerAction::Shutdown;
     std::optional<PowerAction> m_direct_action;
 

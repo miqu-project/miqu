@@ -38,6 +38,7 @@ PowerWindow::PowerWindow() {
 }
 
 PowerWindow::~PowerWindow() {
+    *m_alive = false;
     dismiss();
 }
 
@@ -101,7 +102,9 @@ void PowerWindow::show(std::optional<PowerAction> direct_action) {
         handle_action_selected(*direct_action);
     }
 
-    m_window->show();
+    if (m_window) {
+        m_window->show();
+    }
 }
 
 void PowerWindow::dismiss() {
@@ -493,16 +496,20 @@ void PowerWindow::handle_action_selected(PowerAction action) {
 }
 
 void PowerWindow::execute_confirmed_action(PowerAction action) {
+    if (m_in_progress) return;
     if (action == PowerAction::Shutdown || action == PowerAction::Reboot || action == PowerAction::Logout) {
+        m_in_progress = true;
         if (m_nav_view) {
             m_nav_view->push(create_progress_page(action), "progress");
             if (m_window) m_window->schedule_redraw();
         }
     }
 
+    auto alive = m_alive;
     SystemPower::instance().execute_action(
         action,
-        [this](const std::string& title, const std::string& subtitle) {
+        [this, alive](const std::string& title, const std::string& subtitle) {
+            if (!*alive) return;
             if (m_progress_title) {
                 m_progress_title->set_text(title);
             }
@@ -511,14 +518,15 @@ void PowerWindow::execute_confirmed_action(PowerAction action) {
             }
             if (m_window) m_window->schedule_redraw();
         },
-        [this]() {
-            dismiss();
+        [this, alive]() {
+            if (*alive) dismiss();
         }
     );
 }
 
 void PowerWindow::handle_key_event(const KeyPressEvent& event) {
     if (!event.pressed) return;
+    if (m_in_progress) return;
 
     // Check if on warning or progress page
     if (m_nav_view && m_nav_view->get_depth() > 1) {

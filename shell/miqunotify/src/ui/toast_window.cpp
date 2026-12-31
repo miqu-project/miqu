@@ -2,7 +2,6 @@
 #include "../config/notify_config.hpp"
 #include <miqutoolkit/core/app_engine.hpp>
 #include <algorithm>
-#include <chrono>
 
 namespace miqunotify {
 
@@ -28,7 +27,7 @@ void ToastWindow::ensure_window() {
     else if (cfg.position == "bottom-right") anchors = 2 | 8;
     else if (cfg.position == "bottom-left") anchors = 2 | 4;
 
-    miqu::Margin margin{cfg.margin_y, cfg.margin_x, cfg.margin_y, cfg.margin_x};
+    miqu::Margin margin{cfg.margin_x, cfg.margin_y, cfg.margin_x, cfg.margin_y};
 
     int initial_h = 0;
     for (size_t i = 0; i < m_toasts.size(); ++i) {
@@ -59,25 +58,16 @@ void ToastWindow::ensure_window() {
         m_window->show();
     }
 
-    // Start timer loop if not running
-    if (!m_timer_running) {
-        m_timer_running = true;
-        auto alive = m_alive;
-        m_timer_thread = std::thread([this, alive]() {
-            while (m_timer_running) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                if (!m_timer_running || !*alive) break;
-
-                auto engine = miqu::AppEngine::instance();
-                if (engine) {
-                    engine->post([this, alive]() {
-                        if (*alive) {
-                            tick_all(50);
-                        }
-                    });
+    // Start toolkit timer only while toasts are visible (0.0% idle CPU when empty).
+    if (m_timer_id == 0) {
+        if (auto engine = miqu::AppEngine::instance()) {
+            auto alive = m_alive;
+            m_timer_id = engine->add_repeating_timer(50, [this, alive]() {
+                if (*alive) {
+                    tick_all(50);
                 }
-            }
-        });
+            });
+        }
     }
 }
 
@@ -146,9 +136,11 @@ void ToastWindow::tick_all(int delta_ms) {
 }
 
 void ToastWindow::close() {
-    m_timer_running = false;
-    if (m_timer_thread.joinable()) {
-        m_timer_thread.join();
+    if (m_timer_id != 0) {
+        if (auto engine = miqu::AppEngine::instance()) {
+            engine->cancel_timer(m_timer_id);
+        }
+        m_timer_id = 0;
     }
 
     if (m_window) {

@@ -54,6 +54,26 @@ void CardView::draw_elevation_shadow(cairo_t* cr, double x, double y, double w, 
     cairo_restore(cr);
 }
 
+bool CardView::on_mouse_move(int lx, int ly, const Rect& bounds) {
+    if (!is_visible()) return false;
+    bool now_hovered = m_hoverable && is_enabled() && bounds.contains(Point(lx, ly));
+    bool child_handled = FrameLayout::on_mouse_move(lx, ly, bounds);
+    if (m_hoverable && now_hovered != m_hovered) {
+        m_hovered = now_hovered;
+        request_redraw();
+    }
+    return child_handled || now_hovered;
+}
+
+bool CardView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
+    if (!is_visible() || !is_enabled()) return false;
+    bool handled = FrameLayout::on_mouse_button(lx, ly, button, pressed, bounds);
+    if (m_hoverable && !pressed) {
+        request_redraw();
+    }
+    return handled;
+}
+
 void CardView::draw(cairo_t* cr, const Rect& bounds) {
     if (!is_visible() || !cr || bounds.width <= 0 || bounds.height <= 0) return;
 
@@ -72,6 +92,14 @@ void CardView::draw(cairo_t* cr, const Rect& bounds) {
         m_has_custom_bg = true;
     }
 
+    if (m_selected) {
+        m_background_color = m_background_color.mix(config->colors.primary, 0.14f);
+    } else if (m_hoverable && m_pressed && is_enabled()) {
+        m_background_color = m_background_color.mix(config->colors.on_surface, 0.10f);
+    } else if (m_hoverable && m_hovered && is_enabled()) {
+        m_background_color = m_background_color.mix(config->colors.on_surface, 0.05f);
+    }
+
     // 1. Draw subtle ambient drop shadow if elevated
     double elev = (m_elevation < 0.0) ? config->metrics.card_elevation : m_elevation;
     if (m_style == CardStyle::Elevated && elev <= 0.0) {
@@ -81,10 +109,13 @@ void CardView::draw(cairo_t* cr, const Rect& bounds) {
         draw_elevation_shadow(cr, bounds.x, bounds.y, bounds.width, bounds.height, radius, elev);
     }
 
-    // 2. Configure outline if Outlined style or explicitly stroked
-    if (m_style == CardStyle::Outlined && m_stroke_width <= 0) {
+    // 2. Configure outline if Outlined style, selected, or explicitly stroked
+    if (m_selected && m_stroke_width <= 0) {
+        m_stroke_width = 1.5;
+        m_stroke_color = config->colors.primary.with_alpha(0.75f);
+    } else if (m_style == CardStyle::Outlined && m_stroke_width <= 0) {
         m_stroke_width = 1;
-        m_stroke_color = config->colors.outline_variant;
+        m_stroke_color = (m_hoverable && m_hovered) ? config->colors.outline : config->colors.outline_variant;
     }
 
     FrameLayout::draw(cr, bounds);

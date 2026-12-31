@@ -458,12 +458,35 @@ std::vector<std::shared_ptr<SettingItem>> SettingsModel::build_default_tree() {
         mic->has_secondary_switch = false;
         mic->has_action = false;
 
-        // 3.3 Voice & AI Models (Leaf)
-        auto voice_models = SettingItem::create_leaf("sound_voice_models", "Voice & AI Models", "", "preferences-desktop-sound");
-
         root.push_back(SettingItem::create_category(
             "cat_audio", "Sound", "audio-volume-high",
-            {speaker, mic, voice_models}
+            {speaker, mic}
+        ));
+    }
+
+    // ==============================================================================
+    // 3b. AI & Runtimes (Depth 1)
+    // ==============================================================================
+    {
+        auto ai_provider = SettingItem::create_leaf("ai_provider", "AI Provider", "", "applications-science");
+        auto onnx_rt = SettingItem::create_leaf("ai_onnx_runtime", "ONNX Runtime", "", "applications-science");
+        auto voice_models = SettingItem::create_leaf("sound_voice_models", "Voice Models", "", "preferences-desktop-sound");
+        auto ocr_check = SettingItem::create_leaf("ai_ocr_check", "OCR (Tesseract)", "", "document-edit");
+
+        root.push_back(SettingItem::create_category(
+            "cat_ai_runtimes", "AI & Runtimes", "applications-science",
+            {ai_provider, onnx_rt, voice_models, ocr_check}
+        ));
+    }
+
+    // ==============================================================================
+    // 3c. Location (Depth 1)
+    // ==============================================================================
+    {
+        auto sys_location = SettingItem::create_leaf("sys_location", "Location", "", "mark-location");
+        root.push_back(SettingItem::create_category(
+            "cat_location", "Location", "mark-location",
+            {sys_location}
         ));
     }
 

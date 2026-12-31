@@ -134,31 +134,55 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **`miquland`**: Wayland window manager and compositor (wlroots-based), responsible for window management, tiling and floating layouts, input handling, Wayland protocol implementations (including layer-shell and session-lock), and the IPC/plugin architecture.
 - **`miqutoolkit`**: Shared C++20 UI framework and application development toolkit (Cairo/Pango/Wayland abstraction), providing common widgets, design token theming, layout containers, event loop integration, and instant theme propagation across all applications.
 
-### 3.2 Desktop Shell & Daemons (`shell/`)
-- **`miqubar`**: Wayland status bar and taskbar, featuring workspace indicators, window lists, system tray, battery/network telemetry modules, and interactive flyout menus.
+### 3.2 Shared Libraries (`shared/`)
+- **`miqupdf`**: Shared PDFium wrapper library providing thread-safe document loading, page rendering, text extraction, search, bookmarks, and links for desktop apps (`miqureader`).
+- **`miquvoice`**: Shared offline speech engine library wrapping `sherpa-onnx` / `onnxruntime` for local TTS/STT synthesis (`miqureader`, optional `miquthalamus`).
+
+### 3.3 Desktop Shell & Daemons (`shell/`)
+- **`miqubar`**: Wayland status bar and taskbar, featuring workspace indicators, window lists, system tray, battery/network/backlight/gamma telemetry modules, and interactive flyout menus.
 - **`miqudesk`**: Interactive desktop canvas and widget layer that brings familiar desktop ergonomics (desktop icons, shortcuts, widgets) to a modern tiling Wayland environment.
-- **`miqulauncher`**: Fast application launcher, fuzzy dmenu alternative, workspace navigator, and active window switcher.
+- **`miqulauncher`**: Fast application launcher, calculator, fuzzy dmenu alternative, script provider, context actions, workspace navigator, and active window switcher.
 - **`miquoverview`**: GPU-accelerated live workspace expose and overview plugin/utility for window management in `miquland`.
-- **`miqunotify`**: Native desktop notification daemon and slide-out notification history center.
+- **`miqunotify`**: Native desktop notification daemon (`org.freedesktop.Notifications` over eventfd-driven `sd-bus`) and slide-out notification history center.
 - **`miqupower`**: Desktop Environment power and session management dialog with running application detection, graceful teardown visual feedback, and systemd-logind / miquland IPC integration.
-- **`miqudm`**: Wayland-native Display Manager and login greeter with PAM and logind session management.
-- **`miqubg`**: Independent wallpaper daemon responsible for rendering, scaling, and transitioning desktop background images.
-- **`miqulock`**: Session locking utility implementing the Wayland `ext-session-lock-v1` protocol.
-- **`miquidle`**: Idle management daemon monitoring user activity and power events via the Wayland `ext-idle-notify-v1` protocol.
+- **`miqudm`**: Wayland-native Display Manager and login greeter with PAM (`SO_PEERCRED`-verified daemon), session selection, and logind seat management.
+- **`miqubg`**: Independent wallpaper daemon responsible for rendering, scaling, and transitioning desktop background images across monitors.
+- **`miqulock`**: Session locking utility implementing the Wayland `ext-session-lock-v1` protocol with PAM authentication.
+- **`miquidle`**: Idle management daemon monitoring user activity and `login1` session events via `ext-idle-notify-v1` and `sd-bus`.
+- **`miqusession`**: Desktop session supervisor managing core services with crash-loop backoff, `umask(0077)` control socket, and clean teardown.
 - **`miqusunset`**: Automatic solar/schedule night-light daemon driving `miquland` color temperature transitions via `miquctl gamma`.
-- **`miqupolkit`**: Native graphical Polkit authentication agent handling privilege escalation prompts.
+- **`miqupolkit`**: Native graphical Polkit authentication agent handling privilege escalation prompts with atomic active-session reservation.
+- **`miquclip`**: Native Wayland clipboard persistence daemon (`zwlr_data_control_manager_v1`), password-manager hint filtering, and searchable history picker.
 - **`miqushot`**: Native Wayland screenshot and annotation utility (`wlr-screencopy-v1`) with region/window/output/fullscreen capture, vector/blur/step annotations, clipboard/save, and desktop pin windows.
 - **`miqucolorpicker`**: Pixel-exact Wayland screen color picker with live zoomed magnifier loupe, keyboard nudging, and HEX/RGB/RGBA/HSL/HSV formatting.
+- **`xdg-desktop-portal-miqu`**: Native `xdg-desktop-portal` D-Bus backend providing `miqutoolkit` FileChooser dialogs.
 
-### 3.3 Standalone Desktop Applications (`apps/`)
-- **`miqusettings`**: Modern Miller-columns centralized desktop settings manager, visual theme & appearance manager (color schemes, wallpapers, fonts, dark mode, electron/IDE sync, GTK styles), network security, WireGuard VPN, Private DNS (DoT), privacy center, and system configuration manager.
-- **`miqufiles`**: Modern Yazi-style Miller columns file manager with contextual live preview (child directories, images, code/text with monospace formatting, binary file inspect) and instant keyboard/mouse navigation.
-- **`miqumusic`**: Fast, lightweight native MPD (Music Player Daemon) client and audio playback interface.
-- **`miqunotepad`**: Native, lightweight Wayland text editor built with miqutoolkit, featuring instant search/open/save, custom monospace typography, live telemetry, and decoupled dynamic theming.
+### 3.4 Standalone Desktop Applications (`apps/`)
+- **`miqusettings`**: Miller-columns centralized desktop settings manager, theme & appearance manager (schemes, wallpapers, fonts, dark mode, GTK/kitty/IDE sync), Wi-Fi/Bluetooth/Ethernet/WireGuard VPN, Firewall (ufw), Private DNS (DoT), App isolation (OpenSnitch), and voice/AI model management.
+- **`miqufiles`**: Yazi-style Miller columns file manager with contextual live preview (child directories, images, text, binary inspect), chunked copy/move/delete progress, and keyboard/mouse navigation.
+- **`miqumusic`**: Fast native MPD (Music Player Daemon) client and audio playback interface with local folder cover art lookup.
+- **`miqunotepad`**: Native Wayland text editor with Markdown reading mode, atomic saves, URI allowlisting, line numbers, word wrap, and live dynamic theming.
+- **`miqugallery`**: Native Wayland image browser and viewer with Grid/List modes, zoom/pan/rotate, wallpaper setting, and properties inspection.
+- **`miqupaint`**: Classic Wayland raster paint editor built on Cairo and `gdk-pixbuf` with dual-color workflow, shapes, selection/text tools, and undo/redo.
+- **`miqucalc`**: Native scientific/basic desktop calculator with live expression preview, proper unary/power precedence, history, and keyboard parity.
+- **`miquarchive`**: Native archive browser, extractor, and creator (`libarchive`) with strict Zip-Slip and escaping symlink/hardlink rejection.
+- **`miqusync`**: LAN peer discovery and mTLS encrypted file/clipboard sync daemon (`miqusyncd`) + desktop UI, interoperable with Android `miqusync`.
+- **`miqureader`**: Native PDF reader built on shared `miqupdf` with search, TOC bookmarks, night mode, single/continuous paging, and optional `miquvoice` Speak Aloud.
+- **`miquthalamus`**: Native AI assistant and deterministic command router (`libcurl` SSE streaming, local Ollama default) mirroring Android `thalamus` with optional plug-and-play `miqushot`+`tesseract` OCR, `miquclip`, MPRIS/MPD, calculator, dictionary, translate, sunrise/sunset, and user scripts.
 
-### 3.4 Mobile Applications (`mobile/`)
-- **`doctor`**: Healthcare & medical diagnostic companion application (Android / Jetpack Compose).
-- **`recitation`**: Audio recitation, study, and media companion application (Android / Jetpack Compose).
+### 3.5 Mobile Applications (`mobile/`)
+All active Android applications are built in **Java + XML Views (Material 3)** as independent Gradle projects (no Kotlin/Compose):
+- **`services`**: Shared Android runtime hub hosting signature-protected AIDL services for offline Tesseract OCR, ONNX inference, and LAN sync plus pure contract constants (`MiquContracts`). Keep domain-specific app logic out of `services/`.
+- **`thalamus`**: Deterministic command router and multi-provider streaming AI assistant overlay, consuming `services` for OCR.
+- **`gallery`**: Android photo & video gallery with editor, encrypted vault, trash, and media playback.
+- **`miqusync`**: Android peer-to-peer LAN sync client interoperable with desktop `miqusyncd` (ports 53318/53319/53320).
+- **`miqupass`**: Offline Android password vault and system autofill provider (`AndroidKeyStore` AES-256-GCM encrypted SQLite, `FLAG_SECURE`, zero network permissions).
+- **`Watch`**: Media player and headless playback service (`com.anis.android.watch`).
+- **`reader`**: Offline document / PDF / e-book reader.
+- **`recitation`**: Distraction-free Quran study companion, word-by-word morphology, audio recitations, and semantic search.
+- **`news`**: Lightweight RSS/news briefing client and foreground briefing service.
+- **`doctor`**: Offline clinical utility, obstetrics/rabies PEP calculators, and encrypted-excluded OPD/notes reference.
+- Auxiliary pipelines/prototypes: `ml/` (training/export tools), `quran_word_to_word_musahf/` (dataset pipeline), `aa_webview_test/` (prototype).
 
 ---
 
@@ -313,8 +337,9 @@ sudo ./install.sh
 **CMake build order (enforced by `add_subdirectory` ordering in root `CMakeLists.txt`):**
 1. `miqutoolkit` — shared UI library, headers, pkg-config file, in-tree CMake target (`PkgConfig::MIQUTOOLKIT`)
 2. `miquland` — Wayland compositor, scenefx, `miquctl` IPC tool
-3. `shell/` — desktop shell components and daemons
-4. `apps/` — standalone desktop applications
+3. `shared/` — reusable native libraries (`miqupdf`, `miquvoice`)
+4. `shell/` — desktop shell components, daemons, and `xdg-desktop-portal-miqu`
+5. `apps/` — standalone desktop applications (including `miquthalamus`)
 
 **Selective subsystem builds** (via CMake options, forwarded through `install.sh "$@"`):
 ```bash

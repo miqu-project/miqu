@@ -22,9 +22,8 @@ inline std::string exec_cmd(const std::string& cmd) {
 }
 
 
-bool run_pkexec(const std::string& cmd_str) {
-    std::string full_cmd = "pkexec " + cmd_str + " 2>/dev/null";
-    return std::system(full_cmd.c_str()) == 0;
+bool run_pkexec(const std::vector<std::string>& args) {
+    return exec_pkexec(args).ok();
 }
 
 std::string hex_decode(const std::string& hex) {
@@ -199,7 +198,7 @@ void persist_network_mode(const std::string& mode) {
 bool FirewallBackend::is_available() {
     return access("/usr/bin/ufw", X_OK) == 0 ||
            access("/usr/sbin/ufw", X_OK) == 0 ||
-           std::system("which ufw >/dev/null 2>&1") == 0;
+           exec_capture({"which", "ufw"}).ok();
 }
 
 bool FirewallBackend::is_enabled() {
@@ -286,8 +285,9 @@ std::string FirewallBackend::get_active_preset() {
 
     std::string conn = get_active_connection();
     if (!conn.empty()) {
-        std::string metered = exec_cmd("nmcli -t -f connection.metered connection show \"" + conn + "\" 2>/dev/null | cut -d: -f2");
-        if (StringUtils::to_lower(StringUtils::trim(metered)) == "yes") {
+        std::string metered = StringUtils::trim(
+            exec_capture({"nmcli", "-g", "connection.metered", "connection", "show", conn}).stdout_str);
+        if (StringUtils::to_lower(metered) == "yes") {
             return "Cellular";
         }
     }
@@ -478,7 +478,7 @@ void FirewallBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) 
 }
 
 bool FirewallBackend::set_enabled(bool enable) {
-    return run_pkexec(enable ? "ufw --force enable" : "ufw --force disable");
+    return run_pkexec({"ufw", "--force", enable ? "enable" : "disable"});
 }
 
 bool FirewallBackend::set_default_policy(bool incoming, const std::string& policy_val) {
@@ -490,43 +490,43 @@ bool FirewallBackend::set_default_policy(bool incoming, const std::string& polic
     } else {
         pol = "deny";
     }
-    return run_pkexec("ufw default " + pol + (incoming ? " incoming" : " outgoing"));
+    return run_pkexec({"ufw", "default", pol, incoming ? "incoming" : "outgoing"});
 }
 
 bool FirewallBackend::toggle_service(const std::string& service_key, bool allow) {
     if (service_key == "kdeconnect") {
         if (allow) {
-            return run_pkexec("sh -c \"ufw allow 1714:1764/udp comment 'KDE Connect' && ufw allow 1714:1764/tcp comment 'KDE Connect'\"");
+            return run_pkexec({"sh", "-c", "ufw allow 1714:1764/udp comment 'KDE Connect' && ufw allow 1714:1764/tcp comment 'KDE Connect'"});
         } else {
-            return run_pkexec("sh -c \"ufw --force delete allow 1714:1764/udp ; ufw --force delete allow 1714:1764/tcp\"");
+            return run_pkexec({"sh", "-c", "ufw --force delete allow 1714:1764/udp ; ufw --force delete allow 1714:1764/tcp"});
         }
     }
     if (service_key == "miqusync") {
         if (allow) {
-            return run_pkexec("sh -c \"ufw allow 53318/udp comment 'MiquSync' && ufw allow 53319/tcp comment 'MiquSync' && ufw allow 53320/tcp comment 'MiquSync mTLS'\"");
+            return run_pkexec({"sh", "-c", "ufw allow 53318/udp comment 'MiquSync' && ufw allow 53319/tcp comment 'MiquSync' && ufw allow 53320/tcp comment 'MiquSync mTLS'"});
         } else {
-            return run_pkexec("sh -c \"ufw --force delete allow 53318/udp ; ufw --force delete allow 53319/tcp ; ufw --force delete allow 53320/tcp\"");
+            return run_pkexec({"sh", "-c", "ufw --force delete allow 53318/udp ; ufw --force delete allow 53319/tcp ; ufw --force delete allow 53320/tcp"});
         }
     }
     if (service_key == "ssh") {
         if (allow) {
-            return run_pkexec("ufw allow 22/tcp comment 'SSH'");
+            return run_pkexec({"ufw", "allow", "22/tcp", "comment", "SSH"});
         } else {
-            return run_pkexec("ufw --force delete allow 22/tcp");
+            return run_pkexec({"ufw", "--force", "delete", "allow", "22/tcp"});
         }
     }
     if (service_key == "samba") {
         if (allow) {
-            return run_pkexec("sh -c \"ufw allow 445/tcp comment 'Samba' && ufw allow 139/tcp comment 'Samba'\"");
+            return run_pkexec({"sh", "-c", "ufw allow 445/tcp comment 'Samba' && ufw allow 139/tcp comment 'Samba'"});
         } else {
-            return run_pkexec("sh -c \"ufw --force delete allow 445/tcp ; ufw --force delete allow 139/tcp\"");
+            return run_pkexec({"sh", "-c", "ufw --force delete allow 445/tcp ; ufw --force delete allow 139/tcp"});
         }
     }
     if (service_key == "cups") {
         if (allow) {
-            return run_pkexec("sh -c \"ufw allow 631/tcp comment 'CUPS' && ufw allow 631/udp comment 'CUPS'\"");
+            return run_pkexec({"sh", "-c", "ufw allow 631/tcp comment 'CUPS' && ufw allow 631/udp comment 'CUPS'"});
         } else {
-            return run_pkexec("sh -c \"ufw --force delete allow 631/tcp ; ufw --force delete allow 631/udp\"");
+            return run_pkexec({"sh", "-c", "ufw --force delete allow 631/tcp ; ufw --force delete allow 631/udp"});
         }
     }
     return false;

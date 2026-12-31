@@ -1,12 +1,32 @@
 #include "workspace_provider.hpp"
 #include <miqutoolkit/view/image_view.hpp>
 #include <algorithm>
+#include <cctype>
 
 namespace miqu {
 
 static std::string to_lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
     return s;
+}
+
+static int fuzzy_score(const std::string& text, const std::string& query) {
+    size_t qi = 0;
+    int score = 0;
+    int streak = 0;
+    for (size_t i = 0; i < text.size() && qi < query.size(); ++i) {
+        if (text[i] == query[qi]) {
+            ++qi;
+            ++streak;
+            score += 10 + streak * 5;
+            if (i == 0 || text[i - 1] == ' ' || text[i - 1] == '-' || text[i - 1] == '_') {
+                score += 15;
+            }
+        } else {
+            streak = 0;
+        }
+    }
+    return (qi == query.size()) ? score : 0;
 }
 
 std::vector<LauncherItem> WorkspaceProvider::get_items(const std::string& query, int* out_active_index) const {
@@ -58,6 +78,8 @@ std::vector<LauncherItem> WorkspaceProvider::get_items(const std::string& query,
             score = 4000;
         } else if (lower_title.find(lower_query) != std::string::npos) {
             score = 2000;
+        } else {
+            score = fuzzy_score(lower_title, lower_query);
         }
 
         if (score > 0) {

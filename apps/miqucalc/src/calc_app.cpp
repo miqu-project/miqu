@@ -301,7 +301,7 @@ void CalcApp::append_token(const std::string& tok) {
     if (tok.empty()) return;
     bool is_op = (tok.size() == 1 && is_operator_char(tok[0]));
     if (m_just_evaluated) {
-        if (is_op) {
+        if (is_op && m_result_text != "Error" && m_result_text != "Infinity" && m_result_text != "-Infinity") {
             m_expression = m_result_text;
         } else {
             m_expression.clear();
@@ -312,8 +312,10 @@ void CalcApp::append_token(const std::string& tok) {
     if (is_op && m_expression.empty()) {
         if (tok == "-") {
             m_expression = "-";
-        } else {
+        } else if (m_result_text != "Error" && m_result_text != "Infinity" && m_result_text != "-Infinity") {
             m_expression = m_result_text + tok;
+        } else {
+            return;
         }
     } else if (is_op && !m_expression.empty() && is_operator_char(m_expression.back())) {
         m_expression.back() = tok[0];
@@ -355,7 +357,20 @@ void CalcApp::toggle_sign() {
         return;
     }
 
-    if (m_expression.front() == '-') {
+    if (m_expression.size() >= 3 && m_expression.rfind("-(", 0) == 0 && m_expression.back() == ')') {
+        int depth = 0;
+        bool wraps_all = true;
+        for (size_t i = 1; i + 1 < m_expression.size(); ++i) {
+            if (m_expression[i] == '(') ++depth;
+            else if (m_expression[i] == ')') --depth;
+            if (depth == 0) { wraps_all = false; break; }
+        }
+        if (wraps_all) {
+            m_expression = m_expression.substr(2, m_expression.size() - 3);
+        } else {
+            m_expression = "-(" + m_expression + ")";
+        }
+    } else if (m_expression.front() == '-' && m_expression.find_first_of("+-*/%^()", 1) == std::string::npos) {
         m_expression.erase(m_expression.begin());
     } else {
         m_expression = "-(" + m_expression + ")";
@@ -459,6 +474,7 @@ bool CalcApp::handle_key_press(const KeyPressEvent& ev) {
         case XKB_KEY_BackSpace:
             backspace();
             return true;
+        case XKB_KEY_Escape:
         case XKB_KEY_Delete:
         case XKB_KEY_c:
         case XKB_KEY_C:
@@ -501,6 +517,10 @@ void CalcApp::sync_theme() {
     if (m_display_card) {
         m_display_card->set_background_color(config->colors.surface_variant.with_alpha(0.45f));
     }
+    if (m_history_card) {
+        m_history_card->set_background_color(config->colors.surface.with_alpha(0.60f));
+    }
+    rebuild_keypad();
     if (m_root_layout) m_root_layout->request_redraw();
 }
 

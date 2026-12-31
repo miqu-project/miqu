@@ -50,9 +50,7 @@ std::vector<LauncherItem> WindowProvider::get_items(const std::string& query) co
 
     if (query.empty()) {
         std::sort(items.begin(), items.end(), [](const LauncherItem& a, const LauncherItem& b) {
-            bool a_act = a.subtitle.find("Active") != std::string::npos;
-            bool b_act = b.subtitle.find("Active") != std::string::npos;
-            if (a_act != b_act) return a_act > b_act;
+            if (a.is_active != b.is_active) return a.is_active > b.is_active;
             return a.title < b.title;
         });
         return items;
@@ -82,7 +80,7 @@ std::vector<LauncherItem> WindowProvider::get_items(const std::string& query) co
         }
 
         if (score > 0) {
-            if (item.subtitle.find("Active") != std::string::npos) {
+            if (item.is_active) {
                 score += 100;
             }
             scored.push_back({score, std::move(item)});

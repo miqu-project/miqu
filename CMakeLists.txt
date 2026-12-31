@@ -32,9 +32,12 @@ endif()
 
 # 4. shared (Cross-platform core libraries used by desktop & mobile)
 if(BUILD_APPS)
-    message(STATUS "==> Configuring shared libraries (miqupdf, miquvoice)...")
+    message(STATUS "==> Configuring shared libraries (miqupdf, miquonnx, miquvoice, miquai, miqulocation)...")
     add_subdirectory(shared/miqupdf)
+    add_subdirectory(shared/miquonnx)
     add_subdirectory(shared/miquvoice)
+    add_subdirectory(shared/miquai)
+    add_subdirectory(shared/miqulocation)
 endif()
 
 # 5. apps (First-party Desktop Applications)

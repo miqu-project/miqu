@@ -191,11 +191,13 @@ bool ScrollView::on_mouse_move(int lx, int ly, const Rect& bounds) {
         return true;
     }
 
-    // Forward to child view if mouse is within visible content rect
+    // Forward to child view if mouse is within visible content rect (or notify leave)
     Rect content_rect = get_content_rect(bounds);
-    if (content_rect.contains(Point(lx, ly)) && m_content && m_content->is_visible()) {
-        if (!m_child_entries.empty()) {
+    if (m_content && m_content->is_visible() && !m_child_entries.empty()) {
+        if (content_rect.contains(Point(lx, ly))) {
             m_content->on_mouse_move(lx, ly, m_child_entries[0].allocated_bounds);
+        } else {
+            m_content->on_mouse_move(-99999, -99999, m_child_entries[0].allocated_bounds);
         }
     }
     return m_is_hovered;
@@ -204,8 +206,19 @@ bool ScrollView::on_mouse_move(int lx, int ly, const Rect& bounds) {
 bool ScrollView::on_mouse_button(int lx, int ly, MouseButton button, bool pressed, const Rect& bounds) {
     if (!is_visible()) return false;
 
+    if (!pressed && m_dragging_thumb) {
+        m_dragging_thumb = false;
+        request_redraw();
+        return true;
+    }
+
     Rect content_rect = get_content_rect(bounds);
-    if (!content_rect.contains(Point(lx, ly))) return false;
+    if (!content_rect.contains(Point(lx, ly))) {
+        if (!pressed && m_content && m_content->is_visible() && !m_child_entries.empty()) {
+            m_content->on_mouse_button(lx, ly, button, false, m_child_entries[0].allocated_bounds);
+        }
+        return false;
+    }
 
     // Check if clicking on the scrollbar
     if (button == MouseButton::Left && m_max_scroll > 0.0) {

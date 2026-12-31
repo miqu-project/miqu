@@ -67,10 +67,21 @@ struct Color {
 
         if (s.empty()) return fallback;
         if (s[0] == '#') s = s.substr(1);
+        if (s.length() != 3 && s.length() != 4 && s.length() != 6 && s.length() != 8) {
+            return fallback;
+        }
+        for (unsigned char ch : s) {
+            bool is_hex = (ch >= '0' && ch <= '9') ||
+                          (ch >= 'a' && ch <= 'f') ||
+                          (ch >= 'A' && ch <= 'F');
+            if (!is_hex) return fallback;
+        }
 
         try {
+            size_t parsed = 0;
+            uint32_t val = static_cast<uint32_t>(std::stoul(s, &parsed, 16));
+            if (parsed != s.length()) return fallback;
             if (s.length() == 6) {
-                uint32_t val = std::stoul(s, nullptr, 16);
                 return Color(
                     ((val >> 16) & 0xFF) / 255.0f,
                     ((val >> 8) & 0xFF) / 255.0f,
@@ -78,7 +89,6 @@ struct Color {
                     1.0f
                 );
             } else if (s.length() == 8) {
-                uint32_t val = std::stoul(s, nullptr, 16);
                 return Color(
                     ((val >> 24) & 0xFF) / 255.0f,
                     ((val >> 16) & 0xFF) / 255.0f,
@@ -86,15 +96,13 @@ struct Color {
                     (val & 0xFF) / 255.0f
                 );
             } else if (s.length() == 3) {
-                uint32_t val = std::stoul(s, nullptr, 16);
                 return Color(
                     (((val >> 8) & 0xF) * 17) / 255.0f,
                     (((val >> 4) & 0xF) * 17) / 255.0f,
                     ((val & 0xF) * 17) / 255.0f,
                     1.0f
                 );
-            } else if (s.length() == 4) {
-                uint32_t val = std::stoul(s, nullptr, 16);
+            } else {
                 return Color(
                     (((val >> 12) & 0xF) * 17) / 255.0f,
                     (((val >> 8) & 0xF) * 17) / 255.0f,
@@ -105,7 +113,6 @@ struct Color {
         } catch (...) {
             return fallback;
         }
-        return fallback;
     }
 
     static Color from_hex(const std::string& hex) {

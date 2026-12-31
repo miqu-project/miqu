@@ -52,7 +52,7 @@
     </style>
 
     <!-- Section Header Label -->
-    <style name="Widget.MiquPass.SectionLabel" parent="Widget.MaterialComponents.TextView">
+    <style name="Widget.MiquPass.SectionLabel" parent="Widget.AppCompat.TextView">
         <item name="android:textAppearance">?attr/textAppearanceLabelMedium</item>
         <item name="android:textColor">?attr/colorPrimary</item>
         <item name="android:textStyle">bold</item>
@@ -71,7 +71,7 @@
     </style>
 
     <!-- Status Pill TextView -->
-    <style name="Widget.MiquPass.StatusPill" parent="Widget.MaterialComponents.TextView">
+    <style name="Widget.MiquPass.StatusPill" parent="Widget.AppCompat.TextView">
         <item name="android:textAppearance">?attr/textAppearanceLabelSmall</item>
         <item name="android:textStyle">bold</item>
         <item name="android:background">@drawable/bg_pill</item>

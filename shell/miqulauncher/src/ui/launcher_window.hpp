@@ -23,6 +23,7 @@ public:
     ~LauncherWindow() = default;
 
     bool init();
+    void sync_theme();
 
 private:
     void switch_mode(size_t mode_index);
@@ -43,6 +44,7 @@ private:
     bool m_is_list_view = false;
 
     std::shared_ptr<Window> m_window;
+    std::shared_ptr<CardView> m_root_card;
     std::shared_ptr<GridView> m_grid;
     std::shared_ptr<ListView> m_list;
     std::shared_ptr<SearchView> m_search;

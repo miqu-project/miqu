@@ -58,6 +58,6 @@ Website & Documentation: [**miqu-project.github.io/#docs**](https://miqu-project
 cmake --build build --target miquland
 
 # Standalone build & install:
-./make.sh
-sudo ./make.sh
+cd .. && ./install.sh
+cd .. && sudo ./install.sh
 ```

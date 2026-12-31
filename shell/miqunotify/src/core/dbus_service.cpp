@@ -1,6 +1,10 @@
 #include "dbus_service.hpp"
+#include <cerrno>
 #include <iostream>
 #include <cstring>
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
 
 namespace miqunotify {
 
@@ -44,9 +48,17 @@ bool DBusService::start(
     m_on_control = std::move(on_control);
     m_on_get_history = std::move(on_get_history);
 
+    m_wakeup_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (m_wakeup_fd < 0) {
+        std::cerr << "[miqunotify] Failed to create wakeup eventfd: " << strerror(errno) << std::endl;
+        return false;
+    }
+
     int r = sd_bus_open_user(&m_bus);
     if (r < 0) {
         std::cerr << "[miqunotify] Failed to connect to user session bus: " << strerror(-r) << std::endl;
+        close(m_wakeup_fd);
+        m_wakeup_fd = -1;
         return false;
     }
 
@@ -89,13 +101,58 @@ bool DBusService::start(
     return true;
 }
 
-void DBusService::stop() {
-    if (!m_running) return;
-    m_running = false;
-
-    if (m_bus) {
-        sd_bus_close(m_bus);
+void DBusService::wakeup_worker() {
+    if (m_wakeup_fd >= 0) {
+        uint64_t val = 1;
+        ssize_t ignored = write(m_wakeup_fd, &val, sizeof(val));
+        (void)ignored;
     }
+}
+
+void DBusService::drain_pending_signals() {
+    std::queue<PendingSignal> local;
+    {
+        std::lock_guard<std::mutex> lock(m_signal_mutex);
+        std::swap(local, m_pending_signals);
+    }
+    while (!local.empty() && m_bus) {
+        PendingSignal sig = std::move(local.front());
+        local.pop();
+        if (sig.is_action) {
+            sd_bus_emit_signal(
+                m_bus,
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+                "ActionInvoked",
+                "us",
+                sig.id,
+                sig.action_key.c_str()
+            );
+        } else {
+            sd_bus_emit_signal(
+                m_bus,
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+                "NotificationClosed",
+                "uu",
+                sig.id,
+                sig.reason
+            );
+        }
+    }
+    if (m_bus) sd_bus_flush(m_bus);
+}
+
+void DBusService::stop() {
+    if (!m_running.exchange(false)) {
+        if (m_wakeup_fd >= 0) {
+            close(m_wakeup_fd);
+            m_wakeup_fd = -1;
+        }
+        return;
+    }
+
+    wakeup_worker();
 
     if (m_worker.joinable()) {
         m_worker.join();
@@ -110,20 +167,53 @@ void DBusService::stop() {
         m_slot_control = nullptr;
     }
     if (m_bus) {
-        sd_bus_unref(m_bus);
+        sd_bus_flush_close_unref(m_bus);
         m_bus = nullptr;
+    }
+    if (m_wakeup_fd >= 0) {
+        close(m_wakeup_fd);
+        m_wakeup_fd = -1;
     }
 }
 
 void DBusService::run_worker() {
-    while (m_running) {
-        int r = sd_bus_process(m_bus, nullptr);
-        if (r > 0) continue;
-        if (r == 0) {
-            r = sd_bus_wait(m_bus, 250000); // 250 ms timeout
-            if (r < 0 && r != -EINTR) break;
-        } else {
+    while (m_running.load()) {
+        drain_pending_signals();
+
+        while (m_running.load()) {
+            int r = sd_bus_process(m_bus, nullptr);
+            if (r > 0) continue;
+            if (r < 0 && r != -EINTR) {
+                return;
+            }
             break;
+        }
+
+        drain_pending_signals();
+        if (!m_running.load()) break;
+
+        int bus_fd = sd_bus_get_fd(m_bus);
+        int events = sd_bus_get_events(m_bus);
+        uint64_t timeout_usec = UINT64_MAX;
+        sd_bus_get_timeout(m_bus, &timeout_usec);
+        int timeout_ms = (timeout_usec == UINT64_MAX) ? -1 : static_cast<int>(timeout_usec / 1000);
+
+        struct pollfd fds[2];
+        fds[0] = {bus_fd, static_cast<short>(events), 0};
+        fds[1] = {m_wakeup_fd, POLLIN, 0};
+
+        int pr = poll(fds, 2, timeout_ms);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            break;
+        }
+        if (fds[1].revents & POLLIN) {
+            uint64_t val = 0;
+            ssize_t ignored = read(m_wakeup_fd, &val, sizeof(val));
+            (void)ignored;
         }
     }
 }
@@ -295,29 +385,21 @@ int DBusService::method_get_history(sd_bus_message* m, void* userdata, sd_bus_er
 }
 
 void DBusService::emit_notification_closed(uint32_t id, uint32_t reason) {
-    if (!m_bus) return;
-    sd_bus_emit_signal(
-        m_bus,
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications",
-        "NotificationClosed",
-        "uu",
-        id,
-        reason
-    );
+    if (!m_running.load()) return;
+    {
+        std::lock_guard<std::mutex> lock(m_signal_mutex);
+        m_pending_signals.push({false, id, reason, {}});
+    }
+    wakeup_worker();
 }
 
 void DBusService::emit_action_invoked(uint32_t id, const std::string& action_key) {
-    if (!m_bus) return;
-    sd_bus_emit_signal(
-        m_bus,
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications",
-        "ActionInvoked",
-        "us",
-        id,
-        action_key.c_str()
-    );
+    if (!m_running.load()) return;
+    {
+        std::lock_guard<std::mutex> lock(m_signal_mutex);
+        m_pending_signals.push({true, id, 0, action_key});
+    }
+    wakeup_worker();
 }
 
 bool DBusService::send_control_command(const std::string& action) {

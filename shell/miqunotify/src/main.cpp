@@ -194,6 +194,12 @@ int main(int argc, char* argv[]) {
 
     // 3. Register inotify config watcher for live reloads
     engine->setup_config_watcher();
+    engine->add_theme_change_listener([custom_config, debug_flag]() {
+        miqunotify::NotifyConfig::get().load(custom_config);
+        if (debug_flag) {
+            miqunotify::NotifyConfig::get().debug = true;
+        }
+    });
 
     // 4. Start Notification Manager and D-Bus Service
     auto manager = std::make_shared<miqunotify::NotificationManager>();

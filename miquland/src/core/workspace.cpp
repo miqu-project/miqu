@@ -621,6 +621,12 @@ void WorkspaceManager::switch_to_workspace(size_t id, View* focus_view) {
             m_server->get_input_manager()->recheck_cursor_focus();
         }
     }
+
+    if (m_server->get_ipc_server()) {
+        std::string payload = "{\"action\":\"switch\",\"workspace_id\":" + std::to_string(id) +
+            ",\"prev_workspace_id\":" + std::to_string(old_id) + "}";
+        m_server->get_ipc_server()->broadcast_event("workspace", payload);
+    }
 }
 
 void WorkspaceManager::commit_workspace_switch(size_t id) {

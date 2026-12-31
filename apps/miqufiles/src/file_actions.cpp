@@ -195,7 +195,7 @@ static bool copy_entry_with_progress(const fs::path& src, const fs::path& dst,
             }
             std::error_code child_ec;
             copy_entry_with_progress(it->path(), dst / it->path().filename(), state, on_progress, child_ec);
-            if (child_ec && state->cancelled.load()) {
+            if (child_ec) {
                 ec = child_ec;
                 return false;
             }
@@ -241,7 +241,7 @@ static bool remove_entry_with_progress(const fs::path& target,
             }
             std::error_code child_ec;
             remove_entry_with_progress(it->path(), state, on_progress, child_ec);
-            if (child_ec && state->cancelled.load()) {
+            if (child_ec) {
                 ec = child_ec;
                 return false;
             }
@@ -406,7 +406,7 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
         ->text(title)
         ->bold(true)
         ->textSize(static_cast<int>(config->metrics.font_size * 1.05f))
-        ->textColor(destructive ? config->colors.primary : config->colors.on_surface)
+        ->textColor(destructive ? config->colors.error : config->colors.on_surface)
         ->build();
     container->add_view(title_view);
 
@@ -448,8 +448,8 @@ void ExplorerView::show_confirm_dialog(const std::string& title, const std::stri
             if (cb) cb();
         })
         ->build();
-    ok_btn->set_background_color(config->colors.primary);
-    ok_btn->set_text_color(config->colors.on_primary);
+    ok_btn->set_background_color(destructive ? config->colors.error : config->colors.primary);
+    ok_btn->set_text_color(destructive ? config->colors.on_error : config->colors.on_primary);
 
     btn_row->add_view(cancel_btn, LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
     btn_row->add_view(ok_btn, LayoutParams(WRAP_CONTENT, WRAP_CONTENT));

@@ -60,7 +60,7 @@ bool LogindManager::call_manager_method(const char* method, bool interactive) {
         return false;
     }
 
-    sd_bus_message_unref(reply);
+    if (reply) sd_bus_message_unref(reply);
     return true;
 }
 
@@ -111,7 +111,7 @@ bool LogindManager::switch_to_vt(int vt_number) {
         return false;
     }
 
-    sd_bus_message_unref(reply);
+    if (reply) sd_bus_message_unref(reply);
     return true;
 }
 

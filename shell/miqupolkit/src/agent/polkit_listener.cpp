@@ -8,6 +8,7 @@
 #include <glib.h>
 #include <pwd.h>
 #include <unistd.h>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <mutex>
@@ -38,6 +39,7 @@ struct AuthSessionContext {
     std::string user_name;
     std::string cookie;
     bool completed = false;
+    bool cancelled = false;
     std::mutex mutex;
 };
 
@@ -97,21 +99,30 @@ static void on_session_request(
     std::string req_prompt = request ? request : "";
     bool echo = (echo_on != FALSE);
 
-    miqu::AppEngine::instance()->post([ctx, req_prompt, echo]() {
+    auto* engine = miqu::AppEngine::instance();
+    if (!engine) return;
+    engine->post([ctx, req_prompt, echo]() {
         miqu::AuthDialogManager::instance()->show_dialog(
             ctx->action_id,
             ctx->message,
             ctx->icon_name,
             ctx->user_name,
             [ctx](const std::string& password) {
-                std::lock_guard<std::mutex> lock(ctx->mutex);
-                if (ctx->session && !ctx->completed) {
-                    polkit_agent_session_response(ctx->session, password.c_str());
+                std::string pw = password;
+                {
+                    std::lock_guard<std::mutex> lock(ctx->mutex);
+                    if (ctx->session && !ctx->completed) {
+                        polkit_agent_session_response(ctx->session, pw.c_str());
+                    }
+                }
+                if (!pw.empty()) {
+                    explicit_bzero(pw.data(), pw.size());
                 }
             },
             [ctx]() {
                 std::lock_guard<std::mutex> lock(ctx->mutex);
                 if (ctx->session && !ctx->completed) {
+                    ctx->cancelled = true;
                     polkit_agent_session_cancel(ctx->session);
                 }
             },
@@ -129,9 +140,11 @@ static void on_session_show_error(
     (void)s;
     std::string err_msg = text ? text : "Authentication failed.";
 
-    miqu::AppEngine::instance()->post([err_msg]() {
-        miqu::AuthDialogManager::instance()->show_error(err_msg);
-    });
+    if (auto* engine = miqu::AppEngine::instance()) {
+        engine->post([err_msg]() {
+            miqu::AuthDialogManager::instance()->show_error(err_msg);
+        });
+    }
 }
 
 static void on_session_show_info(
@@ -140,11 +153,14 @@ static void on_session_show_info(
     gpointer user_data
 ) {
     (void)s;
+    (void)user_data;
     std::string info_msg = text ? text : "";
 
-    miqu::AppEngine::instance()->post([info_msg]() {
-        miqu::AuthDialogManager::instance()->show_info(info_msg);
-    });
+    if (auto* engine = miqu::AppEngine::instance()) {
+        engine->post([info_msg]() {
+            miqu::AuthDialogManager::instance()->show_info(info_msg);
+        });
+    }
 }
 
 static void on_session_completed(
@@ -169,9 +185,13 @@ static void on_session_completed(
         if (ctx->completed) return;
         ctx->completed = true;
 
-        if (ctx->cancellable && ctx->cancellable_handler_id > 0) {
-            g_cancellable_disconnect(ctx->cancellable, ctx->cancellable_handler_id);
-            ctx->cancellable_handler_id = 0;
+        if (ctx->cancellable) {
+            if (ctx->cancellable_handler_id > 0) {
+                g_cancellable_disconnect(ctx->cancellable, ctx->cancellable_handler_id);
+                ctx->cancellable_handler_id = 0;
+            }
+            g_object_unref(ctx->cancellable);
+            ctx->cancellable = nullptr;
         }
 
         if (ctx->task) {
@@ -181,8 +201,8 @@ static void on_session_completed(
                 g_task_return_new_error(
                     ctx->task,
                     POLKIT_ERROR,
-                    POLKIT_ERROR_FAILED,
-                    "Authentication failed or was cancelled."
+                    ctx->cancelled ? POLKIT_ERROR_CANCELLED : POLKIT_ERROR_FAILED,
+                    ctx->cancelled ? "Authentication cancelled." : "Authentication failed."
                 );
             }
             g_object_unref(ctx->task);
@@ -195,9 +215,11 @@ static void on_session_completed(
         }
     }
 
-    miqu::AppEngine::instance()->post([]() {
-        miqu::AuthDialogManager::instance()->dismiss_dialog();
-    });
+    if (auto* engine = miqu::AppEngine::instance()) {
+        engine->post([]() {
+            miqu::AuthDialogManager::instance()->dismiss_dialog();
+        });
+    }
 }
 
 static void on_cancellable_cancelled(GCancellable* cancellable, gpointer user_data) {
@@ -206,6 +228,7 @@ static void on_cancellable_cancelled(GCancellable* cancellable, gpointer user_da
     if (!ctx) return;
     std::lock_guard<std::mutex> lock(ctx->mutex);
     if (ctx->session && !ctx->completed) {
+        ctx->cancelled = true;
         polkit_agent_session_cancel(ctx->session);
     }
 }
@@ -224,25 +247,29 @@ static void miqu_polkit_listener_initiate_authentication(
 ) {
     GTask* task = g_task_new(G_OBJECT(listener), cancellable, callback, user_data);
 
-    if (miqu::AuthDialogManager::instance()->is_showing()) {
-        g_task_return_new_error(
-            task,
-            POLKIT_ERROR,
-            POLKIT_ERROR_FAILED,
-            "Another authentication request is currently active."
-        );
-        g_object_unref(task);
-        return;
+    auto ctx = std::make_shared<AuthSessionContext>();
+    {
+        std::lock_guard<std::mutex> lock(s_sessions_mutex);
+        if (!s_active_sessions.empty()) {
+            g_task_return_new_error(
+                task,
+                POLKIT_ERROR,
+                POLKIT_ERROR_FAILED,
+                "Another authentication request is currently active."
+            );
+            g_object_unref(task);
+            return;
+        }
+        s_active_sessions[ctx.get()] = ctx;
     }
 
-    auto ctx = std::make_shared<AuthSessionContext>();
     ctx->listener = listener;
     ctx->task = task;
     ctx->action_id = action_id ? action_id : "";
     ctx->message = message ? message : "";
     ctx->icon_name = icon_name ? icon_name : "";
     ctx->cookie = cookie ? cookie : "";
-    ctx->cancellable = cancellable;
+    ctx->cancellable = cancellable ? G_CANCELLABLE(g_object_ref(cancellable)) : nullptr;
 
     if (ctx->message.empty() && details) {
         const gchar* det_msg = polkit_details_lookup(details, "polkit.message");
@@ -293,6 +320,14 @@ static void miqu_polkit_listener_initiate_authentication(
     // Create session
     ctx->session = polkit_agent_session_new(identity, ctx->cookie.c_str());
     if (!ctx->session) {
+        {
+            std::lock_guard<std::mutex> lock(s_sessions_mutex);
+            s_active_sessions.erase(ctx.get());
+        }
+        if (ctx->cancellable) {
+            g_object_unref(ctx->cancellable);
+            ctx->cancellable = nullptr;
+        }
         g_task_return_new_error(
             task,
             POLKIT_ERROR,
@@ -301,11 +336,6 @@ static void miqu_polkit_listener_initiate_authentication(
         );
         g_object_unref(task);
         return;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(s_sessions_mutex);
-        s_active_sessions[ctx.get()] = ctx;
     }
 
     g_signal_connect(ctx->session, "request", G_CALLBACK(on_session_request), ctx.get());
@@ -346,13 +376,13 @@ bool PolkitAgent::start() {
     m_listener = POLKIT_AGENT_LISTENER(g_object_new(MIQU_TYPE_POLKIT_LISTENER, nullptr));
 
     GError* error = nullptr;
-    PolkitSubject* subject = nullptr;
-    const char* session_id = getenv("XDG_SESSION_ID");
-    if (session_id && strlen(session_id) > 0) {
-        subject = polkit_unix_session_new(session_id);
-    }
+    PolkitSubject* subject = polkit_unix_session_new_for_process_sync(getpid(), nullptr, &error);
     if (!subject) {
-        subject = polkit_unix_session_new_for_process_sync(getpid(), nullptr, &error);
+        if (error) g_clear_error(&error);
+        const char* session_id = getenv("XDG_SESSION_ID");
+        if (session_id && strlen(session_id) > 0) {
+            subject = polkit_unix_session_new(session_id);
+        }
     }
     if (!subject) {
         if (error) {

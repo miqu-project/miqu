@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -103,10 +104,10 @@ std::string pick_best_mime(const std::vector<std::string>& mimes, const std::str
         return std::find(mimes.begin(), mimes.end(), m) != mimes.end();
     };
 
-    if (!preferred.empty() && has_mime(preferred)) return preferred;
-
-    // Sensitive / password manager hints: skip storing
+    // Sensitive / password manager hints must be checked before preferred MIME matching.
     if (has_mime("x-kde-passwordManagerHint")) return "";
+
+    if (!preferred.empty() && has_mime(preferred)) return preferred;
 
     static const char* kImagePrefs[] = {
         "image/png",
@@ -822,9 +823,19 @@ int run_daemon(const ClipConfig& cfg) {
     if (srv_fd >= 0) {
         sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
-        std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path.c_str());
-        if (bind(srv_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
-            listen(srv_fd, 16) < 0) {
+        bool path_len_ok = sock_path.size() < sizeof(addr.sun_path);
+        if (path_len_ok) {
+            std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path.c_str());
+        }
+        if (path_len_ok) {
+            mode_t old_umask = umask(0077);
+            int br = bind(srv_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+            umask(old_umask);
+            if (br < 0 || listen(srv_fd, 16) < 0) {
+                close(srv_fd);
+                srv_fd = -1;
+            }
+        } else {
             close(srv_fd);
             srv_fd = -1;
         }
@@ -872,6 +883,10 @@ int run_daemon(const ClipConfig& cfg) {
             break;
         }
 
+        if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            wl_display_cancel_read(display);
+            break;
+        }
         if (pfds[0].revents & POLLIN) {
             if (wl_display_read_events(display) < 0) break;
             if (wl_display_dispatch_pending(display) < 0) break;

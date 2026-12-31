@@ -174,21 +174,36 @@ bool match_mime_pattern(const std::string& mime_pattern, const std::string& file
     }
     if (mime_pattern == "audio/*" || mime_pattern.rfind("audio/", 0) == 0) {
         if (mime_pattern == "audio/*") {
-            return ext == "mp3" || ext == "wav" || ext == "flac" || ext == "ogg" || ext == "m4a" || ext == "opus";
+            return ext == "mp3" || ext == "wav" || ext == "flac" || ext == "ogg" || ext == "m4a" || ext == "opus" || ext == "aac";
         }
-        return ext == mime_pattern.substr(6);
+        std::string sub = mime_pattern.substr(6);
+        if (sub == "mpeg") return ext == "mp3" || ext == "mp2";
+        if (sub == "mp4" || sub == "x-m4a") return ext == "m4a";
+        if (sub == "x-wav") return ext == "wav";
+        return ext == sub;
     }
     if (mime_pattern == "video/*" || mime_pattern.rfind("video/", 0) == 0) {
         if (mime_pattern == "video/*") {
             return ext == "mp4" || ext == "mkv" || ext == "webm" || ext == "avi" || ext == "mov";
         }
-        return ext == mime_pattern.substr(6);
+        std::string sub = mime_pattern.substr(6);
+        if (sub == "x-matroska") return ext == "mkv";
+        if (sub == "quicktime") return ext == "mov";
+        if (sub == "x-msvideo") return ext == "avi";
+        return ext == sub;
     }
     if (mime_pattern == "text/plain") {
         return ext == "txt" || ext == "md" || ext == "log" || ext == "conf" || ext == "cfg" || ext == "ini";
     }
+    if (mime_pattern == "text/html") return ext == "html" || ext == "htm";
+    if (mime_pattern == "text/css") return ext == "css";
+    if (mime_pattern == "text/javascript" || mime_pattern == "application/javascript") return ext == "js" || ext == "mjs";
     if (mime_pattern == "application/pdf") return ext == "pdf";
     if (mime_pattern == "application/json") return ext == "json";
+    if (mime_pattern == "application/zip") return ext == "zip";
+    if (mime_pattern == "application/x-tar") return ext == "tar";
+    if (mime_pattern == "application/gzip") return ext == "gz" || ext == "tgz";
+    if (mime_pattern == "application/epub+zip") return ext == "epub";
     return false;
 }
 
@@ -197,19 +212,19 @@ bool match_mime_pattern(const std::string& mime_pattern, const std::string& file
 FileChooserWindow::FileChooserWindow(const FileChooserRequest& req, ResultCallback on_result)
     : m_req(req), m_on_result(std::move(on_result)), m_active_filter_idx(req.current_filter_index) {
     fs::path initial = get_home_dir();
+    std::error_code ec;
     if (!m_req.current_file.empty()) {
         fs::path cf(m_req.current_file);
-        if (cf.has_parent_path() && fs::exists(cf.parent_path())) {
+        if (cf.has_parent_path() && fs::exists(cf.parent_path(), ec)) {
             initial = cf.parent_path();
         }
         if (m_req.current_name.empty() && cf.has_filename()) {
             m_req.current_name = cf.filename().string();
         }
-    } else if (!m_req.current_folder.empty() && fs::exists(m_req.current_folder)) {
+    } else if (!m_req.current_folder.empty() && fs::exists(m_req.current_folder, ec)) {
         initial = fs::path(m_req.current_folder);
     }
 
-    std::error_code ec;
     if (!fs::is_directory(initial, ec)) {
         initial = get_home_dir();
     }
@@ -775,6 +790,10 @@ void FileChooserWindow::build_ui() {
         if (m_explorer->handle_key(ev)) {
             sync_header_and_ribbon();
             update_status_and_buttons();
+            return true;
+        }
+        if (ev.keysym == XKB_KEY_Escape) {
+            on_cancel_clicked();
             return true;
         }
         return false;

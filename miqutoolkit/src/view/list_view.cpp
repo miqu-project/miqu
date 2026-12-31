@@ -686,6 +686,7 @@ bool ListView::on_scroll_stop(uint32_t /*axis_source*/) {
 }
 
 bool ListView::on_key(const KeyPressEvent& event) {
+    if (!is_visible() || !is_enabled()) return false;
     if (!event.pressed || !m_keyboard_navigation_enabled || !m_selectable || m_items.empty() || !m_selection_model) {
         return false;
     }

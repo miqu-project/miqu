@@ -164,12 +164,37 @@ int IpcServer::handle_client_readable(int fd, uint32_t mask, void* data) {
         return 0;
     }
 
-    if (mask & WL_EVENT_READABLE) {
+    auto find_client = [self, fd]() -> ClientConnection* {
         auto it = std::find_if(self->m_clients.begin(), self->m_clients.end(), [fd](const auto& c) {
             return c->fd == fd;
         });
-        if (it != self->m_clients.end()) {
-            self->process_client_data(**it);
+        return (it != self->m_clients.end()) ? it->get() : nullptr;
+    };
+
+    if (mask & WL_EVENT_WRITABLE) {
+        if (auto* client = find_client()) {
+            while (!client->tx_buffer.empty()) {
+                ssize_t n = send(client->fd, client->tx_buffer.data(), client->tx_buffer.size(), MSG_NOSIGNAL);
+                if (n > 0) {
+                    client->tx_buffer.erase(client->tx_buffer.begin(), client->tx_buffer.begin() + n);
+                } else if (n < 0 && errno == EINTR) {
+                    continue;
+                } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    break;
+                } else {
+                    self->close_client(fd);
+                    return 0;
+                }
+            }
+            if (client->tx_buffer.empty() && client->event_source) {
+                wl_event_source_fd_update(client->event_source, WL_EVENT_READABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR);
+            }
+        }
+    }
+
+    if (mask & WL_EVENT_READABLE) {
+        if (auto* client = find_client()) {
+            self->process_client_data(*client);
         }
     }
     return 0;
@@ -193,10 +218,15 @@ void IpcServer::close_client(int fd) {
 }
 
 void IpcServer::process_client_data(ClientConnection& client) {
+    constexpr size_t kMaxRxBytes = 1024u * 1024u;
     uint8_t buffer[4096];
     while (true) {
         ssize_t n = read(client.fd, buffer, sizeof(buffer));
         if (n > 0) {
+            if (client.rx_buffer.size() + static_cast<size_t>(n) > kMaxRxBytes) {
+                close_client(client.fd);
+                return;
+            }
             client.rx_buffer.insert(client.rx_buffer.end(), buffer, buffer + n);
         } else if (n == 0) {
             close_client(client.fd);
@@ -217,8 +247,12 @@ void IpcServer::process_client_data(ClientConnection& client) {
             }
             ipc::IpcHeader hdr;
             memcpy(&hdr, client.rx_buffer.data(), sizeof(hdr));
+            if (hdr.payload_len > kMaxRxBytes) {
+                close_client(client.fd);
+                return;
+            }
 
-            if (client.rx_buffer.size() < sizeof(ipc::IpcHeader) + hdr.payload_len) {
+            if (client.rx_buffer.size() < sizeof(ipc::IpcHeader) + static_cast<size_t>(hdr.payload_len)) {
                 break;
             }
 
@@ -249,14 +283,43 @@ void IpcServer::process_client_data(ClientConnection& client) {
 }
 
 void IpcServer::send_response(ClientConnection& client, ipc::MessageType type, const std::string& payload) {
+    if (client.fd < 0) return;
+    constexpr size_t kMaxTxBytes = 4u * 1024u * 1024u;
+
     ipc::IpcHeader hdr;
     memcpy(hdr.magic, ipc::IPC_MAGIC, 4);
     hdr.type = static_cast<uint32_t>(type);
     hdr.payload_len = static_cast<uint32_t>(payload.size());
 
-    write(client.fd, &hdr, sizeof(hdr));
+    size_t add_len = sizeof(hdr) + payload.size();
+    if (client.tx_buffer.size() + add_len > kMaxTxBytes) {
+        close_client(client.fd);
+        return;
+    }
+
+    const auto* hdr_bytes = reinterpret_cast<const uint8_t*>(&hdr);
+    client.tx_buffer.insert(client.tx_buffer.end(), hdr_bytes, hdr_bytes + sizeof(hdr));
     if (!payload.empty()) {
-        write(client.fd, payload.data(), payload.size());
+        const auto* pay_bytes = reinterpret_cast<const uint8_t*>(payload.data());
+        client.tx_buffer.insert(client.tx_buffer.end(), pay_bytes, pay_bytes + payload.size());
+    }
+
+    while (!client.tx_buffer.empty()) {
+        ssize_t n = send(client.fd, client.tx_buffer.data(), client.tx_buffer.size(), MSG_NOSIGNAL);
+        if (n > 0) {
+            client.tx_buffer.erase(client.tx_buffer.begin(), client.tx_buffer.begin() + n);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (client.event_source) {
+                wl_event_source_fd_update(client.event_source,
+                                          WL_EVENT_READABLE | WL_EVENT_WRITABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR);
+            }
+            break;
+        } else {
+            close_client(client.fd);
+            return;
+        }
     }
 }
 
@@ -556,7 +619,7 @@ std::string IpcServer::handle_getoption_query(const std::string& key) {
            << "\"smart_gaps\":" << (cfg.is_smart_gaps_enabled() ? "true" : "false") << ","
            << "\"gamma_enabled\":" << (m_server->is_gamma_enabled() ? "true" : "false") << ","
            << "\"gamma_temperature\":" << m_server->get_gamma_temperature() << ","
-           << "\"cursor_theme\":\"" << cfg.get_cursor_theme() << "\","
+           << "\"cursor_theme\":\"" << ipc::escape_json(cfg.get_cursor_theme()) << "\","
            << "\"cursor_size\":" << cfg.get_cursor_size()
            << "}";
         return ss.str();
@@ -1063,10 +1126,13 @@ std::string IpcServer::handle_dispatch(const std::string& args) {
             if (client) {
                 wl_client_destroy(client);
             }
-        } else if (target->get_type() == ViewType::XWayland && target->get_xwayland_surface() && target->get_xwayland_surface()->surface) {
-            struct wl_client* client = wl_resource_get_client(target->get_xwayland_surface()->surface->resource);
-            if (client) {
-                wl_client_destroy(client);
+        } else if (target->get_type() == ViewType::XWayland && target->get_xwayland_surface()) {
+            // Never destroy the Xwayland server's wl_client (that kills ALL X11 apps at once).
+            auto* xsurf = target->get_xwayland_surface();
+            if (xsurf->pid > 0) {
+                ::kill(xsurf->pid, SIGTERM);
+            } else {
+                wlr_xwayland_surface_close(xsurf);
             }
         } else {
             target->close();
@@ -1328,9 +1394,20 @@ void IpcServer::broadcast_event(const std::string& event_name, const std::string
 
     std::string full_event = "{\"event\":\"" + ipc::escape_json(event_name) + "\",\"data\":" + payload_json + "}";
 
-    for (auto& client : m_clients) {
+    // Snapshot client FDs because send_response() can close and erase a dead client.
+    std::vector<int> targets;
+    targets.reserve(m_clients.size());
+    for (const auto& client : m_clients) {
         if (client->subscriptions.contains(event_name) || client->subscriptions.contains("all")) {
-            send_response(*client, ipc::MessageType::Event, full_event);
+            targets.push_back(client->fd);
+        }
+    }
+    for (int fd : targets) {
+        auto it = std::find_if(m_clients.begin(), m_clients.end(), [fd](const auto& c) {
+            return c->fd == fd;
+        });
+        if (it != m_clients.end()) {
+            send_response(**it, ipc::MessageType::Event, full_event);
         }
     }
 }

@@ -13,6 +13,9 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -212,6 +215,11 @@ public class MiquOcrService extends Service {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = sampleSize;
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try {
+            Os.lseek(fd, 0, OsConstants.SEEK_SET);
+        } catch (ErrnoException e) {
+            Log.w(TAG, "Failed to rewind OCR image fd before decode", e);
+        }
         Bitmap raw = BitmapFactory.decodeFileDescriptor(fd, null, opts);
         if (raw == null) {
             return null;
@@ -219,6 +227,7 @@ public class MiquOcrService extends Service {
 
         int rotation = 0;
         try {
+            Os.lseek(fd, 0, OsConstants.SEEK_SET);
             ExifInterface exif = new ExifInterface(fd);
             int orientation = exif.getAttributeInt(
                     ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);

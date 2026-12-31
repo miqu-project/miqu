@@ -134,12 +134,13 @@ public:
 
     bool parse(Value& out) {
         skip_ws();
-        if (!parse_value(out)) return false;
+        if (!parse_value(out, 0)) return false;
         skip_ws();
         return m_pos == m_src.size();
     }
 
 private:
+    static constexpr int kMaxDepth = 32;
     const std::string& m_src;
     size_t m_pos;
 
@@ -149,12 +150,13 @@ private:
         }
     }
 
-    bool parse_value(Value& out) {
+    bool parse_value(Value& out, int depth) {
+        if (depth > kMaxDepth) return false;
         skip_ws();
         if (m_pos >= m_src.size()) return false;
         char c = m_src[m_pos];
-        if (c == '{') return parse_object(out);
-        if (c == '[') return parse_array(out);
+        if (c == '{') return parse_object(out, depth + 1);
+        if (c == '[') return parse_array(out, depth + 1);
         if (c == '"') {
             std::string s;
             if (!parse_string(s)) return false;
@@ -203,7 +205,15 @@ private:
                     case 't': out += '\t'; break;
                     case 'u': {
                         if (m_pos + 4 > m_src.size()) return false;
-                        unsigned int cp = std::stoul(m_src.substr(m_pos, 4), nullptr, 16);
+                        for (size_t i = 0; i < 4; ++i) {
+                            if (!std::isxdigit(static_cast<unsigned char>(m_src[m_pos + i]))) return false;
+                        }
+                        unsigned long cp = 0;
+                        try {
+                            cp = std::stoul(m_src.substr(m_pos, 4), nullptr, 16);
+                        } catch (...) {
+                            return false;
+                        }
                         m_pos += 4;
                         if (cp < 0x80) {
                             out += static_cast<char>(cp);
@@ -255,7 +265,7 @@ private:
         }
     }
 
-    bool parse_array(Value& out) {
+    bool parse_array(Value& out, int depth) {
         ++m_pos; // '['
         Array arr;
         skip_ws();
@@ -266,7 +276,7 @@ private:
         }
         while (m_pos < m_src.size()) {
             Value v;
-            if (!parse_value(v)) return false;
+            if (!parse_value(v, depth)) return false;
             arr.push_back(std::move(v));
             skip_ws();
             if (m_pos < m_src.size() && m_src[m_pos] == ',') {
@@ -283,7 +293,7 @@ private:
         return false;
     }
 
-    bool parse_object(Value& out) {
+    bool parse_object(Value& out, int depth) {
         ++m_pos; // '{'
         Object obj;
         skip_ws();
@@ -300,7 +310,7 @@ private:
             if (m_pos >= m_src.size() || m_src[m_pos] != ':') return false;
             ++m_pos;
             Value val;
-            if (!parse_value(val)) return false;
+            if (!parse_value(val, depth)) return false;
             obj[std::move(key)] = std::move(val);
             skip_ws();
             if (m_pos < m_src.size() && m_src[m_pos] == ',') {

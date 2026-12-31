@@ -15,10 +15,21 @@ namespace miqubg {
 namespace fs = std::filesystem;
 
 static std::string trim(const std::string& str) {
-    size_t first = str.find_first_not_of(" \t\r\n\"'");
+    size_t first = str.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return "";
-    size_t last = str.find_last_not_of(" \t\r\n\"'");
-    return str.substr(first, (last - first + 1));
+    size_t last = str.find_last_not_of(" \t\r\n");
+    std::string out = str.substr(first, (last - first + 1));
+    if (out.size() >= 2 && ((out.front() == '"' && out.back() == '"') || (out.front() == '\'' && out.back() == '\''))) {
+        out = out.substr(1, out.size() - 2);
+    }
+    return out;
+}
+
+static std::string to_lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
 }
 
 Config& Config::get() {
@@ -57,8 +68,7 @@ std::string Config::mode_to_string(miqu::FitMode mode) {
 }
 
 miqu::FitMode Config::string_to_mode(const std::string& str) {
-    std::string s = str;
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::string s = to_lower_ascii(str);
     if (s == "fit" || s == "contain") return miqu::FitMode::Contain;
     if (s == "stretch" || s == "fill") return miqu::FitMode::Fill;
     if (s == "center") return miqu::FitMode::Center;
@@ -140,14 +150,15 @@ std::string Config::init_user_config() {
 }
 
 bool Config::load(const std::string& custom_path) {
+    std::error_code ec;
     std::string target_path = custom_path;
     if (target_path.empty()) {
         std::string user_conf = get_user_config_path();
-        if (!user_conf.empty() && fs::exists(user_conf)) {
+        if (!user_conf.empty() && fs::exists(user_conf, ec)) {
             target_path = user_conf;
         } else {
             std::string sys_conf = get_system_config_path();
-            if (!sys_conf.empty() && fs::exists(sys_conf)) {
+            if (!sys_conf.empty() && fs::exists(sys_conf, ec)) {
                 target_path = sys_conf;
             } else {
                 // Check relative asset locations
@@ -157,7 +168,7 @@ bool Config::load(const std::string& custom_path) {
                     "shell/miqubg/assets/miqubg.conf"
                 };
                 for (const auto& c : candidates) {
-                    if (fs::exists(c)) {
+                    if (fs::exists(c, ec)) {
                         target_path = c;
                         break;
                     }
@@ -166,7 +177,7 @@ bool Config::load(const std::string& custom_path) {
         }
     }
 
-    if (target_path.empty() || !fs::exists(target_path)) {
+    if (target_path.empty() || !fs::exists(target_path, ec)) {
         return false;
     }
 
@@ -191,7 +202,8 @@ void Config::load_file_internal(const std::string& raw_path, int depth) {
     if (depth > 10) return;
 
     std::string expanded = expand_path(raw_path);
-    if (!fs::exists(expanded)) return;
+    std::error_code ec;
+    if (!fs::exists(expanded, ec)) return;
 
     std::string canonical;
     try {
@@ -219,8 +231,7 @@ void Config::load_file_internal(const std::string& raw_path, int depth) {
 
         // Section header [name]
         if (trimmed.front() == '[' && trimmed.back() == ']') {
-            current_section = trim(trimmed.substr(1, trimmed.size() - 2));
-            std::transform(current_section.begin(), current_section.end(), current_section.begin(), ::tolower);
+            current_section = to_lower_ascii(trim(trimmed.substr(1, trimmed.size() - 2)));
             if (current_section.rfind("output:", 0) == 0) {
                 current_section = current_section.substr(7);
             } else if (current_section.rfind("monitor:", 0) == 0) {
@@ -234,8 +245,7 @@ void Config::load_file_internal(const std::string& raw_path, int depth) {
 
         std::string key = trim(trimmed.substr(0, eq));
         std::string val = trim(trimmed.substr(eq + 1));
-        std::string key_lower = key;
-        std::transform(key_lower.begin(), key_lower.end(), key_lower.begin(), ::tolower);
+        std::string key_lower = to_lower_ascii(key);
 
         // Include / Source directive
         if (key_lower == "source" || key_lower == "include") {
@@ -363,7 +373,7 @@ bool Config::save(const std::string& custom_path) {
                                + color_to_hex(m_default_config.bg_color);
 
     std::vector<std::string> lines;
-    bool had_existing_file = fs::exists(target_file);
+    bool had_existing_file = fs::exists(target_file, ec);
 
     if (had_existing_file) {
         std::ifstream in(target_file);
@@ -374,8 +384,7 @@ bool Config::save(const std::string& custom_path) {
 
             while (std::getline(in, line)) {
                 std::string t = trim(line);
-                std::string t_lower = t;
-                std::transform(t_lower.begin(), t_lower.end(), t_lower.begin(), ::tolower);
+                std::string t_lower = to_lower_ascii(t);
 
                 if (t_lower.rfind("wallpaper", 0) == 0 || t_lower.rfind("monitor", 0) == 0) {
                     size_t eq = t.find('=');

@@ -14,11 +14,11 @@ const struct wlr_buffer_impl CairoBuffer::s_buffer_impl = {
 };
 
 CairoBuffer::CairoBuffer(int width, int height)
-    : m_width(width), m_height(height)
+    : m_width(std::max(1, width)), m_height(std::max(1, height))
 {
-    wlr_buffer_init(&m_base, &s_buffer_impl, width, height);
+    wlr_buffer_init(&m_base, &s_buffer_impl, m_width, m_height);
 
-    m_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    m_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, m_width, m_height);
     m_cr = cairo_create(m_surface);
 }
 
@@ -28,6 +28,8 @@ CairoBuffer::~CairoBuffer() {
 }
 
 void CairoBuffer::resize(int width, int height) {
+    width = std::max(1, width);
+    height = std::max(1, height);
     if (m_width == width && m_height == height) return;
 
     m_width = width;

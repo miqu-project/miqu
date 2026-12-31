@@ -37,5 +37,5 @@ Config location: `~/.config/miqulock/miqulock.conf`.
 cmake --build build --target miqulock
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

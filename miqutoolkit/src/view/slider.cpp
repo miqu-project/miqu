@@ -166,10 +166,18 @@ bool Slider::on_key(const KeyPressEvent& event) {
     if (!is_visible() || !is_enabled() || !has_focus() || !event.pressed) return false;
     float step = 0.05f;
     float new_val = m_value;
-    if (event.keysym == XKB_KEY_minus || event.keysym == XKB_KEY_KP_Subtract || event.keysym == XKB_KEY_underscore) {
+    if (event.keysym == XKB_KEY_minus || event.keysym == XKB_KEY_KP_Subtract || event.keysym == XKB_KEY_underscore ||
+        event.keysym == XKB_KEY_Left || event.keysym == XKB_KEY_KP_Left ||
+        event.keysym == XKB_KEY_Down || event.keysym == XKB_KEY_KP_Down) {
         new_val = std::clamp(m_value - step, 0.0f, 1.0f);
-    } else if (event.keysym == XKB_KEY_plus || event.keysym == XKB_KEY_KP_Add || event.keysym == XKB_KEY_equal) {
+    } else if (event.keysym == XKB_KEY_plus || event.keysym == XKB_KEY_KP_Add || event.keysym == XKB_KEY_equal ||
+               event.keysym == XKB_KEY_Right || event.keysym == XKB_KEY_KP_Right ||
+               event.keysym == XKB_KEY_Up || event.keysym == XKB_KEY_KP_Up) {
         new_val = std::clamp(m_value + step, 0.0f, 1.0f);
+    } else if (event.keysym == XKB_KEY_Home || event.keysym == XKB_KEY_KP_Home) {
+        new_val = 0.0f;
+    } else if (event.keysym == XKB_KEY_End || event.keysym == XKB_KEY_KP_End) {
+        new_val = 1.0f;
     } else {
         return false;
     }

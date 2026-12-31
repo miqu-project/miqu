@@ -409,13 +409,13 @@ void OverviewConfig::setup_watcher(struct wl_event_loop* loop) {
         }
     }
 
-    // Debounce timer: wait 250ms for rapid file writes to settle
+    // Debounce timer: wait 250ms for rapid file writes to settle.
+    // Do NOT call cleanup_watcher()/setup_watcher() inside the timer callback to avoid self-removing the active timer source.
     m_debounce_timer = wl_event_loop_add_timer(m_loop,
         [](void* data) -> int {
             auto* self = static_cast<OverviewConfig*>(data);
             if (!self) return 0;
             self->load();
-            self->setup_watcher();
             if (self->m_reload_cb) {
                 self->m_reload_cb();
             }

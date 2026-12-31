@@ -36,5 +36,5 @@ Config location: `~/.config/miqufiles/miqufiles.conf`.
 cmake --build build --target miqufiles
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

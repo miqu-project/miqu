@@ -254,15 +254,18 @@ std::string find_file_in_dir(const fs::path& dir,
                              const std::vector<std::string>& exact_names,
                              const std::string& prefix = "",
                              const std::string& suffix = "") {
-    if (!fs::is_directory(dir)) return {};
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return {};
     for (const auto& name : exact_names) {
         fs::path p = dir / name;
-        if (fs::is_regular_file(p)) return p.string();
+        ec.clear();
+        if (fs::is_regular_file(p, ec)) return p.string();
     }
     if (!prefix.empty() && !suffix.empty()) {
-        std::error_code ec;
+        ec.clear();
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
-            if (!entry.is_regular_file()) continue;
+            std::error_code fec;
+            if (!entry.is_regular_file(fec)) continue;
             std::string fn = entry.path().filename().string();
             if (fn.rfind(prefix, 0) == 0 &&
                 fn.size() >= suffix.size() &&
@@ -418,9 +421,9 @@ bool VoiceEngine::synthesize(const std::string& text,
                              const PcmCallback& on_chunk,
                              std::string* out_error) {
     if (text.empty()) return false;
-    m_impl->stop_tts_flag.store(false);
 
     std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->stop_tts_flag.store(false);
     if (!m_impl->tts) {
         if (out_error) *out_error = "TTS model is not loaded";
         return false;

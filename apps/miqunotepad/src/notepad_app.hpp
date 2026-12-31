@@ -73,6 +73,7 @@ private:
 
     PromptMode m_prompt_mode = PromptMode::None;
     bool m_portal_picker_active = false;
+    std::function<void()> m_pending_after_save;
 
     std::shared_ptr<LinearLayout> m_root_layout;
     std::shared_ptr<AppHeaderBar> m_header_bar;

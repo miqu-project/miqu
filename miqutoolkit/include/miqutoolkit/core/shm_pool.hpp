@@ -11,6 +11,10 @@ class ShmPool {
 public:
     ShmPool(struct wl_shm* shm, int width, int height, double scale = 1.0);
     ~ShmPool();
+    ShmPool(const ShmPool&) = delete;
+    ShmPool& operator=(const ShmPool&) = delete;
+    ShmPool(ShmPool&&) = delete;
+    ShmPool& operator=(ShmPool&&) = delete;
 
     void resize(int width, int height, double scale = 1.0);
 

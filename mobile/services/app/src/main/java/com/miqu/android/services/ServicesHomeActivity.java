@@ -18,6 +18,8 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
+import com.miqu.android.services.ai.AiProviderPrefs;
+import com.miqu.android.services.ai.AiSettingsActivity;
 import com.miqu.android.services.ocr.OcrManagerActivity;
 import com.miqu.android.services.ocr.TessDataManager;
 import com.miqu.android.services.onnx.MiquOnnxService;
@@ -40,6 +42,8 @@ public class ServicesHomeActivity extends AppCompatActivity {
     private TextView onnxSessionsPill;
     private TextView ocrSummaryText;
     private TextView ocrStatusPill;
+    private TextView aiSummaryText;
+    private TextView aiStatusPill;
     private TextView syncStatusPill;
     private TextView syncSummaryText;
 
@@ -66,6 +70,8 @@ public class ServicesHomeActivity extends AppCompatActivity {
         onnxSessionsPill = findViewById(R.id.pill_onnx_sessions);
         ocrSummaryText = findViewById(R.id.text_ocr_summary);
         ocrStatusPill = findViewById(R.id.pill_ocr_status);
+        aiSummaryText = findViewById(R.id.text_ai_summary);
+        aiStatusPill = findViewById(R.id.pill_ai_status);
         syncStatusPill = findViewById(R.id.pill_sync_status);
         syncSummaryText = findViewById(R.id.text_sync_summary);
 
@@ -81,6 +87,9 @@ public class ServicesHomeActivity extends AppCompatActivity {
 
         findViewById(R.id.card_ocr_engine).setOnClickListener(openOcr);
         findViewById(R.id.tile_ocr).setOnClickListener(openOcr);
+
+        findViewById(R.id.card_ai_provider).setOnClickListener(v ->
+                startActivity(new Intent(this, AiSettingsActivity.class)));
 
         findViewById(R.id.card_sync_daemon).setOnClickListener(v -> {
             Intent launch = getPackageManager().getLaunchIntentForPackage(SyncForegroundService.FRONTEND_PACKAGE);
@@ -168,6 +177,21 @@ public class ServicesHomeActivity extends AppCompatActivity {
             tileOcrState.setText("No data");
             tileOcrState.setTextColor(ContextCompat.getColor(this, R.color.status_on_warning_container));
             ocrSummaryText.setText("Tap to download eng.traineddata (~4 MB)");
+        }
+
+        AiProviderPrefs.ProviderConfig aiCfg = AiProviderPrefs.resolve(this);
+        if (aiCfg != null && aiCfg.isReady()) {
+            setPillStyle(aiStatusPill, aiCfg.isLocal ? "Local" : "Cloud",
+                    R.color.status_purple_container, R.color.status_on_purple_container);
+            String label = aiCfg.displayName + (aiCfg.model.isEmpty() ? "" : " · " + aiCfg.model);
+            aiSummaryText.setText(label);
+        } else {
+            int neutralBg = MaterialColors.getColor(aiStatusPill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
+            int neutralFg = MaterialColors.getColor(aiStatusPill, com.google.android.material.R.attr.colorOnSurfaceVariant);
+            aiStatusPill.setText("Setup");
+            aiStatusPill.setBackgroundTintList(ColorStateList.valueOf(neutralBg));
+            aiStatusPill.setTextColor(neutralFg);
+            aiSummaryText.setText("Tap to configure cloud or local LLM");
         }
 
         if (SyncForegroundService.isRunning()) {

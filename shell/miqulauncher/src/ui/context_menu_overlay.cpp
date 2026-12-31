@@ -263,7 +263,7 @@ void ContextMenuOverlay::draw(cairo_t* cr, const Rect& bounds) {
 
     auto rows = compute_rows(menu_rect);
     double row_radius = std::max(4.0, radius - 4.0);
-    Color danger_col = Color::rgba(0.92f, 0.34f, 0.34f, 1.0f);
+    Color danger_col = config->colors.error;
 
     for (const auto& row : rows) {
         const auto& act = m_actions[row.index];

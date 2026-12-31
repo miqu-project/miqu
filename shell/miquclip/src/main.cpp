@@ -3,11 +3,13 @@
 #include "wayland/data_control.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
 
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <iostream>
 #include <sstream>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <vector>
@@ -32,8 +34,12 @@ void print_help() {
 }
 
 bool send_copy_to_daemon(bool primary, const std::string& mime, const std::vector<uint8_t>& data) {
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
+
+    timeval tv{2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -56,6 +62,7 @@ bool send_copy_to_daemon(bool primary, const std::string& mime, const std::vecto
         size_t off = 0;
         while (off < n) {
             ssize_t w = write(fd, p + off, n - off);
+            if (w < 0 && errno == EINTR) continue;
             if (w <= 0) return false;
             off += static_cast<size_t>(w);
         }
@@ -66,7 +73,12 @@ bool send_copy_to_daemon(bool primary, const std::string& mime, const std::vecto
               (data.empty() || write_all(data.data(), data.size()));
 
     char resp[64];
-    ssize_t rn = ok ? read(fd, resp, sizeof(resp) - 1) : -1;
+    ssize_t rn = -1;
+    if (ok) {
+        do {
+            rn = read(fd, resp, sizeof(resp) - 1);
+        } while (rn < 0 && errno == EINTR);
+    }
     close(fd);
     return ok && rn > 0 && std::strncmp(resp, "OK", 2) == 0;
 }
@@ -100,9 +112,15 @@ int cmd_copy(int argc, char* argv[], int start_idx) {
         data.assign(joined.begin(), joined.end());
     } else {
         char buf[16384];
-        ssize_t n;
-        while ((n = read(STDIN_FILENO, buf, sizeof(buf))) > 0) {
-            data.insert(data.end(), reinterpret_cast<uint8_t*>(buf), reinterpret_cast<uint8_t*>(buf) + n);
+        while (true) {
+            ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
+            if (n > 0) {
+                data.insert(data.end(), reinterpret_cast<uint8_t*>(buf), reinterpret_cast<uint8_t*>(buf) + n);
+            } else if (n < 0 && errno == EINTR) {
+                continue;
+            } else {
+                break;
+            }
         }
     }
 
@@ -144,6 +162,7 @@ int cmd_paste(int argc, char* argv[], int start_idx) {
         size_t off = 0;
         while (off < data.size()) {
             ssize_t w = write(STDOUT_FILENO, data.data() + off, data.size() - off);
+            if (w < 0 && errno == EINTR) continue;
             if (w <= 0) break;
             off += static_cast<size_t>(w);
         }

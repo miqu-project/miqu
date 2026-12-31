@@ -4,12 +4,42 @@
 #include <iostream>
 #include <sstream>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <unistd.h>
 
 namespace miqu {
 
 namespace fs = std::filesystem;
+
+namespace {
+
+std::string to_lower_str(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+int fuzzy_score(const std::string& hay, const std::string& needle) {
+    if (needle.empty()) return 1;
+    if (hay.rfind(needle, 0) == 0) return 10000 - static_cast<int>(hay.size());
+    size_t pos = hay.find(needle);
+    if (pos != std::string::npos) return 5000 - static_cast<int>(pos);
+    size_t ni = 0;
+    int score = 0;
+    int streak = 0;
+    for (size_t i = 0; i < hay.size() && ni < needle.size(); ++i) {
+        if (hay[i] == needle[ni]) {
+            ++ni;
+            ++streak;
+            score += 10 + streak * 5;
+        } else {
+            streak = 0;
+        }
+    }
+    return (ni == needle.size()) ? score : 0;
+}
+
+} // namespace
 
 DmenuProvider::DmenuProvider() {}
 
@@ -32,9 +62,8 @@ LauncherItem DmenuProvider::parse_line(const std::string& line, size_t index) {
         }
 
         for (size_t i = 0; i + 1 < tokens.size(); i += 2) {
-            std::string key = tokens[i];
+            std::string key = to_lower_str(tokens[i]);
             std::string val = tokens[i + 1];
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
 
             if (key == "icon") {
                 std::string expanded = FsUtils::expand_user_path(val);
@@ -51,7 +80,7 @@ LauncherItem DmenuProvider::parse_line(const std::string& line, size_t index) {
             } else if (key == "actions") {
                 item.custom_actions_spec = val;
             } else if (key == "nonselectable") {
-                std::transform(val.begin(), val.end(), val.begin(), ::tolower);
+                val = to_lower_str(val);
                 item.non_selectable = (val == "true" || val == "1");
             }
         }
@@ -98,22 +127,24 @@ std::vector<LauncherItem> DmenuProvider::query(const std::string& filter_text) {
         return m_items;
     }
 
-    std::string lower_filter = filter_text;
-    std::transform(lower_filter.begin(), lower_filter.end(), lower_filter.begin(), ::tolower);
+    std::string lower_filter = to_lower_str(filter_text);
 
-    std::vector<LauncherItem> results;
+    std::vector<std::pair<int, LauncherItem>> scored;
     for (const auto& item : m_items) {
-        std::string lower_title = item.title;
-        std::transform(lower_title.begin(), lower_title.end(), lower_title.begin(), ::tolower);
-
-        std::string lower_meta = item.meta_tags;
-        std::transform(lower_meta.begin(), lower_meta.end(), lower_meta.begin(), ::tolower);
-
-        if (lower_title.find(lower_filter) != std::string::npos ||
-            (!lower_meta.empty() && lower_meta.find(lower_filter) != std::string::npos)) {
-            results.push_back(item);
+        int s = fuzzy_score(to_lower_str(item.title), lower_filter);
+        if (!item.meta_tags.empty()) {
+            s = std::max(s, fuzzy_score(to_lower_str(item.meta_tags), lower_filter) - 50);
+        }
+        if (s > 0) {
+            scored.push_back({s, item});
         }
     }
+    std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) {
+        return a.first > b.first;
+    });
+    std::vector<LauncherItem> results;
+    results.reserve(scored.size());
+    for (auto& kv : scored) results.push_back(std::move(kv.second));
     return results;
 }
 

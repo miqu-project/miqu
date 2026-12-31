@@ -18,6 +18,15 @@ import com.miqu.android.recitation.data.QuranDatabaseHelper;
 import com.miqu.android.recitation.data.SurahRepository;
 import com.miqu.android.recitation.data.search.MiniLMEmbedder;
 import com.miqu.android.recitation.data.search.VectorIndex;
+import com.miqu.android.services.client.MiquServicesClient;
+import com.google.android.material.sidesheet.SideSheetDialog;
+import android.view.MenuItem;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import com.miqu.android.recitation.databinding.ActivitySemanticSearchBinding;
 import com.miqu.android.recitation.model.Surah;
 import com.miqu.android.recitation.model.TranslationEdition;
@@ -358,9 +367,13 @@ public class SemanticSearchActivity extends AppCompatActivity {
     private final Map<Integer, String> surahNameMap = new HashMap<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
     private final AtomicInteger searchGeneration = new AtomicInteger(0);
     private Future<?> activeSearchFuture;
     private String currentQuery = "";
+    private List<SemanticSearchAdapter.ResultItem> currentResults = new ArrayList<>();
+    private MiquServicesClient.AiConnection aiConn;
+    private MenuItem summariseMenuItem;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -389,6 +402,18 @@ public class SemanticSearchActivity extends AppCompatActivity {
         });
 
         binding.toolbar.setNavigationOnClickListener(v -> finish());
+        binding.toolbar.inflateMenu(R.menu.menu_semantic_search);
+        summariseMenuItem = binding.toolbar.getMenu().findItem(R.id.action_summarise);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_summarise) {
+                openSummariseSheet();
+                return true;
+            }
+            return false;
+        });
+
+        aiConn = new MiquServicesClient.AiConnection(this);
+        aiConn.bind();
 
         quranDb = QuranDatabaseHelper.getInstance(this);
         surahRepo = new SurahRepository(this);
@@ -451,6 +476,11 @@ public class SemanticSearchActivity extends AppCompatActivity {
             }
         });
         executor.shutdown();
+        if (aiConn != null) {
+            aiConn.close();
+            aiConn = null;
+        }
+        aiExecutor.shutdownNow();
     }
 
     private boolean isCancelled(int gen) {
@@ -508,6 +538,10 @@ public class SemanticSearchActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isCancelled(gen)) return;
                     showLoading(false, null);
+                    currentResults = new ArrayList<>(finalItems);
+                    if (summariseMenuItem != null) {
+                        summariseMenuItem.setEnabled(!currentResults.isEmpty());
+                    }
                     adapter.submitList(finalItems, query);
                     binding.textStatus.setVisibility(View.VISIBLE);
                     binding.textStatus.setText(finalItems.size() + " matching verses");
@@ -537,6 +571,169 @@ public class SemanticSearchActivity extends AppCompatActivity {
         binding.recyclerResults.setVisibility(loading ? View.GONE : View.VISIBLE);
         if (loading) {
             binding.textEmpty.setVisibility(View.GONE);
+            if (summariseMenuItem != null) {
+                summariseMenuItem.setEnabled(false);
+            }
         }
+    }
+
+    private void openSummariseSheet() {
+        if (currentResults == null || currentResults.isEmpty()) {
+            Toast.makeText(this, "Search first to summarise results.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!MiquServicesClient.isInstalled(this)) {
+            Toast.makeText(this, MiquServicesClient.MSG_INSTALL_REQUIRED, Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("i searched quran for '").append(currentQuery)
+                .append("' and found the following results:\n\n");
+        for (SemanticSearchAdapter.ResultItem item : currentResults) {
+            prompt.append(item.surahName)
+                    .append(" ")
+                    .append(item.surahNumber)
+                    .append(":")
+                    .append(item.verseNumber)
+                    .append(" — ")
+                    .append(item.text)
+                    .append("\n");
+        }
+        prompt.append("\nNow please summarise");
+        final String finalPrompt = prompt.toString();
+
+        SideSheetDialog dialog = new SideSheetDialog(this);
+        dialog.setCanceledOnTouchOutside(false);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT));
+        root.setPadding(pad, pad, pad, pad);
+
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(pad, pad + bars.top, pad, pad + bars.bottom);
+            return insets;
+        });
+
+        TextView title = new TextView(this);
+        title.setText("AI Summary");
+        title.setTextSize(18f);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        root.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Connecting to Miqu Services...");
+        subtitle.setTextSize(12f);
+        subtitle.setAlpha(0.75f);
+        subtitle.setPadding(0, pad / 4, 0, pad / 2);
+        root.addView(subtitle);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        TextView body = new TextView(this);
+        body.setText("Summarising " + currentResults.size() + " verses...");
+        body.setTextSize(14.5f);
+        body.setTextIsSelectable(true);
+        body.setLineSpacing(0f, 1.25f);
+        scroll.addView(body);
+        root.addView(scroll, scrollLp);
+
+        com.google.android.material.button.MaterialButton closeBtn =
+                new com.google.android.material.button.MaterialButton(this);
+        closeBtn.setText("Close");
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        btnLp.topMargin = pad / 2;
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        root.addView(closeBtn, btnLp);
+
+        dialog.setContentView(root);
+
+        final String reqId = "rec_sum_" + System.nanoTime();
+        final StringBuilder acc = new StringBuilder();
+        final boolean[] dismissed = {false};
+
+        dialog.setOnDismissListener(d -> {
+            dismissed[0] = true;
+            if (aiConn != null) {
+                aiConn.cancel(reqId);
+            }
+        });
+        dialog.show();
+
+        aiExecutor.execute(() -> {
+            if (dismissed[0]) return;
+            try {
+                JSONObject status = new JSONObject(aiConn.getStatusJson(8_000L));
+                if (!status.optBoolean("configured", false)) {
+                    runOnUiThread(() -> {
+                        if (dismissed[0]) return;
+                        subtitle.setText("Not configured");
+                        body.setText("No LLM is configured in Miqu Services. Open Miqu Services → AI Provider to choose a cloud provider or Local / Custom.");
+                    });
+                    return;
+                }
+                String src = status.optString("source", "AI");
+                String mdl = status.optString("model", "");
+                String label = mdl.isEmpty() ? src : (src + " · " + mdl);
+                runOnUiThread(() -> {
+                    if (!dismissed[0]) subtitle.setText(label);
+                });
+
+                String messagesJson = new JSONArray()
+                        .put(new JSONObject().put("role", "user").put("content", finalPrompt))
+                        .toString();
+
+                aiConn.chatStream(reqId, messagesJson, "", 8_000L, new MiquServicesClient.AiStreamListener() {
+                    @Override
+                    public void onModelResolved(String source, String model, boolean isLocal) {
+                        String lbl = model.isEmpty() ? source : (source + " · " + model);
+                        runOnUiThread(() -> {
+                            if (!dismissed[0]) subtitle.setText(lbl);
+                        });
+                    }
+
+                    @Override
+                    public void onChunk(String delta) {
+                        acc.append(delta);
+                        String snap = acc.toString();
+                        runOnUiThread(() -> {
+                            if (!dismissed[0]) body.setText(snap);
+                        });
+                    }
+
+                    @Override
+                    public void onDone() {
+                        String finalTxt = acc.toString().trim();
+                        runOnUiThread(() -> {
+                            if (!dismissed[0]) {
+                                body.setText(finalTxt.isEmpty() ? "(No response)" : finalTxt);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        String txt = acc.length() > 0 ? acc + "\n\n" + error : error;
+                        runOnUiThread(() -> {
+                            if (!dismissed[0]) body.setText(txt);
+                        });
+                    }
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Unable to connect to Miqu Services AI";
+                runOnUiThread(() -> {
+                    if (!dismissed[0]) {
+                        subtitle.setText("Error");
+                        body.setText(msg);
+                    }
+                });
+            }
+        });
     }
 }

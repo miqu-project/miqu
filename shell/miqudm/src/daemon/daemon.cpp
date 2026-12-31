@@ -43,8 +43,24 @@ Daemon::~Daemon() {
     stop();
 }
 
+bool Daemon::is_peer_authorized(uid_t peer_uid) const {
+    if (peer_uid == 0) return true;
+    return m_greeter_uid != static_cast<uid_t>(-1) && peer_uid == m_greeter_uid;
+}
+
 bool Daemon::setup_ipc_socket() {
     cleanup_ipc_socket();
+
+    // Resolve greeter uid/gid early so the socket can be scoped exclusively to root:greeter.
+    const auto& conf = ConfigManager::get().daemon();
+    struct passwd* gpw = getpwnam(conf.greeter_user.c_str());
+    if (!gpw) gpw = getpwnam("greeter");
+    if (!gpw) gpw = getpwnam("sddm");
+    if (!gpw) gpw = getpwnam("miqudm");
+    if (gpw && gpw->pw_uid != 0) {
+        m_greeter_uid = gpw->pw_uid;
+        m_greeter_gid = gpw->pw_gid;
+    }
 
     fs::path p(m_socket_path);
     std::error_code ec;
@@ -53,28 +69,38 @@ bool Daemon::setup_ipc_socket() {
         chmod(p.parent_path().c_str(), 0755);
     }
 
-    m_server_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    m_server_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (m_server_fd < 0) {
         std::cerr << "[miqudm-daemon] Failed to create socket: " << strerror(errno) << std::endl;
         return false;
     }
 
-    int flags = fcntl(m_server_fd, F_GETFL, 0);
-    fcntl(m_server_fd, F_SETFL, flags | O_NONBLOCK);
-
     struct sockaddr_un addr = {};
     addr.sun_family = AF_UNIX;
+    if (m_socket_path.size() >= sizeof(addr.sun_path)) {
+        close(m_server_fd);
+        m_server_fd = -1;
+        return false;
+    }
     std::strncpy(addr.sun_path, m_socket_path.c_str(), sizeof(addr.sun_path) - 1);
 
-    if (bind(m_server_fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
+    mode_t old_umask = umask(0007);
+    int br = bind(m_server_fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
+    umask(old_umask);
+    if (br < 0) {
         std::cerr << "[miqudm-daemon] Failed to bind socket " << m_socket_path << ": " << strerror(errno) << std::endl;
         close(m_server_fd);
         m_server_fd = -1;
         return false;
     }
 
-    // Allow permissions for greeter user to connect
-    chmod(m_socket_path.c_str(), 0666);
+    // Restrict socket to root and the greeter group (never world-writable 0666).
+    if (geteuid() == 0 && m_greeter_gid != static_cast<gid_t>(-1)) {
+        chown(m_socket_path.c_str(), 0, m_greeter_gid);
+        chmod(m_socket_path.c_str(), 0660);
+    } else {
+        chmod(m_socket_path.c_str(), 0600);
+    }
 
     if (listen(m_server_fd, 8) < 0) {
         std::cerr << "[miqudm-daemon] Failed to listen on socket: " << strerror(errno) << std::endl;
@@ -127,8 +153,14 @@ void Daemon::start_greeter() {
     if (!pw) pw = getpwnam("greeter");
     if (!pw) pw = getpwnam("sddm");
     if (!pw) pw = getpwnam("miqudm");
+    if (!pw || pw->pw_uid == 0) {
+        std::cerr << "[miqudm-daemon] Refusing to start greeter without an unprivileged greeter user account." << std::endl;
+        return;
+    }
+    m_greeter_uid = pw->pw_uid;
+    m_greeter_gid = pw->pw_gid;
 
-    std::string runtime_dir = pw ? ("/run/user/" + std::to_string(pw->pw_uid)) : "/run/miqudm/runtime";
+    std::string runtime_dir = "/run/user/" + std::to_string(pw->pw_uid);
     std::error_code ec;
     fs::create_directories(runtime_dir, ec);
     if (pw) {
@@ -182,19 +214,29 @@ void Daemon::start_greeter() {
                       << greeter_pam.get_last_error() << std::endl;
         }
 
-        if (pw && pw->pw_uid != 0) {
-            initgroups(pw->pw_name, pw->pw_gid);
+        if (initgroups(pw->pw_name, pw->pw_gid) != 0) {
+            std::cerr << "[miqudm-daemon] initgroups failed: " << strerror(errno) << std::endl;
+            _exit(1);
+        }
 
-            // Ensure supplementary groups for DRM, libinput, and seat access
-            std::vector<gid_t> supp_groups = { pw->pw_gid };
-            struct group* gr = nullptr;
-            if ((gr = getgrnam("video")) != nullptr) supp_groups.push_back(gr->gr_gid);
-            if ((gr = getgrnam("input")) != nullptr) supp_groups.push_back(gr->gr_gid);
-            if ((gr = getgrnam("seat")) != nullptr) supp_groups.push_back(gr->gr_gid);
-            setgroups(supp_groups.size(), supp_groups.data());
+        // Ensure supplementary groups for DRM, libinput, and seat access
+        std::vector<gid_t> supp_groups = { pw->pw_gid };
+        struct group* gr = nullptr;
+        if ((gr = getgrnam("video")) != nullptr) supp_groups.push_back(gr->gr_gid);
+        if ((gr = getgrnam("input")) != nullptr) supp_groups.push_back(gr->gr_gid);
+        if ((gr = getgrnam("seat")) != nullptr) supp_groups.push_back(gr->gr_gid);
+        if (setgroups(supp_groups.size(), supp_groups.data()) != 0) {
+            std::cerr << "[miqudm-daemon] setgroups failed: " << strerror(errno) << std::endl;
+            _exit(1);
+        }
 
-            setgid(pw->pw_gid);
-            setuid(pw->pw_uid);
+        if (setgid(pw->pw_gid) != 0) {
+            std::cerr << "[miqudm-daemon] setgid failed: " << strerror(errno) << std::endl;
+            _exit(1);
+        }
+        if (setuid(pw->pw_uid) != 0) {
+            std::cerr << "[miqudm-daemon] setuid failed: " << strerror(errno) << std::endl;
+            _exit(1);
         }
 
         clearenv();
@@ -294,7 +336,11 @@ void Daemon::stop_greeter() {
     }
 }
 
-void Daemon::handle_client_message(int client_fd, const std::string& line) {
+void Daemon::handle_client_message(int client_fd, ClientState& client, const std::string& line) {
+    if (!is_peer_authorized(client.peer_uid)) {
+        return;
+    }
+
     Json::Value root;
     if (!IpcProtocol::parse_json(line, root)) return;
 
@@ -311,11 +357,22 @@ void Daemon::handle_client_message(int client_fd, const std::string& line) {
             conf.default_session,
             conf.last_user
         );
-        write(client_fd, reply.c_str(), reply.size());
+        [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
     } else if (type == "authenticate") {
+        auto now = std::chrono::steady_clock::now();
+        if (now < client.auth_blocked_until || now < m_global_auth_blocked_until) {
+            std::string reply = IpcProtocol::serialize_auth_result(false, "Too many failed attempts; please wait.");
+            [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
+            return;
+        }
+
         std::string user = root.get("username", "").asString();
         std::string pass = root.get("password", "").asString();
         std::cout << "[miqudm-daemon] Authenticating user: " << user << std::endl;
+
+        // Clear any prior unlaunched auth session on this connection
+        client.authenticated_user.clear();
+        client.authenticated_pam.reset();
 
         bool ok = false;
         std::string err_msg;
@@ -327,23 +384,35 @@ void Daemon::handle_client_message(int client_fd, const std::string& line) {
                 err_msg = pam->get_last_error();
                 if (err_msg.empty()) err_msg = "Authentication failed";
                 pam->end();
+                client.failed_auths++;
+                m_global_failed_auths++;
+                if (client.failed_auths >= 5 || m_global_failed_auths >= 5) {
+                    client.auth_blocked_until = now + std::chrono::seconds(3);
+                    m_global_auth_blocked_until = now + std::chrono::seconds(3);
+                }
             } else {
-                m_authenticated_user = user;
-                m_authenticated_pam = std::move(pam);
+                client.failed_auths = 0;
+                m_global_failed_auths = 0;
+                client.authenticated_user = user;
+                client.authenticated_pam = std::move(pam);
             }
         } else {
             err_msg = pam->get_last_error();
         }
+        if (!pass.empty()) {
+            explicit_bzero(pass.data(), pass.size());
+            pass.clear();
+        }
 
         std::string reply = IpcProtocol::serialize_auth_result(ok, err_msg);
-        write(client_fd, reply.c_str(), reply.size());
+        [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
     } else if (type == "start_session") {
         std::string user = root.get("username", "").asString();
         std::string session_id = root.get("session_id", "").asString();
 
-        if (user != m_authenticated_user || !m_authenticated_pam || user.empty()) {
+        if (user != client.authenticated_user || !client.authenticated_pam || user.empty()) {
             std::string reply = IpcProtocol::serialize_session_started(false, "User not authenticated");
-            write(client_fd, reply.c_str(), reply.size());
+            [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
             return;
         }
 
@@ -353,7 +422,7 @@ void Daemon::handle_client_message(int client_fd, const std::string& line) {
         });
         if (u_it == m_cached_users.end()) {
             std::string reply = IpcProtocol::serialize_session_started(false, "User not found");
-            write(client_fd, reply.c_str(), reply.size());
+            [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
             return;
         }
 
@@ -363,13 +432,13 @@ void Daemon::handle_client_message(int client_fd, const std::string& line) {
         });
         if (s_it == m_cached_sessions.end()) {
             std::string reply = IpcProtocol::serialize_session_started(false, "Session not found");
-            write(client_fd, reply.c_str(), reply.size());
+            [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
             return;
         }
 
         // Send acknowledgement before tearing down greeter
         std::string reply = IpcProtocol::serialize_session_started(true, "Launching session...");
-        write(client_fd, reply.c_str(), reply.size());
+        [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
 
         // 1. Clear VT text buffer & hide cursor so DRM release shows black instead of boot text
         clear_vt(ConfigManager::get().daemon().vt);
@@ -385,19 +454,20 @@ void Daemon::handle_client_message(int client_fd, const std::string& line) {
         m_user_session_pid = SessionRunner::launch_user_session(
             *u_it,
             *s_it,
-            std::move(m_authenticated_pam),
+            std::move(client.authenticated_pam),
             ConfigManager::get().daemon().vt
         );
-        m_authenticated_user.clear();
+        client.authenticated_user.clear();
     } else if (type == "power_action") {
         std::string action = root.get("action", "").asString();
         bool ok = false;
         if (action == "reboot") ok = LogindManager::get().reboot();
         else if (action == "poweroff") ok = LogindManager::get().power_off();
         else if (action == "suspend") ok = LogindManager::get().suspend();
+        else if (action == "hibernate") ok = LogindManager::get().execute_power_action(PowerAction::Hibernate);
 
         std::string reply = IpcProtocol::serialize_power_result(ok);
-        write(client_fd, reply.c_str(), reply.size());
+        [[maybe_unused]] ssize_t ignored = write(client_fd, reply.c_str(), reply.size());
     }
 }
 
@@ -405,10 +475,11 @@ void Daemon::run() {
     m_running = true;
     start_greeter();
 
+    constexpr size_t kMaxClientBuffer = 65536;
     std::vector<pollfd> fds;
     fds.push_back({m_server_fd, POLLIN, 0});
 
-    std::vector<std::string> buffers(1);
+    std::vector<ClientState> clients(1);
     char chunk[2048];
 
     while (m_running) {
@@ -421,8 +492,10 @@ void Daemon::run() {
             if (waited == m_user_session_pid) {
                 std::cout << "[miqudm-daemon] User session exited with status " << status << std::endl;
                 m_user_session_pid = -1;
-                m_authenticated_user.clear();
-                m_authenticated_pam.reset();
+                for (auto& c : clients) {
+                    c.authenticated_user.clear();
+                    c.authenticated_pam.reset();
+                }
 
                 // Re-launch greeter
                 start_greeter();
@@ -445,12 +518,19 @@ void Daemon::run() {
 
         // New client connection on server socket
         if (fds[0].revents & POLLIN) {
-            int client_fd = accept(m_server_fd, nullptr, nullptr);
+            int client_fd = accept4(m_server_fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
             if (client_fd >= 0) {
-                int flags = fcntl(client_fd, F_GETFL, 0);
-                fcntl(client_fd, F_SETFL, flags | O_NONBLOCK);
-                fds.push_back({client_fd, POLLIN, 0});
-                buffers.emplace_back();
+                struct ucred cred{};
+                socklen_t cred_len = sizeof(cred);
+                if (getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
+                    !is_peer_authorized(cred.uid)) {
+                    close(client_fd);
+                } else {
+                    ClientState st;
+                    st.peer_uid = cred.uid;
+                    fds.push_back({client_fd, POLLIN, 0});
+                    clients.push_back(std::move(st));
+                }
             }
         }
 
@@ -459,28 +539,34 @@ void Daemon::run() {
             if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
                 close(fds[i].fd);
                 fds.erase(fds.begin() + i);
-                buffers.erase(buffers.begin() + i);
+                clients.erase(clients.begin() + i);
                 continue;
             }
 
             if (fds[i].revents & POLLIN) {
                 ssize_t n = read(fds[i].fd, chunk, sizeof(chunk) - 1);
                 if (n > 0) {
+                    if (clients[i].buffer.size() + static_cast<size_t>(n) > kMaxClientBuffer) {
+                        close(fds[i].fd);
+                        fds.erase(fds.begin() + i);
+                        clients.erase(clients.begin() + i);
+                        continue;
+                    }
                     chunk[n] = '\0';
-                    buffers[i].append(chunk, n);
+                    clients[i].buffer.append(chunk, static_cast<size_t>(n));
 
                     size_t pos = 0;
-                    while ((pos = buffers[i].find('\n')) != std::string::npos) {
-                        std::string line = buffers[i].substr(0, pos);
-                        buffers[i].erase(0, pos + 1);
+                    while ((pos = clients[i].buffer.find('\n')) != std::string::npos) {
+                        std::string line = clients[i].buffer.substr(0, pos);
+                        clients[i].buffer.erase(0, pos + 1);
                         if (!line.empty()) {
-                            handle_client_message(fds[i].fd, line);
+                            handle_client_message(fds[i].fd, clients[i], line);
                         }
                     }
                 } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
                     close(fds[i].fd);
                     fds.erase(fds.begin() + i);
-                    buffers.erase(buffers.begin() + i);
+                    clients.erase(clients.begin() + i);
                     continue;
                 }
             }
@@ -500,7 +586,6 @@ void Daemon::stop() {
         kill(m_user_session_pid, SIGTERM);
         m_user_session_pid = -1;
     }
-    m_authenticated_pam.reset();
     cleanup_ipc_socket();
 }
 

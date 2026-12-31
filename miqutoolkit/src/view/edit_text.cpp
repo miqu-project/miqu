@@ -86,6 +86,7 @@ void EditText::set_text(std::string text) {
     m_redo_stack.clear();
     m_needs_scroll_to_cursor = true;
     m_layout_dirty = true;
+    request_redraw();
 }
 
 void EditText::clear() {
@@ -94,6 +95,7 @@ void EditText::clear() {
     m_selection_anchor = 0;
     m_mouse_selecting = false;
     m_layout_dirty = true;
+    request_redraw();
 }
 
 int EditText::prev_utf8_pos(int pos) const {

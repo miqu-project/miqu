@@ -7,6 +7,8 @@
 #include <vector>
 #include <memory>
 #include <string>
+#include <mutex>
+#include <atomic>
 
 namespace miqunotify {
 
@@ -36,8 +38,9 @@ private:
     std::string get_state_file_path();
     void log_debug(const std::string& msg) const;
 
-    uint32_t m_next_id = 1;
+    std::atomic<uint32_t> m_next_id{1};
     bool m_dnd_active = false;
+    mutable std::mutex m_history_mutex;
     std::vector<Notification> m_history;
 
     std::unique_ptr<DBusService> m_dbus;

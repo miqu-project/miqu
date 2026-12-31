@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Thalamus
+GenericName=AI Assistant & Command Router
+Comment=Deterministic command router and streaming AI assistant for the Miqu desktop
+Exec=miquthalamus
+Icon=miquthalamus
+Terminal=false
+Type=Application
+Categories=Utility;Accessory;
+Keywords=ai;assistant;thalamus;command;ocr;translate;define;ollama;
+StartupWMClass=miquthalamus

@@ -42,6 +42,8 @@ private:
     TaskbarItemButton* m_preview_anchor = nullptr;
     uint32_t m_hover_timer_id = 0;
     uint32_t m_dismiss_timer_id = 0;
+    uint64_t m_config_listener_id = 0;
+    uint64_t m_sync_gen = 0;
 };
 
 } // namespace miqubar

@@ -35,5 +35,5 @@ Add desktop shortcuts by placing `.desktop` files into `~/Desktop/`.
 cmake --build build --target miqudesk
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

@@ -772,7 +772,7 @@ static void sync_miqutoolkit_icon_theme(const std::string& theme) {
     fs::path tk_conf = tk_dir / "miqutoolkit.conf";
     std::error_code ec;
     if (!fs::exists(tk_dir, ec) || !fs::exists(tk_conf, ec)) {
-        std::system("miqutoolkit-cli --init-config >/dev/null 2>&1");
+        exec_capture({"miqutoolkit-cli", "--init-config"});
     }
     if (!fs::exists(tk_dir, ec)) {
         fs::create_directories(tk_dir, ec);
@@ -990,8 +990,7 @@ void MillerView::render_icon_packs_preview(const std::shared_ptr<SettingItem>& i
             (void)idx;
             if (!item || !item->icon_packs_cfg) return;
             item->icon_packs_cfg->icon_theme = val;
-            std::string cmd = "gsettings set org.gnome.desktop.interface icon-theme '" + val + "' 2>/dev/null &";
-            std::system(cmd.c_str());
+            exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "icon-theme", val});
             maybe_setup_miqutoolkit_source_and_notify(25);
             sync_miqutoolkit_icon_theme(val);
             item->last_action_message = "System icon pack set to: " + val;
@@ -1238,8 +1237,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
             (void)idx;
             if (!item || !item->cursor_cfg) return;
             item->cursor_cfg->cursor_theme = val;
-            std::string cmd = "gsettings set org.gnome.desktop.interface cursor-theme '" + val + "' 2>/dev/null &";
-            std::system(cmd.c_str());
+            exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", val});
             sync_miquland_cursor_config(val, item->cursor_cfg->cursor_size);
             item->last_action_message = "Cursor theme set to: " + val;
             deferred_rebuild_preview(10);
@@ -1271,8 +1269,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
             if (idx >= 0 && idx < static_cast<int>(item->cursor_cfg->available_cursor_sizes.size())) {
                 int sz = item->cursor_cfg->available_cursor_sizes[idx];
                 item->cursor_cfg->cursor_size = sz;
-                std::string cmd = "gsettings set org.gnome.desktop.interface cursor-size " + std::to_string(sz) + " 2>/dev/null &";
-                std::system(cmd.c_str());
+                exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-size", std::to_string(sz)});
                 sync_miquland_cursor_config(item->cursor_cfg->cursor_theme, sz);
                 item->last_action_message = "Cursor size set to: " + std::to_string(sz) + " px";
                 deferred_rebuild_preview(10);

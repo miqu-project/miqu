@@ -608,6 +608,7 @@ bool GridView::on_scroll_stop(uint32_t /*axis_source*/) {
 }
 
 bool GridView::on_key(const KeyPressEvent& event) {
+    if (!is_visible() || !is_enabled()) return false;
     if (!m_keyboard_navigation_enabled || !m_selection_model) return false;
     int total = static_cast<int>(get_item_count());
     if (!event.pressed || total == 0) return false;
@@ -721,12 +722,9 @@ bool GridView::on_key(const KeyPressEvent& event) {
             break;
 
         case XKB_KEY_Tab:
-            if (event.has_shift()) {
-                target = (old_cursor > 0) ? old_cursor - 1 : total - 1;
-            } else {
-                target = (old_cursor < total - 1) ? old_cursor + 1 : 0;
-            }
-            break;
+        case XKB_KEY_ISO_Left_Tab:
+            // Let Window handle Tab / Shift+Tab focus traversal instead of trapping focus in the grid.
+            return false;
 
         default:
             return false;

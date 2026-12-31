@@ -11,12 +11,21 @@
 #include <algorithm>
 #include <filesystem>
 #include <chrono>
+#include <sys/stat.h>
 
 namespace fs = std::filesystem;
 
 namespace miqu {
 
 namespace {
+
+bool is_safe_profile_name(const std::string& name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    for (unsigned char c : name) {
+        if (c == '/' || c == '\\' || c < 0x20 || c == 0x7F) return false;
+    }
+    return name.find("..") == std::string::npos;
+}
 
 std::string format_bytes(uint64_t bytes) {
     if (bytes < 1024) {
@@ -252,7 +261,7 @@ void VpnBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
         : "Disconnected (Direct ISP Route)";
 
     std::string killswitch_str = state.killswitch_active
-        ? "Active (Outer traffic blocked if tunnel drops)"
+        ? "Saved (Enable Firewall Outgoing=Deny to enforce tunnel-only)"
         : "Disabled (Standard route fallback)";
 
     item->telemetry = {
@@ -268,7 +277,7 @@ void VpnBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
 }
 
 bool VpnBackend::connect_profile(const std::string& profile_name) {
-    if (profile_name.empty()) return false;
+    if (!is_safe_profile_name(profile_name)) return false;
 
     // Disconnect any currently active VPN tunnel before switching
     disconnect();
@@ -333,10 +342,15 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
 
     // Save a persistent copy in ~/.config/miqusettings/vpn_profiles/
     const char* home = getenv("HOME");
-    if (home && vpn_type == "wireguard") {
+    if (home && vpn_type == "wireguard" && is_safe_profile_name(stem)) {
         std::string dir = std::string(home) + "/.config/miqusettings/vpn_profiles";
         fs::create_directories(dir, ec);
-        fs::copy_file(file_path, dir + "/" + stem + ".conf", fs::copy_options::overwrite_existing, ec);
+        ::chmod(dir.c_str(), 0700);
+        std::string dst = dir + "/" + stem + ".conf";
+        fs::copy_file(file_path, dst, fs::copy_options::overwrite_existing, ec);
+        if (!ec) {
+            ::chmod(dst.c_str(), 0600);
+        }
     }
 
     if (!res.ok()) {
@@ -352,7 +366,7 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
 }
 
 bool VpnBackend::delete_profile(const std::string& profile_name) {
-    if (profile_name.empty()) return false;
+    if (!is_safe_profile_name(profile_name)) return false;
 
     bool nm_ok = exec_capture({"nmcli", "connection", "delete", profile_name}).ok();
     bool file_removed = false;

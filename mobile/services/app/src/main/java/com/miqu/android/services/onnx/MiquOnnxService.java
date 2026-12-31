@@ -102,13 +102,12 @@ public class MiquOnnxService extends Service {
             if (modelFd == null) {
                 throw new RemoteException("Model file descriptor is null");
             }
-            try {
+            try (ParcelFileDescriptor pfd = modelFd) {
                 String key = scopedKey(sessionId);
                 if (offset < 0) {
-                    modelFd.close();
                     throw new IllegalArgumentException("Negative model offset: " + offset);
                 }
-                byte[] modelBytes = readFdSlice(modelFd, offset, length);
+                byte[] modelBytes = readFdSlice(pfd, offset, length);
                 int maxThreads = Math.max(1, Runtime.getRuntime().availableProcessors());
                 int threads = intraOpThreads > 0
                         ? Math.min(intraOpThreads, maxThreads)

@@ -12,6 +12,9 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <iostream>
 #include <cstring>
+#include <csignal>
+#include <climits>
+#include <fcntl.h>
 #include <algorithm>
 #include <map>
 #include <filesystem>
@@ -71,7 +74,8 @@ const struct wl_seat_listener AppEngine::s_seat_listener = {
     .capabilities = [](void* data, struct wl_seat*, uint32_t caps) {
         auto* self = static_cast<AppEngine*>(data);
         self->m_seat_capabilities = caps;
-        for (auto& win : self->m_windows) {
+        auto windows_copy = self->m_windows;
+        for (auto& win : windows_copy) {
             if (win) win->update_seat_capabilities(caps);
         }
     },
@@ -133,16 +137,36 @@ const struct wl_data_source_listener AppEngine::s_data_source_listener = {
     .send = [](void* data, struct wl_data_source* source, const char*, int32_t fd) {
         auto* self = static_cast<AppEngine*>(data);
         if (source == self->m_active_data_source) {
+            // Avoid SIGPIPE killing the process if the receiver closes early.
+            int flags = fcntl(fd, F_GETFL, 0);
+            if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+            struct sigaction old_act{};
+            struct sigaction ign_act{};
+            ign_act.sa_handler = SIG_IGN;
+            sigemptyset(&ign_act.sa_mask);
+            sigaction(SIGPIPE, &ign_act, &old_act);
+
             size_t written = 0;
             const std::string& payload = self->m_owned_clip_data;
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
             while (written < payload.size()) {
                 ssize_t n = write(fd, payload.data() + written, payload.size() - written);
                 if (n < 0) {
                     if (errno == EINTR) continue;
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        auto now = std::chrono::steady_clock::now();
+                        if (now >= deadline) break;
+                        int wait_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+                        struct pollfd pfd{fd, POLLOUT, 0};
+                        int pr = poll(&pfd, 1, std::max(1, wait_ms));
+                        if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP))) break;
+                        continue;
+                    }
                     break;
                 }
                 written += static_cast<size_t>(n);
             }
+            sigaction(SIGPIPE, &old_act, nullptr);
         }
         close(fd);
     },
@@ -172,38 +196,32 @@ std::shared_ptr<AppEngine> AppEngine::create() {
 
     s_instance = engine.get();
 
-    // Pre-warm default font map, fontconfig, and gdk-pixbuf module loader concurrently in background
-    ThreadPool::get().enqueue([]() {
-        auto* fontmap = pango_cairo_font_map_get_default();
-        if (fontmap) {
-            auto* ctx = pango_font_map_create_context(fontmap);
-            if (ctx) {
-                auto* desc = pango_font_description_from_string("Sans 11");
-                auto* font = pango_font_map_load_font(fontmap, ctx, desc);
-                if (font) g_object_unref(font);
+    // Warm fontmap and gdk-pixbuf loader table on the main thread (neither library guarantees thread-safe init).
+    if (auto* fontmap = pango_cairo_font_map_get_default()) {
+        if (auto* ctx = pango_font_map_create_context(fontmap)) {
+            if (auto* desc = pango_font_description_from_string("Sans 11")) {
+                if (auto* font = pango_font_map_load_font(fontmap, ctx, desc)) {
+                    g_object_unref(font);
+                }
                 pango_font_description_free(desc);
-                g_object_unref(ctx);
             }
+            g_object_unref(ctx);
         }
+    }
 
-        // Force GdkPixbuf to initialize module loader table (e.g. libpixbufloader-png.so)
-        GSList* formats = gdk_pixbuf_get_formats();
-        if (formats) g_slist_free(formats);
-        GError* lerr = nullptr;
-        GdkPixbufLoader* loader = gdk_pixbuf_loader_new_with_type("png", &lerr);
-        if (loader) {
-            gdk_pixbuf_loader_close(loader, nullptr);
-            g_object_unref(loader);
-        } else if (lerr) {
-            g_error_free(lerr);
-        }
-    });
+    if (GSList* formats = gdk_pixbuf_get_formats()) {
+        g_slist_free(formats);
+    }
 
     return engine;
 }
 
 AppEngine::~AppEngine() {
+    // Move windows out before destroying so Window::~Window -> unregister_window does not mutate while clearing.
+    auto windows_to_close = std::move(m_windows);
     m_windows.clear();
+    m_quit_on_last_window = false;
+    windows_to_close.clear();
 
     if (m_wakeup_fd >= 0) {
         close(m_wakeup_fd);
@@ -431,6 +449,10 @@ void AppEngine::cancel_delayed(uint64_t timer_id) {
         if (it != m_delayed_tasks.end()) {
             m_delayed_tasks.erase(it);
         }
+        if (m_dispatching_delayed) {
+            m_cancelled_in_batch = true;
+            m_cancelled_ids.push_back(timer_id);
+        }
     }
 }
 
@@ -452,7 +474,8 @@ uint64_t AppEngine::add_repeating_timer(int interval_ms, std::function<void()> t
 }
 
 void AppEngine::request_redraw_all() {
-    for (auto& win : m_windows) {
+    auto snapshot = m_windows;
+    for (auto& win : snapshot) {
         if (win) {
             win->schedule_redraw();
         }
@@ -511,7 +534,7 @@ int AppEngine::enter_loop() {
                     if (t.trigger_time < earliest) earliest = t.trigger_time;
                 }
                 auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(earliest - now).count();
-                timeout_ms = std::max(0, static_cast<int>(diff));
+                timeout_ms = static_cast<int>(std::clamp<int64_t>(diff, 0, INT_MAX));
             }
         }
 
@@ -562,14 +585,19 @@ int AppEngine::enter_loop() {
             }
         }
 
-        std::vector<std::function<void()>> expired_tasks;
+        struct ExpiredEntry {
+            uint64_t id;
+            bool repeating;
+            std::function<void()> task;
+        };
+        std::vector<ExpiredEntry> expired_tasks;
         now = std::chrono::steady_clock::now();
         {
             std::lock_guard<std::mutex> lock(m_tasks_mutex);
             auto it = m_delayed_tasks.begin();
             while (it != m_delayed_tasks.end()) {
                 if (now >= it->trigger_time) {
-                    if (it->task) expired_tasks.push_back(it->task);
+                    if (it->task) expired_tasks.push_back({it->id, it->interval_ms > 0, it->task});
                     if (it->interval_ms > 0) {
                         it->trigger_time = now + std::chrono::milliseconds(it->interval_ms);
                         ++it;
@@ -581,8 +609,28 @@ int AppEngine::enter_loop() {
                 }
             }
         }
-        for (auto& task : expired_tasks) {
-            task();
+        m_dispatching_delayed = true;
+        for (auto& entry : expired_tasks) {
+            if (entry.repeating) {
+                bool still_active = false;
+                {
+                    std::lock_guard<std::mutex> lock(m_tasks_mutex);
+                    still_active = std::any_of(m_delayed_tasks.begin(), m_delayed_tasks.end(),
+                                               [id = entry.id](const auto& t) { return t.id == id; });
+                }
+                if (!still_active) continue;
+            } else if (m_cancelled_in_batch) {
+                std::lock_guard<std::mutex> lock(m_tasks_mutex);
+                bool cancelled = std::find(m_cancelled_ids.begin(), m_cancelled_ids.end(), entry.id) != m_cancelled_ids.end();
+                if (cancelled) continue;
+            }
+            entry.task();
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_tasks_mutex);
+            m_dispatching_delayed = false;
+            m_cancelled_ids.clear();
+            m_cancelled_in_batch = false;
         }
 
         if (inotify_idx >= 0 && (pfd[inotify_idx].revents & POLLIN)) {
@@ -670,24 +718,25 @@ void AppEngine::setup_config_watcher() {
     }
 
     std::map<std::string, std::vector<std::string>> dir_to_files;
+    std::error_code fs_ec;
     for (const auto& fpath : files_to_watch) {
         fs::path p(fpath);
         fs::path pdir = p.parent_path();
         std::string fname = p.filename().string();
-        if (fs::exists(pdir)) {
+        if (fs::exists(pdir, fs_ec)) {
             dir_to_files[pdir.string()].push_back(fname);
             // Also watch grandparent directory for symlink swaps (e.g. current -> scheme)
-            if (pdir.has_parent_path() && fs::exists(pdir.parent_path())) {
+            if (pdir.has_parent_path() && fs::exists(pdir.parent_path(), fs_ec)) {
                 dir_to_files[pdir.parent_path().string()].push_back(pdir.filename().string());
             }
-        } else if (pdir.has_parent_path() && fs::exists(pdir.parent_path())) {
+        } else if (pdir.has_parent_path() && fs::exists(pdir.parent_path(), fs_ec)) {
             // If parent doesn't exist yet, watch grandparent for parent directory creation
             dir_to_files[pdir.parent_path().string()].push_back(pdir.filename().string());
         }
     }
 
     for (const auto& [dir_path, fnames] : dir_to_files) {
-        int wd = inotify_add_watch(m_inotify_fd, dir_path.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
+        int wd = inotify_add_watch(m_inotify_fd, dir_path.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE);
         if (wd >= 0) {
             for (const auto& fn : fnames) {
                 m_inotify_watches.emplace_back(wd, fn);
@@ -702,11 +751,23 @@ void AppEngine::handle_inotify_events() {
 
     while (true) {
         ssize_t len = read(m_inotify_fd, buffer, sizeof(buffer));
-        if (len <= 0) break;
+        if (len < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (len == 0) break;
 
         for (char* ptr = buffer; ptr < buffer + len; ) {
             auto* event = reinterpret_cast<const struct inotify_event*>(ptr);
-            if (event->len > 0) {
+            if (event->mask & IN_IGNORED) {
+                m_inotify_watches.erase(
+                    std::remove_if(m_inotify_watches.begin(), m_inotify_watches.end(),
+                                   [wd = event->wd](const auto& entry) { return entry.first == wd; }),
+                    m_inotify_watches.end());
+                ptr += sizeof(struct inotify_event) + event->len;
+                continue;
+            }
+            if (event->len > 0 && (event->mask & (IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE))) {
                 std::string ev_name(event->name);
                 for (const auto& [wd, fname] : m_inotify_watches) {
                     if (wd == event->wd && fname == ev_name) {
@@ -723,13 +784,15 @@ void AppEngine::handle_inotify_events() {
         Config::get()->init_toolkit_defaults();
         setup_config_watcher();
 
-        for (auto& win : m_windows) {
+        auto windows_copy = m_windows;
+        for (auto& win : windows_copy) {
             if (win) {
                 win->refresh_theme();
             }
         }
 
-        for (auto& listener : m_theme_change_listeners) {
+        auto listeners_copy = m_theme_change_listeners;
+        for (auto& listener : listeners_copy) {
             if (listener) listener();
         }
     }
@@ -782,7 +845,8 @@ bool AppEngine::set_clipboard(const std::string& data, const std::string& mime_t
 }
 
 std::string AppEngine::get_clipboard_text() {
-    if (m_active_data_source && m_owned_clip_mime.rfind("text/", 0) == 0) {
+    if (m_active_data_source &&
+        (m_owned_clip_mime.rfind("text/", 0) == 0 || m_owned_clip_mime == "UTF8_STRING")) {
         return m_owned_clip_data;
     }
     if (!m_selection_offer || !m_display) return "";
@@ -797,22 +861,30 @@ std::string AppEngine::get_clipboard_text() {
     if (chosen_mime.empty()) return "";
 
     int pipefd[2];
-    if (pipe(pipefd) != 0) return "";
+    if (pipe2(pipefd, O_CLOEXEC) != 0) return "";
 
     wl_data_offer_receive(m_selection_offer, chosen_mime.c_str(), pipefd[1]);
     close(pipefd[1]);
     wl_display_flush(m_display);
 
+    constexpr size_t kMaxClipboardBytes = 16u * 1024u * 1024u;
     std::string result;
     char buf[4096];
     struct pollfd pfd{pipefd[0], POLLIN, 0};
-    while (true) {
+    while (result.size() < kMaxClipboardBytes) {
         int ret = poll(&pfd, 1, 500);
-        if (ret <= 0) break;
+        if (ret < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (ret == 0) break;
         if (pfd.revents & (POLLIN | POLLHUP)) {
             ssize_t n = read(pipefd[0], buf, sizeof(buf));
             if (n > 0) {
-                result.append(buf, static_cast<size_t>(n));
+                size_t to_append = std::min(static_cast<size_t>(n), kMaxClipboardBytes - result.size());
+                result.append(buf, to_append);
+            } else if (n < 0 && errno == EINTR) {
+                continue;
             } else {
                 break;
             }

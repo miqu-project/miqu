@@ -35,5 +35,5 @@ Config location: `~/.config/miqumusic/miqumusic.conf`.
 cmake --build build --target miqumusic
 
 # Standalone:
-./make.sh
+cd ../.. && ./install.sh
 ```

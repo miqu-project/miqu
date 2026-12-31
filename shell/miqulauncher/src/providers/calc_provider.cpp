@@ -7,6 +7,9 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
 namespace miqu {
 
@@ -23,6 +26,7 @@ enum class TokenType {
     LParen,
     RParen,
     Identifier,
+    Invalid,
     End
 };
 
@@ -66,7 +70,17 @@ public:
             return read_identifier();
         }
 
-        return {TokenType::End, 0.0, ""};
+        return {TokenType::Invalid, 0.0, std::string(1, c)};
+    }
+
+    bool peek_starts_primary() const {
+        size_t p = m_pos;
+        while (p < m_input.size() && std::isspace(static_cast<unsigned char>(m_input[p]))) {
+            ++p;
+        }
+        if (p >= m_input.size()) return false;
+        unsigned char c = static_cast<unsigned char>(m_input[p]);
+        return std::isdigit(c) || c == '.' || c == '(' || std::isalpha(c);
     }
 
 private:
@@ -90,23 +104,36 @@ private:
                 break;
             }
         }
+        if (m_pos < m_input.size() && (m_input[m_pos] == 'e' || m_input[m_pos] == 'E')) {
+            size_t exp_pos = m_pos + 1;
+            if (exp_pos < m_input.size() && (m_input[exp_pos] == '+' || m_input[exp_pos] == '-')) {
+                exp_pos++;
+            }
+            if (exp_pos < m_input.size() && std::isdigit(static_cast<unsigned char>(m_input[exp_pos]))) {
+                m_pos = exp_pos;
+                while (m_pos < m_input.size() && std::isdigit(static_cast<unsigned char>(m_input[m_pos]))) {
+                    m_pos++;
+                }
+            }
+        }
         std::string num_str = m_input.substr(start, m_pos - start);
         double val = 0.0;
         try {
             val = std::stod(num_str);
         } catch (...) {
-            return {TokenType::End, 0.0, ""};
+            return {TokenType::Invalid, 0.0, num_str};
         }
         return {TokenType::Number, val, num_str};
     }
 
     Token read_identifier() {
         size_t start = m_pos;
-        while (m_pos < m_input.size() && std::isalpha(static_cast<unsigned char>(m_input[m_pos]))) {
+        while (m_pos < m_input.size() && (std::isalpha(static_cast<unsigned char>(m_input[m_pos])) ||
+               std::isdigit(static_cast<unsigned char>(m_input[m_pos])))) {
             m_pos++;
         }
         std::string id = m_input.substr(start, m_pos - start);
-        std::transform(id.begin(), id.end(), id.begin(), ::tolower);
+        std::transform(id.begin(), id.end(), id.begin(), [](unsigned char ch) { return std::tolower(ch); });
         return {TokenType::Identifier, 0.0, id};
     }
 
@@ -147,11 +174,11 @@ private:
     }
 
     double parse_term() {
-        double val = parse_factor();
+        double val = parse_unary();
         while (m_current.type == TokenType::Multiply || m_current.type == TokenType::Divide || m_current.type == TokenType::Modulo) {
             TokenType op = m_current.type;
             advance();
-            double right = parse_factor();
+            double right = parse_unary();
             if (op == TokenType::Multiply) {
                 val *= right;
             } else if (op == TokenType::Divide) {
@@ -165,16 +192,6 @@ private:
         return val;
     }
 
-    double parse_factor() {
-        double val = parse_unary();
-        if (m_current.type == TokenType::Power) {
-            advance();
-            double right = parse_factor();
-            val = std::pow(val, right);
-        }
-        return val;
-    }
-
     double parse_unary() {
         if (m_current.type == TokenType::Plus) {
             advance();
@@ -184,15 +201,25 @@ private:
             advance();
             return -parse_unary();
         }
-        return parse_primary();
+        return parse_power();
+    }
+
+    double parse_power() {
+        double val = parse_primary();
+        if (m_current.type == TokenType::Power) {
+            advance();
+            double right = parse_unary();
+            val = std::pow(val, right);
+        }
+        return val;
     }
 
     double parse_primary() {
         if (m_current.type == TokenType::Number) {
             double v = m_current.value;
             advance();
-            if (m_current.type == TokenType::Modulo) {
-                // Suffix percentage, e.g. 15% -> 0.15
+            if (m_current.type == TokenType::Modulo && !m_lexer.peek_starts_primary()) {
+                // Suffix percentage (e.g. 15% -> 0.15), leaving binary modulo (10 % 3) intact
                 advance();
                 v /= 100.0;
             }
@@ -281,7 +308,7 @@ bool CalcProvider::is_math_query(const std::string& query) {
 
     // Check for math keywords
     std::string lower = query;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return std::tolower(ch); });
     if (lower.find("sqrt") != std::string::npos ||
         lower.find("sin") != std::string::npos ||
         lower.find("cos") != std::string::npos ||
@@ -298,8 +325,15 @@ bool CalcProvider::is_math_query(const std::string& query) {
 std::string CalcProvider::format_number(double val) {
     if (std::isnan(val)) return "NaN";
     if (std::isinf(val)) return val > 0 ? "Infinity" : "-Infinity";
+    if (std::abs(val) == 0.0) val = 0.0;
 
     std::ostringstream ss;
+    double av = std::abs(val);
+    if (av >= 1e15 || (av > 0.0 && av < 1e-6)) {
+        ss << std::scientific << std::setprecision(8) << val;
+        return ss.str();
+    }
+
     ss << std::fixed << std::setprecision(6) << val;
     std::string str = ss.str();
 
@@ -355,9 +389,38 @@ std::optional<LauncherItem> CalcProvider::evaluate(const std::string& query) {
 void CalcProvider::activate(const LauncherItem& item) {
     if (item.return_value.empty()) return;
 
-    // Copy result to clipboard via miquclip
-    std::string copy_cmd = "printf '%s' " + item.return_value + " | miquclip copy 2>/dev/null";
-    AppManager::launch_command(copy_cmd);
+    // Copy result to clipboard via miquclip without shell interpolation
+    std::string text = item.return_value;
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        pid_t grand = fork();
+        if (grand == 0) {
+            int pfd[2];
+            if (pipe2(pfd, O_CLOEXEC) != 0) _exit(127);
+            pid_t writer = fork();
+            if (writer == 0) {
+                close(pfd[0]);
+                size_t off = 0;
+                while (off < text.size()) {
+                    ssize_t w = write(pfd[1], text.data() + off, text.size() - off);
+                    if (w <= 0) break;
+                    off += static_cast<size_t>(w);
+                }
+                close(pfd[1]);
+                _exit(0);
+            }
+            close(pfd[1]);
+            dup2(pfd[0], STDIN_FILENO);
+            close(pfd[0]);
+            execlp("miquclip", "miquclip", "copy", nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    } else if (pid > 0) {
+        int status = 0;
+        waitpid(pid, &status, 0);
+    }
 }
 
 } // namespace miqu

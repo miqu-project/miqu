@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <poll.h>
+#include <sys/eventfd.h>
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -12,6 +14,28 @@
 #include <fcntl.h>
 
 namespace miqubar {
+
+namespace {
+bool run_exec_silent(const char* const argv[]) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        int dn = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (dn >= 0) {
+            dup2(dn, STDOUT_FILENO);
+            dup2(dn, STDERR_FILENO);
+            close(dn);
+        }
+        execvp(argv[0], const_cast<char* const*>(argv));
+        _exit(127);
+    }
+    if (pid < 0) return false;
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return false;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+} // namespace
 
 AudioBackend& AudioBackend::get() {
     static AudioBackend s_instance;
@@ -37,16 +61,17 @@ void AudioBackend::init(miqu::AppEngine* engine) {
 
     // 3. Start pactl subscribe monitor thread if pactl exists
     if (access("/usr/bin/pactl", X_OK) == 0) {
+        m_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         int pipe_fds[2];
-        if (pipe(pipe_fds) == 0) {
+        if (m_wake_fd >= 0 && pipe2(pipe_fds, O_CLOEXEC) == 0) {
             pid_t pid = fork();
             if (pid == 0) {
                 // Child process
-                close(pipe_fds[0]);
                 dup2(pipe_fds[1], STDOUT_FILENO);
+                close(pipe_fds[0]);
                 close(pipe_fds[1]);
 
-                int dev_null = open("/dev/null", O_WRONLY);
+                int dev_null = open("/dev/null", O_WRONLY | O_CLOEXEC);
                 if (dev_null >= 0) {
                     dup2(dev_null, STDERR_FILENO);
                     close(dev_null);
@@ -59,18 +84,24 @@ void AudioBackend::init(miqu::AppEngine* engine) {
                 close(pipe_fds[1]);
                 m_sub_pid = pid;
                 m_pipe_fd = pipe_fds[0];
+                int fl = fcntl(m_pipe_fd, F_GETFL, 0);
+                if (fl >= 0) fcntl(m_pipe_fd, F_SETFL, fl | O_NONBLOCK);
                 m_monitor_thread = std::thread(&AudioBackend::monitor_worker, this);
             } else {
                 close(pipe_fds[0]);
                 close(pipe_fds[1]);
+                close(m_wake_fd);
+                m_wake_fd = -1;
             }
+        } else if (m_wake_fd >= 0) {
+            close(m_wake_fd);
+            m_wake_fd = -1;
         }
     }
 }
 
 void AudioBackend::shutdown() {
-    if (!m_running.load()) return;
-    m_running.store(false);
+    if (!m_running.exchange(false)) return;
 
     // Stop dispatch thread
     {
@@ -81,16 +112,25 @@ void AudioBackend::shutdown() {
         m_dispatch_thread.join();
     }
 
-    // Stop monitor process & thread
+    // Wake monitor thread & stop pactl child cleanly
+    if (m_wake_fd >= 0) {
+        uint64_t val = 1;
+        ssize_t ignored = write(m_wake_fd, &val, sizeof(val));
+        (void)ignored;
+    }
     if (m_sub_pid > 0) {
         kill(m_sub_pid, SIGTERM);
+    }
+    if (m_monitor_thread.joinable()) {
+        m_monitor_thread.join();
     }
     if (m_pipe_fd >= 0) {
         close(m_pipe_fd);
         m_pipe_fd = -1;
     }
-    if (m_monitor_thread.joinable()) {
-        m_monitor_thread.join();
+    if (m_wake_fd >= 0) {
+        close(m_wake_fd);
+        m_wake_fd = -1;
     }
     if (m_sub_pid > 0) {
         waitpid(m_sub_pid, nullptr, 0);
@@ -195,40 +235,65 @@ AudioSinkInfo AudioBackend::query_sink_info_raw() {
 }
 
 void AudioBackend::monitor_worker() {
-    if (m_pipe_fd < 0) return;
+    if (m_pipe_fd < 0 || m_wake_fd < 0) return;
 
-    FILE* fp = fdopen(m_pipe_fd, "r");
-    if (!fp) return;
-
-    char buf[256];
+    std::string pending;
+    char buf[512];
     while (m_running.load()) {
-        if (!fgets(buf, sizeof(buf), fp)) {
+        struct pollfd pfds[2];
+        pfds[0] = {m_pipe_fd, POLLIN, 0};
+        pfds[1] = {m_wake_fd, POLLIN, 0};
+        int ret = poll(pfds, 2, -1);
+        if (ret < 0) {
+            if (errno == EINTR) continue;
             break;
         }
-
-        std::string line(buf);
-        // Look for sink change events or server changes from PipeWire
-        if (line.find("'change' on sink") != std::string::npos ||
-            line.find("'change' on server") != std::string::npos ||
-            line.find("'new' on sink") != std::string::npos ||
-            line.find("'remove' on sink") != std::string::npos) {
-
-            AudioSinkInfo new_info = query_sink_info_raw();
-            bool changed = false;
-            {
-                std::lock_guard<std::mutex> lock(m_state_mutex);
-                if (m_cached_info.volume != new_info.volume || m_cached_info.muted != new_info.muted) {
-                    m_cached_info = new_info;
-                    changed = true;
+        if (pfds[1].revents & POLLIN) {
+            uint64_t val = 0;
+            ssize_t ignored = read(m_wake_fd, &val, sizeof(val));
+            (void)ignored;
+            if (!m_running.load()) break;
+        }
+        if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            if (!(pfds[0].revents & POLLIN)) break;
+        }
+        if (pfds[0].revents & POLLIN) {
+            ssize_t n = read(m_pipe_fd, buf, sizeof(buf));
+            if (n == 0) break;
+            if (n < 0) {
+                if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
+                break;
+            }
+            pending.append(buf, static_cast<size_t>(n));
+            bool need_refresh = false;
+            size_t nl = 0;
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                std::string line = pending.substr(0, nl);
+                pending.erase(0, nl + 1);
+                if (line.find("'change' on sink") != std::string::npos ||
+                    line.find("'change' on server") != std::string::npos ||
+                    line.find("'new' on sink") != std::string::npos ||
+                    line.find("'remove' on sink") != std::string::npos) {
+                    need_refresh = true;
                 }
             }
-            if (changed) {
-                notify_listeners_on_main_thread(new_info);
+            if (pending.size() > 8192) pending.clear();
+            if (need_refresh) {
+                AudioSinkInfo new_info = query_sink_info_raw();
+                bool changed = false;
+                {
+                    std::lock_guard<std::mutex> lock(m_state_mutex);
+                    if (m_cached_info.volume != new_info.volume || m_cached_info.muted != new_info.muted) {
+                        m_cached_info = new_info;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    notify_listeners_on_main_thread(new_info);
+                }
             }
         }
     }
-
-    fclose(fp);
 }
 
 void AudioBackend::dispatch_worker() {
@@ -255,13 +320,20 @@ void AudioBackend::dispatch_worker() {
         }
 
         if (do_mute_toggle) {
-            std::system("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle 2>/dev/null || pactl set-sink-mute @DEFAULT_SINK@ toggle 2>/dev/null");
+            const char* wp_args[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", nullptr};
+            if (!run_exec_silent(wp_args)) {
+                const char* pa_args[] = {"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", nullptr};
+                run_exec_silent(pa_args);
+            }
         }
 
         if (vol_to_set >= 0) {
-            float norm = vol_to_set / 100.0f;
-            std::string cmd = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ " + std::to_string(norm) + " 2>/dev/null";
-            std::system(cmd.c_str());
+            std::string pct_arg = std::to_string(std::clamp(vol_to_set, 0, 100)) + "%";
+            const char* wp_args[] = {"wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", pct_arg.c_str(), nullptr};
+            if (!run_exec_silent(wp_args)) {
+                const char* pa_args[] = {"pactl", "set-sink-volume", "@DEFAULT_SINK@", pct_arg.c_str(), nullptr};
+                run_exec_silent(pa_args);
+            }
         }
 
         // Small sleep to coalesce subsequent high-frequency slider events

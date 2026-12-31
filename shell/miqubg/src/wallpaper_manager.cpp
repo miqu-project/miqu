@@ -59,7 +59,9 @@ std::string WallpaperManager::resolve_default_wallpaper() {
 
 miqu::FitMode WallpaperManager::parse_mode(const std::string& mode_str) {
     std::string s = mode_str;
-    std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     if (s == "fit" || s == "contain") return miqu::FitMode::Contain;
     if (s == "stretch" || s == "fill") return miqu::FitMode::Fill;
     if (s == "center") return miqu::FitMode::Center;

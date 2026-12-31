@@ -3,7 +3,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <algorithm>
+#include <cerrno>
+#include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 
@@ -36,7 +39,8 @@ static int create_anonymous_file(off_t size) {
 
     if (fd < 0) return -1;
 
-    if (ftruncate(fd, size) < 0) {
+    while (ftruncate(fd, size) < 0) {
+        if (errno == EINTR) continue;
         close(fd);
         return -1;
     }
@@ -88,8 +92,13 @@ void ShmPool::resize(int width, int height, double scale) {
 bool ShmPool::create_buffer(Buffer& buf) {
     if (m_pixel_width <= 0 || m_pixel_height <= 0 || !m_shm) return false;
 
-    int stride = m_pixel_width * 4;
-    int size = stride * m_pixel_height;
+    int64_t stride64 = static_cast<int64_t>(m_pixel_width) * 4;
+    int64_t size64 = stride64 * static_cast<int64_t>(m_pixel_height);
+    if (stride64 <= 0 || size64 <= 0 || stride64 > INT_MAX || size64 > INT_MAX) {
+        return false;
+    }
+    int stride = static_cast<int>(stride64);
+    int size = static_cast<int>(size64);
 
     int fd = create_anonymous_file(size);
     if (fd < 0) return false;

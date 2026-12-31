@@ -171,6 +171,10 @@ void BarRootView::sync_theme() {
     if (m_start_btn) m_start_btn->sync_style();
     if (m_search_btn) m_search_btn->sync_style();
     if (m_taskbar) m_taskbar->sync_theme();
+    if (m_ws_btn) m_ws_btn->request_redraw();
+    if (m_media) m_media->request_redraw();
+    update_telemetry();
+    update_clock();
     request_redraw();
 }
 
@@ -198,6 +202,7 @@ void BarRootView::show_flyout(PopupType type, std::shared_ptr<miqu::View> anchor
 
     std::string ns_suffix = "flyout";
     switch (type) {
+        case PopupType::Media: ns_suffix = "media"; break;
         case PopupType::Network: ns_suffix = "network"; break;
         case PopupType::Bluetooth: ns_suffix = "bluetooth"; break;
         case PopupType::Sound: ns_suffix = "sound"; break;
@@ -295,8 +300,9 @@ void BarRootView::update_telemetry() {
 }
 
 void BarRootView::update_clock() {
-    if (m_clock) m_clock->update_time();
-    request_redraw();
+    if (m_clock) {
+        m_clock->update_time();
+    }
 }
 
 // ==========================================
@@ -378,15 +384,22 @@ void BarWindow::schedule_next_telemetry() {
     auto* engine = miqu::AppEngine::instance();
     if (!engine || !m_running) return;
 
-    m_telemetry_timer_id = engine->post_delayed(500, [this]() {
+    const auto& cfg = BarConfig::get();
+    bool show_seconds = (cfg.time_format.find("%S") != std::string::npos ||
+                         cfg.time_format.find("%T") != std::string::npos ||
+                         cfg.time_format.find("%r") != std::string::npos ||
+                         cfg.time_format.find("%X") != std::string::npos);
+    int tick_ms = show_seconds ? 1000 : std::clamp(cfg.telemetry_interval_ms, 500, 15000);
+
+    m_telemetry_timer_id = engine->post_delayed(tick_ms, [this, tick_ms]() {
         m_telemetry_timer_id = 0;
         if (!m_running || !m_window) return;
 
-        m_clock_ticks += 500;
+        m_clock_ticks += tick_ms;
         if (m_root_view) {
             m_root_view->update_clock();
-            const auto& cfg = BarConfig::get();
-            if (m_clock_ticks >= cfg.telemetry_interval_ms) {
+            const auto& cur_cfg = BarConfig::get();
+            if (m_clock_ticks >= cur_cfg.telemetry_interval_ms) {
                 m_root_view->update_telemetry();
                 m_clock_ticks = 0;
             }

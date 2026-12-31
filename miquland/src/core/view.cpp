@@ -561,7 +561,14 @@ void View::get_surface_offset(int& out_x, int& out_y) const {
 }
 
 void View::set_geometry(int x, int y, int width, int height) {
-    if (m_x == x && m_y == y && m_width == width && m_height == height && m_mapped) {
+    int bw = (m_is_fullscreen || m_is_override_redirect || m_using_csd) ? 0 : Config::get().get_window_border_width();
+    int client_w = std::max(1, width - 2 * bw);
+    int client_h = std::max(1, height - 2 * bw);
+    bool xdg_size_mismatch = (m_type == ViewType::Xdg && m_xdg_toplevel &&
+                              (m_xdg_toplevel->scheduled.width != client_w ||
+                               m_xdg_toplevel->scheduled.height != client_h));
+
+    if (m_x == x && m_y == y && m_width == width && m_height == height && m_mapped && !xdg_size_mismatch) {
         return;
     }
 
@@ -584,10 +591,6 @@ void View::set_geometry(int x, int y, int width, int height) {
     if (m_scene_tree) {
         wlr_scene_node_set_position(&m_scene_tree->node, x, y);
     }
-
-    int bw = (m_is_fullscreen || m_is_override_redirect || m_using_csd) ? 0 : Config::get().get_window_border_width();
-    int client_w = std::max(1, width - 2 * bw);
-    int client_h = std::max(1, height - 2 * bw);
 
     int surf_ox = 0, surf_oy = 0;
     get_surface_offset(surf_ox, surf_oy);
@@ -677,9 +680,8 @@ void View::set_fullscreen(bool fullscreen) {
         m_saved_geometry.y = m_y;
         m_saved_geometry.w = m_width;
         m_saved_geometry.h = m_height;
-        m_saved_geometry.workspace_tree = m_workspace ?
-            ((m_is_floating || m_is_dialog) ? m_workspace->get_floating_tree() : m_workspace->get_tiled_tree())
-            : nullptr;
+        // Never cache raw workspace_tree* across fullscreen lifetime (workspace can be pruned).
+        m_saved_geometry.workspace_tree = nullptr;
 
         // Reparent to the overlay scene tree so it sits above everything
         if (m_scene_tree) {
@@ -687,13 +689,14 @@ void View::set_fullscreen(bool fullscreen) {
             wlr_scene_node_raise_to_top(&m_scene_tree->node);
         }
 
-        // Cover the entire output (no border offset)
+        // Cover the view's own output (falling back to primary) using exact layout coordinates
         struct wlr_box output_box = {};
-        wlr_output_effective_resolution(primary_out->get_wlr_output(), &output_box.width, &output_box.height);
-        // Account for output layout position
-        struct wlr_box layout_box = output_mgr->get_primary_geometry();
-        output_box.x = layout_box.x;
-        output_box.y = layout_box.y;
+        if (output_mgr->get_layout()) {
+            wlr_output_layout_get_box(output_mgr->get_layout(), primary_out->get_wlr_output(), &output_box);
+        }
+        if (output_box.width <= 0 || output_box.height <= 0) {
+            wlr_output_effective_resolution(primary_out->get_wlr_output(), &output_box.width, &output_box.height);
+        }
 
         m_x = output_box.x;
         m_y = output_box.y;
@@ -747,13 +750,11 @@ void View::set_fullscreen(bool fullscreen) {
         // --- Exit fullscreen ---
         m_is_fullscreen = false;
 
-        // Reparent back to workspace scene tree
-        struct wlr_scene_tree* parent_tree = m_saved_geometry.workspace_tree;
-        if (!parent_tree && m_workspace) {
-            parent_tree = (m_is_floating || m_is_dialog)
-                ? m_workspace->get_floating_tree()
-                : m_workspace->get_tiled_tree();
-        }
+        // Reparent back to current workspace scene tree (safe even if workspace/floating changed)
+        m_saved_geometry.workspace_tree = nullptr;
+        struct wlr_scene_tree* parent_tree = m_workspace
+            ? ((m_is_floating || m_is_dialog) ? m_workspace->get_floating_tree() : m_workspace->get_tiled_tree())
+            : nullptr;
         if (parent_tree && m_scene_tree) {
             wlr_scene_node_reparent(&m_scene_tree->node, parent_tree);
         }
@@ -1705,12 +1706,12 @@ void View::reapply_overview_scale() {
     int surf_y = static_cast<int>(std::round(oy * scale));
     wlr_scene_node_set_position(&m_surface_scene_tree->node, surf_x, surf_y);
 
-    // Clip in root surface unscaled coordinate space to crop CSD drop-shadows
+    // Clip in scaled coordinate space matching scaled subsurface positions below.
     struct wlr_box clip = {
-        .x = geom_x,
-        .y = geom_y,
-        .width = geom_w,
-        .height = geom_h,
+        .x = static_cast<int>(std::round(geom_x * scale)),
+        .y = static_cast<int>(std::round(geom_y * scale)),
+        .width = std::max(1, static_cast<int>(std::round(geom_w * scale))),
+        .height = std::max(1, static_cast<int>(std::round(geom_h * scale))),
     };
     wlr_scene_subsurface_tree_set_clip(&m_surface_scene_tree->node, &clip);
 
@@ -1730,12 +1731,12 @@ void View::reapply_overview_scale() {
         int unscaled_h = 0;
 
         if (ss && ss->surface) {
-            if (ss->surface == d->root && d->geom_w > 0 && d->geom_h > 0) {
-                unscaled_w = d->geom_w;
-                unscaled_h = d->geom_h;
-            } else {
+            if (ss->surface->current.width > 0 && ss->surface->current.height > 0) {
                 unscaled_w = ss->surface->current.width;
                 unscaled_h = ss->surface->current.height;
+            } else if (ss->surface == d->root && d->geom_w > 0 && d->geom_h > 0) {
+                unscaled_w = d->geom_w;
+                unscaled_h = d->geom_h;
             }
 
             // If this is a subsurface, scale its tree node position relative to parent
@@ -2062,12 +2063,12 @@ void View::handle_unmap(struct wl_listener* listener, void* data) {
     // If this view is fullscreen, restore scene tree parent before normal teardown
     if (view->m_is_fullscreen) {
         view->m_is_fullscreen = false;
-        struct wlr_scene_tree* parent_tree = view->m_saved_geometry.workspace_tree;
-        if (!parent_tree && view->m_workspace) {
-            parent_tree = (view->is_floating() || view->is_dialog())
+        view->m_saved_geometry.workspace_tree = nullptr;
+        struct wlr_scene_tree* parent_tree = view->m_workspace
+            ? ((view->is_floating() || view->is_dialog())
                 ? view->m_workspace->get_floating_tree()
-                : view->m_workspace->get_tiled_tree();
-        }
+                : view->m_workspace->get_tiled_tree())
+            : nullptr;
         if (parent_tree && view->m_scene_tree) {
             wlr_scene_node_reparent(&view->m_scene_tree->node, parent_tree);
         }
@@ -2298,7 +2299,7 @@ void View::handle_commit(struct wl_listener* listener, void* data) {
 
     if (view->m_mapped && !view->m_is_animating_close) {
         if (!view->is_animating_geometry() && !view->is_animating_open() && !view->is_overview_scaled() && view->m_surface_scene_tree) {
-            int bw = Config::get().get_window_border_width();
+            int bw = (view->m_is_fullscreen || view->m_is_override_redirect || view->m_using_csd) ? 0 : Config::get().get_window_border_width();
             int cw = std::max(1, view->get_width() - 2 * bw);
             int ch = std::max(1, view->get_height() - 2 * bw);
             struct CheckBufferData { int w; int h; } cbd = { cw, ch };

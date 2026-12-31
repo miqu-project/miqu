@@ -36,7 +36,11 @@ public:
                         task = std::move(this->m_tasks.front());
                         this->m_tasks.pop();
                     }
-                    task();
+                    try {
+                        task();
+                    } catch (...) {
+                        // Prevent uncaught task exceptions from terminating worker threads.
+                    }
                 }
             });
         }

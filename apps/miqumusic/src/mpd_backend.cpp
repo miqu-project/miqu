@@ -59,7 +59,12 @@ std::string find_local_folder_cover(const std::string& track_uri) {
     if (!home || !*home || track_uri.empty()) return "";
     namespace fs = std::filesystem;
     fs::path rel(track_uri);
-    fs::path dir = fs::path(home) / "Music" / rel.parent_path();
+    if (rel.is_absolute()) return "";
+    for (const auto& comp : rel) {
+        if (comp == "..") return "";
+    }
+    fs::path music_root = fs::path(home) / "Music";
+    fs::path dir = (music_root / rel.parent_path()).lexically_normal();
     std::error_code ec;
     if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return "";
     static const char* kCandidates[] = {
@@ -123,7 +128,7 @@ bool MpdBackend::ensure_connected_locked() {
         }
         disconnect_locked();
     }
-    m_conn = mpd_connection_new(nullptr, 0, 3000);
+    m_conn = mpd_connection_new(nullptr, 0, 500);
     if (!m_conn) return false;
     if (mpd_connection_get_error(m_conn) != MPD_ERROR_SUCCESS) {
         disconnect_locked();

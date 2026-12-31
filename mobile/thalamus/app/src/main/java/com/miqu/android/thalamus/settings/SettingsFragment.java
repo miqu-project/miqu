@@ -155,8 +155,9 @@ public class SettingsFragment extends Fragment {
                 R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_WEB_SEARCH));
         SettingsUiHelper.addDivider(searchCard, true);
         rootAiRow = SettingsUiHelper.addRow(searchCard, R.drawable.ic_chat_ai,
-                "AI Provider", "Default provider, API keys",
-                R.drawable.ic_chevron_right, v -> openSection(SettingsActivity.SECTION_AI));
+                "AI Provider", "Managed in Miqu Services",
+                R.drawable.ic_chevron_right,
+                v -> com.miqu.android.services.client.MiquServicesClient.openServicesApp(requireContext()));
 
         SettingsUiHelper.addSectionHeader(col, "Tools & Content", false);
         LinearLayout toolsCard = SettingsUiHelper.addCardGroup(col);
@@ -217,16 +218,7 @@ public class SettingsFragment extends Fragment {
             rootWebRow.setSummary("Browser • " + engine);
         }
         if (rootAiRow != null) {
-            String provider = prefs.getString(ThalamusContract.KEY_SELECTED_AI_PROVIDER, "");
-            if (!TextUtils.isEmpty(provider)) {
-                String[] labels = getResources().getStringArray(R.array.ai_provider_entries);
-                String[] values = getResources().getStringArray(R.array.ai_provider_values);
-                int idx = Arrays.asList(values).indexOf(provider);
-                String display = idx >= 0 && idx < labels.length ? labels[idx] : provider;
-                rootAiRow.setSummary("Provider: " + display);
-            } else {
-                rootAiRow.setSummary("Default provider, API keys, models");
-            }
+            rootAiRow.setSummary("Managed in Miqu Services");
         }
         if (rootTranslateRow != null) {
             String engine = prefs.getString(ThalamusContract.KEY_SAVED_TRANSLATION_ENGINE, "google");

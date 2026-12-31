@@ -58,16 +58,17 @@ public final class YouCarWebViewHelper {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setAllowFileAccess(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setBuiltInZoomControls(false);
         settings.setSupportZoom(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         applyUserAgent(webView, prefs.isDesktopMode());
 
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
 
         YouCarBridge bridge = new YouCarBridge(context, webView, prefs, homeAssetUrl, isCarMode);
         webView.addJavascriptInterface(bridge, "YouCar");
@@ -75,16 +76,25 @@ public final class YouCarWebViewHelper {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
                 String scheme = request.getUrl().getScheme();
-                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) || "file".equalsIgnoreCase(scheme)) {
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) ||
+                        url.startsWith("file:///android_asset/")) {
                     return false;
                 }
                 return true;
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                bridge.setCurrentUrl(url);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                bridge.setCurrentUrl(url);
                 if (prefs.isFloatingNav() && url != null && !url.startsWith("file:///android_asset/")) {
                     view.evaluateJavascript(FLOATING_NAV_JS, null);
                 }

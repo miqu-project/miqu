@@ -8,6 +8,8 @@
 #include <thread>
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <queue>
 
 namespace miqunotify {
 
@@ -44,11 +46,24 @@ public:
     static int method_get_history(sd_bus_message* m, void* userdata, sd_bus_error* ret_error);
 
 private:
+    struct PendingSignal {
+        bool is_action = false;
+        uint32_t id = 0;
+        uint32_t reason = 0;
+        std::string action_key;
+    };
+
     void run_worker();
+    void drain_pending_signals();
+    void wakeup_worker();
 
     sd_bus* m_bus = nullptr;
     sd_bus_slot* m_slot_notifications = nullptr;
     sd_bus_slot* m_slot_control = nullptr;
+
+    int m_wakeup_fd = -1;
+    std::mutex m_signal_mutex;
+    std::queue<PendingSignal> m_pending_signals;
 
     std::thread m_worker;
     std::atomic<bool> m_running{false};

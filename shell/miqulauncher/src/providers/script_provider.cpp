@@ -2,10 +2,38 @@
 #include <iostream>
 #include <sstream>
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
 namespace miqu {
+
+static std::string to_lower_str(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+static int fuzzy_score(const std::string& hay, const std::string& needle) {
+    if (needle.empty()) return 1;
+    if (hay.rfind(needle, 0) == 0) return 10000 - static_cast<int>(hay.size());
+    size_t pos = hay.find(needle);
+    if (pos != std::string::npos) return 5000 - static_cast<int>(pos);
+    size_t ni = 0;
+    int score = 0;
+    int streak = 0;
+    for (size_t i = 0; i < hay.size() && ni < needle.size(); ++i) {
+        if (hay[i] == needle[ni]) {
+            ++ni;
+            ++streak;
+            score += 10 + streak * 5;
+        } else {
+            streak = 0;
+        }
+    }
+    return (ni == needle.size()) ? score : 0;
+}
 
 static std::string expand_path(const std::string& path) {
     if (!path.empty() && path[0] == '~') {
@@ -18,8 +46,7 @@ static std::string expand_path(const std::string& path) {
 }
 
 static bool has_image_extension(const std::string& path) {
-    std::string lower = path;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::string lower = to_lower_str(path);
     const std::vector<std::string> exts = {
         ".png", ".jpg", ".jpeg", ".webp", ".svg", ".bmp", ".gif", ".ico", ".avif"
     };
@@ -39,34 +66,59 @@ ScriptProvider::ScriptProvider(std::string script_path)
 void ScriptProvider::refresh() {
     m_raw_items.clear();
     std::string full_path = expand_path(m_script_path);
+    if (full_path.empty()) return;
 
-    FILE* pipe = popen(full_path.c_str(), "r");
-    if (!pipe) return;
+    int pipefd[2];
+    if (pipe2(pipefd, O_CLOEXEC) != 0) return;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return;
+    }
+    if (pid == 0) {
+        close(pipefd[0]);
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[1]);
+        execl(full_path.c_str(), full_path.c_str(), nullptr);
+        _exit(127);
+    }
+    close(pipefd[1]);
+
+    FILE* pipe = fdopen(pipefd[0], "r");
+    if (!pipe) {
+        close(pipefd[0]);
+        int st = 0;
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+        return;
+    }
 
     char* line_buf = nullptr;
     size_t line_len = 0;
     ssize_t read_bytes;
 
     while ((read_bytes = getline(&line_buf, &line_len, pipe)) != -1) {
-        std::string line(line_buf, read_bytes);
+        std::string line(line_buf, static_cast<size_t>(read_bytes));
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
             line.pop_back();
         }
         if (!line.empty()) {
-            m_raw_items.push_back(line);
+            m_raw_items.push_back(std::move(line));
         }
     }
     if (line_buf) {
         free(line_buf);
     }
-    pclose(pipe);
+    fclose(pipe);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 }
 
 std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) {
-    std::string lower_filter = filter_text;
-    std::transform(lower_filter.begin(), lower_filter.end(), lower_filter.begin(), ::tolower);
+    std::string lower_filter = to_lower_str(filter_text);
 
-    std::vector<LauncherItem> results;
+    std::vector<std::pair<int, LauncherItem>> scored;
     for (size_t i = 0; i < m_raw_items.size(); ++i) {
         const auto& line = m_raw_items[i];
         LauncherItem item;
@@ -87,9 +139,8 @@ std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) 
             }
 
             for (size_t k = 0; k + 1 < tokens.size(); k += 2) {
-                std::string key = tokens[k];
+                std::string key = to_lower_str(tokens[k]);
                 std::string val = tokens[k + 1];
-                std::transform(key.begin(), key.end(), key.begin(), ::tolower);
 
                 if (key == "icon") {
                     std::string expanded = expand_path(val);
@@ -106,7 +157,7 @@ std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) 
                 } else if (key == "actions") {
                     item.custom_actions_spec = val;
                 } else if (key == "nonselectable") {
-                    std::transform(val.begin(), val.end(), val.begin(), ::tolower);
+                    val = to_lower_str(val);
                     item.non_selectable = (val == "true" || val == "1");
                 }
             }
@@ -123,21 +174,25 @@ std::vector<LauncherItem> ScriptProvider::query(const std::string& filter_text) 
             }
         }
 
+        int s = 1;
         if (!filter_text.empty()) {
-            std::string lower_title = item.title;
-            std::transform(lower_title.begin(), lower_title.end(), lower_title.begin(), ::tolower);
-
-            std::string lower_meta = item.meta_tags;
-            std::transform(lower_meta.begin(), lower_meta.end(), lower_meta.begin(), ::tolower);
-
-            if (lower_title.find(lower_filter) == std::string::npos &&
-                (lower_meta.empty() || lower_meta.find(lower_filter) == std::string::npos)) {
-                continue;
+            s = fuzzy_score(to_lower_str(item.title), lower_filter);
+            if (!item.meta_tags.empty()) {
+                s = std::max(s, fuzzy_score(to_lower_str(item.meta_tags), lower_filter) - 50);
             }
+            if (s <= 0) continue;
         }
 
-        results.push_back(item);
+        scored.push_back({s, std::move(item)});
     }
+    if (!filter_text.empty()) {
+        std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) {
+            return a.first > b.first;
+        });
+    }
+    std::vector<LauncherItem> results;
+    results.reserve(scored.size());
+    for (auto& kv : scored) results.push_back(std::move(kv.second));
     return results;
 }
 

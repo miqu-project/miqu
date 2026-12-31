@@ -146,6 +146,9 @@ private:
         int interval_ms = 0;
     };
     std::vector<DelayedTask> m_delayed_tasks;
+    std::vector<uint64_t> m_cancelled_ids;
+    bool m_cancelled_in_batch = false;
+    bool m_dispatching_delayed = false;
     uint64_t m_next_timer_id = 1;
 
     int m_inotify_fd = -1;

@@ -4,6 +4,7 @@
 #include <vector>
 #include <algorithm>
 #include <filesystem>
+#include <cctype>
 #include <cstdlib>
 
 namespace miqu {
@@ -12,7 +13,7 @@ namespace fs = std::filesystem;
 class FsUtils {
 public:
     static std::string expand_user_path(const std::string& path) {
-        if (!path.empty() && path[0] == '~') {
+        if (!path.empty() && path[0] == '~' && (path.size() == 1 || path[1] == '/')) {
             const char* home = std::getenv("HOME");
             if (home) {
                 return std::string(home) + path.substr(1);
@@ -23,7 +24,8 @@ public:
 
     static bool has_image_extension(const std::string& path) {
         std::string lower = path;
-        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         const std::vector<std::string> exts = {
             ".png", ".jpg", ".jpeg", ".webp", ".svg", ".bmp", ".gif", ".ico", ".avif"
         };

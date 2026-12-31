@@ -52,6 +52,8 @@ add_executable(miqusettings
     src/preview_plugins.cpp
     src/preview_startup.cpp
     src/preview_voice_models.cpp
+    src/preview_location.cpp
+    src/preview_ai_provider.cpp
 )
 
 target_include_directories(miqusettings PRIVATE
@@ -61,12 +63,12 @@ target_include_directories(miqusettings PRIVATE
 )
 
 target_link_libraries(miqusettings PRIVATE
+    miqulocation
     PkgConfig::MIQUTOOLKIT
     PkgConfig::SDBUSCPP
     Threads::Threads
     OpenSSL::SSL
     OpenSSL::Crypto
-    stdc++fs
     ${CMAKE_DL_LIBS}
 )
 
@@ -93,7 +95,4 @@ install(FILES assets/miqusettings.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miqu
 install(FILES assets/schemes.toml DESTINATION ${CMAKE_INSTALL_DATADIR}/miqusettings)
 install(FILES assets/darkmode DESTINATION ${CMAKE_INSTALL_DATADIR}/miqusettings)
 install(FILES assets/miqusettings.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES assets/miquland.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
-install(FILES assets/miquland-128.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps RENAME miquland.png)
-install(FILES assets/miquland-64.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/64x64/apps RENAME miquland.png)
-install(FILES assets/miquland-48.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/48x48/apps RENAME miquland.png)
+# Shared miquland icons are installed by miquland itself; keep only app assets here.

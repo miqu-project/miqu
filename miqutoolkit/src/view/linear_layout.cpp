@@ -159,7 +159,10 @@ void LinearLayout::draw(cairo_t* cr, const Rect& bounds) {
     int origin_x = content_rect.x;
     int origin_y = content_rect.y;
 
-    if (avail_w <= 0 || avail_h <= 0) return;
+    if (avail_w <= 0 || avail_h <= 0) {
+        if (needs_clip) cairo_restore(cr);
+        return;
+    }
 
     // First pass: Calculate fixed space and total weight
     float total_weight = 0.0f;

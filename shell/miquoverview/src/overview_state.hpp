@@ -29,6 +29,7 @@ public:
     void toggle();
     void open();
     void close(size_t target_ws_id = 0, miquland::View* focus_view = nullptr);
+    void force_close();
     void refresh_appearance();
 
     // Lifecycle defense
@@ -61,6 +62,7 @@ private:
     size_t m_orig_active_ws = 1;
     size_t m_selected_ws = 1;
     int m_cols = 2;
+    miquland::View* m_pending_focus_view = nullptr;
 
     double m_accum_swipe_dx = 0.0;
     double m_accum_swipe_dy = 0.0;
