@@ -81,13 +81,13 @@ void PickerConfig::load(const std::string& custom_path) {
             if (key == "default_format") default_format = parse_format(val);
             else if (key == "uppercase_hex") uppercase_hex = parse_bool(val, uppercase_hex);
             else if (key == "zoom_level") {
-                try { zoom_level = std::clamp(std::stoi(val), 4, 24); } catch (...) {}
+                try { zoom_level = std::clamp(std::stoi(val), 4, 24); } catch (const std::exception& e) { std::fprintf(stderr, "[picker_config] Ignored error: %s\n", e.what()); }
             } else if (key == "grid_size") {
                 try {
                     int g = std::clamp(std::stoi(val), 7, 25);
                     if (g % 2 == 0) g++;
                     grid_size = g;
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[picker_config] Ignored error: %s\n", e.what()); }
             } else if (key == "copy_to_clipboard") copy_to_clipboard = parse_bool(val, copy_to_clipboard);
             else if (key == "notify_on_pick") notify_on_pick = parse_bool(val, notify_on_pick);
             else if (key == "persistent") persistent = parse_bool(val, persistent);

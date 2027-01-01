@@ -1,4 +1,5 @@
 #include "desktop_canvas.hpp"
+#include <cstdio>
 #include "desk_config.hpp"
 #include "desktop_scanner.hpp"
 #include "widgets/app_shortcut_widget.hpp"
@@ -338,46 +339,49 @@ void DesktopCanvas::setup_watcher() {
 
         while (m_running) {
             int nfds = (m_reload_event_fd >= 0) ? 2 : 1;
-            int ret = poll(pfd, nfds, 1000);
+            int ret = poll(pfd, nfds, -1);
             if (!m_running) break;
             if (ret <= 0) continue;
 
             bool trigger_reload = false;
 
-            if (pfd[1].revents & POLLIN) {
+            if ((pfd[1].revents & POLLIN) && m_reload_event_fd >= 0) {
                 uint64_t val = 0;
-                read(m_reload_event_fd, &val, sizeof(val));
+                while (read(m_reload_event_fd, &val, sizeof(val)) > 0) {}
                 trigger_reload = true;
             }
 
             if (pfd[0].revents & POLLIN) {
-                trigger_reload = true;
+                alignas(struct inotify_event) char buffer[4096];
+                while (true) {
+                    ssize_t len = read(m_inotify_fd, buffer, sizeof(buffer));
+                    if (len <= 0) break;
+                    ssize_t offset = 0;
+                    while (offset < len) {
+                        const auto* ev = reinterpret_cast<const struct inotify_event*>(buffer + offset);
+                        offset += static_cast<ssize_t>(sizeof(struct inotify_event) + ev->len);
+
+                        // IN_IGNORED is strictly a kernel teardown acknowledgment, never a content change.
+                        if (ev->mask & IN_IGNORED) continue;
+                        // Ignore directory-self events (len == 0).
+                        if (ev->len == 0) continue;
+                        if (ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE | IN_DELETE)) {
+                            trigger_reload = true;
+                        }
+                    }
+                }
             }
 
-            if (trigger_reload && m_running) {
-                // Debounce window (150ms) to allow multi-file writes or burst signals to settle
-                std::this_thread::sleep_for(std::chrono::milliseconds(150));
-
-                // Drain inotify buffer
-                char buffer[4096];
-                while (read(m_inotify_fd, buffer, sizeof(buffer)) > 0) {}
-
-                // Drain eventfd buffer
-                if (m_reload_event_fd >= 0) {
-                    uint64_t val = 0;
-                    while (read(m_reload_event_fd, &val, sizeof(val)) > 0) {}
-                }
-
-                if (m_running && m_engine) {
-                    bool expected = false;
-                    if (m_reload_pending.compare_exchange_strong(expected, true)) {
-                        m_engine->post([this]() {
-                            m_reload_pending.store(false);
-                            if (m_running) {
-                                reload_config();
-                            }
-                        });
-                    }
+            if (trigger_reload && m_running && m_engine) {
+                bool expected = false;
+                if (m_reload_pending.compare_exchange_strong(expected, true)) {
+                    // Debounce (150ms) via event-loop timer instead of sleeping on the watcher thread.
+                    m_engine->post_delayed(150, [this]() {
+                        m_reload_pending.store(false);
+                        if (m_running) {
+                            reload_config();
+                        }
+                    });
                 }
             }
         }
@@ -790,7 +794,7 @@ void DesktopCanvas::load_config() {
                     else if (key == "y") { wc->set_position(wc->get_x(), std::stoi(val)); m_saved_widget_ids.insert(current_section); }
                     else if (key == "width") wc->set_size(std::stoi(val), wc->get_height());
                     else if (key == "height") wc->set_size(wc->get_width(), std::stoi(val));
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[desktop_canvas] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -819,7 +823,7 @@ void DesktopCanvas::save_config() {
                 file << "height = " << wc->get_height() << "\n\n";
             }
         }
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[desktop_canvas] Ignored error: %s\n", e.what()); }
 }
 
 } // namespace miqudesk

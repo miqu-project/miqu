@@ -1,11 +1,15 @@
 #pragma once
 
-#include "json_mini.hpp"
+#include <miquai/json_mini.hpp>
 #include "sync_protocol.hpp"
 
 #include <cstdlib>
 #include <string>
 #include <unistd.h>
+
+namespace miqusync {
+namespace json = miquai::json;
+}
 
 namespace miqusync::ipc {
 

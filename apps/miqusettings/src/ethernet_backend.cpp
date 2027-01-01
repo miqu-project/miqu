@@ -1,5 +1,5 @@
 #include "ethernet_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -14,7 +14,7 @@ namespace miqu {
 namespace fs = std::filesystem;
 
 static inline std::string run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd);
+    return miquproc::run_shell_capture(cmd);
 }
 
 bool EthernetBackend::is_networkmanager_available() {
@@ -74,7 +74,7 @@ static void parse_nmcli_device_props(const std::string& iface, EthernetDevice& d
     std::string dns_accum;
 
     while (std::getline(ss, line)) {
-        auto parts = split_nmcli_terse(line);
+        auto parts = miquproc::split_nmcli_terse(line);
         if (parts.size() < 2) continue;
         const std::string& key = parts[0];
         const std::string& val = parts[1];
@@ -82,7 +82,7 @@ static void parse_nmcli_device_props(const std::string& iface, EthernetDevice& d
         if (key == "GENERAL.HWADDR") {
             dev.mac_address = val;
         } else if (key == "GENERAL.MTU") {
-            try { dev.mtu = std::stoi(val); } catch (...) {}
+            try { dev.mtu = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[ethernet_backend] Ignored error: %s\n", e.what()); }
         } else if (key == "GENERAL.STATE") {
             if (val.find("100") != std::string::npos || val.find("connected") != std::string::npos) {
                 dev.is_connected = true;
@@ -123,7 +123,7 @@ static void parse_connection_profile(EthernetDevice& dev) {
     std::stringstream ss(out);
     std::string line;
     while (std::getline(ss, line)) {
-        auto parts = split_nmcli_terse(line);
+        auto parts = miquproc::split_nmcli_terse(line);
         if (parts.size() < 2) continue;
         const std::string& key = parts[0];
         const std::string& val = parts[1];
@@ -204,19 +204,19 @@ EthernetDevice EthernetBackend::get_device(const std::string& iface) {
 
 bool EthernetBackend::set_device_enabled(const std::string& iface, bool enabled) {
     if (iface.empty()) return false;
-    return exec_capture({"nmcli", "device", enabled ? "connect" : "disconnect", iface}).ok();
+    return miquproc::exec_capture({"nmcli", "device", enabled ? "connect" : "disconnect", iface}).ok();
 }
 
 bool EthernetBackend::configure_ipv4_auto(const std::string& con_name) {
     std::string con = con_name.empty() ? "Wired connection 1" : con_name;
-    if (!exec_capture({"nmcli", "connection", "modify", con,
+    if (!miquproc::exec_capture({"nmcli", "connection", "modify", con,
                        "ipv4.method", "auto",
                        "ipv4.addresses", "",
                        "ipv4.gateway", "",
                        "ipv4.dns", ""}).ok()) {
         return false;
     }
-    return exec_capture({"nmcli", "connection", "up", con}).ok();
+    return miquproc::exec_capture({"nmcli", "connection", "up", con}).ok();
 }
 
 bool EthernetBackend::configure_ipv4_manual(
@@ -239,14 +239,14 @@ bool EthernetBackend::configure_ipv4_manual(
         args.push_back("ipv4.dns");
         args.push_back(dns);
     }
-    if (!exec_capture(args).ok()) {
+    if (!miquproc::exec_capture(args).ok()) {
         return false;
     }
-    return exec_capture({"nmcli", "connection", "up", con}).ok();
+    return miquproc::exec_capture({"nmcli", "connection", "up", con}).ok();
 }
 
 void EthernetBackend::copy_to_clipboard(const std::string& text) {
-    exec_detached({"miquclip", "copy", "--", text});
+    miquproc::exec_detached({"miquclip", "copy", "--", text});
 }
 
 void EthernetBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
@@ -261,7 +261,7 @@ void EthernetBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) 
     item->eth_profile.ip_address = dev.ipv4_address.empty() ? "None" : dev.ipv4_address;
 
     int prefix = 24;
-    try { prefix = std::stoi(dev.ipv4_prefix); } catch (...) {}
+    try { prefix = std::stoi(dev.ipv4_prefix); } catch (const std::exception& e) { std::fprintf(stderr, "[ethernet_backend] Ignored error: %s\n", e.what()); }
     item->eth_profile.subnet = dev.ipv4_address.empty() ? "None" : prefix_to_netmask(prefix);
     item->eth_profile.gateway = dev.ipv4_gateway.empty() ? "None" : dev.ipv4_gateway;
     item->eth_profile.dns = dev.dns_servers.empty() ? "None" : dev.dns_servers;

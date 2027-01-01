@@ -24,6 +24,7 @@ add_executable(miqusyncd
 
 target_include_directories(miqusyncd PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform/miquai/include
 )
 
 target_link_libraries(miqusyncd PRIVATE
@@ -43,6 +44,7 @@ add_executable(miqusync
 
 target_include_directories(miqusync PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform/miquai/include
 )
 
 target_link_libraries(miqusync PRIVATE

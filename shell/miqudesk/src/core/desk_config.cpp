@@ -1,4 +1,5 @@
 #include "desk_config.hpp"
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -84,7 +85,7 @@ static miqu::Color parse_color_value(const std::string& input, const miqu::Color
                 float a = std::stof(a_part);
                 miqu::Color base = miqu::Color::from_hex(c_part, fallback);
                 return base.with_alpha(a);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         }
     }
 
@@ -202,7 +203,7 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
         if (lower_key == "font_family" || lower_key == "font") {
             font_family = val;
         } else if (lower_key == "font_size") {
-            try { font_size = std::max(6, std::stoi(val)); } catch (...) {}
+            try { font_size = std::max(6, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "font_bold" || lower_key == "bold") {
             font_bold = parse_bool(val);
         } else if (lower_key == "font_color" || lower_key == "text_color" || lower_key == "color" || lower_key == "text" || lower_key == "on_surface" || lower_key == "fg") {
@@ -222,7 +223,7 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
             try {
                 widget_opacity = std::clamp(std::stof(val), 0.0f, 1.0f);
                 widget_opacity_overridden = true;
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "widget_background" || lower_key == "widget_bg_color" || lower_key == "background" || lower_key == "surface" || lower_key == "bg") {
             std::string lower_val = val;
             std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);
@@ -236,11 +237,11 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
         } else if (lower_key == "widget_border_color" || lower_key == "border_color" || lower_key == "outline" || lower_key == "border") {
             widget_border_color = parse_color_value(val, widget_border_color);
         } else if (lower_key == "widget_border_width" || lower_key == "border_width") {
-            try { widget_border_width = std::max(0, std::stoi(val)); } catch (...) {}
+            try { widget_border_width = std::max(0, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "widget_corner_radius" || lower_key == "corner_radius" || lower_key == "rounding") {
-            try { widget_corner_radius = std::max(0, std::stoi(val)); } catch (...) {}
+            try { widget_corner_radius = std::max(0, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "grid_snap") {
-            try { grid_snap = std::max(1, std::stoi(val)); } catch (...) {}
+            try { grid_snap = std::max(1, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "edit_mode") {
             edit_mode = parse_bool(val);
         }
@@ -249,39 +250,39 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
         else if (lower_key == "shortcut_bold") {
             shortcut_bold = parse_bool(val);
         } else if (lower_key == "desktop_max_chars" || lower_key == "max_characters" || lower_key == "max_chars") {
-            try { desktop_max_chars = std::max(0, std::stoi(val)); } catch (...) {}
+            try { desktop_max_chars = std::max(0, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "shortcut_width") {
-            try { shortcut_width = std::max(40, std::stoi(val)); } catch (...) {}
+            try { shortcut_width = std::max(40, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "shortcut_height") {
-            try { shortcut_height = std::max(40, std::stoi(val)); } catch (...) {}
+            try { shortcut_height = std::max(40, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "overall_size" || lower_key == "shortcut_size") {
             try {
                 int s = std::max(40, std::stoi(val));
                 shortcut_width = s;
                 shortcut_height = s + 8;
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "icon_size") {
-            try { icon_size = std::max(16, std::stoi(val)); } catch (...) {}
+            try { icon_size = std::max(16, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "shortcut_background" || lower_key == "shortcut_bg_color") {
             shortcut_background = parse_color_value(val, shortcut_background);
         } else if (lower_key == "shortcut_border_color") {
             shortcut_border_color = parse_color_value(val, shortcut_border_color);
         } else if (lower_key == "shortcut_corner_radius" || lower_key == "shortcut_border_radius") {
-            try { shortcut_corner_radius = std::max(0, std::stoi(val)); } catch (...) {}
+            try { shortcut_corner_radius = std::max(0, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "double_click_to_launch" || lower_key == "double_click") {
             double_click_to_launch = parse_bool(val);
         } else if (lower_key == "double_click_time_ms" || lower_key == "double_click_interval") {
-            try { double_click_time_ms = std::max(50, std::stoi(val)); } catch (...) {}
+            try { double_click_time_ms = std::max(50, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "shortcuts_start_x" || (current_section == "desktop" && lower_key == "start_x")) {
-            try { shortcuts_start_x = std::stoi(val); } catch (...) {}
+            try { shortcuts_start_x = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "shortcuts_start_y" || (current_section == "desktop" && lower_key == "start_y")) {
-            try { shortcuts_start_y = std::stoi(val); } catch (...) {}
+            try { shortcuts_start_y = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "col_spacing") {
-            try { col_spacing = std::max(10, std::stoi(val)); } catch (...) {}
+            try { col_spacing = std::max(10, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "row_spacing") {
-            try { row_spacing = std::max(10, std::stoi(val)); } catch (...) {}
+            try { row_spacing = std::max(10, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         } else if (lower_key == "items_per_col") {
-            try { items_per_col = std::max(1, std::stoi(val)); } catch (...) {}
+            try { items_per_col = std::max(1, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); }
         }
 
         // Clock Widget settings
@@ -291,30 +292,30 @@ void DeskConfig::load_file_internal(const std::string& raw_path, int depth) {
             else if (subkey == "enabled") clock_enabled = parse_bool(val);
             else if (subkey == "format_24h" || subkey == "24h") clock_24h = parse_bool(val);
             else if (subkey == "show_seconds") clock_show_seconds = parse_bool(val);
-            else if (subkey == "x") { try { clock_x = std::stoi(val); } catch (...) {} }
-            else if (subkey == "y") { try { clock_y = std::stoi(val); } catch (...) {} }
-            else if (subkey == "width") { try { clock_width = std::max(100, std::stoi(val)); } catch (...) {} }
-            else if (subkey == "height") { try { clock_height = std::max(50, std::stoi(val)); } catch (...) {} }
+            else if (subkey == "x") { try { clock_x = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "y") { try { clock_y = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "width") { try { clock_width = std::max(100, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "height") { try { clock_height = std::max(50, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
         }
 
         // System Widget settings
         else if (current_section == "system" || lower_key.rfind("system_", 0) == 0) {
             std::string subkey = (current_section == "system") ? lower_key : lower_key.substr(7);
             if (subkey == "enabled") system_enabled = parse_bool(val);
-            else if (subkey == "x") { try { system_x = std::stoi(val); } catch (...) {} }
-            else if (subkey == "y") { try { system_y = std::stoi(val); } catch (...) {} }
-            else if (subkey == "width") { try { system_width = std::max(100, std::stoi(val)); } catch (...) {} }
-            else if (subkey == "height") { try { system_height = std::max(50, std::stoi(val)); } catch (...) {} }
+            else if (subkey == "x") { try { system_x = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "y") { try { system_y = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "width") { try { system_width = std::max(100, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "height") { try { system_height = std::max(50, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
         }
 
         // Media Widget settings
         else if (current_section == "media" || lower_key.rfind("media_", 0) == 0) {
             std::string subkey = (current_section == "media") ? lower_key : lower_key.substr(6);
             if (subkey == "enabled") media_enabled = parse_bool(val);
-            else if (subkey == "x") { try { media_x = std::stoi(val); } catch (...) {} }
-            else if (subkey == "y") { try { media_y = std::stoi(val); } catch (...) {} }
-            else if (subkey == "width") { try { media_width = std::max(160, std::stoi(val)); } catch (...) {} }
-            else if (subkey == "height") { try { media_height = std::max(120, std::stoi(val)); } catch (...) {} }
+            else if (subkey == "x") { try { media_x = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "y") { try { media_y = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "width") { try { media_width = std::max(160, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
+            else if (subkey == "height") { try { media_height = std::max(120, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[desk_config] Ignored error: %s\n", e.what()); } }
         }
     }
 }

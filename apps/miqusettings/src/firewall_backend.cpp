@@ -1,5 +1,6 @@
 #include "firewall_backend.hpp"
-#include "process_utils.hpp"
+#include <cstdio>
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/core/string_utils.hpp>
 #include <fstream>
 #include <sstream>
@@ -18,12 +19,12 @@ namespace miqu {
 namespace {
 
 inline std::string exec_cmd(const std::string& cmd) {
-    return StringUtils::trim(run_shell_capture(cmd));
+    return StringUtils::trim(miquproc::run_shell_capture(cmd));
 }
 
 
 bool run_pkexec(const std::vector<std::string>& args) {
-    return exec_pkexec(args).ok();
+    return miquproc::exec_pkexec(args).ok();
 }
 
 std::string hex_decode(const std::string& hex) {
@@ -198,7 +199,7 @@ void persist_network_mode(const std::string& mode) {
 bool FirewallBackend::is_available() {
     return access("/usr/bin/ufw", X_OK) == 0 ||
            access("/usr/sbin/ufw", X_OK) == 0 ||
-           exec_capture({"which", "ufw"}).ok();
+           miquproc::exec_capture({"which", "ufw"}).ok();
 }
 
 bool FirewallBackend::is_enabled() {
@@ -286,7 +287,7 @@ std::string FirewallBackend::get_active_preset() {
     std::string conn = get_active_connection();
     if (!conn.empty()) {
         std::string metered = StringUtils::trim(
-            exec_capture({"nmcli", "-g", "connection.metered", "connection", "show", conn}).stdout_str);
+            miquproc::exec_capture({"nmcli", "-g", "connection.metered", "connection", "show", conn}).stdout_str);
         if (StringUtils::to_lower(metered) == "yes") {
             return "Cellular";
         }
@@ -377,7 +378,7 @@ FirewallTelemetry FirewallBackend::get_telemetry() {
     std::string ss_out = exec_cmd("ss -t -u -a -H 2>/dev/null | wc -l");
     try {
         if (!ss_out.empty()) t.active_connections = std::stoi(ss_out);
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[firewall_backend] Ignored error: %s\n", e.what()); }
 
     // Monitored interfaces from /proc/net/dev excluding loopback
     std::ifstream net_dev("/proc/net/dev");
@@ -410,7 +411,7 @@ FirewallTelemetry FirewallBackend::get_telemetry() {
     std::string block_cnt = exec_cmd("journalctl -k -q -g \"UFW BLOCK\" --since today --no-pager 2>/dev/null | wc -l");
     try {
         if (!block_cnt.empty()) t.blocked_today = std::stoi(block_cnt);
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[firewall_backend] Ignored error: %s\n", e.what()); }
 
     // Last blocked probe event
     std::string last_log = exec_cmd("journalctl -k -q -g \"UFW BLOCK\" -n 1 --no-pager 2>/dev/null");
@@ -544,25 +545,25 @@ bool FirewallBackend::add_custom_rule(const std::string& name, const std::string
         args.push_back("comment");
         args.push_back(name);
     }
-    return exec_pkexec(args).ok();
+    return miquproc::exec_pkexec(args).ok();
 }
 
 bool FirewallBackend::delete_custom_rule(const FirewallCustomRule& rule) {
     std::string act = (rule.action == "DENY") ? "deny" : ((rule.action == "REJECT") ? "reject" : "allow");
     std::string target = rule.port_proto.empty() ? rule.port : rule.port_proto;
     if (!target.empty()) {
-        if (exec_pkexec({"ufw", "--force", "delete", act, target}).ok()) {
+        if (miquproc::exec_pkexec({"ufw", "--force", "delete", act, target}).ok()) {
             return true;
         }
     }
     if (rule.id > 0) {
-        return exec_pkexec({"ufw", "--force", "delete", std::to_string(rule.id)}).ok();
+        return miquproc::exec_pkexec({"ufw", "--force", "delete", std::to_string(rule.id)}).ok();
     }
     return false;
 }
 
 bool FirewallBackend::set_logging(bool enable) {
-    return exec_pkexec({"ufw", "logging", enable ? "on" : "off"}).ok();
+    return miquproc::exec_pkexec({"ufw", "logging", enable ? "on" : "off"}).ok();
 }
 
 bool FirewallBackend::apply_preset(const std::string& preset_name) {
@@ -571,9 +572,9 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
     if (preset_name == "Home") {
         persist_network_mode("home");
         if (!conn.empty()) {
-            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
+            miquproc::exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
         }
-        return exec_pkexec({"sh", "-c",
+        return miquproc::exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable && "
@@ -588,7 +589,7 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
     }
     if (preset_name == "Work") {
         persist_network_mode("work");
-        return exec_pkexec({"sh", "-c",
+        return miquproc::exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable && "
@@ -598,9 +599,9 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
     if (preset_name == "Public") {
         persist_network_mode("public");
         if (!conn.empty()) {
-            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
+            miquproc::exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "no"});
         }
-        return exec_pkexec({"sh", "-c",
+        return miquproc::exec_pkexec({"sh", "-c",
             "ufw default reject incoming && "
             "ufw default allow outgoing && "
             "ufw --force enable ; "
@@ -619,9 +620,9 @@ bool FirewallBackend::apply_preset(const std::string& preset_name) {
     if (preset_name == "Cellular") {
         persist_network_mode("cellular");
         if (!conn.empty()) {
-            exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "yes"});
+            miquproc::exec_capture({"nmcli", "connection", "modify", conn, "connection.metered", "yes"});
         }
-        return exec_pkexec({"sh", "-c",
+        return miquproc::exec_pkexec({"sh", "-c",
             "ufw default deny incoming && "
             "ufw default reject outgoing && "
             "ufw --force enable"

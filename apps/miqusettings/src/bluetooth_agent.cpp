@@ -1,4 +1,5 @@
 #include "bluetooth_agent.hpp"
+#include <cstdio>
 #include "bluetooth_backend.hpp"
 #include <miqutoolkit/core/app_engine.hpp>
 #include <iostream>
@@ -50,16 +51,16 @@ std::string BluetoothAgent::resolve_device_name(const sdbus::ObjectPath& path, c
                     cache_device_name(mac, alias);
                     return alias;
                 }
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
             try {
                 std::string name = dev_proxy->getProperty("Name").onInterface("org.bluez.Device1").get<std::string>();
                 if (!name.empty()) {
                     cache_device_name(mac, name);
                     return name;
                 }
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
         }
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
     return mac;
 }
 
@@ -121,7 +122,7 @@ bool BluetoothAgent::start() {
                     std::string mac = extract_mac_from_path(device);
                     std::string dev_name = resolve_device_name(device, mac);
                     uint32_t numeric = 0;
-                    try { numeric = static_cast<uint32_t>(std::stoul(pincode)); } catch (...) {}
+                    try { numeric = static_cast<uint32_t>(std::stoul(pincode)); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
                     if (auto engine = AppEngine::instance()) {
                         engine->post([this, weak_alive, dev_name, mac, numeric]() {
                             auto alive = weak_alive.lock();
@@ -159,7 +160,7 @@ bool BluetoothAgent::start() {
                                             res_ptr->returnResults(pk);
                                             return;
                                         }
-                                    } catch (...) {}
+                                    } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
                                     res_ptr->returnError(sdbus::Error(sdbus::Error::Name{"org.bluez.Error.Rejected"}, "Invalid or rejected passkey"));
                                 });
                             });
@@ -334,7 +335,7 @@ void BluetoothAgent::stop() {
                 .onInterface("org.bluez.AgentManager1")
                 .withArguments(m_agent_path);
         }
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_agent] Ignored error: %s\n", e.what()); }
 
     if (m_connection) {
         m_connection->leaveEventLoop();

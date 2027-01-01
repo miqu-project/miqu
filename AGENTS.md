@@ -135,8 +135,18 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **`miqutoolkit`**: Shared C++20 UI framework and application development toolkit (Cairo/Pango/Wayland abstraction), providing common widgets, design token theming, layout containers, event loop integration, and instant theme propagation across all applications.
 
 ### 3.2 Shared Libraries (`shared/`)
-- **`miqupdf`**: Shared PDFium wrapper library providing thread-safe document loading, page rendering, text extraction, search, bookmarks, and links for desktop apps (`miqureader`).
-- **`miquvoice`**: Shared offline speech engine library wrapping `sherpa-onnx` / `onnxruntime` for local TTS/STT synthesis (`miqureader`, optional `miquthalamus`).
+Split explicitly into cross-platform libraries and desktop/Linux-only daemon wrappers (per the single-source rule, `shared/desktop/` libraries remain stateless with respect to `.conf` files — OS daemons own system state, apps own `~/.config/<app>/<app>.conf`):
+- **`shared/crossplatform/`** (reusable across desktop & mobile):
+  - **`miqupdf`**: Shared PDFium wrapper library providing thread-safe document loading, page rendering, text extraction, search, bookmarks, and links for desktop apps (`miqureader`) and Android `reader`.
+  - **`miquvoice`**: Shared offline speech engine library wrapping `sherpa-onnx` / `onnxruntime` for local TTS/STT synthesis (`miqureader`, optional `miquthalamus`).
+  - **`miquonnx`**, **`miquai`**, **`miqulocation`**: Shared inference, AI, and location primitives.
+- **`shared/desktop/`** (Linux/desktop-only, built before `shell/` & `apps/`):
+  - **`miquproc`**: Shared process execution (`exec_capture`, `exec_pkexec`, `exec_detached`), atomic file writes, C-locale float formatting, and `nmcli -t` terse line splitting.
+  - **`miquwifi`**: Shared `nmcli` Wi-Fi backend (saved-UUID matching, connect/switch/disconnect/forget, signal icons) used by both `miqubar` and `miqusettings`.
+  - **`miqubluetooth`**: Shared `rfkill` + `bluetoothctl` CLI backend used by `miqubar` and `miqusettings` (while `miqusettings` keeps its `sdbus-c++` pairing agent).
+  - **`miquaudio`**: Shared `wpctl` PipeWire volume/mute/node helper used by `miqubar` and `miqusettings`.
+  - **`miqubacklight`**: Shared `/sys/class/backlight` + `brightnessctl` helper used by `miqubar` and `miqusettings`.
+  - **`miqubattery`**: Shared `/sys/class/power_supply/BAT*` sysfs reader used by `miqubar` and `miqusettings`.
 
 ### 3.3 Desktop Shell & Daemons (`shell/`)
 - **`miqubar`**: Wayland status bar and taskbar, featuring workspace indicators, window lists, system tray, battery/network/backlight/gamma telemetry modules, and interactive flyout menus.
@@ -169,6 +179,7 @@ All inotify config watchers across the entire ecosystem (`miquland`, `miqutoolki
 - **`miqusync`**: LAN peer discovery and mTLS encrypted file/clipboard sync daemon (`miqusyncd`) + desktop UI, interoperable with Android `miqusync`.
 - **`miqureader`**: Native PDF reader built on shared `miqupdf` with search, TOC bookmarks, night mode, single/continuous paging, and optional `miquvoice` Speak Aloud.
 - **`miquthalamus`**: Native AI assistant and deterministic command router (`libcurl` SSE streaming, local Ollama default) mirroring Android `thalamus` with optional plug-and-play `miqushot`+`tesseract` OCR, `miquclip`, MPRIS/MPD, calculator, dictionary, translate, sunrise/sunset, and user scripts.
+- **`miqurecitation`**: Native semantic Quran search and AI summary companion built on shared `miquonnx` and `miquai`.
 
 ### 3.5 Mobile Applications (`mobile/`)
 All active Android applications are built in **Java + XML Views (Material 3)** as independent Gradle projects (no Kotlin/Compose):
@@ -337,9 +348,10 @@ sudo ./install.sh
 **CMake build order (enforced by `add_subdirectory` ordering in root `CMakeLists.txt`):**
 1. `miqutoolkit` — shared UI library, headers, pkg-config file, in-tree CMake target (`PkgConfig::MIQUTOOLKIT`)
 2. `miquland` — Wayland compositor, scenefx, `miquctl` IPC tool
-3. `shared/` — reusable native libraries (`miqupdf`, `miquvoice`)
+3. `shared/desktop/` — Linux/desktop-only stateless daemon wrappers (`miquproc`, `miquwifi`, `miqubluetooth`, `miquaudio`, `miqubacklight`, `miqubattery`), built before `shell/` and `apps/`
 4. `shell/` — desktop shell components, daemons, and `xdg-desktop-portal-miqu`
-5. `apps/` — standalone desktop applications (including `miquthalamus`)
+5. `shared/crossplatform/` — reusable cross-platform native libraries (`miqupdf`, `miquonnx`, `miquvoice`, `miquai`, `miqulocation`)
+6. `apps/` — standalone desktop applications (including `miquthalamus`)
 
 **Selective subsystem builds** (via CMake options, forwarded through `install.sh "$@"`):
 ```bash

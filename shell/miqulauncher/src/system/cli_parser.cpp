@@ -1,4 +1,5 @@
 #include "cli_parser.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <iostream>
 #include <sstream>
@@ -107,11 +108,11 @@ CliParser::ParseResult CliParser::parse(int argc, char* argv[], LauncherConfig& 
         } else if ((arg == "-filter" || arg == "--filter" || arg == "-q" || arg == "--query") && i + 1 < argc) {
             query_filter = argv[++i];
         } else if ((arg == "-cell-size" || arg == "--cell-size") && i + 1 < argc) {
-            try { out_config.cell_size = std::max(30, std::stoi(argv[++i])); } catch (...) {}
+            try { out_config.cell_size = std::max(30, std::stoi(argv[++i])); } catch (const std::exception& e) { std::fprintf(stderr, "[cli_parser] Ignored error: %s\n", e.what()); }
         } else if ((arg == "-width" || arg == "--width") && i + 1 < argc) {
-            try { out_config.width = std::max(200, std::stoi(argv[++i])); } catch (...) {}
+            try { out_config.width = std::max(200, std::stoi(argv[++i])); } catch (const std::exception& e) { std::fprintf(stderr, "[cli_parser] Ignored error: %s\n", e.what()); }
         } else if ((arg == "-height" || arg == "--height") && i + 1 < argc) {
-            try { out_config.height = std::max(150, std::stoi(argv[++i])); } catch (...) {}
+            try { out_config.height = std::max(150, std::stoi(argv[++i])); } catch (const std::exception& e) { std::fprintf(stderr, "[cli_parser] Ignored error: %s\n", e.what()); }
         } else if (arg == "--show-subtitles") {
             out_config.show_subtitles = true;
         } else if (arg == "--no-subtitles") {

@@ -19,7 +19,6 @@ pkg_check_modules(SDBUSCPP REQUIRED IMPORTED_TARGET sdbus-c++)
 
 add_executable(miqusettings
     src/main.cpp
-    src/process_utils.cpp
     src/settings_model.cpp
     src/miller_view.cpp
     src/preview_form.cpp
@@ -63,6 +62,13 @@ target_include_directories(miqusettings PRIVATE
 )
 
 target_link_libraries(miqusettings PRIVATE
+    miquproc
+    miquwifi
+    miqubluetooth
+    miquaudio
+    miqubacklight
+    miqubattery
+    miquai
     miqulocation
     PkgConfig::MIQUTOOLKIT
     PkgConfig::SDBUSCPP

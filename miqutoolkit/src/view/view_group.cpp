@@ -46,7 +46,8 @@ void View::draw_focus_ring_rect(cairo_t* cr, const Rect& bounds, double radius,
                                  float stroke_alpha, float fill_alpha) {
     if (!cr || bounds.width <= 0 || bounds.height <= 0) return;
     auto config = Config::get();
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
+    if (!config) return;
+    Color focus_color = config->colors.primary;
 
     double x = bounds.x + inset;
     double y = bounds.y + inset;

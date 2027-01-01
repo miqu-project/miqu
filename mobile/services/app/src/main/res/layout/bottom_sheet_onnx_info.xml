@@ -22,9 +22,9 @@
 
         <ImageView
             style="@style/Widget.MiquServices.IconBadge"
-            android:backgroundTint="@color/status_info_container"
+            android:backgroundTint="?attr/colorSecondaryContainer"
             android:src="@drawable/ic_memory_24"
-            app:tint="@color/status_on_info_container" />
+            app:tint="?attr/colorOnSecondaryContainer" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -54,9 +54,9 @@
             style="@style/Widget.MiquServices.StatusPill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:backgroundTint="@color/status_success_container"
+            android:backgroundTint="?attr/colorPrimaryContainer"
             android:text="Ready"
-            android:textColor="@color/status_on_success_container" />
+            android:textColor="?attr/colorOnPrimaryContainer" />
     </LinearLayout>
 
     <TextView
@@ -226,39 +226,39 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="@color/status_info_container"
+            android:backgroundTint="?attr/colorSecondaryContainer"
             android:fontFamily="monospace"
             android:text="float32"
-            android:textColor="@color/status_on_info_container" />
+            android:textColor="?attr/colorOnSecondaryContainer" />
 
         <TextView
             style="@style/Widget.MiquServices.StatusPill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="@color/status_info_container"
+            android:backgroundTint="?attr/colorSecondaryContainer"
             android:fontFamily="monospace"
             android:text="int64"
-            android:textColor="@color/status_on_info_container" />
+            android:textColor="?attr/colorOnSecondaryContainer" />
 
         <TextView
             style="@style/Widget.MiquServices.StatusPill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="@color/status_info_container"
+            android:backgroundTint="?attr/colorSecondaryContainer"
             android:fontFamily="monospace"
             android:text="int32"
-            android:textColor="@color/status_on_info_container" />
+            android:textColor="?attr/colorOnSecondaryContainer" />
 
         <TextView
             style="@style/Widget.MiquServices.StatusPill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:backgroundTint="@color/status_info_container"
+            android:backgroundTint="?attr/colorSecondaryContainer"
             android:fontFamily="monospace"
             android:text="bool"
-            android:textColor="@color/status_on_info_container" />
+            android:textColor="?attr/colorOnSecondaryContainer" />
     </LinearLayout>
 
     <com.google.android.material.button.MaterialButton

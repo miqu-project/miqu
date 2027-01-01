@@ -113,8 +113,8 @@ void TabItemView::draw(cairo_t* cr, const Rect& bounds) {
     double label_y = bounds.y + (bounds.height - text_h) / 2.0;
 
     cairo_move_to(cr, label_x, label_y);
-    Color fg = is_selected ? (config ? config->colors.on_primary_container : Color(1, 1, 1))
-                           : (config ? config->colors.on_surface_variant : Color(0.7f, 0.7f, 0.7f));
+    Color fg = is_selected ? config->colors.on_primary_container
+                           : config->colors.on_surface_variant;
     cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, fg.a);
     pango_cairo_show_layout(cr, layout);
 

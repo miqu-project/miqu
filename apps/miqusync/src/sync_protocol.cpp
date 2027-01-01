@@ -1,5 +1,9 @@
 #include "sync_protocol.hpp"
-#include "json_mini.hpp"
+#include <miquai/json_mini.hpp>
+
+namespace miqusync {
+namespace json = miquai::json;
+}
 
 #include <miqutoolkit/system/app_manager.hpp>
 

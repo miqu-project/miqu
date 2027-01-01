@@ -1,4 +1,5 @@
 #include "config_manager.hpp"
+#include <cstdio>
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <filesystem>
 #include <fstream>
@@ -142,15 +143,15 @@ void ConfigManager::load(LauncherConfig& config) {
         }
 
         if (key == "width") {
-            try { config.width = std::max(200, std::stoi(val)); } catch (...) {}
+            try { config.width = std::max(200, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "height") {
-            try { config.height = std::max(150, std::stoi(val)); } catch (...) {}
+            try { config.height = std::max(150, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "cell_size") {
-            try { config.cell_size = std::max(30, std::stoi(val)); } catch (...) {}
+            try { config.cell_size = std::max(30, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "spacing") {
-            try { config.spacing = std::max(0, std::stoi(val)); } catch (...) {}
+            try { config.spacing = std::max(0, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "edge_padding" || key == "padding") {
-            try { config.edge_padding = std::clamp(std::stoi(val), 0, 80); } catch (...) {}
+            try { config.edge_padding = std::clamp(std::stoi(val), 0, 80); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "show_subtitles") {
             std::string lower_val = val;
             std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);
@@ -164,11 +165,11 @@ void ConfigManager::load(LauncherConfig& config) {
             std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);
             config.search_focus_border = (lower_val == "true" || lower_val == "1" || lower_val == "yes" || lower_val == "on");
         } else if (key == "search_width_percent") {
-            try { config.search_width_percent = std::clamp(std::stoi(val), 20, 100); } catch (...) {}
+            try { config.search_width_percent = std::clamp(std::stoi(val), 20, 100); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "search_height") {
-            try { config.search_height = std::clamp(std::stoi(val), 28, 64); } catch (...) {}
+            try { config.search_height = std::clamp(std::stoi(val), 28, 64); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "search_elevation") {
-            try { config.search_elevation = std::clamp(std::stoi(val), 0, 5); } catch (...) {}
+            try { config.search_elevation = std::clamp(std::stoi(val), 0, 5); } catch (const std::exception& e) { std::fprintf(stderr, "[config_manager] Ignored error: %s\n", e.what()); }
         } else if (key == "view_mode") {
             std::string lower_val = val;
             std::transform(lower_val.begin(), lower_val.end(), lower_val.begin(), ::tolower);

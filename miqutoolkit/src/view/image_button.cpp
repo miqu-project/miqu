@@ -126,7 +126,7 @@ void ImageButton::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
     if (!should_draw_focus_ring() || !cr || bounds.width <= 0 || bounds.height <= 0) return;
     if (m_circle) {
         auto config = Config::get();
-        Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
+        Color focus_color = config->colors.primary;
         cairo_save(cr);
         double cx = bounds.x + bounds.width / 2.0;
         double cy = bounds.y + bounds.height / 2.0;

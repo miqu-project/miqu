@@ -1,5 +1,6 @@
 #include "battery_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
+#include <miqubattery/battery.hpp>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -13,27 +14,11 @@ namespace fs = std::filesystem;
 namespace miqu {
 
 std::string BatteryBackend::read_sysfs(const std::string& path) {
-    std::ifstream file(path);
-    if (!file.is_open()) return "";
-    std::string line;
-    if (std::getline(file, line)) {
-        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t')) {
-            line.pop_back();
-        }
-        size_t s = line.find_first_not_of(" \t");
-        return (s != std::string::npos) ? line.substr(s) : "";
-    }
-    return "";
+    return miqubattery::read_sysfs(path);
 }
 
 long long BatteryBackend::read_sysfs_ll(const std::string& path, long long default_val) {
-    std::string val = read_sysfs(path);
-    if (val.empty()) return default_val;
-    try {
-        return std::stoll(val);
-    } catch (...) {
-        return default_val;
-    }
+    return miqubattery::read_sysfs_ll(path, default_val);
 }
 
 namespace {
@@ -343,7 +328,7 @@ bool BatteryBackend::set_power_profile(const std::string& profile, std::string& 
     else if (profile == "Performance") cli_arg = "performance";
 
     std::string cmd = "powerprofilesctl set " + cli_arg + " 2>&1";
-    std::string out = run_shell_capture(cmd, true);
+    std::string out = miquproc::run_shell_capture(cmd, true);
     if (!out.empty() && out.find("Failed") != std::string::npos) {
         err_msg = out;
         return false;

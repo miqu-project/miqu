@@ -59,7 +59,7 @@ sudo ./uninstall.sh
 | :--- | :--- | :---: | :--- |
 | **Compositor** | [`miquland/`](miquland/) | 1 | Dynamic tiling Wayland compositor (`wlroots` + `scenefx`), GPU blur, animations, and `miquctl` IPC. |
 | **UI Toolkit** | [`miqutoolkit/`](miqutoolkit/) | 1 | Shared C++20 Cairo/Pango framework with RAII safety, animator, full widget library, and inotify theme reload. |
-| **Shared Libraries** | [`shared/`](shared/) | 2 | [`miqupdf`](shared/miqupdf/) (PDFium wrapper) and [`miquvoice`](shared/miquvoice/) (`sherpa-onnx` offline TTS/STT). |
+| **Shared Libraries** | [`shared/`](shared/) | 11 | [`crossplatform/`](shared/crossplatform/) (`miqupdf`, `miquvoice`, `miquonnx`, `miquai`, `miqulocation`) and [`desktop/`](shared/desktop/) (`miquproc`, `miquwifi`, `miqubluetooth`, `miquaudio`, `miqubacklight`, `miqubattery`). |
 | **Desktop Shell** | [`shell/`](shell/) | 17 | `miqubar`, `miqubg`, `miquclip`, `miqucolorpicker`, `miqudesk`, `miqudm`, `miquidle`, `miqulauncher`, `miqulock`, `miqunotify`, `miquoverview`, `miqupolkit`, `miqupower`, `miqusession`, `miqushot`, `miqusunset`, `xdg-desktop-portal-miqu`. |
 | **Desktop Apps** | [`apps/`](apps/) | 11 | `miquarchive`, `miqucalc`, `miqufiles`, `miqugallery`, `miqumusic`, `miqunotepad`, `miqupaint`, `miqureader`, `miqusettings`, `miqusync`, `miquthalamus`. |
 | **Android Apps** | [`mobile/`](mobile/) | 10 | Java + XML Views (Material 3): `services`, `thalamus`, `gallery`, `miqusync`, `miqupass`, `Watch`, `reader`, `recitation`, `news`, `doctor`. |
@@ -72,7 +72,9 @@ sudo ./uninstall.sh
 miqu/
 ├── miquland/           # Wayland compositor & miquctl IPC CLI
 ├── miqutoolkit/        # Shared C++20 UI framework & miqutoolkit-cli
-├── shared/             # Reusable native libraries (miqupdf, miquvoice)
+├── shared/
+│   ├── crossplatform/  # Desktop + mobile libraries (miqupdf, miquvoice, miquonnx, miquai, miqulocation)
+│   └── desktop/        # Linux/desktop-only backends (miquproc, miquwifi, miqubluetooth, miquaudio, miqubacklight, miqubattery)
 ├── shell/              # 17 Wayland shell components, daemons & XDG portal
 ├── apps/               # 11 standalone native desktop applications
 ├── mobile/             # 10 active Android apps + ML & dataset pipelines

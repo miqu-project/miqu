@@ -1,5 +1,5 @@
 #include "vpn_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/core/string_utils.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -95,13 +95,13 @@ std::vector<VpnProfile> VpnBackend::scan_system_profiles() {
     std::vector<VpnProfile> profiles;
 
     // 1. Scan NetworkManager connections
-    std::string out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show"}).stdout_str;
+    std::string out = miquproc::exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show"}).stdout_str;
     std::stringstream ss(out);
     std::string line;
 
     while (std::getline(ss, line)) {
         if (line.empty()) continue;
-        auto parts = split_nmcli_terse(line);
+        auto parts = miquproc::split_nmcli_terse(line);
         if (parts.size() < 2) continue;
 
         const std::string& name = parts[0];
@@ -116,11 +116,11 @@ std::vector<VpnProfile> VpnBackend::scan_system_profiles() {
             }
 
             // Query details for this profile
-            std::string detail_out = exec_capture({"nmcli", "-t", "-f", "wireguard.peers,ipv4.addresses", "connection", "show", name}).stdout_str;
+            std::string detail_out = miquproc::exec_capture({"nmcli", "-t", "-f", "wireguard.peers,ipv4.addresses", "connection", "show", name}).stdout_str;
             std::stringstream d_ss(detail_out);
             std::string d_line;
             while (std::getline(d_ss, d_line)) {
-                auto dp = split_nmcli_terse(d_line);
+                auto dp = miquproc::split_nmcli_terse(d_line);
                 if (dp.size() < 2) continue;
                 std::string k = dp[0];
                 std::string v = StringUtils::trim(dp[1]);
@@ -174,13 +174,13 @@ VpnState VpnBackend::get_state() {
     }
 
     // Check active connection in NetworkManager
-    std::string act_out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"}).stdout_str;
+    std::string act_out = miquproc::exec_capture({"nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"}).stdout_str;
     std::stringstream ss(act_out);
     std::string line;
 
     while (std::getline(ss, line)) {
         if (line.empty()) continue;
-        auto parts = split_nmcli_terse(line);
+        auto parts = miquproc::split_nmcli_terse(line);
         if (parts.size() < 3) continue;
 
         const std::string& name = parts[0];
@@ -283,19 +283,19 @@ bool VpnBackend::connect_profile(const std::string& profile_name) {
     disconnect();
 
     // First check if connection exists in NetworkManager
-    if (!exec_capture({"nmcli", "connection", "show", profile_name}).ok()) {
+    if (!miquproc::exec_capture({"nmcli", "connection", "show", profile_name}).ok()) {
         // If not in NM, check if there is a saved .conf file to import
         const char* home = getenv("HOME");
         if (home) {
             std::string conf_path = std::string(home) + "/.config/miqusettings/vpn_profiles/" + profile_name + ".conf";
             std::error_code ec;
             if (fs::exists(conf_path, ec)) {
-                exec_capture({"nmcli", "connection", "import", "type", "wireguard", "file", conf_path});
+                miquproc::exec_capture({"nmcli", "connection", "import", "type", "wireguard", "file", conf_path});
             }
         }
     }
 
-    bool ok = exec_capture({"nmcli", "connection", "up", profile_name}).ok();
+    bool ok = miquproc::exec_capture({"nmcli", "connection", "up", profile_name}).ok();
 
     std::string saved_prof, saved_acc;
     bool ks = false;
@@ -306,19 +306,19 @@ bool VpnBackend::connect_profile(const std::string& profile_name) {
 }
 
 bool VpnBackend::disconnect() {
-    std::string act_out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"}).stdout_str;
+    std::string act_out = miquproc::exec_capture({"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"}).stdout_str;
     std::stringstream ss(act_out);
     std::string line;
     bool any_down = false;
 
     while (std::getline(ss, line)) {
-        auto parts = split_nmcli_terse(line);
+        auto parts = miquproc::split_nmcli_terse(line);
         if (parts.size() < 2) continue;
         const std::string& name = parts[0];
         const std::string& type = parts[1];
 
         if (type == "wireguard" || type == "vpn") {
-            if (exec_capture({"nmcli", "connection", "down", name}).ok()) {
+            if (miquproc::exec_capture({"nmcli", "connection", "down", name}).ok()) {
                 any_down = true;
             }
         }
@@ -338,7 +338,7 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
     std::string stem = fs::path(file_path).stem().string();
     if (stem.empty()) stem = (vpn_type == "openvpn") ? "openvpn-profile" : "wireguard-profile";
 
-    auto res = exec_capture({"nmcli", "connection", "import", "type", vpn_type, "file", file_path});
+    auto res = miquproc::exec_capture({"nmcli", "connection", "import", "type", vpn_type, "file", file_path});
 
     // Save a persistent copy in ~/.config/miqusettings/vpn_profiles/
     const char* home = getenv("HOME");
@@ -368,7 +368,7 @@ bool VpnBackend::import_profile(const std::string& file_path, std::string* out_n
 bool VpnBackend::delete_profile(const std::string& profile_name) {
     if (!is_safe_profile_name(profile_name)) return false;
 
-    bool nm_ok = exec_capture({"nmcli", "connection", "delete", profile_name}).ok();
+    bool nm_ok = miquproc::exec_capture({"nmcli", "connection", "delete", profile_name}).ok();
     bool file_removed = false;
 
     const char* home = getenv("HOME");
@@ -388,7 +388,7 @@ bool VpnBackend::check_mullvad_account(const std::string& account_id, std::strin
     }
 
     // Quick verification query to api.mullvad.net
-    auto res = exec_capture({
+    auto res = miquproc::exec_capture({
         "curl", "-s", "--max-time", "4",
         "https://api.mullvad.net/v1/auth",
         "-H", "Authorization: Bearer " + id

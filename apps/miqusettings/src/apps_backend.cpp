@@ -1,5 +1,5 @@
 #include "apps_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/core/string_utils.hpp>
 #include <filesystem>
 #include <mutex>
@@ -63,7 +63,7 @@ struct DesktopEntry {
 };
 
 std::string AppsBackend::run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd, true);
+    return miquproc::run_shell_capture(cmd, true);
 }
 
 static bool parse_desktop_file(const std::string& path, DesktopEntry& entry) {
@@ -197,7 +197,7 @@ std::string AppsBackend::resolve_binary_path(const std::string& exec_cmd) {
     } else if (const char* h = getenv("HOME"); h && fs::exists(std::string(h) + "/.local/bin/" + token)) {
         candidate = std::string(h) + "/.local/bin/" + token;
     } else {
-        candidate = StringUtils::trim(exec_capture({"which", token}).stdout_str);
+        candidate = StringUtils::trim(miquproc::exec_capture({"which", token}).stdout_str);
     }
 
     if (candidate.empty()) return "";
@@ -407,7 +407,7 @@ std::vector<std::shared_ptr<SettingItem>> AppsBackend::get_system_package_items(
 
 void AppsBackend::populate_app_details(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     if (info.binary_path.empty() && !info.package_name.empty()) {
-        std::string ql_all = exec_capture({"pacman", "-Ql", info.package_name}).stdout_str;
+        std::string ql_all = miquproc::exec_capture({"pacman", "-Ql", info.package_name}).stdout_str;
         std::stringstream ql_ss(ql_all);
         std::string line;
         while (std::getline(ql_ss, line)) {
@@ -440,7 +440,7 @@ void AppsBackend::populate_app_details(InstalledAppInfo& info, std::vector<Telem
 void AppsBackend::query_flatpak_metadata(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     std::string id = fs::path(info.desktop_file).stem().string();
     if (!is_safe_path_segment(id)) return;
-    std::string out = exec_capture({"flatpak", "info", id}).stdout_str;
+    std::string out = miquproc::exec_capture({"flatpak", "info", id}).stdout_str;
     if (out.empty()) return;
 
     std::stringstream ss(out);
@@ -460,7 +460,7 @@ void AppsBackend::query_flatpak_metadata(InstalledAppInfo& info, std::vector<Tel
 
 void AppsBackend::query_pacman_metadata(InstalledAppInfo& info, std::vector<TelemetryEntry>& telemetry) {
     if (info.package_name.empty() && !info.desktop_file.empty()) {
-        std::string q_out = exec_capture({"pacman", "-Qo", info.desktop_file}).stdout_str;
+        std::string q_out = miquproc::exec_capture({"pacman", "-Qo", info.desktop_file}).stdout_str;
         while (!q_out.empty() && (q_out.back() == '\r' || q_out.back() == '\n')) q_out.pop_back();
         size_t owned_pos = q_out.find("is owned by ");
         if (owned_pos != std::string::npos) {
@@ -477,7 +477,7 @@ void AppsBackend::query_pacman_metadata(InstalledAppInfo& info, std::vector<Tele
 
     if (info.package_name.empty()) return;
 
-    std::string i_out = exec_capture({"pacman", "-Qi", info.package_name}).stdout_str;
+    std::string i_out = miquproc::exec_capture({"pacman", "-Qi", info.package_name}).stdout_str;
     std::stringstream ss(i_out);
     std::string line, licenses, arch, packager, url, depends;
     while (std::getline(ss, line)) {
@@ -582,8 +582,8 @@ int AppsBackend::find_running_pid(const std::string& binary_path) {
 bool AppsBackend::launch_app(const InstalledAppInfo& info) {
     if (!info.desktop_file.empty()) {
         std::string id = fs::path(info.desktop_file).filename().string();
-        if (!id.empty() && exec_capture({"which", "gtk-launch"}).ok()) {
-            return exec_detached({"gtk-launch", id});
+        if (!id.empty() && miquproc::exec_capture({"which", "gtk-launch"}).ok()) {
+            return miquproc::exec_detached({"gtk-launch", id});
         }
     }
 
@@ -605,7 +605,7 @@ bool AppsBackend::launch_app(const InstalledAppInfo& info) {
         if (!tok.empty()) args.push_back(tok);
     }
     if (args.empty()) return false;
-    return exec_detached(args);
+    return miquproc::exec_detached(args);
 }
 
 bool AppsBackend::kill_app(const InstalledAppInfo& info) {
@@ -614,7 +614,7 @@ bool AppsBackend::kill_app(const InstalledAppInfo& info) {
     }
     std::string bin_name = fs::path(info.binary_path).filename().string();
     if (!bin_name.empty()) {
-        return exec_capture({"pkill", "-x", bin_name}).ok();
+        return miquproc::exec_capture({"pkill", "-x", bin_name}).ok();
     }
     return false;
 }
@@ -637,7 +637,7 @@ bool AppsBackend::uninstall_app(const InstalledAppInfo& info, std::string& error
 
     if (info.is_flatpak) {
         std::string flatpak_id = fs::path(info.desktop_file).stem().string();
-        auto res = exec_capture({"flatpak", "uninstall", "-y", flatpak_id});
+        auto res = miquproc::exec_capture({"flatpak", "uninstall", "-y", flatpak_id});
         if (res.ok()) {
             get_desktop_app_items(true);
             return true;
@@ -647,7 +647,7 @@ bool AppsBackend::uninstall_app(const InstalledAppInfo& info, std::string& error
     }
 
     if (!info.package_name.empty()) {
-        auto res = exec_pkexec({"pacman", "-R", "--noconfirm", info.package_name});
+        auto res = miquproc::exec_pkexec({"pacman", "-R", "--noconfirm", info.package_name});
         if (res.ok()) {
             get_desktop_app_items(true);
             get_system_package_items(true);
@@ -794,15 +794,15 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     std::string legacy_local = "/etc/opensnitchd/rules/miqu-local-" + bin_name + ".json";
 
     std::error_code snitch_ec;
-    bool opensnitch_installed = exec_capture({"which", "opensnitchd"}).ok() || fs::exists("/etc/opensnitchd", snitch_ec);
+    bool opensnitch_installed = miquproc::exec_capture({"which", "opensnitchd"}).ok() || fs::exists("/etc/opensnitchd", snitch_ec);
     if (!opensnitch_installed) {
         message = "Network policy set to " + policy + " (Install 'opensnitch' to enforce firewall rules)";
         return true;
     }
 
     if (policy == "Allow") {
-        auto res = exec_pkexec({"rm", "-f", rule_file, real_rule_file, legacy_block, legacy_local});
-        exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
+        auto res = miquproc::exec_pkexec({"rm", "-f", rule_file, real_rule_file, legacy_block, legacy_local});
+        miquproc::exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
         if (!res.ok()) {
             message = "Authentication cancelled or failed";
             return false;
@@ -876,10 +876,10 @@ bool AppsBackend::set_network_policy(const std::string& binary_path, const std::
     }
     out.close();
 
-    auto res = exec_pkexec({"install", "-m", "644", tmp_file, rule_file});
+    auto res = miquproc::exec_pkexec({"install", "-m", "644", tmp_file, rule_file});
     if (res.ok()) {
-        exec_pkexec({"rm", "-f", legacy_block, legacy_local});
-        exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
+        miquproc::exec_pkexec({"rm", "-f", legacy_block, legacy_local});
+        miquproc::exec_pkexec({"systemctl", "try-restart", "opensnitchd"});
     }
     std::error_code ec;
     fs::remove(tmp_file, ec);

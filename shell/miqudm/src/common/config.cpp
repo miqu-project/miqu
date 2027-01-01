@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 #include <fstream>
@@ -71,7 +72,7 @@ void ConfigManager::load_daemon_config(const std::string& custom_path) {
         } else if (key == "last_user") {
             m_daemon.last_user = val;
         } else if (key == "vt") {
-            try { m_daemon.vt = std::stoi(val); } catch (...) {}
+            try { m_daemon.vt = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "numlock") {
             m_daemon.numlock = parse_bool(val);
         }
@@ -155,9 +156,9 @@ void ConfigManager::load_greeter_config(const std::string& custom_path) {
                 } else if (key == "allow_user_switching") {
                     m_greeter.allow_user_switching = parse_bool(val);
                 } else if (key == "card_radius") {
-                    try { m_greeter.card_radius = std::stoi(val); } catch (...) {}
+                    try { m_greeter.card_radius = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
                 } else if (key == "avatar_size") {
-                    try { m_greeter.avatar_size = std::stoi(val); } catch (...) {}
+                    try { m_greeter.avatar_size = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
                 }
             }
         }

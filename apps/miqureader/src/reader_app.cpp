@@ -1,4 +1,5 @@
 #include "reader_app.hpp"
+#include <cstdio>
 
 #include <algorithm>
 #include <cmath>
@@ -839,7 +840,7 @@ void ReaderApp::show_jump_to_page_popup() {
             if (p >= 1 && p <= m_metadata.page_count) {
                 m_canvas->go_to_page(p - 1, true);
             }
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[reader_app] Ignored error: %s\n", e.what()); }
         if (m_active_popup) m_active_popup->dismiss();
         m_canvas->request_focus();
     };

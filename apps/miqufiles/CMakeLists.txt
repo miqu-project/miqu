@@ -25,6 +25,8 @@ add_executable(miqufiles
     src/context_menu.cpp
     src/file_actions.cpp
     src/udisks2_client.cpp
+    src/search_controls.cpp
+    src/nav_controls.cpp
 )
 
 target_include_directories(miqufiles PRIVATE

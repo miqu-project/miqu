@@ -39,7 +39,23 @@ target_include_directories(miqubar PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
+# When built standalone (outside the root monorepo CMakeLists.txt),
+# pull in the static shared/desktop libraries directly so miqubar stays
+# self-contained at build time without extra installed packages.
+set(_MIQU_SHARED_DESKTOP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/desktop")
+foreach(_lib miquproc miquwifi miqubluetooth miquaudio miqubacklight miqubattery)
+    if(NOT TARGET ${_lib} AND EXISTS "${_MIQU_SHARED_DESKTOP_DIR}/${_lib}/CMakeLists.txt")
+        add_subdirectory("${_MIQU_SHARED_DESKTOP_DIR}/${_lib}" "${CMAKE_CURRENT_BINARY_DIR}/shared_desktop/${_lib}")
+    endif()
+endforeach()
+
 target_link_libraries(miqubar PRIVATE
+    miquproc
+    miquwifi
+    miqubluetooth
+    miquaudio
+    miqubacklight
+    miqubattery
     PkgConfig::MIQUTOOLKIT
     stdc++fs
     pthread

@@ -4,6 +4,7 @@
 #include <miqutoolkit/miqutoolkit.hpp>
 
 #include <atomic>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -11,6 +12,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -84,11 +87,20 @@ int run_gui() {
     std::string init_err;
     bool ready = engine->init(paths, &init_err);
 
+    // 1. Resolve Tier 2 user config or Tier 1 system baseline
+    std::string user_conf = miqu::FsUtils::get_user_config_file("miqurecitation");
+    std::error_code ec;
+    std::string target_conf = fs::exists(user_conf, ec)
+        ? user_conf
+        : miqu::FsUtils::get_system_config_file("miqurecitation");
+    miqu::Config::get()->load_from_file(target_conf);
+
     auto app = miqu::AppEngine::create();
     if (!app) {
         std::cerr << "Failed to create AppEngine.\n";
         return 1;
     }
+    app->setup_config_watcher();
     auto cfg = miqu::Config::get();
 
     const int kMatch = static_cast<int>(miqu::LayoutDimension::MatchParent);
@@ -139,7 +151,7 @@ int run_gui() {
         ->wrapMode(miqu::WrapMode::WordChar)
         ->ellipsize(false)
         ->maxLines(0)
-        ->textColor(ready ? cfg->colors.primary : miqu::Color(0.90f, 0.30f, 0.30f, 1.0f))
+        ->textColor(ready ? cfg->colors.primary : cfg->colors.error)
         ->build();
     search_page->add_view(status, miqu::LayoutParams(kMatch, kWrap));
 
@@ -399,6 +411,22 @@ int run_gui() {
         return 1;
     }
     app->register_window(win);
+
+    // Live theme reload synchronization (AGENTS.md §2.2 & §2.4)
+    auto sync_theme = [ready, root, status, summary_status, summary_card, summary_heading, summary_body, win]() {
+        auto c = miqu::Config::get();
+        if (!c) return;
+        root->set_background_color(c->colors.background);
+        status->set_text_color(ready ? c->colors.primary : c->colors.error);
+        summary_status->set_text_color(c->colors.primary);
+        summary_card->set_background_color(c->colors.surface);
+        summary_card->set_stroke(1, c->colors.outline.with_alpha(0.3f));
+        summary_heading->set_text_color(c->colors.primary);
+        summary_body->set_text_color(c->colors.on_surface);
+        if (win) win->schedule_redraw();
+    };
+    app->add_theme_change_listener(sync_theme);
+
     return app->enter_loop();
 }
 
@@ -420,8 +448,12 @@ int main(int argc, char** argv) {
             min_score = std::strtof(argv[++i], nullptr);
         } else if (arg == "--summarise" || arg == "--summarize") {
             summarise = true;
+        } else if (arg == "--init-config") {
+            std::string path = miqu::FsUtils::init_user_config("miqurecitation");
+            std::cout << "[miqurecitation] Configuration initialized at: " << path << "\n";
+            return 0;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: miqurecitation [--query \"...\" [--top K] [--min-score F] [--summarise]]\n";
+            std::cout << "Usage: miqurecitation [--query \"...\" [--top K] [--min-score F] [--summarise]] [--init-config]\n";
             return 0;
         }
     }

@@ -43,6 +43,8 @@ public:
     std::string size_formatted;
     std::string permissions_str;
     std::string mtime_formatted;
+    int64_t mtime_epoch = 0;
+    std::string match_parent_rel; // Relative parent directory populated during recursive search
     FileCategory category = FileCategory::Other;
     std::string category_label;
     std::string symlink_target;
@@ -80,6 +82,27 @@ public:
                                                            bool show_hidden = false);
     static std::shared_ptr<FileItem> create_file_item(const std::filesystem::path& path);
     static std::vector<std::shared_ptr<FileItem>> scan_directory(const std::filesystem::path& dir, bool show_hidden = false);
+    struct SearchOptions {
+        bool show_hidden = false;
+        size_t max_results = 500;
+        int max_depth = 12;
+        size_t batch_size = 32;
+        std::function<bool()> should_cancel = nullptr;
+        std::function<bool(const std::filesystem::path&, bool is_dir)> filter = nullptr;
+        std::function<void(std::vector<std::shared_ptr<FileItem>>&& batch, bool done, bool truncated)> on_batch = nullptr;
+    };
+
+    static std::vector<std::string> tokenize_search_query(const std::string& query);
+    static bool matches_search_tokens(const std::string& lower_name, const std::vector<std::string>& tokens);
+    static int search_relevance_score(const std::string& lower_name,
+                                      const std::string& lower_query,
+                                      const std::vector<std::string>& tokens);
+
+    static std::vector<std::shared_ptr<FileItem>> search_recursive(
+        const std::filesystem::path& root_dir,
+        const std::string& query,
+        const SearchOptions& options);
+
     static std::vector<std::shared_ptr<FileItem>> search_recursive(
         const std::filesystem::path& root_dir,
         const std::string& query,

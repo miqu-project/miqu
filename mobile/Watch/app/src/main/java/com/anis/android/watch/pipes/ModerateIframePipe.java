@@ -2,6 +2,7 @@ package com.anis.android.watch.pipes;
 
 import androidx.annotation.NonNull;
 
+import com.anis.android.watch.scrappers.initialpage.InnerTubeBootstrap;
 import com.anis.android.watch.scrappers.singlevideobyid.SingeVideoDetailsScrapperMain;
 
 import org.json.JSONObject;
@@ -46,11 +47,35 @@ public final class ModerateIframePipe extends AbstractIframePipe {
                     }
                 }
         );
-        scraper.StartScrapping(
+        InnerTubeBootstrap.ensureCredentials(
                 request.context,
-                request.innerTubeContext,
                 request.innerTubeApiKey,
-                request.videoId
+                request.innerTubeContext,
+                new InnerTubeBootstrap.Callback() {
+                    @Override
+                    public void onReady(@NonNull String apiKey, @androidx.annotation.Nullable JSONObject innerTubeContext) {
+                        if (!host.isCurrentVideo(request.videoId)) {
+                            return;
+                        }
+                        scraper.StartScrapping(
+                                request.context,
+                                innerTubeContext,
+                                apiKey,
+                                request.videoId
+                        );
+                    }
+
+                    @Override
+                    public void onError(@NonNull Exception e) {
+                        if (!host.isCurrentVideo(request.videoId)) {
+                            return;
+                        }
+                        String msg = (e.getMessage() != null && !e.getMessage().isEmpty())
+                                ? e.getMessage()
+                                : "Could not load video details";
+                        host.showPipeError(request.videoId, msg);
+                    }
+                }
         );
     }
 

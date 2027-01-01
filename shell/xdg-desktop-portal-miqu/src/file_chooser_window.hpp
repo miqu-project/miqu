@@ -2,6 +2,8 @@
 
 #include "portal_types.hpp"
 #include "explorer_view.hpp"
+#include "search_controls.hpp"
+#include "nav_controls.hpp"
 
 #include <miqutoolkit/miqutoolkit.hpp>
 
@@ -57,16 +59,10 @@ private:
     // 1. Top Header Bar (shared AppHeaderBar)
     std::shared_ptr<miqu::AppHeaderBar> m_header_bar;
 
-    // 2. Navigation / Address Ribbon (miqufiles style)
+    // 2. Navigation / Address Ribbon (shared NavControls + SearchControls)
     std::shared_ptr<miqu::LinearLayout> m_nav_ribbon;
-    std::shared_ptr<miqu::HoverCardView> m_back_btn;
-    std::shared_ptr<CommandIconView> m_back_icon;
-    std::shared_ptr<miqu::HoverCardView> m_fwd_btn;
-    std::shared_ptr<CommandIconView> m_fwd_icon;
-    std::shared_ptr<miqu::HoverCardView> m_up_btn;
-    std::shared_ptr<CommandIconView> m_up_icon;
-    std::shared_ptr<miqu::EditText> m_path_edit;
-    std::shared_ptr<miqu::SearchView> m_search_view;
+    std::shared_ptr<miqu::NavControls> m_nav_controls;
+    std::shared_ptr<miqu::SearchControls> m_search_controls;
 
     // 3. Command / View Ribbon (miqufiles style)
     std::shared_ptr<miqu::LinearLayout> m_action_ribbon;

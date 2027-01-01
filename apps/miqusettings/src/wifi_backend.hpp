@@ -24,6 +24,12 @@ struct WifiAdapterInfo {
     std::string security;
 };
 
+struct WifiOpResult {
+    bool ok = false;
+    bool needs_password = false;
+    std::string error;
+};
+
 class WifiBackend {
 public:
     static bool is_wifi_available();
@@ -31,6 +37,7 @@ public:
     static bool set_radio_enabled(bool enabled);
     static std::vector<WifiNetwork> scan_networks();
     static std::vector<std::string> get_saved_network_names();
+    static WifiOpResult connect_network_detailed(const std::string& ssid, const std::string& password = "");
     static bool connect_network(const std::string& ssid, const std::string& password = "");
     static bool disconnect_current(const std::string& iface = "");
     static bool forget_network(const std::string& ssid);

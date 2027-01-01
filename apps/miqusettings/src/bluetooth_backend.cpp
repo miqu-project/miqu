@@ -1,6 +1,7 @@
 #include "bluetooth_backend.hpp"
 #include "bluetooth_agent.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
+#include <miqubluetooth/bluetooth_cli.hpp>
 #include <sdbus-c++/sdbus-c++.h>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,8 @@
 #include <filesystem>
 #include <sstream>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <unordered_set>
 #include <mutex>
 #include <iostream>
@@ -46,7 +49,7 @@ static void ensure_adapter_proxy() {
                     break;
                 }
             }
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
 
         s_adapter_proxy = sdbus::createProxy(*s_dbus_conn, sdbus::ServiceName{"org.bluez"}, sdbus::ObjectPath{s_adapter_path});
     } catch (const std::exception& e) {
@@ -56,13 +59,16 @@ static void ensure_adapter_proxy() {
 }
 
 std::string BluetoothBackend::run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd);
+    return miquproc::run_shell_capture(cmd);
 }
 
-void BluetoothBackend::run_cmd_async(const std::string& cmd) {
-    std::thread([cmd]() {
-        std::string full_cmd = cmd + " 2>/dev/null";
-        std::system(full_cmd.c_str());
+void BluetoothBackend::run_args_async(std::vector<std::vector<std::string>> commands) {
+    std::thread([commands = std::move(commands)]() {
+        for (const auto& args : commands) {
+            if (!args.empty()) {
+                miquproc::exec_capture(args);
+            }
+        }
     }).detach();
 }
 
@@ -79,10 +85,8 @@ bool BluetoothBackend::is_bluetooth_available() {
 
 BluetoothAdapterInfo BluetoothBackend::get_adapter_info() {
     BluetoothAdapterInfo info;
-    std::string rf_out = run_cmd("rfkill list bluetooth 2>/dev/null");
-    if (rf_out.find("Soft blocked: yes") != std::string::npos) {
-        info.soft_blocked = true;
-    }
+    info.soft_blocked = miqubluetooth::is_rfkill_soft_blocked();
+    std::string rf_out = info.soft_blocked ? "soft_blocked" : "";
 
     ensure_adapter_proxy();
     if (s_adapter_proxy) {
@@ -159,9 +163,9 @@ bool BluetoothBackend::set_powered(bool enabled) {
     }
 
     if (enabled) {
-        run_cmd_async("rfkill unblock bluetooth && bluetoothctl power on");
+        run_args_async({{"rfkill", "unblock", "bluetooth"}, {"bluetoothctl", "power", "on"}});
     } else {
-        run_cmd_async("bluetoothctl power off");
+        run_args_async({{"bluetoothctl", "power", "off"}});
     }
     return true;
 }
@@ -179,8 +183,7 @@ bool BluetoothBackend::set_discoverable(bool enabled) {
         }
     }
 
-    std::string cmd = enabled ? "bluetoothctl discoverable on" : "bluetoothctl discoverable off";
-    run_cmd_async(cmd);
+    run_args_async({{"bluetoothctl", "discoverable", enabled ? "on" : "off"}});
     return true;
 }
 
@@ -200,7 +203,7 @@ bool BluetoothBackend::start_scan() {
         }
     }
 
-    run_cmd_async("bluetoothctl scan on");
+    run_args_async({{"bluetoothctl", "scan", "on"}});
     return true;
 }
 
@@ -210,10 +213,10 @@ bool BluetoothBackend::stop_scan() {
         try {
             s_adapter_proxy->callMethod("StopDiscovery").onInterface("org.bluez.Adapter1");
             return true;
-        } catch (const sdbus::Error&) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
     }
 
-    run_cmd_async("bluetoothctl scan off");
+    run_args_async({{"bluetoothctl", "scan", "off"}});
     return true;
 }
 
@@ -222,7 +225,7 @@ bool BluetoothBackend::is_scanning() {
     if (s_adapter_proxy) {
         try {
             return s_adapter_proxy->getProperty("Discovering").onInterface("org.bluez.Adapter1").get<bool>();
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
     }
 
     std::string out = run_cmd("bluetoothctl show 2>/dev/null");
@@ -298,18 +301,18 @@ bool BluetoothBackend::query_devices_dbus(std::vector<BluetoothDevice>& out_pair
             BluetoothDevice dev;
             auto addr_it = props.find("Address");
             if (addr_it != props.end()) {
-                try { dev.mac = addr_it->second.get<std::string>(); } catch (...) {}
+                try { dev.mac = addr_it->second.get<std::string>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             }
             if (dev.mac.empty()) continue;
 
             auto alias_it = props.find("Alias");
             if (alias_it != props.end()) {
-                try { dev.name = alias_it->second.get<std::string>(); } catch (...) {}
+                try { dev.name = alias_it->second.get<std::string>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             }
             if (dev.name.empty()) {
                 auto name_it = props.find("Name");
                 if (name_it != props.end()) {
-                    try { dev.name = name_it->second.get<std::string>(); } catch (...) {}
+                    try { dev.name = name_it->second.get<std::string>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
                 }
             }
             if (dev.name.empty()) dev.name = dev.mac;
@@ -317,13 +320,13 @@ bool BluetoothBackend::query_devices_dbus(std::vector<BluetoothDevice>& out_pair
 
             auto conn_it = props.find("Connected");
             if (conn_it != props.end()) {
-                try { dev.is_connected = conn_it->second.get<bool>(); } catch (...) {}
+                try { dev.is_connected = conn_it->second.get<bool>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             }
 
             // Strictly check Paired state (Trusted != Paired)
             auto paired_it = props.find("Paired");
             if (paired_it != props.end()) {
-                try { dev.is_paired = paired_it->second.get<bool>(); } catch (...) {}
+                try { dev.is_paired = paired_it->second.get<bool>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             } else {
                 dev.is_paired = false;
             }
@@ -331,7 +334,7 @@ bool BluetoothBackend::query_devices_dbus(std::vector<BluetoothDevice>& out_pair
             std::string bluez_icon;
             auto icon_it = props.find("Icon");
             if (icon_it != props.end()) {
-                try { bluez_icon = icon_it->second.get<std::string>(); } catch (...) {}
+                try { bluez_icon = icon_it->second.get<std::string>(); } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             }
 
             auto cat = categorize_icon(bluez_icon);
@@ -357,7 +360,7 @@ bool BluetoothBackend::query_devices_dbus(std::vector<BluetoothDevice>& out_pair
                             int pct = pct_it->second.get<int>();
                             dev.battery_percentage = pct;
                             dev.battery = std::to_string(pct) + "%";
-                        } catch (...) {}
+                        } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
                     }
                 }
             }
@@ -543,11 +546,69 @@ bool BluetoothBackend::is_device_connected(const std::string& mac) {
     if (dev_proxy) {
         try {
             return dev_proxy->getProperty("Connected").onInterface("org.bluez.Device1").get<bool>();
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
     }
 
     std::string info = run_cmd("bluetoothctl info " + mac + " 2>/dev/null");
     return (info.find("Connected: yes") != std::string::npos);
+}
+
+bool BluetoothBackend::wait_for_device_connected(const std::string& mac, int timeout_ms) {
+    if (is_device_connected(mac)) return true;
+
+    ensure_adapter_proxy();
+    std::string dev_mac = mac;
+    std::replace(dev_mac.begin(), dev_mac.end(), ':', '_');
+    std::string path = s_adapter_path + "/dev_" + dev_mac;
+
+    std::unique_ptr<sdbus::IProxy> dev_proxy;
+    {
+        std::lock_guard<std::mutex> lock(s_dbus_mutex);
+        if (s_dbus_conn) {
+            dev_proxy = sdbus::createProxy(*s_dbus_conn, sdbus::ServiceName{"org.bluez"}, sdbus::ObjectPath{path});
+        }
+    }
+    if (!dev_proxy) {
+        return is_device_connected(mac);
+    }
+
+    auto state_mtx = std::make_shared<std::mutex>();
+    auto state_cv = std::make_shared<std::condition_variable>();
+    auto connected = std::make_shared<bool>(false);
+
+    try {
+        dev_proxy->uponSignal("PropertiesChanged")
+            .onInterface("org.freedesktop.DBus.Properties")
+            .call([state_mtx, state_cv, connected](
+                      const std::string& iface,
+                      const std::map<std::string, sdbus::Variant>& changed,
+                      const std::vector<std::string>&) {
+                if (iface != "org.bluez.Device1") return;
+                auto it = changed.find("Connected");
+                if (it == changed.end()) return;
+                try {
+                    if (it->second.get<bool>()) {
+                        {
+                            std::lock_guard<std::mutex> lk(*state_mtx);
+                            *connected = true;
+                        }
+                        state_cv->notify_all();
+                    }
+                } catch (const std::exception& e) {
+                    std::cerr << "[BluetoothBackend] Unexpected Connected variant type: " << e.what() << "\n";
+                }
+            });
+    } catch (const std::exception& e) {
+        std::cerr << "[BluetoothBackend] Failed to subscribe to PropertiesChanged for " << mac << ": " << e.what() << "\n";
+        return is_device_connected(mac);
+    }
+
+    // Re-check after subscribing to close the subscribe-vs-connect race window.
+    if (is_device_connected(mac)) return true;
+
+    std::unique_lock<std::mutex> lk(*state_mtx);
+    state_cv->wait_for(lk, std::chrono::milliseconds(timeout_ms), [&connected]() { return *connected; });
+    return *connected || is_device_connected(mac);
 }
 
 bool BluetoothBackend::connect_device(const std::string& mac) {
@@ -623,7 +684,7 @@ bool BluetoothBackend::pair_and_connect(const std::string& mac) {
             dev_proxy->callMethod("Pair").onInterface("org.bluez.Device1");
             try {
                 dev_proxy->setProperty("Trusted").onInterface("org.bluez.Device1").toValue(true);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[bluetooth_backend] Ignored error: %s\n", e.what()); }
             dev_proxy->callMethod("Connect").onInterface("org.bluez.Device1");
             return true;
         } catch (const sdbus::Error& e) {
@@ -631,10 +692,11 @@ bool BluetoothBackend::pair_and_connect(const std::string& mac) {
         }
     }
 
-    std::string cmd = "bluetoothctl trust " + mac + " 2>/dev/null; "
-                      "bluetoothctl pair " + mac + " 2>/dev/null; "
-                      "bluetoothctl connect " + mac + " 2>/dev/null";
-    run_cmd_async(cmd);
+    run_args_async({
+        {"bluetoothctl", "trust", mac},
+        {"bluetoothctl", "pair", mac},
+        {"bluetoothctl", "connect", mac}
+    });
     return true;
 }
 
@@ -663,7 +725,7 @@ bool BluetoothBackend::forget_device(const std::string& mac) {
         }
     }
 
-    exec_capture({"bluetoothctl", "remove", mac});
+    miquproc::exec_capture({"bluetoothctl", "remove", mac});
     return true;
 }
 

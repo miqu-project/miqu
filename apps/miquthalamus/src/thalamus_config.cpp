@@ -1,4 +1,5 @@
 #include "thalamus_config.hpp"
+#include <cstdio>
 #include <miquai/miquai.hpp>
 #include <miqulocation/miqulocation.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
@@ -60,7 +61,7 @@ bool ThalamusConfig::load() {
                 else if (k == "voice_mode") voice_mode = (v == "true" || v == "1" || v == "yes");
                 else if (k == "ocr_lang" && !v.empty()) ocr_lang = v;
             }
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[thalamus_config] Ignored error: %s\n", e.what()); }
     }
 
     miquai::AiConfig ai_cfg;

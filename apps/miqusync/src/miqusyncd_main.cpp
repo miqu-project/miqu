@@ -1,4 +1,5 @@
 #include "ipc_protocol.hpp"
+#include <cstdio>
 #include "sync_protocol.hpp"
 
 #include <algorithm>
@@ -314,8 +315,8 @@ DaemonConfig load_daemon_config() {
         if (eq == std::string::npos) continue;
         std::string key = trim_str(line.substr(0, eq));
         std::string val = trim_str(line.substr(eq + 1));
-        if (key == "udp_port") { try { cfg.udp_port = std::stoi(val); } catch (...) {} }
-        else if (key == "tcp_port") { try { cfg.tcp_port = std::stoi(val); } catch (...) {} }
+        if (key == "udp_port") { try { cfg.udp_port = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[miqusyncd_main] Ignored error: %s\n", e.what()); } }
+        else if (key == "tcp_port") { try { cfg.tcp_port = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[miqusyncd_main] Ignored error: %s\n", e.what()); } }
         else if (key == "auto_accept_files") cfg.auto_accept_files = (val == "true" || val == "1");
         else if (key == "sync_clipboard") cfg.sync_clipboard = (val == "true" || val == "1");
         else if (key == "download_dir" && !val.empty()) cfg.download_dir = val;

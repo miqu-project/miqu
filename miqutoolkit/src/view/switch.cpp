@@ -47,7 +47,7 @@ void Switch::draw(cairo_t* cr, const Rect& bounds) {
     Color active_track = m_has_custom_track_active ? m_track_active_color : config->colors.primary;
     Color inactive_track = m_has_custom_track_inactive ? m_track_inactive_color : config->colors.surface_variant;
     Color active_thumb = m_has_custom_thumb_active ? m_thumb_active_color : config->colors.on_primary;
-    Color inactive_thumb = m_has_custom_thumb_inactive ? m_thumb_inactive_color : Color(1.0f, 1.0f, 1.0f, 1.0f);
+    Color inactive_thumb = m_has_custom_thumb_inactive ? m_thumb_inactive_color : config->colors.on_surface;
 
     Color current_track = m_checked ? active_track : inactive_track;
     Color current_thumb = m_checked ? active_thumb : inactive_thumb;
@@ -124,7 +124,8 @@ void Switch::draw_focus_ring(cairo_t* cr, const Rect& bounds) {
 
     cairo_save(cr);
 
-    Color focus_color = config ? config->colors.primary : Color(0.2f, 0.6f, 1.0f);
+    if (!config) return;
+    Color focus_color = config->colors.primary;
 
     // 1. Subtle ambient outer focus glow
     double halo_offset = 2.5;

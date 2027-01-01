@@ -1,4 +1,5 @@
 #include "config/power_config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 #include <filesystem>
@@ -75,9 +76,9 @@ void PowerConfig::load(const std::string& custom_path) {
         }
 
         if (key == "width") {
-            try { width = std::max(320, std::stoi(val)); } catch (...) {}
+            try { width = std::max(320, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[power_config] Ignored error: %s\n", e.what()); }
         } else if (key == "height") {
-            try { height = std::max(160, std::stoi(val)); } catch (...) {}
+            try { height = std::max(160, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[power_config] Ignored error: %s\n", e.what()); }
         } else if (key == "dim_backdrop" || key == "dim") {
             dim_backdrop = parse_bool(val);
         } else if (key == "close_on_click_outside") {
@@ -87,9 +88,9 @@ void PowerConfig::load(const std::string& custom_path) {
         } else if (key == "warn_running_apps") {
             warn_running_apps = parse_bool(val);
         } else if (key == "max_running_apps") {
-            try { max_running_apps = std::max(1, std::stoi(val)); } catch (...) {}
+            try { max_running_apps = std::max(1, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[power_config] Ignored error: %s\n", e.what()); }
         } else if (key == "graceful_timeout_ms") {
-            try { graceful_timeout_ms = std::max(500U, static_cast<uint32_t>(std::stoul(val))); } catch (...) {}
+            try { graceful_timeout_ms = std::max(500U, static_cast<uint32_t>(std::stoul(val))); } catch (const std::exception& e) { std::fprintf(stderr, "[power_config] Ignored error: %s\n", e.what()); }
         } else if (key == "lock_before_suspend") {
             lock_before_suspend = parse_bool(val);
         } else if (key == "enable_shutdown") {

@@ -32,11 +32,6 @@ import java.io.File;
 public class ServicesHomeActivity extends AppCompatActivity {
     private ModelDownloadManager modelDownloader;
 
-    private TextView overallStatusPill;
-    private TextView tileVoiceState;
-    private TextView tileOnnxState;
-    private TextView tileOcrState;
-
     private TextView voiceSummaryText;
     private TextView voiceStatusPill;
     private TextView onnxSessionsPill;
@@ -60,11 +55,6 @@ public class ServicesHomeActivity extends AppCompatActivity {
 
         modelDownloader = new ModelDownloadManager(this);
 
-        overallStatusPill = findViewById(R.id.pill_overall_status);
-        tileVoiceState = findViewById(R.id.tile_voice_state);
-        tileOnnxState = findViewById(R.id.tile_onnx_state);
-        tileOcrState = findViewById(R.id.tile_ocr_state);
-
         voiceSummaryText = findViewById(R.id.text_voice_summary);
         voiceStatusPill = findViewById(R.id.pill_voice_status);
         onnxSessionsPill = findViewById(R.id.pill_onnx_sessions);
@@ -75,18 +65,13 @@ public class ServicesHomeActivity extends AppCompatActivity {
         syncStatusPill = findViewById(R.id.pill_sync_status);
         syncSummaryText = findViewById(R.id.text_sync_summary);
 
-        View.OnClickListener openVoice = v -> startActivity(new Intent(this, ModelManagerActivity.class));
-        View.OnClickListener openOnnx = v -> showOnnxInfoSheet();
-        View.OnClickListener openOcr = v -> startActivity(new Intent(this, OcrManagerActivity.class));
+        findViewById(R.id.card_voice_models).setOnClickListener(v ->
+                startActivity(new Intent(this, ModelManagerActivity.class)));
 
-        findViewById(R.id.card_voice_models).setOnClickListener(openVoice);
-        findViewById(R.id.tile_voice).setOnClickListener(openVoice);
+        findViewById(R.id.card_onnx_host).setOnClickListener(v -> showOnnxInfoSheet());
 
-        findViewById(R.id.card_onnx_host).setOnClickListener(openOnnx);
-        findViewById(R.id.tile_onnx).setOnClickListener(openOnnx);
-
-        findViewById(R.id.card_ocr_engine).setOnClickListener(openOcr);
-        findViewById(R.id.tile_ocr).setOnClickListener(openOcr);
+        findViewById(R.id.card_ocr_engine).setOnClickListener(v ->
+                startActivity(new Intent(this, OcrManagerActivity.class)));
 
         findViewById(R.id.card_ai_provider).setOnClickListener(v ->
                 startActivity(new Intent(this, AiSettingsActivity.class)));
@@ -123,87 +108,58 @@ public class ServicesHomeActivity extends AppCompatActivity {
 
         int packsReady = (hasKitten ? 1 : 0) + (hasMoonshine ? 1 : 0);
         if (packsReady == 2 && micOk) {
-            setPillStyle(voiceStatusPill, "Offline",
-                    R.color.status_success_container, R.color.status_on_success_container);
-            tileVoiceState.setText("Offline");
-            tileVoiceState.setTextColor(ContextCompat.getColor(this, R.color.status_on_success_container));
+            setPillAttr(voiceStatusPill, "Offline",
+                    com.google.android.material.R.attr.colorPrimaryContainer,
+                    com.google.android.material.R.attr.colorOnPrimaryContainer);
             voiceSummaryText.setText("KittenTTS & Moonshine ready");
-            setPillStyle(overallStatusPill, "All ready",
-                    R.color.status_success_container, R.color.status_on_success_container);
         } else if (packsReady > 0) {
-            setPillStyle(voiceStatusPill, packsReady + "/2 packs",
-                    R.color.status_purple_container, R.color.status_on_purple_container);
-            tileVoiceState.setText(packsReady + "/2 ready");
-            tileVoiceState.setTextColor(ContextCompat.getColor(this, R.color.status_on_purple_container));
+            setPillAttr(voiceStatusPill, packsReady + "/2 packs",
+                    com.google.android.material.R.attr.colorTertiaryContainer,
+                    com.google.android.material.R.attr.colorOnTertiaryContainer);
             voiceSummaryText.setText((hasKitten ? "KittenTTS ready" : "TTS fallback")
                     + " · " + (hasMoonshine ? "Moonshine ready" : "STT fallback"));
-            setPillStyle(overallStatusPill, "Ready",
-                    R.color.status_info_container, R.color.status_on_info_container);
         } else {
-            int neutralBg = MaterialColors.getColor(voiceStatusPill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            int neutralFg = MaterialColors.getColor(voiceStatusPill, com.google.android.material.R.attr.colorOnSurfaceVariant);
-            voiceStatusPill.setText("Fallback");
-            voiceStatusPill.setBackgroundTintList(ColorStateList.valueOf(neutralBg));
-            voiceStatusPill.setTextColor(neutralFg);
-            tileVoiceState.setText("Fallback");
-            tileVoiceState.setTextColor(neutralFg);
+            setPillNeutral(voiceStatusPill, "Fallback");
             voiceSummaryText.setText(micOk
                     ? "Using Android system TTS & STT"
                     : "System fallback · Mic permission needed");
-            setPillStyle(overallStatusPill, "System ready",
-                    R.color.status_info_container, R.color.status_on_info_container);
         }
 
         int activeSessions = MiquOnnxService.getActiveSessionCount();
         int maxSessions = MiquOnnxService.MAX_CACHED_SESSIONS;
-        String sessionsLabel = activeSessions + "/" + maxSessions;
-        onnxSessionsPill.setText(sessionsLabel);
-        tileOnnxState.setText("Ready · " + sessionsLabel);
+        onnxSessionsPill.setText(activeSessions + "/" + maxSessions);
 
         boolean ocrInstalled = TessDataManager.isInstalled(this);
         if (ocrInstalled) {
             String size = TessDataManager.getInstalledSizeLabel(this);
-            setPillStyle(ocrStatusPill, "Ready",
-                    R.color.status_success_container, R.color.status_on_success_container);
-            tileOcrState.setText("Ready");
-            tileOcrState.setTextColor(ContextCompat.getColor(this, R.color.status_on_success_container));
+            setPillAttr(ocrStatusPill, "Ready",
+                    com.google.android.material.R.attr.colorPrimaryContainer,
+                    com.google.android.material.R.attr.colorOnPrimaryContainer);
             ocrSummaryText.setText("eng.traineddata · " + size);
         } else {
-            int neutralBg = MaterialColors.getColor(ocrStatusPill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            int neutralFg = MaterialColors.getColor(ocrStatusPill, com.google.android.material.R.attr.colorOnSurfaceVariant);
-            ocrStatusPill.setText("Setup");
-            ocrStatusPill.setBackgroundTintList(ColorStateList.valueOf(neutralBg));
-            ocrStatusPill.setTextColor(neutralFg);
-            tileOcrState.setText("No data");
-            tileOcrState.setTextColor(ContextCompat.getColor(this, R.color.status_on_warning_container));
+            setPillNeutral(ocrStatusPill, "Setup");
             ocrSummaryText.setText("Tap to download eng.traineddata (~4 MB)");
         }
 
         AiProviderPrefs.ProviderConfig aiCfg = AiProviderPrefs.resolve(this);
         if (aiCfg != null && aiCfg.isReady()) {
-            setPillStyle(aiStatusPill, aiCfg.isLocal ? "Local" : "Cloud",
-                    R.color.status_purple_container, R.color.status_on_purple_container);
+            setPillAttr(aiStatusPill, aiCfg.isLocal ? "Local" : "Cloud",
+                    com.google.android.material.R.attr.colorTertiaryContainer,
+                    com.google.android.material.R.attr.colorOnTertiaryContainer);
             String label = aiCfg.displayName + (aiCfg.model.isEmpty() ? "" : " · " + aiCfg.model);
             aiSummaryText.setText(label);
         } else {
-            int neutralBg = MaterialColors.getColor(aiStatusPill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            int neutralFg = MaterialColors.getColor(aiStatusPill, com.google.android.material.R.attr.colorOnSurfaceVariant);
-            aiStatusPill.setText("Setup");
-            aiStatusPill.setBackgroundTintList(ColorStateList.valueOf(neutralBg));
-            aiStatusPill.setTextColor(neutralFg);
+            setPillNeutral(aiStatusPill, "Setup");
             aiSummaryText.setText("Tap to configure cloud or local LLM");
         }
 
         if (SyncForegroundService.isRunning()) {
-            setPillStyle(syncStatusPill, "Active",
-                    R.color.status_success_container, R.color.status_on_success_container);
+            setPillAttr(syncStatusPill, "Active",
+                    com.google.android.material.R.attr.colorPrimaryContainer,
+                    com.google.android.material.R.attr.colorOnPrimaryContainer);
             syncSummaryText.setText("Running mTLS & Nearby sync · Tap to open MiquSync");
         } else {
-            int neutralBg = MaterialColors.getColor(syncStatusPill, com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            int neutralFg = MaterialColors.getColor(syncStatusPill, com.google.android.material.R.attr.colorOnSurfaceVariant);
-            syncStatusPill.setText("Idle");
-            syncStatusPill.setBackgroundTintList(ColorStateList.valueOf(neutralBg));
-            syncStatusPill.setTextColor(neutralFg);
+            setPillNeutral(syncStatusPill, "Idle");
             syncSummaryText.setText("Starts on demand when MiquSync opens");
         }
     }
@@ -224,10 +180,18 @@ public class ServicesHomeActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void setPillStyle(TextView pill, String text, int bgColorRes, int fgColorRes) {
+    private void setPillAttr(TextView pill, String text, int bgAttr, int fgAttr) {
         pill.setText(text);
-        pill.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, bgColorRes)));
-        pill.setTextColor(ContextCompat.getColor(this, fgColorRes));
+        int bg = MaterialColors.getColor(pill, bgAttr);
+        int fg = MaterialColors.getColor(pill, fgAttr);
+        pill.setBackgroundTintList(ColorStateList.valueOf(bg));
+        pill.setTextColor(fg);
+    }
+
+    private void setPillNeutral(TextView pill, String text) {
+        setPillAttr(pill, text,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh,
+                com.google.android.material.R.attr.colorOnSurfaceVariant);
     }
 
     private static boolean hasModelFiles(File dir) {

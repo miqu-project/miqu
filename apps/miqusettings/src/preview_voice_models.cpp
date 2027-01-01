@@ -1,6 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 
 #include <cstdlib>
 #include <filesystem>
@@ -274,7 +274,7 @@ void MillerView::render_voice_models_preview(
 
                 std::thread([this, weak_alive, is_tts, flag, title]() {
                     std::string fetcher = find_fetcher_command();
-                    ProcessResult res = exec_capture({fetcher, flag});
+                    miquproc::ProcessResult res = miquproc::exec_capture({fetcher, flag});
                     bool ok = res.ok();
                     std::string detail;
                     if (ok) {
@@ -409,8 +409,8 @@ std::string find_onnxruntime_so() {
         "/usr/lib64/libonnxruntime.so",
         "/usr/local/lib/libonnxruntime.so",
         "/usr/local/lib64/libonnxruntime.so",
-        "shared/miquonnx/third_party/linux-x64/lib/libonnxruntime.so",
-        "shared/miquvoice/third_party/sherpa-onnx/linux-x64/lib/libonnxruntime.so",
+        "shared/crossplatform/miquonnx/third_party/linux-x64/lib/libonnxruntime.so",
+        "shared/crossplatform/miquvoice/third_party/sherpa-onnx/linux-x64/lib/libonnxruntime.so",
     };
     std::error_code ec;
     for (const char* p : candidates) {
@@ -458,7 +458,7 @@ void MillerView::render_onnx_runtime_preview(
         ->build());
 
     hero->add_view(TextViewBuilder::create()
-        ->text("Shared local inference runtime (miqu/shared/miquonnx) used by miquvoice and future desktop apps such as recitation.")
+        ->text("Shared local inference runtime (miqu/shared/crossplatform/miquonnx) used by miquvoice and future desktop apps such as recitation.")
         ->caption(true)
         ->textColor(config->colors.on_surface_variant)
         ->build());
@@ -466,7 +466,7 @@ void MillerView::render_onnx_runtime_preview(
     hero->add_view(TextViewBuilder::create()
         ->text(ort_ok
             ? ("Status: Available · " + format_bytes(ort_bytes))
-            : "Status: Not found — run ./install.sh or shared/miquvoice/fetch_sherpa.sh linux-x64")
+            : "Status: Not found — run ./install.sh or shared/crossplatform/miquvoice/fetch_sherpa.sh linux-x64")
         ->caption(true)
         ->textColor(ort_ok ? config->colors.primary : Color(0.90f, 0.30f, 0.30f, 1.0f))
         ->build());
@@ -592,7 +592,7 @@ void MillerView::render_ocr_check_preview(
     std::string langs_summary;
 
     if (tess_ok) {
-        ProcessResult ver = exec_capture({tess_path, "--version"});
+        miquproc::ProcessResult ver = miquproc::exec_capture({tess_path, "--version"});
         std::string raw_ver = ver.stdout_str.empty() ? ver.stderr_str : ver.stdout_str;
         std::istringstream viss(raw_ver);
         std::getline(viss, version_line);
@@ -600,7 +600,7 @@ void MillerView::render_ocr_check_preview(
             version_line.pop_back();
         }
 
-        ProcessResult langs = exec_capture({tess_path, "--list-langs"});
+        miquproc::ProcessResult langs = miquproc::exec_capture({tess_path, "--list-langs"});
         if (langs.ok()) {
             std::istringstream liss(langs.stdout_str);
             std::string line;

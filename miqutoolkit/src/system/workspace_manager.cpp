@@ -1,4 +1,5 @@
 #include "miqutoolkit/system/workspace_manager.hpp"
+#include <cstdio>
 #include "miqutoolkit/core/app_engine.hpp"
 #include "ext-workspace-v1-client-protocol.h"
 #include <algorithm>
@@ -50,7 +51,7 @@ const struct ::ext_workspace_handle_v1_listener WorkspaceManager::s_handle_liste
             if (!ws->name.empty()) {
                 ws->id = std::stoull(ws->name);
             }
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[workspace_manager] Ignored error: %s\n", e.what()); }
     },
     .coordinates = [](void*, struct ext_workspace_handle_v1*, struct wl_array*) {},
     .state = [](void* data, struct ext_workspace_handle_v1*, uint32_t state) {

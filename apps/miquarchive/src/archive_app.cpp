@@ -121,9 +121,11 @@ void ArchiveApp::load_config_options(const std::string& conf_path) {
         std::string k = trim(line.substr(0, eq));
         std::string v = trim(line.substr(eq + 1));
         if (k == "window_width") {
-            try { m_app_config.window_width = std::clamp(std::stoi(v), 480, 1600); } catch (...) {}
+            try { m_app_config.window_width = std::clamp(std::stoi(v), 480, 1600); }
+            catch (const std::exception& e) { std::cerr << "[miquarchive] Invalid window_width '" << v << "': " << e.what() << "\n"; }
         } else if (k == "window_height") {
-            try { m_app_config.window_height = std::clamp(std::stoi(v), 360, 1200); } catch (...) {}
+            try { m_app_config.window_height = std::clamp(std::stoi(v), 360, 1200); }
+            catch (const std::exception& e) { std::cerr << "[miquarchive] Invalid window_height '" << v << "': " << e.what() << "\n"; }
         }
     }
 }

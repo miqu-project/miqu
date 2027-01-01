@@ -1,6 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include "wifi_backend.hpp"
 #include "bluetooth_backend.hpp"
 #include "bluetooth_agent.hpp"
@@ -22,9 +22,11 @@ namespace fs = std::filesystem;
 
 namespace miqu {
 void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, const std::shared_ptr<Config>& config) {
-    // Sync with live backend if available and not actively in a background connect/scan/toggle
+    // Sync with live backend if available and not actively in a background connect/disconnect/forget/scan/toggle
     if (WifiBackend::is_wifi_available()) {
         if (item->last_action_message.find("Connecting") == std::string::npos &&
+            item->last_action_message.find("Disconnecting") == std::string::npos &&
+            item->last_action_message.find("Forgetting") == std::string::npos &&
             item->last_action_message.find("Scanning") == std::string::npos &&
             item->last_action_message.find("Turning Wi-Fi") == std::string::npos) {
             WifiBackend::sync_item_state(item);
@@ -370,8 +372,124 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
                     return;
                 }
 
-                // If saved or open: connect directly without prompting
-                if (net.status == "Saved" || !net.secured) {
+                // If saved: show Connect / Forget options popup so stale credentials can be removed cleanly
+                if (net.status == "Saved") {
+                    auto popup_col = LinearLayoutBuilder::create()
+                        ->orientation(Orientation::Vertical)
+                        ->spacing(10)
+                        ->padding(14, 12)
+                        ->backgroundColor(config->colors.surface)
+                        ->stroke(1, config->colors.outline.with_alpha(0.3f))
+                        ->cornerRadius(get_card_radius(config))
+                        ->build();
+
+                    auto title = TextViewBuilder::create()
+                        ->text(net.ssid)
+                        ->textSize(config->metrics.font_size)
+                        ->bold(true)
+                        ->textColor(config->colors.on_surface)
+                        ->build();
+                    popup_col->add_view(title);
+
+                    auto sub = TextViewBuilder::create()
+                        ->text("Saved Wi-Fi Network")
+                        ->caption(true)
+                        ->textColor(config->colors.on_surface_variant)
+                        ->build();
+                    popup_col->add_view(sub);
+
+                    auto btn_row = LinearLayoutBuilder::create()
+                        ->orientation(Orientation::Horizontal)
+                        ->spacing(8)
+                        ->gravity(Gravity::End)
+                        ->build();
+
+                    auto btn_forget = ButtonBuilder::create()
+                        ->text("Forget")
+                        ->style(ButtonStyle::Outlined)
+                        ->padding(10, 4)
+                        ->cornerRadius(get_btn_radius(config))
+                        ->onClick([this, item, net]() {
+                            if (m_active_popup) {
+                                m_active_popup->dismiss();
+                                m_active_popup = nullptr;
+                            }
+                            item->last_action_message = "Forgetting " + net.ssid + "...";
+                            rebuild_preview_column();
+                            std::weak_ptr<bool> weak_alive = m_alive;
+                            std::thread([this, weak_alive, item, net]() {
+                                bool ok = WifiBackend::forget_network(net.ssid);
+                                if (auto* eng = AppEngine::instance()) {
+                                    eng->post_delayed(0, [this, weak_alive, item, net, ok]() {
+                                        auto a = weak_alive.lock();
+                                        if (!a || !*a) return;
+                                        WifiBackend::sync_item_state(item);
+                                        item->last_action_message = ok ? ("Removed network " + net.ssid) : ("Failed to remove " + net.ssid);
+                                        deferred_rebuild_preview();
+                                        notify_state_changed();
+                                    });
+                                }
+                            }).detach();
+                        })
+                        ->build();
+                    btn_row->add_view(btn_forget);
+
+                    auto btn_conn = ButtonBuilder::create()
+                        ->text("Connect")
+                        ->primary(true)
+                        ->padding(12, 4)
+                        ->cornerRadius(get_btn_radius(config))
+                        ->onClick([this, item, net]() {
+                            if (m_active_popup) {
+                                m_active_popup->dismiss();
+                                m_active_popup = nullptr;
+                            }
+                            item->last_action_message = "Connecting to " + net.ssid + "...";
+                            for (auto& n : item->wifi_networks) {
+                                if (n.ssid == net.ssid) n.status = "Connecting...";
+                            }
+                            rebuild_preview_column();
+
+                            std::weak_ptr<bool> weak_alive = m_alive;
+                            std::thread([this, weak_alive, item, net]() {
+                                WifiOpResult res = WifiBackend::connect_network_detailed(net.ssid);
+                                if (auto* eng = AppEngine::instance()) {
+                                    eng->post_delayed(0, [this, weak_alive, item, net, res]() {
+                                        auto a = weak_alive.lock();
+                                        if (!a || !*a) return;
+                                        WifiBackend::sync_item_state(item);
+                                        if (res.ok) {
+                                            item->last_action_message = "Connected to " + net.ssid;
+                                        } else if (res.needs_password) {
+                                            item->last_action_message = "Authentication failed for " + net.ssid + " — forget and reconnect with password.";
+                                        } else {
+                                            item->last_action_message = res.error.empty() ? ("Failed to connect to " + net.ssid) : res.error;
+                                        }
+                                        deferred_rebuild_preview();
+                                        notify_state_changed();
+                                    });
+                                }
+                            }).detach();
+                        })
+                        ->build();
+                    btn_row->add_view(btn_conn);
+
+                    popup_col->add_view(btn_row);
+
+                    m_active_popup = PopupWindowBuilder::create()
+                        ->content(popup_col)
+                        ->width(280)
+                        ->elevation(6)
+                        ->cornerRadius(get_card_radius(config))
+                        ->dismissOnOutsideClick(true)
+                        ->dismissOnEscape(true)
+                        ->build();
+                    m_active_popup->show_as_dropdown(net_row_card, PopupGravity::BottomCenter);
+                    return;
+                }
+
+                // If open (unsecured & not saved): connect directly without prompting
+                if (!net.secured) {
                     item->last_action_message = "Connecting to " + net.ssid + "...";
                     for (auto& n : item->wifi_networks) {
                         if (n.ssid == net.ssid) n.status = "Connecting...";
@@ -380,13 +498,15 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
 
                     std::weak_ptr<bool> weak_alive = m_alive;
                     std::thread([this, weak_alive, item, net]() {
-                        bool ok = WifiBackend::connect_network(net.ssid);
+                        WifiOpResult res = WifiBackend::connect_network_detailed(net.ssid);
                         if (auto* eng = AppEngine::instance()) {
-                            eng->post_delayed(1500, [this, weak_alive, item, net, ok]() {
+                            eng->post_delayed(0, [this, weak_alive, item, net, res]() {
                                 auto a = weak_alive.lock();
                                 if (!a || !*a) return;
                                 WifiBackend::sync_item_state(item);
-                                item->last_action_message = ok ? ("Connected to " + net.ssid) : ("Failed to connect to " + net.ssid);
+                                item->last_action_message = res.ok
+                                    ? ("Connected to " + net.ssid)
+                                    : (res.error.empty() ? ("Failed to connect to " + net.ssid) : res.error);
                                 deferred_rebuild_preview();
                                 notify_state_changed();
                             });
@@ -502,13 +622,15 @@ void MillerView::render_wifi_preview(const std::shared_ptr<SettingItem>& item, c
 
                         std::weak_ptr<bool> weak_alive = m_alive;
                         std::thread([this, weak_alive, item, net, pwd]() {
-                            bool ok = WifiBackend::connect_network(net.ssid, pwd);
+                            WifiOpResult res = WifiBackend::connect_network_detailed(net.ssid, pwd);
                             if (auto* eng = AppEngine::instance()) {
-                                eng->post_delayed(2000, [this, weak_alive, item, net, ok]() {
+                                eng->post_delayed(0, [this, weak_alive, item, net, res]() {
                                     auto a = weak_alive.lock();
                                     if (!a || !*a) return;
                                     WifiBackend::sync_item_state(item);
-                                    item->last_action_message = ok ? ("Connected to " + net.ssid) : ("Failed to connect to " + net.ssid);
+                                    item->last_action_message = res.ok
+                                        ? ("Connected to " + net.ssid)
+                                        : (res.error.empty() ? ("Failed to connect to " + net.ssid) : res.error);
                                     deferred_rebuild_preview();
                                     notify_state_changed();
                                 });
@@ -1368,14 +1490,7 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
                                 std::weak_ptr<bool> weak_alive = m_alive;
                                 std::thread([this, weak_alive, item, dev]() {
                                     BluetoothBackend::connect_device(dev.mac);
-                                    bool is_conn = false;
-                                    for (int step = 0; step < 6; ++step) {
-                                        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                                        if (BluetoothBackend::is_device_connected(dev.mac)) {
-                                            is_conn = true;
-                                            break;
-                                        }
-                                    }
+                                    bool is_conn = BluetoothBackend::wait_for_device_connected(dev.mac, 3000);
                                     if (auto* eng = AppEngine::instance()) {
                                         eng->post_delayed(0, [this, weak_alive, item, dev, is_conn]() {
                                             auto a = weak_alive.lock();
@@ -1412,14 +1527,7 @@ void MillerView::render_bluetooth_preview(const std::shared_ptr<SettingItem>& it
                                 std::weak_ptr<bool> weak_alive = m_alive;
                                 std::thread([this, weak_alive, item, dev]() {
                                     BluetoothBackend::pair_and_connect(dev.mac);
-                                    bool conn = false;
-                                    for (int step = 0; step < 12; ++step) {
-                                        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                                        if (BluetoothBackend::is_device_connected(dev.mac)) {
-                                            conn = true;
-                                            break;
-                                        }
-                                    }
+                                    bool conn = BluetoothBackend::wait_for_device_connected(dev.mac, 6000);
                                     if (auto* eng = AppEngine::instance()) {
                                         eng->post_delayed(0, [this, weak_alive, item, dev, conn]() {
                                             auto a = weak_alive.lock();

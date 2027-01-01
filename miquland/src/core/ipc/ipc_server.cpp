@@ -1,4 +1,5 @@
 #include "core/ipc/ipc_server.hpp"
+#include <cstdio>
 #include "core/server.hpp"
 #include "core/view.hpp"
 #include "core/workspace.hpp"
@@ -376,7 +377,7 @@ void IpcServer::handle_client_message(ClientConnection& client, ipc::MessageType
     } else if (cmd == "shutdown") {
         uint32_t timeout_ms = 2500;
         if (!args.empty()) {
-            try { timeout_ms = std::stoul(args); } catch (...) {}
+            try { timeout_ms = std::stoul(args); } catch (const std::exception& e) { std::fprintf(stderr, "[ipc_server] Ignored error: %s\n", e.what()); }
         }
         send_response(client, ipc::MessageType::Response, R"({"status":"ok","action":"shutdown","timeout_ms":)" + std::to_string(timeout_ms) + "}");
         m_server->graceful_shutdown(timeout_ms);
@@ -1183,7 +1184,7 @@ std::string IpcServer::handle_dispatch(const std::string& args) {
         if (!wm) return R"({"status":"error","message":"Workspace manager unavailable"})";
         size_t ws_id = 0;
         if (sub_action.rfind("ws_", 0) == 0) {
-            try { ws_id = std::stoul(sub_action.substr(3)); } catch (...) {}
+            try { ws_id = std::stoul(sub_action.substr(3)); } catch (const std::exception& e) { std::fprintf(stderr, "[ipc_server] Ignored error: %s\n", e.what()); }
         } else {
             iss >> ws_id;
         }
@@ -1199,9 +1200,9 @@ std::string IpcServer::handle_dispatch(const std::string& args) {
         if (!wm) return R"({"status":"error","message":"Workspace manager unavailable"})";
         size_t ws_id = 0;
         if (sub_action.rfind("move_to_ws_", 0) == 0) {
-            try { ws_id = std::stoul(sub_action.substr(11)); } catch (...) {}
+            try { ws_id = std::stoul(sub_action.substr(11)); } catch (const std::exception& e) { std::fprintf(stderr, "[ipc_server] Ignored error: %s\n", e.what()); }
         } else if (sub_action.rfind("move_ws_", 0) == 0) {
-            try { ws_id = std::stoul(sub_action.substr(8)); } catch (...) {}
+            try { ws_id = std::stoul(sub_action.substr(8)); } catch (const std::exception& e) { std::fprintf(stderr, "[ipc_server] Ignored error: %s\n", e.what()); }
         } else {
             iss >> ws_id;
         }

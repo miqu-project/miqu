@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 #include <filesystem>
@@ -75,7 +76,7 @@ void PolkitConfig::load(const std::string& custom_path) {
         }
 
         if (key == "width") {
-            try { width = std::max(280, std::stoi(val)); } catch (...) {}
+            try { width = std::max(280, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "dim_backdrop" || key == "dim") {
             dim_backdrop = parse_bool(val);
         } else if (key == "close_on_click_outside") {
@@ -83,7 +84,7 @@ void PolkitConfig::load(const std::string& custom_path) {
         } else if (key == "show_user_identity") {
             show_user_identity = parse_bool(val);
         } else if (key == "icon_size") {
-            try { icon_size = std::max(16, std::stoi(val)); } catch (...) {}
+            try { icon_size = std::max(16, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
 }

@@ -1,5 +1,9 @@
 #pragma once
 
+// NOTE: Single-consumer backend (currently only miqusettings).
+// If another app or shell component needs monitor/output layout control in the future,
+// extract the stateless logic into shared/desktop/ (keeping .conf ownership in the app).
+
 #include <string>
 #include <vector>
 #include <memory>

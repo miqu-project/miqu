@@ -1,6 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -253,17 +253,17 @@ bool save_config_file(const ConfigFileConfig& cfg) {
 
     if (!fs::exists(app_dir, ec) || !fs::exists(target_file, ec)) {
         // Fresh install / missing config: initialize complete standard configuration
-        exec_capture({app, "--init-config"});
+        miquproc::exec_capture({app, "--init-config"});
     }
 
     std::string write_err;
-    if (!atomic_write_file(target_file.string(), cfg.raw_content, &write_err)) {
+    if (!miquproc::atomic_write_file(target_file.string(), cfg.raw_content, &write_err)) {
         return false;
     }
 
     if (app == "miquland") {
         // Notify miquland to reload configuration if running
-        exec_detached({"miquctl", "reload"});
+        miquproc::exec_detached({"miquctl", "reload"});
     }
     return true;
 }

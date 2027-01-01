@@ -417,6 +417,32 @@ std::shared_ptr<PopupMenu> ExplorerView::build_sort_menu() {
         ->build();
 }
 
+std::shared_ptr<PopupMenu> ExplorerView::build_view_menu() {
+    ExplorerViewMode mode = get_view_mode();
+    return ActionMenuBuilder::create()
+        ->minWidth(210)
+        ->maxVisibleItems(10)
+        ->itemHeight(34)
+        ->section("Layout")
+        ->radio("Details", 1, mode == ExplorerViewMode::Details, [this](bool) {
+            set_view_mode(ExplorerViewMode::Details);
+        })
+        ->radio("Grid", 1, mode == ExplorerViewMode::Grid, [this](bool) {
+            set_view_mode(ExplorerViewMode::Grid);
+        })
+        ->radio("List", 1, mode == ExplorerViewMode::List, [this](bool) {
+            set_view_mode(ExplorerViewMode::List);
+        })
+        ->separator()
+        ->checkable("Show Hidden Files", get_show_hidden(), [this](bool checked) {
+            set_show_hidden(checked);
+        })
+        ->checkable("Preview Pane", is_preview_visible(), [this](bool checked) {
+            set_preview_visible(checked);
+        })
+        ->build();
+}
+
 void ExplorerView::show_empty_context_menu(const fs::path& dir, int lx, int ly) {
     if (!m_window) return;
 

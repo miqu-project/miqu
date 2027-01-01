@@ -1,55 +1,25 @@
 #include "wifi_backend.hpp"
-#include "process_utils.hpp"
-#include <cstdio>
-#include <cstdlib>
-#include <memory>
+#include <miquwifi/wifi_nmcli.hpp>
 #include <filesystem>
 #include <sstream>
-#include <fstream>
-#include <algorithm>
-#include <unordered_map>
-#include <unordered_set>
 
 namespace miqu {
 
 namespace fs = std::filesystem;
 
-static inline std::string run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd);
-}
-
-static std::string find_wifi_interface() {
-    std::string out = run_cmd("nmcli -t -f DEVICE,TYPE device 2>/dev/null");
-    std::stringstream ss(out);
-    std::string line;
-    while (std::getline(ss, line)) {
-        size_t colon = line.find(':');
-        if (colon != std::string::npos) {
-            std::string name = line.substr(0, colon);
-            std::string type = line.substr(colon + 1);
-            if (type == "wifi") return name;
-        }
-    }
-    return "";
-}
-
 bool WifiBackend::is_wifi_available() {
     std::error_code ec;
     if (!fs::exists("/usr/bin/nmcli", ec)) return false;
-    return !find_wifi_interface().empty();
+    return !miquwifi::find_wifi_interface().empty();
 }
 
 std::string WifiBackend::resolve_signal_icon(int signal) {
-    if (signal >= 75) return "network-wireless-signal-excellent";
-    if (signal >= 50) return "network-wireless-signal-good";
-    if (signal >= 25) return "network-wireless-signal-ok";
-    if (signal >= 1)  return "network-wireless-signal-weak";
-    return "network-wireless-signal-none";
+    return miquwifi::resolve_signal_icon(signal, false);
 }
 
 WifiAdapterInfo WifiBackend::get_adapter_info() {
     WifiAdapterInfo info;
-    info.iface = find_wifi_interface();
+    info.iface = miquwifi::find_wifi_interface();
     if (info.iface.empty()) {
         info.available = false;
         info.radio_enabled = false;
@@ -57,68 +27,55 @@ WifiAdapterInfo WifiBackend::get_adapter_info() {
     }
 
     info.available = true;
+    info.radio_enabled = miquwifi::is_radio_enabled();
 
-    // Check radio state
-    std::string radio_out = run_cmd("nmcli radio wifi 2>/dev/null");
-    info.radio_enabled = (radio_out.find("enabled") != std::string::npos);
-
-    // Query device status
-    std::string cmd = "nmcli -t -f GENERAL.DEVICE,GENERAL.HWADDR,GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show " + info.iface + " 2>/dev/null";
-    std::string dev_out = run_cmd(cmd);
+    std::string dev_out = miquwifi::exec_capture({
+        "nmcli", "-t",
+        "-f", "GENERAL.DEVICE,GENERAL.HWADDR,GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
+        "device", "show", info.iface
+    }).stdout_str;
 
     std::stringstream ss(dev_out);
     std::string line;
     std::string dns_accum;
 
     while (std::getline(ss, line)) {
-        size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string key = line.substr(0, colon);
-        std::string val = line.substr(colon + 1);
+        auto parts = miquwifi::split_nmcli_terse(line);
+        if (parts.size() < 2) continue;
+        const std::string& key = parts[0];
+        std::string val = parts[1];
+        for (size_t i = 2; i < parts.size(); ++i) {
+            val += ":" + parts[i];
+        }
 
         if (key == "GENERAL.HWADDR") {
             info.mac_address = val;
         } else if (key == "GENERAL.STATE") {
-            info.is_connected = (val.find("100") != std::string::npos || val.find("connected") != std::string::npos);
+            info.is_connected = (miquwifi::parse_nmcli_state_code(val) == 100);
         } else if (key == "GENERAL.CONNECTION") {
-            info.connected_ssid = val;
+            info.connected_ssid = (val == "--") ? "" : val;
         } else if (key.rfind("IP4.ADDRESS", 0) == 0 && info.ipv4_address.empty()) {
             size_t slash = val.find('/');
             info.ipv4_address = (slash != std::string::npos) ? val.substr(0, slash) : val;
         } else if (key == "IP4.GATEWAY") {
-            info.ipv4_gateway = val;
+            info.ipv4_gateway = (val == "--") ? "" : val;
         } else if (key.rfind("IP4.DNS", 0) == 0) {
-            if (!dns_accum.empty()) dns_accum += ", ";
-            dns_accum += val;
+            if (!val.empty() && val != "--") {
+                if (!dns_accum.empty()) dns_accum += ", ";
+                dns_accum += val;
+            }
         }
     }
     info.dns_servers = dns_accum;
 
-    // Query active wifi link telemetry if connected
     if (info.is_connected && !info.connected_ssid.empty()) {
-        std::string w_cmd = "nmcli -t -f IN-USE,SSID,CHAN,FREQ,RATE,SIGNAL,SECURITY device wifi list --rescan no 2>/dev/null";
-        std::string w_out = run_cmd(w_cmd);
-        std::stringstream wss(w_out);
-        std::string wline;
-
-        while (std::getline(wss, wline)) {
-            if (wline.rfind("*:", 0) == 0) {
-                auto parts = split_nmcli_terse(wline);
-
-                // parts: [0]=*, [1]=SSID, [2]=CHAN, [3]=FREQ, [4]=RATE, [5]=SIGNAL, [6]=SECURITY
-                if (parts.size() >= 7) {
-                    info.channel = parts[2];
-                    std::string freq_str = parts[3];
-                    int mhz = 0;
-                    try { mhz = std::stoi(freq_str); } catch (...) {}
-                    if (mhz >= 5925) info.frequency = "6 GHz";
-                    else if (mhz >= 4900) info.frequency = "5 GHz";
-                    else info.frequency = "2.4 GHz";
-
-                    info.bitrate = parts[4];
-                    try { info.signal_percent = std::stoi(parts[5]); } catch (...) {}
-                    info.security = parts[6];
-                }
+        for (const auto& net : miquwifi::list_networks(false)) {
+            if (net.is_active) {
+                info.channel = net.channel;
+                info.frequency = net.frequency;
+                info.bitrate = net.rate;
+                info.signal_percent = net.signal;
+                info.security = net.security;
                 break;
             }
         }
@@ -128,162 +85,64 @@ WifiAdapterInfo WifiBackend::get_adapter_info() {
 }
 
 bool WifiBackend::set_radio_enabled(bool enabled) {
-    return exec_capture({"nmcli", "radio", "wifi", enabled ? "on" : "off"}).ok();
+    return miquwifi::set_radio_enabled(enabled);
 }
 
 std::vector<std::string> WifiBackend::get_saved_network_names() {
-    std::vector<std::string> list;
-    std::string out = exec_capture({"nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"}).stdout_str;
-    std::stringstream ss(out);
-    std::string line;
-
-    while (std::getline(ss, line)) {
-        auto parts = split_nmcli_terse(line);
-        if (parts.size() >= 2) {
-            const std::string& name = parts[0];
-            const std::string& type = parts[1];
-            if (type.find("wireless") != std::string::npos || type.find("wifi") != std::string::npos) {
-                list.push_back(name);
-            }
-        }
-    }
-    return list;
+    return miquwifi::get_saved_ssids();
 }
 
 std::vector<WifiNetwork> WifiBackend::scan_networks() {
     std::vector<WifiNetwork> results;
-    std::unordered_set<std::string> saved_set;
-    for (const auto& s : get_saved_network_names()) {
-        saved_set.insert(s);
-    }
+    auto entries = miquwifi::list_networks(false);
+    results.reserve(entries.size());
 
-    // Format: IN-USE:SSID:BSSID:MODE:CHAN:FREQ:RATE:SIGNAL:BARS:SECURITY
-    std::string cmd = "nmcli -t -f IN-USE,SSID,BSSID,MODE,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi list --rescan no 2>/dev/null";
-    std::string out = run_cmd(cmd);
-
-    std::unordered_map<std::string, WifiNetwork> best_by_ssid;
-    std::stringstream ss(out);
-    std::string line;
-
-    while (std::getline(ss, line)) {
-        if (line.empty()) continue;
-
-        bool in_use = (line.rfind("*:", 0) == 0);
-        size_t first_colon = line.find(':');
-        if (first_colon == std::string::npos) continue;
-
-        std::string rest = line.substr(first_colon + 1);
-        std::vector<std::string> tokens;
-        std::string token;
-        bool escape = false;
-
-        for (char c : rest) {
-            if (escape) {
-                token += c;
-                escape = false;
-            } else if (c == '\\') {
-                escape = true;
-            } else if (c == ':') {
-                tokens.push_back(token);
-                token.clear();
-            } else {
-                token += c;
-            }
-        }
-        tokens.push_back(token);
-
-        if (tokens.size() < 9) continue;
-
-        std::string ssid = tokens[0];
-        if (ssid.empty()) continue; // Skip hidden SSIDs
-
-        std::string bssid = tokens[1];
-        std::string channel = tokens[3];
-        std::string freq_str = tokens[4];
-        std::string rate = tokens[5];
-        int signal = 0;
-        try { signal = std::stoi(tokens[6]); } catch (...) {}
-        std::string security = tokens[8];
-
-        int mhz = 0;
-        try { mhz = std::stoi(freq_str); } catch (...) {}
-        std::string freq = "2.4 GHz";
-        if (mhz >= 5925) freq = "6 GHz";
-        else if (mhz >= 4900) freq = "5 GHz";
-
-        bool is_saved = (saved_set.find(ssid) != saved_set.end());
-        bool is_secured = (!security.empty() && security != "--");
-        std::string sec_clean = is_secured ? security : "Open";
-
-        // Build 3rd line details: Security • Frequency (Channel) • Signal • Rate • BSSID
-        std::string details = sec_clean;
-        std::string freq_chan = freq;
-        if (!channel.empty()) freq_chan += " (Ch " + channel + ")";
+    for (const auto& e : entries) {
+        std::string details = e.security;
+        std::string freq_chan = e.frequency;
+        if (!e.channel.empty()) freq_chan += " (Ch " + e.channel + ")";
         if (!freq_chan.empty()) details += " • " + freq_chan;
-        if (signal > 0) details += " • " + std::to_string(signal) + "%";
-        if (!rate.empty()) details += " • " + rate;
-        if (!bssid.empty()) details += " • " + bssid;
+        if (e.signal > 0) details += " • " + std::to_string(e.signal) + "%";
+        if (!e.rate.empty()) details += " • " + e.rate;
+        if (!e.bssid.empty()) details += " • " + e.bssid;
 
         WifiNetwork net;
-        net.ssid = ssid;
-        net.status = in_use ? "Connected" : (is_saved ? "Saved" : "Connect");
-        net.icon = resolve_signal_icon(signal);
-        net.secured = is_secured;
-        net.bssid = bssid;
-        net.signal_percent = signal;
-        net.frequency = freq;
-        net.channel = channel;
-        net.security = sec_clean;
-        net.rate = rate;
+        net.ssid = e.ssid;
+        net.status = e.is_active ? "Connected" : (e.is_saved ? "Saved" : "Connect");
+        net.icon = miquwifi::resolve_signal_icon(e.signal, false);
+        net.secured = e.is_secured;
+        net.bssid = e.bssid;
+        net.signal_percent = e.signal;
+        net.frequency = e.frequency;
+        net.channel = e.channel;
+        net.security = e.security;
+        net.rate = e.rate;
         net.details = details;
-
-        auto it = best_by_ssid.find(ssid);
-        if (it == best_by_ssid.end() || in_use || signal > it->second.signal_percent) {
-            best_by_ssid[ssid] = net;
-        }
+        results.push_back(std::move(net));
     }
-
-    for (auto& pair : best_by_ssid) {
-        results.push_back(pair.second);
-    }
-
-    // Sort: Connected first, then Saved first, then signal strength descending
-    std::sort(results.begin(), results.end(), [](const WifiNetwork& a, const WifiNetwork& b) {
-        bool a_conn = (a.status == "Connected");
-        bool b_conn = (b.status == "Connected");
-        if (a_conn != b_conn) return a_conn > b_conn;
-
-        bool a_saved = (a.status == "Saved");
-        bool b_saved = (b.status == "Saved");
-        if (a_saved != b_saved) return a_saved > b_saved;
-
-        return a.signal_percent > b.signal_percent;
-    });
 
     return results;
 }
 
+WifiOpResult WifiBackend::connect_network_detailed(const std::string& ssid, const std::string& password) {
+    auto r = miquwifi::connect_network(ssid, password);
+    return {r.ok, r.needs_password, r.error};
+}
+
 bool WifiBackend::connect_network(const std::string& ssid, const std::string& password) {
-    if (ssid.empty()) return false;
-    if (password.empty()) {
-        return exec_capture({"nmcli", "device", "wifi", "connect", ssid}).ok();
-    }
-    return exec_capture({"nmcli", "device", "wifi", "connect", ssid, "password", password}).ok();
+    return miquwifi::connect_network(ssid, password).ok;
 }
 
 bool WifiBackend::disconnect_current(const std::string& iface) {
-    std::string dev = iface.empty() ? find_wifi_interface() : iface;
-    if (dev.empty()) return false;
-    return exec_capture({"nmcli", "device", "disconnect", dev}).ok();
+    return miquwifi::disconnect_current(iface);
 }
 
 bool WifiBackend::forget_network(const std::string& ssid) {
-    if (ssid.empty()) return false;
-    return exec_capture({"nmcli", "connection", "delete", "id", ssid}).ok();
+    return miquwifi::forget_network(ssid);
 }
 
 void WifiBackend::rescan_async() {
-    exec_detached({"nmcli", "device", "wifi", "rescan"});
+    miquwifi::rescan();
 }
 
 void WifiBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
@@ -299,7 +158,6 @@ void WifiBackend::sync_item_state(const std::shared_ptr<SettingItem>& item) {
         item->wifi_networks.clear();
     }
 
-    // Dynamic Interface Specifications (Telemetry)
     std::vector<TelemetryEntry> tele;
     if (!info.iface.empty()) {
         tele.push_back({"Interface", info.iface});

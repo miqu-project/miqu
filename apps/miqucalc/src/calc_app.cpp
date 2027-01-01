@@ -85,9 +85,11 @@ void CalcApp::load_config_options(const std::string& conf_path) {
         std::string k = trim(line.substr(0, eq));
         std::string v = trim(line.substr(eq + 1));
         if (k == "window_width") {
-            try { m_app_config.window_width = std::clamp(std::stoi(v), 300, 900); } catch (...) {}
+            try { m_app_config.window_width = std::clamp(std::stoi(v), 300, 900); }
+            catch (const std::exception& e) { std::cerr << "[miqucalc] Invalid window_width '" << v << "': " << e.what() << "\n"; }
         } else if (k == "window_height") {
-            try { m_app_config.window_height = std::clamp(std::stoi(v), 420, 1000); } catch (...) {}
+            try { m_app_config.window_height = std::clamp(std::stoi(v), 420, 1000); }
+            catch (const std::exception& e) { std::cerr << "[miqucalc] Invalid window_height '" << v << "': " << e.what() << "\n"; }
         } else if (k == "scientific_mode") {
             m_app_config.scientific_mode = (v == "true" || v == "1");
         }

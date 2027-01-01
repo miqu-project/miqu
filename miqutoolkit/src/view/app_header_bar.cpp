@@ -16,8 +16,8 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
                            const std::string& close_tooltip) {
     auto cfg = Config::get();
     const int btn_rad = cfg ? std::max(0, cfg->metrics.corner_radius - 6) : 6;
-    const Color surface_btn = cfg ? cfg->colors.surface_variant.with_alpha(0.35f) : Color(0.5f, 0.5f, 0.5f, 0.35f);
-    const Color surface_hover = cfg ? cfg->colors.surface_variant.with_alpha(0.70f) : Color(0.5f, 0.5f, 0.5f, 0.70f);
+    const Color surface_btn = cfg->colors.surface_variant.with_alpha(0.35f);
+    const Color surface_hover = cfg->colors.surface_variant.with_alpha(0.70f);
 
     set_orientation(Orientation::Horizontal);
     set_padding(12, 6, 12, 6);
@@ -64,14 +64,14 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
     m_title_label = TextViewBuilder::create(title)
         ->bold(true)
         ->textSize(cfg ? cfg->metrics.font_size : 14)
-        ->textColor(cfg ? cfg->colors.on_surface : Color(1, 1, 1, 1))
+        ->textColor(cfg->colors.on_surface)
         ->build();
     if (title.empty()) m_title_label->set_visibility(Visibility::Gone);
     add_view(m_title_label, LayoutParams(kWrapContent, kWrapContent, Gravity::CenterVertical));
 
     m_subtitle_label = TextViewBuilder::create("")
         ->textSize(cfg ? cfg->metrics.font_size - 1 : 13)
-        ->textColor(cfg ? cfg->colors.on_surface_variant : Color(0.8f, 0.8f, 0.8f, 1))
+        ->textColor(cfg->colors.on_surface_variant)
         ->build();
     m_subtitle_label->set_visibility(Visibility::Gone);
     add_view(m_subtitle_label, LayoutParams(kWrapContent, kWrapContent, Gravity::CenterVertical));
@@ -100,7 +100,7 @@ AppHeaderBar::AppHeaderBar(const std::string& icon_name,
     m_close_btn = ImageButtonBuilder::create()
         ->icon("system-shutdown-symbolic")
         ->iconSize(20)
-        ->iconColor(cfg ? cfg->colors.on_surface : Color(1, 1, 1, 1))
+        ->iconColor(cfg->colors.on_surface)
         ->circle(false)
         ->cornerRadius(btn_rad)
         ->backgroundColor(Color::transparent())

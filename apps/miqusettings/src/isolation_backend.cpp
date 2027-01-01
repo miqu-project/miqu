@@ -1,5 +1,5 @@
 #include "isolation_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
@@ -88,7 +88,7 @@ IsolationState ConnectivityIsolationBackend::get_state() {
         }
     }
 
-    std::string nm_out = run_shell_capture("nmcli networking 2>/dev/null");
+    std::string nm_out = miquproc::run_shell_capture("nmcli networking 2>/dev/null");
     nm_out.erase(std::remove_if(nm_out.begin(), nm_out.end(), ::isspace), nm_out.end());
     state.global_networking_enabled = (nm_out.find("enabled") != std::string::npos);
 
@@ -136,22 +136,22 @@ bool ConnectivityIsolationBackend::set_rfkill_all(bool block) {
     }
 
     if (!ok) {
-        ok = exec_capture({"rfkill", block ? "block" : "unblock", "all"}).ok();
+        ok = miquproc::exec_capture({"rfkill", block ? "block" : "unblock", "all"}).ok();
     }
     if (!ok) {
-        ok = exec_pkexec({"rfkill", block ? "block" : "unblock", "all"}).ok();
+        ok = miquproc::exec_pkexec({"rfkill", block ? "block" : "unblock", "all"}).ok();
     }
     return ok;
 }
 
 bool ConnectivityIsolationBackend::set_networking_enabled(bool enable) {
-    bool ok1 = exec_capture({"nmcli", "networking", enable ? "on" : "off"}).ok();
-    bool ok2 = exec_capture({"nmcli", "radio", "all", enable ? "on" : "off"}).ok();
+    bool ok1 = miquproc::exec_capture({"nmcli", "networking", enable ? "on" : "off"}).ok();
+    bool ok2 = miquproc::exec_capture({"nmcli", "radio", "all", enable ? "on" : "off"}).ok();
     return ok1 || ok2;
 }
 
 bool ConnectivityIsolationBackend::set_bluetooth_powered(bool powered) {
-    return exec_capture({"bluetoothctl", "power", powered ? "on" : "off"}).ok();
+    return miquproc::exec_capture({"bluetoothctl", "power", powered ? "on" : "off"}).ok();
 }
 
 bool ConnectivityIsolationBackend::set_airplane_mode(bool enable) {
@@ -199,7 +199,7 @@ bool ConnectivityIsolationBackend::set_total_isolation(bool enable) {
             "  touch /run/miqu-isolation\n"
             "fi\n";
 
-        return exec_pkexec({"sh", "-c", script}).ok();
+        return miquproc::exec_pkexec({"sh", "-c", script}).ok();
     } else {
         const std::string script =
             "set -e\n"
@@ -211,7 +211,7 @@ bool ConnectivityIsolationBackend::set_total_isolation(bool enable) {
             "nmcli networking on 2>/dev/null || true\n"
             "nmcli radio all on 2>/dev/null || true\n";
 
-        bool ok = exec_pkexec({"sh", "-c", script}).ok();
+        bool ok = miquproc::exec_pkexec({"sh", "-c", script}).ok();
         if (ok) {
             set_bluetooth_powered(true);
         }

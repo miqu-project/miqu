@@ -1,4 +1,5 @@
 #include "dispatcher.hpp"
+#include <cstdio>
 #include "server.hpp"
 #include "view.hpp"
 #include "workspace.hpp"
@@ -160,25 +161,25 @@ bool Dispatcher::execute_action(const std::string& action) {
         try {
             size_t ws_id = std::stoul(action.substr(3));
             m_server->get_workspace_manager()->switch_to_workspace(ws_id);
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[dispatcher] Ignored error: %s\n", e.what()); }
     } else if (action.rfind("move_ws_", 0) == 0) {
         try {
             size_t ws_id = std::stoul(action.substr(8));
             View* focused = m_server->get_focused_view();
             if (focused) m_server->get_workspace_manager()->move_view_to_workspace(focused, ws_id);
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[dispatcher] Ignored error: %s\n", e.what()); }
     } else if (action.rfind("move_to_ws_", 0) == 0) {
         try {
             size_t ws_id = std::stoul(action.substr(11));
             View* focused = m_server->get_focused_view();
             if (focused) m_server->get_workspace_manager()->move_view_to_workspace(focused, ws_id);
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[dispatcher] Ignored error: %s\n", e.what()); }
     } else if (action.rfind("movetoworkspace_", 0) == 0) {
         try {
             size_t ws_id = std::stoul(action.substr(16));
             View* focused = m_server->get_focused_view();
             if (focused) m_server->get_workspace_manager()->move_view_to_workspace(focused, ws_id);
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[dispatcher] Ignored error: %s\n", e.what()); }
     } else if (action == "shutdown" || action == "graceful_shutdown") {
         m_server->graceful_shutdown(2500);
     } else if (action == "exit" || action == "quit") {

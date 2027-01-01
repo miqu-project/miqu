@@ -1,4 +1,5 @@
 #include "notify_config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 #include <fstream>
@@ -81,31 +82,31 @@ void NotifyConfig::load(const std::string& custom_path) {
                 position = lower_pos;
             }
         } else if (key == "timeout_ms") {
-            try { timeout_ms = std::max(500, std::stoi(val)); } catch (...) {}
+            try { timeout_ms = std::max(500, std::stoi(val)); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "max_toasts") {
-            try { max_toasts = std::clamp(std::stoi(val), 1, 20); } catch (...) {}
+            try { max_toasts = std::clamp(std::stoi(val), 1, 20); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "toast_width") {
-            try { toast_width = std::clamp(std::stoi(val), 200, 800); } catch (...) {}
+            try { toast_width = std::clamp(std::stoi(val), 200, 800); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "toast_spacing") {
-            try { toast_spacing = std::clamp(std::stoi(val), 0, 50); } catch (...) {}
+            try { toast_spacing = std::clamp(std::stoi(val), 0, 50); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "margin_x") {
-            try { margin_x = std::clamp(std::stoi(val), 0, 100); } catch (...) {}
+            try { margin_x = std::clamp(std::stoi(val), 0, 100); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "margin_y") {
-            try { margin_y = std::clamp(std::stoi(val), 0, 100); } catch (...) {}
+            try { margin_y = std::clamp(std::stoi(val), 0, 100); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "dnd_enabled") {
             dnd_enabled = parse_bool(val);
         } else if (key == "history_limit") {
-            try { history_limit = std::clamp(std::stoi(val), 10, 500); } catch (...) {}
+            try { history_limit = std::clamp(std::stoi(val), 10, 500); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_width") {
-            try { center_width = std::clamp(std::stoi(val), 250, 800); } catch (...) {}
+            try { center_width = std::clamp(std::stoi(val), 250, 800); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_gap_top") {
-            try { center_gap_top = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+            try { center_gap_top = std::clamp(std::stoi(val), 0, 200); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_gap_right") {
-            try { center_gap_right = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+            try { center_gap_right = std::clamp(std::stoi(val), 0, 200); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_gap_bottom") {
-            try { center_gap_bottom = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+            try { center_gap_bottom = std::clamp(std::stoi(val), 0, 200); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_gap_left") {
-            try { center_gap_left = std::clamp(std::stoi(val), 0, 200); } catch (...) {}
+            try { center_gap_left = std::clamp(std::stoi(val), 0, 200); } catch (const std::exception& e) { std::fprintf(stderr, "[notify_config] Ignored error: %s\n", e.what()); }
         } else if (key == "center_corner_radius") {
             if (!val.empty()) {
                 std::string norm = val;

@@ -125,7 +125,9 @@ public class OcrManagerActivity extends AppCompatActivity {
         actionBtn.setText("Cancel download");
         actionBtn.setIconResource(R.drawable.ic_stop_24);
         importBtn.setEnabled(false);
-        setPillStyle("Downloading", R.color.status_info_container, R.color.status_on_info_container);
+        setPillStyle("Downloading",
+                com.google.android.material.R.attr.colorSecondaryContainer,
+                com.google.android.material.R.attr.colorOnSecondaryContainer);
 
         activeDownload = TessDataManager.downloadEngTrainedData(this, new TessDataManager.DownloadCallback() {
             @Override
@@ -159,7 +161,9 @@ public class OcrManagerActivity extends AppCompatActivity {
                 progressRow.setVisibility(View.GONE);
                 importBtn.setEnabled(true);
                 statusText.setText(message);
-                setPillStyle("Failed", R.color.status_warning_container, R.color.status_on_warning_container);
+                setPillStyle("Failed",
+                        com.google.android.material.R.attr.colorErrorContainer,
+                        com.google.android.material.R.attr.colorOnErrorContainer);
                 actionBtn.setText("Retry download");
                 actionBtn.setIconResource(R.drawable.ic_download_24);
             }
@@ -201,7 +205,9 @@ public class OcrManagerActivity extends AppCompatActivity {
         boolean installed = TessDataManager.isInstalled(this);
         if (installed) {
             String size = TessDataManager.getInstalledSizeLabel(this);
-            setPillStyle("Installed", R.color.status_success_container, R.color.status_on_success_container);
+            setPillStyle("Installed",
+                    com.google.android.material.R.attr.colorPrimaryContainer,
+                    com.google.android.material.R.attr.colorOnPrimaryContainer);
             statusText.setText("Ready (" + size + ") · Shared across signed Miqu apps.");
             actionBtn.setText("Remove language data");
             actionBtn.setIconResource(R.drawable.ic_delete_24);
@@ -229,9 +235,9 @@ public class OcrManagerActivity extends AppCompatActivity {
         }
     }
 
-    private void setPillStyle(String text, int bgColorRes, int fgColorRes) {
+    private void setPillStyle(String text, int bgAttr, int fgAttr) {
         statePill.setText(text);
-        statePill.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, bgColorRes)));
-        statePill.setTextColor(ContextCompat.getColor(this, fgColorRes));
+        statePill.setBackgroundTintList(ColorStateList.valueOf(MaterialColors.getColor(statePill, bgAttr)));
+        statePill.setTextColor(MaterialColors.getColor(statePill, fgAttr));
     }
 }

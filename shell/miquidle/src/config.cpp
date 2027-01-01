@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 
@@ -158,7 +159,7 @@ bool Config::load_file(const std::string& path) {
             if (key == "timeout") {
                 try {
                     current_listener.timeout_sec = std::stoul(val);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else if (key == "on-timeout" || key == "on_timeout" || key == "command" || key == "cmd") {
                 current_listener.on_timeout = val;
             } else if (key == "on-resume" || key == "on_resume" || key == "resume") {

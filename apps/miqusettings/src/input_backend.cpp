@@ -1,6 +1,6 @@
 #include "input_backend.hpp"
-#include "process_utils.hpp"
-#include "process_utils.hpp"
+#include <cstdio>
+#include <miquproc/process_utils.hpp>
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -69,7 +69,7 @@ void save_config_locked() {
     std::error_code ec;
     if (!fs::exists(miqu_dir, ec) || !fs::exists(miqu_dir / "input.conf", ec)) {
         // Tampering / saving: initialize user config
-        std::system("miquland --init-config >/dev/null 2>&1");
+        miquproc::exec_capture({"miquland", "--init-config"});
     }
     if (!fs::exists(miqu_dir, ec)) {
         fs::create_directories(miqu_dir, ec);
@@ -158,7 +158,7 @@ void save_config_locked() {
     }
 
     // Apply live in running miquland compositor
-    exec_detached({"miquctl", "reload"});
+    miquproc::exec_detached({"miquctl", "reload"});
 }
 
 void load_baseline_config() {
@@ -225,9 +225,9 @@ void load_baseline_config() {
             else if (key == "options") s_kb_options = val;
             else if (key == "model") s_kb_model = val;
             else if (key == "repeat_rate") {
-                try { s_repeat_rate = std::clamp(std::stoi(val), 1, 100); } catch (...) {}
+                try { s_repeat_rate = std::clamp(std::stoi(val), 1, 100); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "repeat_delay") {
-                try { s_repeat_delay = std::clamp(std::stoi(val), 100, 1500); } catch (...) {}
+                try { s_repeat_delay = std::clamp(std::stoi(val), 100, 1500); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             }
         } else if (top == "touchpad") {
             if (key == "tap_to_click") {
@@ -242,7 +242,7 @@ void load_baseline_config() {
                 try {
                     float raw = std::stof(val); // -1.0 to 1.0
                     s_pointer_speed = std::clamp((raw + 1.0f) * 0.5f, 0.0f, 1.0f);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             }
         } else if (top == "mouse") {
             if (key == "accel_profile" && !val.empty()) {
@@ -251,7 +251,7 @@ void load_baseline_config() {
                 try {
                     float raw = std::stof(val);
                     s_mouse_speed = std::clamp((raw + 1.0f) * 0.5f, 0.0f, 1.0f);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "natural_scroll") {
                 s_mouse_natural_scroll = (val == "true" || val == "1" || val == "yes");
             }
@@ -259,19 +259,19 @@ void load_baseline_config() {
             if (key == "output") s_touchscreen_output = val;
         } else if (top == "workspace_swipe") {
             if (key == "touchpad_multiplier") {
-                try { s_touchpad_swipe_multiplier = std::stof(val); } catch (...) {}
+                try { s_touchpad_swipe_multiplier = std::stof(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "touchscreen_multiplier") {
-                try { s_touchscreen_swipe_multiplier = std::stof(val); } catch (...) {}
+                try { s_touchscreen_swipe_multiplier = std::stof(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "swipe_threshold") {
-                try { s_swipe_threshold = std::stoi(val); } catch (...) {}
+                try { s_swipe_threshold = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "touchscreen_threshold") {
-                try { s_touchscreen_threshold = std::stoi(val); } catch (...) {}
+                try { s_touchscreen_threshold = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "cancel_ratio") {
-                try { s_cancel_ratio = std::stof(val); } catch (...) {}
+                try { s_cancel_ratio = std::stof(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "min_speed_to_force") {
-                try { s_min_speed_to_force = std::stof(val); } catch (...) {}
+                try { s_min_speed_to_force = std::stof(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             } else if (key == "edge_resistance") {
-                try { s_edge_resistance = std::stof(val); } catch (...) {}
+                try { s_edge_resistance = std::stof(val); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -322,7 +322,7 @@ InputConfigState InputBackend::get_state() {
     state.edge_resistance = s_edge_resistance;
 
     // Introspect live devices via miquland IPC
-    std::string json = run_shell_capture("miquctl -j devices 2>/dev/null", true);
+    std::string json = miquproc::run_shell_capture("miquctl -j devices 2>/dev/null", true);
     if (json.empty()) {
         KeyboardDevice def_kb;
         def_kb.name = "Standard PS/2 Keyboard";
@@ -385,12 +385,12 @@ InputConfigState InputBackend::get_state() {
 
             std::regex rate_re("\"repeat_rate\"\\s*:\\s*([0-9]+)");
             if (std::regex_search(obj, m, rate_re) && m.size() > 1) {
-                try { kb.repeat_rate = std::stoi(m[1].str()); } catch (...) {}
+                try { kb.repeat_rate = std::stoi(m[1].str()); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             }
 
             std::regex delay_re("\"repeat_delay\"\\s*:\\s*([0-9]+)");
             if (std::regex_search(obj, m, delay_re) && m.size() > 1) {
-                try { kb.repeat_delay = std::stoi(m[1].str()); } catch (...) {}
+                try { kb.repeat_delay = std::stoi(m[1].str()); } catch (const std::exception& e) { std::fprintf(stderr, "[input_backend] Ignored error: %s\n", e.what()); }
             }
 
             if (!kb.name.empty()) {

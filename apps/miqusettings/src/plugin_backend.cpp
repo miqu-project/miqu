@@ -1,5 +1,5 @@
 #include "plugin_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miquland/plugin.hpp>
 #include <filesystem>
 #include <fstream>
@@ -172,7 +172,7 @@ void PluginBackend::ensure_user_config_on_tinker() {
     std::error_code ec;
 
     if (!fs::exists(miqu_dir, ec) || !fs::exists(miqu_dir / "plugins.conf", ec)) {
-        exec_capture({"miquland", "--init-config"});
+        miquproc::exec_capture({"miquland", "--init-config"});
     }
 
     if (!fs::exists(miqu_dir, ec)) {
@@ -308,7 +308,7 @@ bool PluginBackend::set_plugin_active(const std::string& plugin_path, bool activ
     for (const auto& l : lines) {
         content += l + "\n";
     }
-    return atomic_write_file(conf_path.string(), content);
+    return miquproc::atomic_write_file(conf_path.string(), content);
 }
 
 } // namespace miqu

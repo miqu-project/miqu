@@ -135,6 +135,7 @@ public:
     void set_sort_direction(bool ascending);
     void set_folders_first(bool folders_first);
     std::shared_ptr<PopupMenu> build_sort_menu();
+    std::shared_ptr<PopupMenu> build_view_menu();
     SortField get_sort_field() const { return m_sort_field; }
     bool is_sort_ascending() const { return m_sort_ascending; }
     bool is_folders_first() const { return m_folders_first; }
@@ -294,11 +295,14 @@ private:
     std::string m_search_query;
     SearchScope m_search_scope = SearchScope::CurrentFolder;
     bool m_global_search_active = false;
+    bool m_global_search_in_progress = false;
+    bool m_global_search_truncated = false;
+    std::filesystem::path m_global_search_root;
     bool m_focus_first_on_search_result = false;
     std::vector<std::shared_ptr<FileItem>> m_global_search_items;
     std::shared_ptr<std::atomic<uint64_t>> m_global_search_gen = std::make_shared<std::atomic<uint64_t>>(0);
     uint64_t m_global_search_debounce_timer = 0;
-    ExplorerViewMode m_view_mode = ExplorerViewMode::List;
+    ExplorerViewMode m_view_mode = ExplorerViewMode::Grid;
     SortField m_sort_field = SortField::Name;
     bool m_sort_ascending = true;
     bool m_folders_first = true;

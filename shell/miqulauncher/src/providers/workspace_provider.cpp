@@ -1,4 +1,5 @@
 #include "workspace_provider.hpp"
+#include <cstdio>
 #include <miqutoolkit/view/image_view.hpp>
 #include <algorithm>
 #include <cctype>
@@ -103,7 +104,7 @@ void WorkspaceProvider::activate(const LauncherItem& item) const {
     try {
         size_t ws_id = std::stoull(item.id);
         WorkspaceManager::get()->activate_workspace(ws_id);
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[workspace_provider] Ignored error: %s\n", e.what()); }
 }
 
 void WorkspaceProvider::on_workspaces_changed(std::function<void()> cb) {

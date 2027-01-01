@@ -318,94 +318,24 @@ void FileChooserWindow::build_ui() {
         ->build();
     root->add_view(m_nav_ribbon, miqu::LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-    make_icon_btn(m_nav_ribbon, m_back_btn, m_back_icon, CommandIconKind::NavBack, "Back", "Alt+Left", [this]() {
-        if (m_explorer && m_explorer->check_and_update_click_debounce()) {
-            m_explorer->navigate_back();
-        }
-    });
-    make_icon_btn(m_nav_ribbon, m_fwd_btn, m_fwd_icon, CommandIconKind::NavForward, "Forward", "Alt+Right", [this]() {
-        if (m_explorer && m_explorer->check_and_update_click_debounce()) {
-            m_explorer->navigate_forward();
-        }
-    });
-    make_icon_btn(m_nav_ribbon, m_up_btn, m_up_icon, CommandIconKind::NavUp, "Up", "Backspace", [this]() {
-        if (m_explorer && m_explorer->check_and_update_click_debounce()) {
-            m_explorer->navigate_up();
-        }
-    });
+    m_nav_controls = miqu::NavControls::create(
+        m_nav_ribbon,
+        kToolbarItemH,
+        btn_rad,
+        m_explorer,
+        [this]() { return m_window.get(); },
+        [this]() { sync_header_and_ribbon(); });
 
-    m_path_edit = miqu::EditTextBuilder::create()
-        ->text(m_initial_dir.string())
-        ->hint("Enter path...")
-        ->editable(false)
-        ->padding(12, 0)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->onSubmit([this](const std::string& path_str) {
-            if (!m_explorer) return;
-            std::string trimmed = path_str;
-            size_t first = trimmed.find_first_not_of(" \t\r\n");
-            size_t last = trimmed.find_last_not_of(" \t\r\n");
-            trimmed = (first != std::string::npos) ? trimmed.substr(first, last - first + 1) : "";
-            if (!trimmed.empty() && trimmed[0] == '~') {
-                const char* home = std::getenv("HOME");
-                if (home) trimmed = std::string(home) + trimmed.substr(1);
-            }
-            fs::path p(trimmed);
-            std::error_code ec;
-            if (!trimmed.empty() && fs::exists(p, ec) && fs::is_directory(p, ec)) {
-                m_explorer->navigate_to_dir(p, true);
-            } else {
-                m_path_edit->set_text(m_explorer->get_current_dir().string());
-            }
-            m_path_edit->set_editable(false);
-            m_path_edit->set_focusable(false);
-            if (m_window) m_window->clear_focus();
-        })
-        ->onFocusChanged([this](bool focused) {
-            if (!focused && m_path_edit) {
-                m_path_edit->set_editable(false);
-                m_path_edit->set_focusable(false);
-                if (m_explorer) {
-                    m_path_edit->set_text(m_explorer->get_current_dir().string());
-                }
-            }
-        })
-        ->build();
-    m_path_edit->set_focusable(false);
-    m_path_edit->set_on_click_listener([this]() {
-        if (m_path_edit) {
-            m_path_edit->set_focusable(true);
-            m_path_edit->set_editable(true);
-            m_path_edit->set_focused(true);
-            m_path_edit->select_all();
-            if (m_window) m_window->set_focused_view(m_path_edit.get());
-        }
-    });
-    m_path_edit->set_margin(6, 0, 6, 0);
-    m_nav_ribbon->add_view(m_path_edit, miqu::LayoutParams(0, kToolbarItemH, 1.0f));
-
-    m_search_view = miqu::SearchViewBuilder::create()
-        ->hint("Search")
-        ->focused(false)
-        ->focusBorder(false)
-        ->padding(10, 2)
-        ->elevation(0)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->stroke(0, miqu::Color::transparent())
-        ->onQueryTextListener(
-            [this](const std::string& query) {
-                if (m_explorer) m_explorer->set_search_query(query);
-            },
-            [this](const std::string&) {
-                if (m_search_view) m_search_view->set_focused(false);
-                if (m_window) m_window->clear_focus();
-                if (m_explorer) m_explorer->navigate_enter();
-            }
-        )
-        ->build();
-    m_search_view->set_focused(false);
-    m_search_view->set_layout_params(miqu::LayoutParams(240, kToolbarItemH, miqu::Gravity::CenterVertical));
-    m_nav_ribbon->add_view(m_search_view);
+    m_search_controls = miqu::SearchControls::create(
+        m_explorer,
+        btn_rad,
+        [this]() { return m_window.get(); });
+    m_search_controls->search_view->set_layout_params(
+        miqu::LayoutParams(220, kToolbarItemH, miqu::Gravity::CenterVertical));
+    m_nav_ribbon->add_view(m_search_controls->search_view);
+    m_nav_ribbon->add_view(
+        m_search_controls->scope_toggle,
+        miqu::LayoutParams(WRAP_CONTENT, kToolbarItemH, miqu::Gravity::CenterVertical));
 
     auto nav_divider = miqu::DividerViewBuilder::create()
         ->orientation(miqu::Orientation::Horizontal)
@@ -578,8 +508,9 @@ void FileChooserWindow::build_ui() {
 
     // 4. Shared miqufiles ExplorerView (Places sidebar + Content + Preview pane)
     m_explorer = std::make_shared<miqu::ExplorerView>(m_initial_dir.string(), false);
+    if (m_nav_controls) m_nav_controls->explorer = m_explorer;
+    if (m_search_controls) m_search_controls->explorer = m_explorer;
     m_explorer->set_explorer_window(m_window);
-    m_explorer->set_view_mode(miqu::ExplorerViewMode::List);
     m_explorer->set_preview_visible(true);
     m_explorer->set_layout_params(miqu::LayoutParams(MATCH_PARENT, 0, 1.0f));
 
@@ -729,52 +660,19 @@ void FileChooserWindow::build_ui() {
     m_window->set_on_shortcut([this](const miqu::KeyPressEvent& ev) -> bool {
         if (!ev.pressed || !m_explorer) return false;
 
-        if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
-            if (m_search_view) {
-                if (m_search_view->is_focused()) {
-                    m_search_view->set_focused(false);
-                    m_window->clear_focus();
-                } else {
-                    m_search_view->set_focused(true);
-                    m_window->set_focused_view(m_search_view.get());
-                }
-                return true;
-            }
-        }
-        if (ev.has_ctrl() && (ev.keysym == XKB_KEY_l || ev.keysym == XKB_KEY_L)) {
-            if (m_path_edit) {
-                m_path_edit->set_focusable(true);
-                m_path_edit->set_editable(true);
-                m_path_edit->set_focused(true);
-                m_path_edit->select_all();
-                m_window->set_focused_view(m_path_edit.get());
-                return true;
-            }
-        }
-        if (ev.has_ctrl() && (ev.keysym == XKB_KEY_h || ev.keysym == XKB_KEY_H)) {
-            m_explorer->set_show_hidden(!m_explorer->get_show_hidden());
-            sync_header_and_ribbon();
+        if (m_search_controls && m_search_controls->handle_shortcut(ev)) {
             return true;
         }
-        if (ev.has_alt() && (ev.keysym == XKB_KEY_p || ev.keysym == XKB_KEY_P)) {
-            m_explorer->toggle_preview();
-            sync_header_and_ribbon();
+        if (m_nav_controls && m_nav_controls->handle_shortcut(ev)) {
             return true;
         }
 
-        if (m_search_view && m_search_view->is_focused()) {
-            if (ev.keysym == XKB_KEY_Escape) {
-                m_search_view->set_query("");
-                m_search_view->set_focused(false);
-                m_window->clear_focus();
-                m_explorer->set_search_query("");
-                return true;
-            }
+        if (m_search_controls && m_search_controls->search_view && m_search_controls->search_view->is_focused()) {
             return false;
         }
 
         auto* focused = m_window->get_focused_view();
-        if (focused && ((m_path_edit && focused == m_path_edit.get()) ||
+        if (focused && ((m_nav_controls && m_nav_controls->path_edit && focused == m_nav_controls->path_edit.get()) ||
                         (m_filename_edit && focused == m_filename_edit.get()))) {
             if (ev.keysym == XKB_KEY_Escape) {
                 m_window->clear_focus();
@@ -823,8 +721,16 @@ void FileChooserWindow::sync_header_and_ribbon() {
     auto config = miqu::Config::get();
     if (!config || !m_explorer) return;
 
-    if (m_path_edit && !m_path_edit->is_editable()) {
-        m_path_edit->set_text(m_explorer->get_current_dir().string());
+    if (m_nav_controls) {
+        m_nav_controls->update_ui();
+    }
+    if (m_search_controls) {
+        m_search_controls->update_ui();
+        if (m_search_controls->search_view
+            && m_explorer->get_search_query().empty()
+            && !m_search_controls->search_view->get_query().empty()) {
+            m_search_controls->search_view->set_query("");
+        }
     }
 
     auto set_btn = [](const std::shared_ptr<miqu::HoverCardView>& btn,
@@ -832,10 +738,6 @@ void FileChooserWindow::sync_header_and_ribbon() {
         if (btn) btn->set_enabled(enabled);
         if (icon) icon->set_enabled(enabled);
     };
-
-    set_btn(m_back_btn, m_back_icon, m_explorer->can_navigate_back());
-    set_btn(m_fwd_btn, m_fwd_icon, m_explorer->can_navigate_forward());
-    set_btn(m_up_btn, m_up_icon, m_explorer->can_navigate_up());
 
     bool can_create = m_explorer->can_create_in_current_dir();
     bool has_sel = m_explorer->has_selection();
@@ -891,36 +793,7 @@ void FileChooserWindow::sync_header_and_ribbon() {
 
 void FileChooserWindow::show_view_menu() {
     if (!m_explorer || !m_view_mode_btn) return;
-    auto mode = m_explorer->get_view_mode();
-
-    auto builder = miqu::ActionMenuBuilder::create()
-        ->minWidth(210)
-        ->maxVisibleItems(10)
-        ->itemHeight(34)
-        ->section("Layout")
-        ->radio("Details", 1, mode == miqu::ExplorerViewMode::Details, [this](bool) {
-            if (m_explorer) m_explorer->set_view_mode(miqu::ExplorerViewMode::Details);
-            sync_header_and_ribbon();
-        })
-        ->radio("Grid", 1, mode == miqu::ExplorerViewMode::Grid, [this](bool) {
-            if (m_explorer) m_explorer->set_view_mode(miqu::ExplorerViewMode::Grid);
-            sync_header_and_ribbon();
-        })
-        ->radio("List", 1, mode == miqu::ExplorerViewMode::List, [this](bool) {
-            if (m_explorer) m_explorer->set_view_mode(miqu::ExplorerViewMode::List);
-            sync_header_and_ribbon();
-        })
-        ->separator()
-        ->checkable("Show Hidden Files", m_explorer->get_show_hidden(), [this](bool checked) {
-            if (m_explorer) m_explorer->set_show_hidden(checked);
-            sync_header_and_ribbon();
-        })
-        ->checkable("Preview Pane", m_explorer->is_preview_visible(), [this](bool checked) {
-            if (m_explorer) m_explorer->set_preview_visible(checked);
-            sync_header_and_ribbon();
-        });
-
-    m_popup_menu = builder->build();
+    m_popup_menu = m_explorer->build_view_menu();
     if (m_popup_menu) {
         m_popup_menu->show_as_dropdown(m_view_mode_btn, miqu::PopupGravity::BottomStart, 0, 4);
     }

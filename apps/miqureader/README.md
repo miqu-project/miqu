@@ -1,6 +1,6 @@
 # miqureader
 
-Native Wayland PDF reader built on `miqutoolkit` and shared library [`miqupdf`](../../shared/miqupdf/), with optional offline Speak Aloud via [`miquvoice`](../../shared/miquvoice/) and PulseAudio/PipeWire.
+Native Wayland PDF reader built on `miqutoolkit` and shared library [`miqupdf`](../../shared/crossplatform/miqupdf/), with optional offline Speak Aloud via [`miquvoice`](../../shared/crossplatform/miquvoice/) and PulseAudio/PipeWire.
 
 ## Features
 

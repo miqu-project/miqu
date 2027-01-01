@@ -17,25 +17,145 @@ constexpr size_t MAX_PREVIEW_BYTES = 65536;
 void ExplorerView::render_empty_preview(const std::shared_ptr<Config>& config) {
     if (!m_preview_content) return;
 
-    auto box = LinearLayoutBuilder::create()
+    std::error_code ec;
+    if (m_current_dir.empty() || !fs::exists(m_current_dir, ec) || !fs::is_directory(m_current_dir, ec)) {
+        auto box = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Vertical)
+            ->gravity(Gravity::Center)
+            ->padding(16, 40)
+            ->spacing(8)
+            ->build();
+
+        auto icon = make_themed_icon("system-file-manager", 48, 0.45f);
+        box->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
+
+        auto title = TextViewBuilder::create()
+            ->text("No Item Selected")
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface_variant)
+            ->center(true)
+            ->build();
+        box->add_view(title);
+
+        m_preview_content->add_view(box);
+        return;
+    }
+
+    size_t dir_count = 0;
+    size_t file_count = 0;
+    uintmax_t total_file_bytes = 0;
+    for (const auto& it : m_all_items) {
+        if (!it) continue;
+        if (it->is_dir) {
+            dir_count++;
+        } else {
+            file_count++;
+            total_file_bytes += it->size_bytes;
+        }
+    }
+
+    std::string folder_name = m_current_dir.filename().string();
+    if (folder_name.empty()) {
+        folder_name = m_current_dir.string();
+    }
+
+    std::string contents_summary;
+    if (dir_count == 0 && file_count == 0) {
+        contents_summary = "Empty folder";
+    } else {
+        if (dir_count > 0) {
+            contents_summary += std::to_string(dir_count) + (dir_count == 1 ? " folder" : " folders");
+        }
+        if (file_count > 0) {
+            if (!contents_summary.empty()) contents_summary += ", ";
+            contents_summary += std::to_string(file_count) + (file_count == 1 ? " file" : " files");
+        }
+    }
+
+    auto card = LinearLayoutBuilder::create()
         ->orientation(Orientation::Vertical)
-        ->gravity(Gravity::Center)
-        ->padding(16, 40)
-        ->spacing(8)
+        ->padding(14, 16)
+        ->spacing(10)
+        ->backgroundColor(config->colors.surface)
+        ->stroke(1, config->colors.outline.with_alpha(0.25f))
+        ->cornerRadius(get_card_radius(config))
         ->build();
 
-    auto icon = make_themed_icon("system-file-manager", 48, 0.45f);
-    box->add_view(icon, LayoutParams(48, 48, Gravity::CenterHorizontal));
+    auto icon = make_themed_icon("folder", 56);
+    card->add_view(icon, LayoutParams(56, 56, Gravity::CenterHorizontal));
 
-    auto title = TextViewBuilder::create()
-        ->text("No Item Selected")
+    auto name = TextViewBuilder::create()
+        ->text(folder_name)
+        ->bold(true)
         ->textSize(config->metrics.font_size)
+        ->textColor(config->colors.on_surface)
+        ->center(true)
+        ->ellipsize(true)
+        ->maxLines(2)
+        ->build();
+    card->add_view(name);
+
+    auto summary = TextViewBuilder::create()
+        ->text(contents_summary)
+        ->caption(true)
         ->textColor(config->colors.on_surface_variant)
         ->center(true)
         ->build();
-    box->add_view(title);
+    card->add_view(summary);
 
-    m_preview_content->add_view(box);
+    auto div = DividerViewBuilder::create()
+        ->orientation(Orientation::Horizontal)
+        ->thickness(1)
+        ->color(config->colors.outline.with_alpha(0.18f))
+        ->build();
+    card->add_view(div, LayoutParams(MATCH_PARENT, 1));
+
+    auto add_row = [&](const std::string& label, const std::string& val) {
+        if (val.empty()) return;
+        auto row = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Horizontal)
+            ->spacing(8)
+            ->build();
+        auto lbl = TextViewBuilder::create()
+            ->text(label)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant)
+            ->build();
+        row->add_view(lbl, LayoutParams(68, WRAP_CONTENT));
+        auto v = TextViewBuilder::create()
+            ->text(val)
+            ->caption(true)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->build();
+        row->add_view(v, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+        card->add_view(row);
+    };
+
+    add_row("Location", m_current_dir.string());
+    if (file_count > 0) {
+        add_row("Files Size", FilesModel::format_file_size(total_file_bytes));
+    }
+
+    std::error_code time_ec;
+    auto mtime = fs::last_write_time(m_current_dir, time_ec);
+    if (!time_ec) {
+        add_row("Modified", FilesModel::format_time(mtime));
+    }
+
+    std::error_code stat_ec;
+    auto st = fs::status(m_current_dir, stat_ec);
+    if (!stat_ec) {
+        add_row("Perms", FilesModel::format_permissions(st.permissions()));
+    }
+
+    std::error_code space_ec;
+    auto sp = fs::space(m_current_dir, space_ec);
+    if (!space_ec && sp.capacity > 0) {
+        add_row("Free", FilesModel::format_file_size(sp.available) + " of " + FilesModel::format_file_size(sp.capacity));
+    }
+
+    m_preview_content->add_view(card);
 }
 
 void ExplorerView::render_multi_preview(const std::vector<std::shared_ptr<FileItem>>& items, const std::shared_ptr<Config>& config) {

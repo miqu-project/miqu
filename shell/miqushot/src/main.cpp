@@ -1,4 +1,5 @@
 #include "capture/image_io.hpp"
+#include <cstdio>
 #include "capture/ipc_windows.hpp"
 #include "capture/screencopy.hpp"
 #include "config/shot_config.hpp"
@@ -85,7 +86,7 @@ int main(int argc, char* argv[]) {
         } else if (arg == "-c" || arg == "--cursor") {
             force_cursor = true;
         } else if ((arg == "-d" || arg == "--delay") && i + 1 < argc) {
-            try { delay_sec = std::max(0, std::stoi(argv[++i])); } catch (...) {}
+            try { delay_sec = std::max(0, std::stoi(argv[++i])); } catch (const std::exception& e) { std::fprintf(stderr, "[main] Ignored error: %s\n", e.what()); }
         } else if ((arg == "-s" || arg == "--save") && i + 1 < argc) {
             save_path = argv[++i];
         } else if (arg == "--copy" || arg == "--clipboard") {

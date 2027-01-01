@@ -21,7 +21,7 @@ using PangoFontDescPtr = std::unique_ptr<PangoFontDescription, decltype(&pango_f
 
 Color get_danger_color() {
     auto cfg = Config::get();
-    return cfg ? cfg->colors.error : Color(0.85f, 0.19f, 0.15f, 1.0f);
+    return cfg->colors.error;
 }
 #define DANGER_COLOR get_danger_color()
 constexpr int SEPARATOR_HEIGHT = 9;

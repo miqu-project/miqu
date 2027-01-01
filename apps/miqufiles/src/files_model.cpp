@@ -1,4 +1,5 @@
 #include "files_model.hpp"
+#include <cstdio>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -57,7 +58,7 @@ std::string FilesModel::format_time(fs::file_time_type ftime) {
                 return std::string(buf);
             }
         }
-    } catch (...) {}
+    } catch (const std::exception& e) { std::fprintf(stderr, "[files_model] Ignored error: %s\n", e.what()); }
     return "Unknown";
 }
 
@@ -323,6 +324,8 @@ std::shared_ptr<FileItem> FilesModel::create_directory_item(const fs::path& dir,
         auto mtime = fs::last_write_time(dir, ec);
         if (!ec) {
             item->mtime_formatted = format_time(mtime);
+            item->mtime_epoch = static_cast<int64_t>(
+                std::chrono::duration_cast<std::chrono::seconds>(mtime.time_since_epoch()).count());
         }
     }
 
@@ -380,6 +383,8 @@ std::shared_ptr<FileItem> FilesModel::create_file_item(const fs::path& p) {
     auto mtime = fs::last_write_time(p, ec);
     if (!ec) {
         item->mtime_formatted = format_time(mtime);
+        item->mtime_epoch = static_cast<int64_t>(
+            std::chrono::duration_cast<std::chrono::seconds>(mtime.time_since_epoch()).count());
     }
 
     item->size_bytes = fs::file_size(p, ec);
@@ -434,18 +439,72 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::scan_directory(const fs::path
     return items;
 }
 
+std::vector<std::string> FilesModel::tokenize_search_query(const std::string& query) {
+    std::vector<std::string> tokens;
+    std::string current;
+    for (unsigned char ch : query) {
+        if (std::isspace(ch)) {
+            if (!current.empty()) {
+                tokens.push_back(std::move(current));
+                current.clear();
+            }
+        } else {
+            current.push_back(static_cast<char>(std::tolower(ch)));
+        }
+    }
+    if (!current.empty()) {
+        tokens.push_back(std::move(current));
+    }
+    return tokens;
+}
+
+bool FilesModel::matches_search_tokens(const std::string& lower_name, const std::vector<std::string>& tokens) {
+    for (const auto& tok : tokens) {
+        if (lower_name.find(tok) == std::string::npos) return false;
+    }
+    return !tokens.empty();
+}
+
+int FilesModel::search_relevance_score(const std::string& lower_name,
+                                       const std::string& lower_query,
+                                       const std::vector<std::string>& tokens) {
+    if (lower_name == lower_query) return 0;
+    if (lower_name.rfind(lower_query, 0) == 0) return 1;
+    if (!tokens.empty()) {
+        bool all_word_prefix = true;
+        for (const auto& tok : tokens) {
+            size_t pos = lower_name.find(tok);
+            if (pos == std::string::npos) {
+                all_word_prefix = false;
+                break;
+            }
+            if (pos > 0) {
+                unsigned char prev = static_cast<unsigned char>(lower_name[pos - 1]);
+                if (std::isalnum(prev)) {
+                    all_word_prefix = false;
+                }
+            }
+        }
+        if (all_word_prefix) return 2;
+    }
+    if (lower_name.find(lower_query) != std::string::npos) return 3;
+    return 4;
+}
+
 std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
     const fs::path& root_dir,
     const std::string& query,
-    bool show_hidden,
-    const std::function<bool()>& should_cancel,
-    size_t max_results,
-    int max_depth) {
+    const SearchOptions& opts) {
     std::vector<std::shared_ptr<FileItem>> items;
-    if (query.empty()) return items;
+    const auto tokens = tokenize_search_query(query);
+    if (tokens.empty()) {
+        if (opts.on_batch) opts.on_batch({}, true, false);
+        return items;
+    }
 
     std::error_code ec;
     if (!fs::exists(root_dir, ec) || !fs::is_directory(root_dir, ec)) {
+        if (opts.on_batch) opts.on_batch({}, true, false);
         return items;
     }
 
@@ -456,7 +515,10 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
         return out;
     };
 
-    const std::string q = to_lower(query);
+    auto is_noisy_dir = [](const std::string& name) {
+        return name == "node_modules" || name == "build" || name == "target"
+            || name == "__pycache__" || name == "dist" || name == ".cache";
+    };
 
     struct QueueEntry {
         fs::path dir;
@@ -465,9 +527,31 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
     std::vector<QueueEntry> queue;
     queue.push_back({root_dir, 0});
 
+    std::vector<std::shared_ptr<FileItem>> batch;
+    if (opts.batch_size > 0) batch.reserve(opts.batch_size);
+    auto last_flush = std::chrono::steady_clock::now();
+    bool truncated = false;
+    bool cancelled = false;
+
+    auto flush_batch = [&](bool force_done) {
+        if (!opts.on_batch) return;
+        if (!batch.empty() || force_done) {
+            std::vector<std::shared_ptr<FileItem>> outgoing;
+            outgoing.swap(batch);
+            opts.on_batch(std::move(outgoing), force_done, truncated);
+            last_flush = std::chrono::steady_clock::now();
+        }
+    };
+
     for (size_t head = 0; head < queue.size(); ++head) {
-        if (should_cancel && should_cancel()) break;
-        if (items.size() >= max_results) break;
+        if (opts.should_cancel && opts.should_cancel()) {
+            cancelled = true;
+            break;
+        }
+        if (items.size() >= opts.max_results) {
+            truncated = true;
+            break;
+        }
 
         fs::path cur_dir = queue[head].dir;
         int depth = queue[head].depth;
@@ -475,13 +559,19 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
         std::error_code it_ec;
         for (fs::directory_iterator it(cur_dir, fs::directory_options::skip_permission_denied, it_ec), end;
              !it_ec && it != end; it.increment(it_ec)) {
-            if (should_cancel && should_cancel()) break;
-            if (items.size() >= max_results) break;
+            if (opts.should_cancel && opts.should_cancel()) {
+                cancelled = true;
+                break;
+            }
+            if (items.size() >= opts.max_results) {
+                truncated = true;
+                break;
+            }
 
             const fs::path entry_path = it->path();
             std::string fname = entry_path.filename().string();
             if (fname.empty()) continue;
-            if (!show_hidden && fname[0] == '.') continue;
+            if (!opts.show_hidden && fname[0] == '.') continue;
 
             std::error_code st_ec;
             auto status = fs::symlink_status(entry_path, st_ec);
@@ -496,21 +586,73 @@ std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
                 }
             }
 
-            if (to_lower(fname).find(q) != std::string::npos) {
-                if (is_dir) {
-                    items.push_back(create_directory_item(entry_path, "", "", show_hidden));
-                } else {
-                    items.push_back(create_file_item(entry_path));
+            const std::string lower_name = to_lower(fname);
+            if (matches_search_tokens(lower_name, tokens)) {
+                bool passes_filter = true;
+                if (opts.filter && !opts.filter(entry_path, is_dir)) {
+                    passes_filter = false;
+                }
+                if (passes_filter) {
+                    auto item = is_dir
+                        ? create_directory_item(entry_path, "", "", opts.show_hidden)
+                        : create_file_item(entry_path);
+
+                    std::error_code rel_ec;
+                    fs::path rel_parent = fs::relative(cur_dir, root_dir, rel_ec);
+                    if (!rel_ec && !rel_parent.empty() && rel_parent != ".") {
+                        item->match_parent_rel = rel_parent.string();
+                    }
+
+                    if (opts.on_batch) {
+                        batch.push_back(item);
+                    }
+                    items.push_back(std::move(item));
+
+                    if (opts.on_batch) {
+                        auto now = std::chrono::steady_clock::now();
+                        bool size_hit = opts.batch_size > 0 && batch.size() >= opts.batch_size;
+                        bool time_hit = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_flush).count() >= 55;
+                        if (size_hit || time_hit) {
+                            flush_batch(false);
+                        }
+                    }
                 }
             }
 
-            if (is_dir && depth + 1 < max_depth) {
-                queue.push_back({entry_path, depth + 1});
+            if (is_dir) {
+                if (!opts.show_hidden && is_noisy_dir(fname)) {
+                    continue;
+                }
+                if (depth + 1 < opts.max_depth) {
+                    queue.push_back({entry_path, depth + 1});
+                } else {
+                    truncated = true;
+                }
             }
         }
+        if (cancelled) break;
+    }
+
+    if (!cancelled) {
+        flush_batch(true);
     }
 
     return items;
+}
+
+std::vector<std::shared_ptr<FileItem>> FilesModel::search_recursive(
+    const fs::path& root_dir,
+    const std::string& query,
+    bool show_hidden,
+    const std::function<bool()>& should_cancel,
+    size_t max_results,
+    int max_depth) {
+    SearchOptions opts;
+    opts.show_hidden = show_hidden;
+    opts.should_cancel = should_cancel;
+    opts.max_results = max_results;
+    opts.max_depth = max_depth;
+    return search_recursive(root_dir, query, opts);
 }
 
 std::vector<std::shared_ptr<FileItem>> FilesModel::build_default_tree(const std::string& start_path, bool show_hidden) {

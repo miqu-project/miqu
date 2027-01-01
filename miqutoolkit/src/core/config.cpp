@@ -252,36 +252,48 @@ static void load_config_file_internal(const std::string& path, Config::Colors& c
         } else if (key == "font_family" || key == "font") {
             metrics.font_family = val;
         } else if (key == "font_size") {
-            try { metrics.font_size = std::clamp(std::stoi(val), 6, 72); } catch (...) {}
+            try { metrics.font_size = std::clamp(std::stoi(val), 6, 72); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "h1_size" || key == "heading1_size") {
-            try { metrics.h1_size = std::clamp(std::stoi(val), 8, 96); } catch (...) {}
+            try { metrics.h1_size = std::clamp(std::stoi(val), 8, 96); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "h2_size" || key == "heading2_size") {
-            try { metrics.h2_size = std::clamp(std::stoi(val), 8, 72); } catch (...) {}
+            try { metrics.h2_size = std::clamp(std::stoi(val), 8, 72); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "h3_size" || key == "heading3_size") {
-            try { metrics.h3_size = std::clamp(std::stoi(val), 8, 64); } catch (...) {}
+            try { metrics.h3_size = std::clamp(std::stoi(val), 8, 64); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "caption_size") {
-            try { metrics.caption_size = std::clamp(std::stoi(val), 6, 48); } catch (...) {}
+            try { metrics.caption_size = std::clamp(std::stoi(val), 6, 48); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "window_border_radius" || key == "border_radius" || key == "corner_radius" || key == "rounding") {
-            try { metrics.corner_radius = std::clamp(std::stoi(val), 0, 64); } catch (...) {}
+            try { metrics.corner_radius = std::clamp(std::stoi(val), 0, 64); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "window_border_width" || key == "border_width" || key == "border_size") {
-            try { metrics.border_width = std::clamp(std::stoi(val), 0, 16); } catch (...) {}
+            try { metrics.border_width = std::clamp(std::stoi(val), 0, 16); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "card_elevation" || key == "elevation") {
-            try { metrics.card_elevation = std::max(0.0, std::stod(val)); } catch (...) {}
+            try { metrics.card_elevation = std::max(0.0, std::stod(val)); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "tooltip_opacity") {
             try {
                 double v = std::stod(val);
                 if (v > 1.0) v /= 100.0;
                 metrics.tooltip_opacity = static_cast<float>(std::clamp(v, 0.0, 1.0));
-            } catch (...) {}
+            } catch (const std::exception& e) {
+                std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n";
+            }
         } else if (key == "tooltip_elevation") {
-            try { metrics.tooltip_elevation = std::max(0.0, std::stod(val)); } catch (...) {}
+            try { metrics.tooltip_elevation = std::max(0.0, std::stod(val)); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         } else if (key == "animation_enabled" || key == "animations") {
             std::string lv = val;
             std::transform(lv.begin(), lv.end(), lv.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             metrics.animation_enabled = (lv == "true" || lv == "1" || lv == "yes" || lv == "on");
         } else if (key == "animation_duration_ms") {
-            try { metrics.animation_duration_ms = std::clamp(std::stoi(val), 0, 1000); } catch (...) {}
+            try { metrics.animation_duration_ms = std::clamp(std::stoi(val), 0, 1000); }
+            catch (const std::exception& e) { std::cerr << "[miqutoolkit] Invalid " << key << " '" << val << "': " << e.what() << "\n"; }
         }
     }
 }

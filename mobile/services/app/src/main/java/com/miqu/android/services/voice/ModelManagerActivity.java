@@ -285,7 +285,7 @@ public class ModelManagerActivity extends AppCompatActivity {
         kokoroProgress.setProgress(0);
         kokoroPercent.setText("0%");
         kokoroState.setText("Starting download…");
-        setPillStyle(kittenPill, "Downloading", R.color.status_info_container, R.color.status_on_info_container);
+        setPillStyle(kittenPill, "Downloading", com.google.android.material.R.attr.colorSecondaryContainer, com.google.android.material.R.attr.colorOnSecondaryContainer);
 
         downloader.downloadKitten(new ModelDownloadManager.Callback() {
             @Override
@@ -312,7 +312,7 @@ public class ModelManagerActivity extends AppCompatActivity {
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
                 kokoroState.setText("Failed: " + message);
-                setPillStyle(kittenPill, "Failed", R.color.status_warning_container, R.color.status_on_warning_container);
+                setPillStyle(kittenPill, "Failed", com.google.android.material.R.attr.colorErrorContainer, com.google.android.material.R.attr.colorOnErrorContainer);
                 Toast.makeText(ModelManagerActivity.this, "Download failed: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -340,7 +340,7 @@ public class ModelManagerActivity extends AppCompatActivity {
         zipformerProgress.setProgress(0);
         zipformerPercent.setText("0%");
         zipformerState.setText("Starting download…");
-        setPillStyle(moonshinePill, "Downloading", R.color.status_info_container, R.color.status_on_info_container);
+        setPillStyle(moonshinePill, "Downloading", com.google.android.material.R.attr.colorSecondaryContainer, com.google.android.material.R.attr.colorOnSecondaryContainer);
 
         downloader.downloadMoonshine(new ModelDownloadManager.Callback() {
             @Override
@@ -367,7 +367,7 @@ public class ModelManagerActivity extends AppCompatActivity {
                 kokoroBtn.setEnabled(true);
                 zipformerBtn.setEnabled(true);
                 zipformerState.setText("Failed: " + message);
-                setPillStyle(moonshinePill, "Failed", R.color.status_warning_container, R.color.status_on_warning_container);
+                setPillStyle(moonshinePill, "Failed", com.google.android.material.R.attr.colorErrorContainer, com.google.android.material.R.attr.colorOnErrorContainer);
                 Toast.makeText(ModelManagerActivity.this, "Download failed: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -379,16 +379,16 @@ public class ModelManagerActivity extends AppCompatActivity {
         boolean micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
         if (micOk) {
-            int bg = ContextCompat.getColor(this, R.color.status_success_container);
-            int fg = ContextCompat.getColor(this, R.color.status_on_success_container);
+            int bg = MaterialColors.getColor(micStatusIcon, com.google.android.material.R.attr.colorPrimaryContainer);
+            int fg = MaterialColors.getColor(micStatusIcon, com.google.android.material.R.attr.colorOnPrimaryContainer);
             micStatusIcon.setBackgroundTintList(ColorStateList.valueOf(bg));
             micStatusIcon.setColorFilter(fg);
             micSubtitle.setText("Ready for voice recognition & live tests");
             micGrantedPill.setVisibility(View.VISIBLE);
             grantMicBtn.setVisibility(View.GONE);
         } else {
-            int bg = ContextCompat.getColor(this, R.color.status_warning_container);
-            int fg = ContextCompat.getColor(this, R.color.status_on_warning_container);
+            int bg = MaterialColors.getColor(micStatusIcon, com.google.android.material.R.attr.colorErrorContainer);
+            int fg = MaterialColors.getColor(micStatusIcon, com.google.android.material.R.attr.colorOnErrorContainer);
             micStatusIcon.setBackgroundTintList(ColorStateList.valueOf(bg));
             micStatusIcon.setColorFilter(fg);
             micSubtitle.setText("Required for offline speech-to-text");
@@ -415,24 +415,24 @@ public class ModelManagerActivity extends AppCompatActivity {
             activeSttText.setText(shortBackendName(sttBackend));
 
             if (kittenInstalled) {
-                setPillStyle(activeTtsPill, "Offline", R.color.status_success_container, R.color.status_on_success_container);
+                setPillStyle(activeTtsPill, "Offline", com.google.android.material.R.attr.colorPrimaryContainer, com.google.android.material.R.attr.colorOnPrimaryContainer);
             } else {
                 setNeutralPill(activeTtsPill, "Fallback");
             }
             if (moonshineInstalled || zipformerInstalled) {
-                setPillStyle(activeSttPill, "Offline", R.color.status_success_container, R.color.status_on_success_container);
+                setPillStyle(activeSttPill, "Offline", com.google.android.material.R.attr.colorPrimaryContainer, com.google.android.material.R.attr.colorOnPrimaryContainer);
             } else {
                 setNeutralPill(activeSttPill, "Fallback");
             }
 
             if (!busyDownload) {
                 if (kittenInstalled) {
-                    setPillStyle(kittenPill, "Installed", R.color.status_success_container, R.color.status_on_success_container);
+                    setPillStyle(kittenPill, "Installed", com.google.android.material.R.attr.colorPrimaryContainer, com.google.android.material.R.attr.colorOnPrimaryContainer);
                     kokoroState.setText("Active offline engine for text-to-speech");
                     styleRemoveButton(kokoroBtn, "Remove pack");
                 } else {
                     if (kokoroLegacyPresent) {
-                        setPillStyle(kittenPill, "Upgrade", R.color.status_warning_container, R.color.status_on_warning_container);
+                        setPillStyle(kittenPill, "Upgrade", com.google.android.material.R.attr.colorErrorContainer, com.google.android.material.R.attr.colorOnErrorContainer);
                         kokoroState.setText("Legacy Kokoro (342 MB) detected — upgrade for faster TTS");
                     } else {
                         setNeutralPill(kittenPill, "Not installed");
@@ -442,12 +442,12 @@ public class ModelManagerActivity extends AppCompatActivity {
                 }
 
                 if (moonshineInstalled) {
-                    setPillStyle(moonshinePill, "Installed", R.color.status_success_container, R.color.status_on_success_container);
+                    setPillStyle(moonshinePill, "Installed", com.google.android.material.R.attr.colorPrimaryContainer, com.google.android.material.R.attr.colorOnPrimaryContainer);
                     zipformerState.setText("Active high-accuracy offline speech recognizer");
                     styleRemoveButton(zipformerBtn, "Remove pack");
                 } else {
                     if (zipformerInstalled) {
-                        setPillStyle(moonshinePill, "Upgrade", R.color.status_warning_container, R.color.status_on_warning_container);
+                        setPillStyle(moonshinePill, "Upgrade", com.google.android.material.R.attr.colorErrorContainer, com.google.android.material.R.attr.colorOnErrorContainer);
                         zipformerState.setText("Legacy 20M Zipformer installed — upgrade for higher accuracy");
                     } else {
                         setNeutralPill(moonshinePill, "Not installed");
@@ -493,8 +493,8 @@ public class ModelManagerActivity extends AppCompatActivity {
 
     private void setPillStyle(TextView pill, String text, int bgColorRes, int fgColorRes) {
         pill.setText(text);
-        pill.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, bgColorRes)));
-        pill.setTextColor(ContextCompat.getColor(this, fgColorRes));
+        pill.setBackgroundTintList(ColorStateList.valueOf(MaterialColors.getColor(pill, bgColorRes)));
+        pill.setTextColor(MaterialColors.getColor(pill, fgColorRes));
     }
 
     private void setNeutralPill(TextView pill, String text) {

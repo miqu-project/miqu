@@ -1,4 +1,5 @@
 #include "miqusync_app.hpp"
+#include <cstdio>
 
 #include <algorithm>
 #include <cctype>
@@ -240,8 +241,8 @@ void MiquSyncApp::load_config_options(const std::string& conf_path) {
         if (eq == std::string::npos) continue;
         std::string key = trim(line.substr(0, eq));
         std::string val = trim(line.substr(eq + 1));
-        if (key == "window_width") { try { m_app_config.window_width = std::stoi(val); } catch (...) {} }
-        else if (key == "window_height") { try { m_app_config.window_height = std::stoi(val); } catch (...) {} }
+        if (key == "window_width") { try { m_app_config.window_width = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[miqusync_app] Ignored error: %s\n", e.what()); } }
+        else if (key == "window_height") { try { m_app_config.window_height = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[miqusync_app] Ignored error: %s\n", e.what()); } }
     }
 }
 

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "explorer_view.hpp"
+#include "search_controls.hpp"
+#include "nav_controls.hpp"
 #include <miqutoolkit/miqutoolkit.hpp>
 #include <memory>
 #include <string>
@@ -54,18 +56,8 @@ private:
     std::shared_ptr<DividerView> m_cmd_sep2;
     std::shared_ptr<DividerView> m_item_sep;
 
-    std::shared_ptr<HoverCardView> m_back_btn;
-    std::shared_ptr<CommandIconView> m_back_icon;
-    std::shared_ptr<HoverCardView> m_forward_btn;
-    std::shared_ptr<CommandIconView> m_forward_icon;
-    std::shared_ptr<HoverCardView> m_up_btn;
-    std::shared_ptr<CommandIconView> m_up_icon;
-
-    std::shared_ptr<EditText> m_addr_edit;
-    std::shared_ptr<HoverCardView> m_search_global_toggle;
-    std::shared_ptr<Switch> m_search_global_switch;
-    std::shared_ptr<TextView> m_search_global_lbl;
-    std::shared_ptr<SearchView> m_search_view;
+    std::shared_ptr<NavControls> m_nav_controls;
+    std::shared_ptr<SearchControls> m_search_controls;
 
     std::shared_ptr<HoverCardView> m_new_btn;
     std::shared_ptr<CommandIconView> m_new_icon;

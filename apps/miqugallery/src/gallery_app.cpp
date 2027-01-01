@@ -130,7 +130,7 @@ bool GalleryApp::init() {
                 try {
                     if (k == "window_width") win_w = std::clamp(std::stoi(v), 480, 3840);
                     else if (k == "window_height") win_h = std::clamp(std::stoi(v), 360, 2160);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[gallery_app] Ignored error: %s\n", e.what()); }
             }
         }
     }

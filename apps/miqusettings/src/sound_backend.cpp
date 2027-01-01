@@ -1,5 +1,6 @@
 #include "sound_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
+#include <miquaudio/audio_wpctl.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,29 +14,17 @@ SoundState SoundBackend::get_state() {
     SoundState state;
 
     // 1. Output volume & mute
-    std::string out_vol_str = exec_capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"}).stdout_str;
-    size_t pos = out_vol_str.find("Volume:");
-    if (pos != std::string::npos) {
-        try {
-            float v = std::stof(out_vol_str.substr(pos + 7));
-            state.output_volume = std::clamp(static_cast<int>(std::round(v * 100.0f)), 0, 100);
-        } catch (...) {}
-    }
-    state.output_muted = (out_vol_str.find("[MUTED]") != std::string::npos);
+    auto out_vol = miquaudio::query_default_sink(100);
+    state.output_volume = out_vol.volume;
+    state.output_muted = out_vol.muted;
 
     // 2. Input volume & mute
-    std::string in_vol_str = exec_capture({"wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"}).stdout_str;
-    pos = in_vol_str.find("Volume:");
-    if (pos != std::string::npos) {
-        try {
-            float v = std::stof(in_vol_str.substr(pos + 7));
-            state.input_volume = std::clamp(static_cast<int>(std::round(v * 100.0f)), 0, 150);
-        } catch (...) {}
-    }
-    state.input_muted = (in_vol_str.find("[MUTED]") != std::string::npos);
+    auto in_vol = miquaudio::query_default_source(150);
+    state.input_volume = in_vol.volume;
+    state.input_muted = in_vol.muted;
 
     // 3. Audio Sinks and Sources from wpctl status
-    std::string status = exec_capture({"wpctl", "status"}).stdout_str;
+    std::string status = miquproc::exec_capture({"wpctl", "status"}).stdout_str;
     std::istringstream stream(status);
     std::string line;
 
@@ -124,41 +113,35 @@ SoundState SoundBackend::get_state() {
 }
 
 void SoundBackend::set_output_volume(int percent) {
-    int p = std::clamp(percent, 0, 150);
-    double norm = p / 100.0;
-    exec_detached({"wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", format_c_float(norm, 2)});
+    miquaudio::set_default_sink_volume(percent, 150, true);
 }
 
 void SoundBackend::set_output_mute(bool muted) {
-    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", muted ? "1" : "0"});
+    miquaudio::set_default_sink_mute(muted, true);
 }
 
 void SoundBackend::toggle_output_mute() {
-    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
+    miquaudio::toggle_default_sink_mute(true);
 }
 
 void SoundBackend::set_input_volume(int percent) {
-    int p = std::clamp(percent, 0, 150);
-    double norm = p / 100.0;
-    exec_detached({"wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SOURCE@", format_c_float(norm, 2)});
+    miquaudio::set_default_source_volume(percent, 150, true);
 }
 
 void SoundBackend::set_input_mute(bool muted) {
-    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", muted ? "1" : "0"});
+    miquaudio::set_default_source_mute(muted, true);
 }
 
 void SoundBackend::toggle_input_mute() {
-    exec_detached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"});
+    miquaudio::toggle_default_source_mute(true);
 }
 
 void SoundBackend::set_default_sink(int id) {
-    if (id <= 0) return;
-    exec_detached({"wpctl", "set-default", std::to_string(id)});
+    miquaudio::set_default_node(id);
 }
 
 void SoundBackend::set_default_source(int id) {
-    if (id <= 0) return;
-    exec_detached({"wpctl", "set-default", std::to_string(id)});
+    miquaudio::set_default_node(id);
 }
 
 void SoundBackend::sync_item_state(const std::shared_ptr<SettingItem>& item, const SoundState& state) {

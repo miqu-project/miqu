@@ -1,4 +1,5 @@
 #include "shot_config.hpp"
+#include <cstdio>
 #include <miqutoolkit/core/config.hpp>
 #include <miqutoolkit/core/fs_utils.hpp>
 
@@ -90,11 +91,11 @@ void ShotConfig::load(const std::string& custom_path) {
             else if (key == "show_magnifier") show_magnifier = parse_bool(val, show_magnifier);
             else if (key == "show_window_snap") show_window_snap = parse_bool(val, show_window_snap);
             else if (key == "backdrop_opacity") {
-                try { backdrop_opacity = std::clamp(std::stod(val), 0.0, 0.9); } catch (...) {}
+                try { backdrop_opacity = std::clamp(std::stod(val), 0.0, 0.9); } catch (const std::exception& e) { std::fprintf(stderr, "[shot_config] Ignored error: %s\n", e.what()); }
             } else if (key == "default_stroke_width") {
-                try { default_stroke_width = std::clamp(std::stod(val), 1.0, 24.0); } catch (...) {}
+                try { default_stroke_width = std::clamp(std::stod(val), 1.0, 24.0); } catch (const std::exception& e) { std::fprintf(stderr, "[shot_config] Ignored error: %s\n", e.what()); }
             } else if (key == "pixelate_block_size") {
-                try { pixelate_block_size = std::clamp(std::stoi(val), 4, 48); } catch (...) {}
+                try { pixelate_block_size = std::clamp(std::stoi(val), 4, 48); } catch (const std::exception& e) { std::fprintf(stderr, "[shot_config] Ignored error: %s\n", e.what()); }
             } else if (key == "default_annotation_color") {
                 default_annotation_color = miqu::Color::from_hex(val);
             }

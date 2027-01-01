@@ -1,4 +1,5 @@
 #include "paint_app.hpp"
+#include <cstdio>
 #include <miqutoolkit/system/portal_file_chooser.hpp>
 
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -127,7 +128,7 @@ void PaintApp::load_app_config() {
             else if (key == "canvas_width") m_app_config.canvas_width = std::clamp(std::stoi(val), 64, 4096);
             else if (key == "canvas_height") m_app_config.canvas_height = std::clamp(std::stoi(val), 64, 4096);
             else if (key == "show_status_bar") m_app_config.show_status_bar = (val == "true" || val == "1");
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[paint_app] Ignored error: %s\n", e.what()); }
     }
 }
 

@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <cstdio>
 
 #include <miqutoolkit/core/fs_utils.hpp>
 
@@ -143,15 +144,15 @@ bool Config::load_file(const std::string& path) {
         } else if (key == "day_temp") {
             try {
                 day_temp = std::clamp(std::stoi(val), 1000, 10000);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "night_temp") {
             try {
                 night_temp = std::clamp(std::stoi(val), 1000, 10000);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "transition_minutes") {
             try {
                 transition_minutes = std::clamp(std::stoi(val), 0, 180);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
 

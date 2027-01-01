@@ -1,7 +1,7 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
 #include "monitor_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/view/popup_window.hpp>
 #include <miqutoolkit/view/edit_text.hpp>
 #include <miqutoolkit/view/frame_layout.hpp>
@@ -171,7 +171,7 @@ static bool sync_miqubg_wallpaper_config(const std::string& image_path, const st
     std::error_code ec;
     if (!fs::exists(bg_dir, ec) || !fs::exists(bg_dir / "miqubg.conf", ec)) {
         // Fresh install: initialize complete standard configuration via miqubg
-        exec_capture({"miqubg", "--init-config"});
+        miquproc::exec_capture({"miqubg", "--init-config"});
     }
     if (!fs::exists(bg_dir, ec)) {
         fs::create_directories(bg_dir, ec);
@@ -277,8 +277,8 @@ static bool sync_miqubg_wallpaper_config(const std::string& image_path, const st
     out.close();
 
     // If miqubg daemon is not currently running, launch it in the background
-    if (!exec_capture({"miqubg", "status"}).ok()) {
-        exec_detached({"miqubg"});
+    if (!miquproc::exec_capture({"miqubg", "status"}).ok()) {
+        miquproc::exec_detached({"miqubg"});
     }
 
     return true;
@@ -487,7 +487,7 @@ static std::vector<ColorPreset> load_preset_schemes_from_toml(const std::string&
         if (!sd.primary.empty()) {
             Color p = Color::from_hex(sd.primary);
             Color a = !sd.accent.empty() ? Color::from_hex(sd.accent) : p;
-            Color s = !sd.surface.empty() ? Color::from_hex(sd.surface) : Color::from_hex("#333333");
+            Color s = !sd.surface.empty() ? Color::from_hex(sd.surface) : Config::get()->colors.surface;
             result.push_back({sd.id, sd.display_name, p, a, s});
         }
     }
@@ -772,7 +772,7 @@ static void update_electron_ide_theme(bool dark_mode, const SchemeFullData& data
                               "\",\"primary\":\"" + primary_hex +
                               "\",\"foregroundOverride\":\"" + fg_hex + "\"}}}}";
 
-        exec_detached({
+        miquproc::exec_detached({
             "curl", "-k", "-s", "--connect-timeout", "1", "-m", "2",
             "-X", "POST", rpc_url,
             "-H", "Content-Type: application/json",
@@ -906,31 +906,31 @@ static bool apply_scheme_preset(const std::string& scheme_id, bool dark_mode, bo
     std::string opp_gtk_theme = dark_mode ? "Adwaita" : "Adwaita-dark";
 
     // Touch user gtk.css files so file monitors detect the updated stylesheet
-    exec_capture({"touch", std::string(home) + "/.config/gtk-3.0/gtk.css",
+    miquproc::exec_capture({"touch", std::string(home) + "/.config/gtk-3.0/gtk.css",
                   std::string(home) + "/.config/gtk-4.0/gtk.css"});
 
     // Pulse the theme settings to force GTK 3 & 4 D-Bus reload signals across all windows
     std::thread([opp_scheme, opp_gtk_theme, scheme, gtk_theme]() {
-        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", opp_scheme});
-        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", opp_gtk_theme});
+        miquproc::exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", opp_scheme});
+        miquproc::exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", opp_gtk_theme});
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme});
-        exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme});
+        miquproc::exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme});
+        miquproc::exec_capture({"gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme});
     }).detach();
 
     // Restart xdg-desktop-portal-gtk daemon so file chooser dialogs immediately reflect the active theme
     std::thread([]() {
-        if (!exec_capture({"systemctl", "--user", "restart", "xdg-desktop-portal-gtk"}).ok()) {
-            exec_detached({"pkill", "-x", "xdg-desktop-portal-gtk"});
+        if (!miquproc::exec_capture({"systemctl", "--user", "restart", "xdg-desktop-portal-gtk"}).ok()) {
+            miquproc::exec_detached({"pkill", "-x", "xdg-desktop-portal-gtk"});
         }
     }).detach();
 
     // Live-reload running kitty terminals with updated colors and transparency
-    exec_detached({"killall", "-SIGUSR1", "kitty"});
+    miquproc::exec_detached({"killall", "-SIGUSR1", "kitty"});
 
     // Send desktop notification via notify-send
     if (show_notification) {
-        exec_detached({"notify-send", "-t", "2000", "-i", "preferences-desktop-theme",
+        miquproc::exec_detached({"notify-send", "-t", "2000", "-i", "preferences-desktop-theme",
                        "Theme Applied", "Active Scheme: " + data.display_name + " (" + mode_str + ")"});
     }
 
@@ -962,7 +962,7 @@ MiquToolkitSourceSetupResult ensure_miqutoolkit_source_enabled() {
     std::error_code ec;
 
     if (!fs::is_regular_file(tk_conf, ec)) {
-        exec_capture({"miqutoolkit-cli", "--init-config"});
+        miquproc::exec_capture({"miqutoolkit-cli", "--init-config"});
         if (!fs::is_regular_file(tk_conf, ec)) {
             fs::create_directories(tk_dir, ec);
             for (const char* p : {
@@ -1514,15 +1514,15 @@ void MillerView::render_wallpaper_preview(const std::shared_ptr<SettingItem>& it
     uint64_t gen = m_preview_load_gen;
     auto on_browse = [this, weak_alive, gen, item]() {
         std::thread([this, weak_alive, gen, item]() {
-            ProcessResult res;
-            if (exec_capture({"which", "zenity"}).ok()) {
-                res = exec_capture({
+            miquproc::ProcessResult res;
+            if (miquproc::exec_capture({"which", "zenity"}).ok()) {
+                res = miquproc::exec_capture({
                     "zenity", "--file-selection", "--title=Select Wallpaper",
                     "--file-filter=Image files | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl",
                     "--file-filter=All files | *"
                 });
-            } else if (exec_capture({"which", "kdialog"}).ok()) {
-                res = exec_capture({
+            } else if (miquproc::exec_capture({"which", "kdialog"}).ok()) {
+                res = miquproc::exec_capture({
                     "kdialog", "--getopenfilename", ":",
                     "Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)"
                 });

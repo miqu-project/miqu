@@ -1,4 +1,5 @@
 #include "thalamus_app.hpp"
+#include <cstdio>
 #include "command_router.hpp"
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -569,7 +570,7 @@ void ThalamusApp::save_settings_from_fields() {
         if (!mh.empty()) {
             try {
                 m_cfg.max_history = std::clamp(std::stoi(mh), 2, 100);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[thalamus_app] Ignored error: %s\n", e.what()); }
         }
     }
     if (m_translate_input) {
@@ -598,7 +599,7 @@ void ThalamusApp::save_settings_from_fields() {
                 m_cfg.longitude = lon;
                 m_cfg.has_location = true;
             }
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[thalamus_app] Ignored error: %s\n", e.what()); }
     } else {
         m_cfg.has_location = false;
     }

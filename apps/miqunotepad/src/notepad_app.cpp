@@ -1,4 +1,5 @@
 #include "notepad_app.hpp"
+#include <cstdio>
 #include <miqutoolkit/system/portal_file_chooser.hpp>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <fstream>
@@ -113,13 +114,13 @@ void NotepadApp::load_config_options(const std::string& conf_path) {
         std::string val = trim(line.substr(eq + 1));
 
         if (key == "window_width") {
-            try { m_app_config.window_width = std::stoi(val); } catch (...) {}
+            try { m_app_config.window_width = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[notepad_app] Ignored error: %s\n", e.what()); }
         } else if (key == "window_height") {
-            try { m_app_config.window_height = std::stoi(val); } catch (...) {}
+            try { m_app_config.window_height = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[notepad_app] Ignored error: %s\n", e.what()); }
         } else if (key == "font_family") {
             if (!val.empty()) m_app_config.font_family = val;
         } else if (key == "font_size") {
-            try { m_app_config.font_size = std::stoi(val); } catch (...) {}
+            try { m_app_config.font_size = std::stoi(val); } catch (const std::exception& e) { std::fprintf(stderr, "[notepad_app] Ignored error: %s\n", e.what()); }
         } else if (key == "show_status_bar") {
             m_app_config.show_status_bar = (val == "true" || val == "1" || val == "yes");
         } else if (key == "word_wrap") {

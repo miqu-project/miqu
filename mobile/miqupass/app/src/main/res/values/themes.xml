@@ -67,7 +67,7 @@
     <style name="Widget.MiquPass.TonalCard" parent="Widget.Material3.CardView.Filled">
         <item name="cardElevation">0dp</item>
         <item name="strokeWidth">0dp</item>
-        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLowest</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
     </style>
 
     <!-- Status Pill TextView -->

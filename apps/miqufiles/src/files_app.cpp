@@ -73,41 +73,13 @@ bool FilesApp::init() {
         })
         ->onShortcut([this](const KeyPressEvent& ev) -> bool {
             if (!ev.pressed) return false;
-            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_f || ev.keysym == XKB_KEY_F)) {
-                SearchScope target_scope = ev.has_shift() ? SearchScope::Everywhere : SearchScope::CurrentFolder;
-                bool same_scope = m_explorer_view && m_explorer_view->get_search_scope() == target_scope;
-                set_search_scope(target_scope);
-                if (m_search_view) {
-                    if (m_search_view->is_focused() && same_scope) {
-                        m_search_view->set_focused(false);
-                        if (m_window) m_window->clear_focus();
-                    } else {
-                        m_search_view->set_focused(true);
-                        if (m_window) m_window->set_focused_view(m_search_view.get());
-                    }
-                }
+            if (m_search_controls && m_search_controls->handle_shortcut(ev)) {
                 return true;
             }
-            if (ev.has_ctrl() && (ev.keysym == XKB_KEY_l || ev.keysym == XKB_KEY_L)) {
-                if (m_addr_edit) {
-                    m_addr_edit->set_editable(true);
-                    m_addr_edit->set_focused(true);
-                    m_addr_edit->select_all();
-                }
+            if (m_nav_controls && m_nav_controls->handle_shortcut(ev)) {
                 return true;
             }
-            if (m_search_view && m_search_view->is_focused()) {
-                if (ev.keysym == XKB_KEY_Escape) {
-                    m_search_view->set_query("");
-                    m_search_view->set_focused(false);
-                    if (m_window) m_window->clear_focus();
-                    if (m_explorer_view) m_explorer_view->set_search_query("");
-                    return true;
-                }
-                if (ev.keysym == XKB_KEY_Down || ev.keysym == XKB_KEY_KP_Down) {
-                    focus_middle_canvas();
-                    return true;
-                }
+            if (m_search_controls && m_search_controls->search_view && m_search_controls->search_view->is_focused()) {
                 return false;
             }
             if (auto* focused = m_window ? m_window->get_focused_view() : nullptr;
@@ -460,69 +432,13 @@ void FilesApp::setup_ui() {
         }
     });
 
-    m_search_global_lbl = TextViewBuilder::create()
-        ->text("Global")
-        ->caption(true)
-        ->textSize(12.0f)
-        ->textColor(config->colors.on_surface_variant)
-        ->maxLines(1)
-        ->build();
-
-    m_search_global_switch = SwitchBuilder::create()
-        ->checked(false)
-        ->onCheckedChanged([this](bool checked) {
-            set_search_scope(checked ? SearchScope::Everywhere : SearchScope::CurrentFolder);
-        })
-        ->build();
-    m_search_global_switch->set_focusable(false);
-
-    auto global_row = LinearLayoutBuilder::create()
-        ->orientation(Orientation::Horizontal)
-        ->spacing(6)
-        ->gravity(Gravity::CenterVertical)
-        ->build();
-    global_row->add_view(m_search_global_lbl, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-    global_row->add_view(m_search_global_switch, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
-
-    m_search_global_toggle = HoverCardViewBuilder::create()
-        ->cornerRadius(btn_rad)
-        ->padding(8, 0)
-        ->elevation(0)
-        ->defaultBackground(Color::transparent())
-        ->tooltip("Global search across all folders")
-        ->tooltipShortcut("Ctrl+Shift+F")
-        ->addView(global_row)
-        ->build();
-    global_row->set_layout_params(LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::Center));
-    m_search_global_toggle->set_focusable(false);
-    m_search_global_toggle->set_on_click_listener([this]() {
-        if (m_search_global_switch) {
-            m_search_global_switch->toggle();
-        }
-    });
-
-    m_search_view = SearchViewBuilder::create()
-        ->hint("Filter folder")
-        ->focused(false)
-        ->focusBorder(true)
-        ->cornerRadius(btn_rad)
-        ->padding(10, 2)
-        ->elevation(0)
-        ->backgroundColor(config->colors.surface_variant.with_alpha(0.35f))
-        ->stroke(0, Color::transparent())
-        ->onQueryTextListener(
-            [this](const std::string& query) {
-                if (m_explorer_view) m_explorer_view->set_search_query(query);
-            },
-            [this](const std::string& query) {
-                if (m_explorer_view) m_explorer_view->submit_search(query);
-                focus_middle_canvas();
-            }
-        )
-        ->build();
-    m_search_view->set_focused(false);
-    m_header_bar->add_right_view(m_search_view, LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
-    m_header_bar->add_right_view(m_search_global_toggle, LayoutParams(WRAP_CONTENT, kToolbarItemH, Gravity::CenterVertical));
+    m_search_controls = SearchControls::create(
+        m_explorer_view,
+        btn_rad,
+        [this]() { return m_window.get(); },
+        [this]() { focus_middle_canvas(); });
+    m_header_bar->add_right_view(m_search_controls->search_view, LayoutParams(240, kToolbarItemH, Gravity::CenterVertical));
+    m_header_bar->add_right_view(m_search_controls->scope_toggle, LayoutParams(WRAP_CONTENT, kToolbarItemH, Gravity::CenterVertical));
 
     m_root_layout->add_view(m_header_bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
@@ -565,70 +481,13 @@ void FilesApp::setup_ui() {
         ->build();
     m_root_layout->add_view(m_nav_ribbon, LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-    make_icon_btn(m_nav_ribbon, m_back_btn, m_back_icon, CommandIconKind::NavBack, "Back", "Alt+Left", [this]() {
-        if (m_explorer_view && m_explorer_view->check_and_update_click_debounce()) {
-            m_explorer_view->navigate_back();
-        }
-    });
-    make_icon_btn(m_nav_ribbon, m_forward_btn, m_forward_icon, CommandIconKind::NavForward, "Forward", "Alt+Right", [this]() {
-        if (m_explorer_view && m_explorer_view->check_and_update_click_debounce()) {
-            m_explorer_view->navigate_forward();
-        }
-    });
-    make_icon_btn(m_nav_ribbon, m_up_btn, m_up_icon, CommandIconKind::NavUp, "Up", "Backspace", [this]() {
-        if (m_explorer_view && m_explorer_view->check_and_update_click_debounce()) {
-            m_explorer_view->navigate_up();
-        }
-    });
-
-    // Full-width Address bar (read-only EditText until clicked; unfocusing reverts to non-editable)
-    m_addr_edit = EditTextBuilder::create()
-        ->editable(false)
-        ->padding(12, 0)
-        ->onSubmit([this](const std::string& raw) {
-            if (!m_explorer_view || !m_addr_edit) return;
-            std::string path_str = raw;
-            size_t first = path_str.find_first_not_of(" \t\r\n");
-            size_t last = path_str.find_last_not_of(" \t\r\n");
-            if (first != std::string::npos) {
-                path_str = path_str.substr(first, last - first + 1);
-            } else {
-                path_str.clear();
-            }
-            if (!path_str.empty() && path_str[0] == '~') {
-                const char* home = std::getenv("HOME");
-                if (home) path_str = std::string(home) + path_str.substr(1);
-            }
-            std::error_code ec;
-            fs::path target(path_str);
-            if (!path_str.empty() && fs::exists(target, ec) && fs::is_directory(target, ec)) {
-                if (m_search_view && m_explorer_view->is_searching()) {
-                    m_search_view->set_query("");
-                    m_explorer_view->set_search_query("");
-                }
-                m_explorer_view->navigate_to_dir(target, true);
-            }
-            m_addr_edit->set_editable(false);
-            m_addr_edit->set_text(m_explorer_view->get_current_dir().string());
-        })
-        ->onFocusChanged([this](bool focused) {
-            if (!focused && m_addr_edit) {
-                m_addr_edit->set_editable(false);
-                if (m_explorer_view) {
-                    m_addr_edit->set_text(m_explorer_view->get_current_dir().string());
-                }
-            }
-        })
-        ->build();
-    m_addr_edit->set_on_click_listener([this]() {
-        if (m_addr_edit) {
-            m_addr_edit->set_editable(true);
-            m_addr_edit->set_focused(true);
-            m_addr_edit->select_all();
-        }
-    });
-    m_addr_edit->set_margin(4, 0, 0, 0);
-    m_nav_ribbon->add_view(m_addr_edit, LayoutParams(0, kToolbarItemH, 1.0f));
+    m_nav_controls = NavControls::create(
+        m_nav_ribbon,
+        kToolbarItemH,
+        btn_rad,
+        m_explorer_view,
+        [this]() { return m_window.get(); },
+        [this]() { update_command_bar_ui(); });
 
     m_nav_divider = DividerViewBuilder::create()
         ->orientation(Orientation::Horizontal)
@@ -865,6 +724,8 @@ void FilesApp::setup_ui() {
     // 4. Explorer View
     bool initial_hidden = read_config_show_hidden();
     m_explorer_view = std::make_shared<ExplorerView>(m_start_path, initial_hidden);
+    if (m_nav_controls) m_nav_controls->explorer = m_explorer_view;
+    if (m_search_controls) m_search_controls->explorer = m_explorer_view;
     m_explorer_view->set_on_state_changed([this]() { update_header(); });
     m_explorer_view->set_on_selection_changed([this]() { update_command_bar_ui(); });
     m_root_layout->add_view(m_explorer_view, LayoutParams(MATCH_PARENT, MATCH_PARENT, 1.0f));
@@ -878,32 +739,14 @@ void FilesApp::set_search_scope(SearchScope scope) {
 }
 
 void FilesApp::focus_middle_canvas() {
-    if (m_search_view) m_search_view->set_focused(false);
+    if (m_search_controls && m_search_controls->search_view) m_search_controls->search_view->set_focused(false);
     if (m_window) m_window->clear_focus();
     if (m_explorer_view) m_explorer_view->focus_results();
 }
 
 void FilesApp::update_search_ui() {
-    auto config = Config::get();
-    if (!config) return;
-
-    SearchScope scope = m_explorer_view ? m_explorer_view->get_search_scope() : SearchScope::CurrentFolder;
-    bool is_global = (scope == SearchScope::Everywhere);
-
-    if (m_search_global_switch && m_search_global_switch->is_checked() != is_global) {
-        m_search_global_switch->set_checked(is_global);
-    }
-    if (m_search_global_lbl) {
-        m_search_global_lbl->set_text_color(is_global ? config->colors.on_surface : config->colors.on_surface_variant);
-    }
-
-    if (m_search_view) {
-        if (is_global) {
-            m_search_view->set_hint("Search everywhere");
-        } else {
-            std::string dir_title = m_explorer_view ? m_explorer_view->get_current_dir_title() : "";
-            m_search_view->set_hint(dir_title.empty() ? "Filter folder" : ("Filter " + dir_title));
-        }
+    if (m_search_controls) {
+        m_search_controls->update_ui();
     }
 }
 
@@ -916,12 +759,14 @@ void FilesApp::update_header() {
                                                                              : m_explorer_view->get_current_dir_title() + " — Files");
     }
 
-    if (m_addr_edit && !m_addr_edit->is_editable()) {
-        m_addr_edit->set_text(m_explorer_view->get_current_dir().string());
+    if (m_nav_controls) {
+        m_nav_controls->update_ui();
     }
 
-    if (m_search_view && m_explorer_view->get_search_query().empty() && !m_search_view->get_query().empty()) {
-        m_search_view->set_query("");
+    if (m_search_controls && m_search_controls->search_view
+        && m_explorer_view->get_search_query().empty()
+        && !m_search_controls->search_view->get_query().empty()) {
+        m_search_controls->search_view->set_query("");
     }
 
     update_search_ui();
@@ -932,17 +777,9 @@ void FilesApp::update_header() {
 }
 
 void FilesApp::update_nav_buttons_ui() {
-    if (!m_explorer_view) return;
-
-    auto set_nav = [](const std::shared_ptr<HoverCardView>& btn,
-                      const std::shared_ptr<CommandIconView>& icon, bool enabled) {
-        if (btn) btn->set_enabled(enabled);
-        if (icon) icon->set_enabled(enabled);
-    };
-
-    set_nav(m_back_btn, m_back_icon, m_explorer_view->can_navigate_back());
-    set_nav(m_forward_btn, m_forward_icon, m_explorer_view->can_navigate_forward());
-    set_nav(m_up_btn, m_up_icon, m_explorer_view->can_navigate_up());
+    if (m_nav_controls) {
+        m_nav_controls->update_ui();
+    }
 }
 
 void FilesApp::update_command_bar_ui() {
@@ -1050,32 +887,10 @@ void FilesApp::show_sort_menu(const std::shared_ptr<View>& anchor) {
 void FilesApp::show_view_menu(const std::shared_ptr<View>& anchor) {
     auto target_anchor = anchor ? anchor : std::static_pointer_cast<View>(m_view_mode_btn);
     if (!m_explorer_view || !target_anchor) return;
-    ExplorerViewMode mode = m_explorer_view->get_view_mode();
-
-    auto builder = ActionMenuBuilder::create()
-        ->minWidth(210)
-        ->maxVisibleItems(10)
-        ->itemHeight(34)
-        ->section("Layout")
-        ->radio("Details", 1, mode == ExplorerViewMode::Details, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_view_mode(ExplorerViewMode::Details);
-        })
-        ->radio("Grid", 1, mode == ExplorerViewMode::Grid, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_view_mode(ExplorerViewMode::Grid);
-        })
-        ->radio("List", 1, mode == ExplorerViewMode::List, [this](bool) {
-            if (m_explorer_view) m_explorer_view->set_view_mode(ExplorerViewMode::List);
-        })
-        ->separator()
-        ->checkable("Show Hidden Files", m_explorer_view->get_show_hidden(), [this](bool checked) {
-            if (m_explorer_view) m_explorer_view->set_show_hidden(checked);
-        })
-        ->checkable("Preview Pane", m_explorer_view->is_preview_visible(), [this](bool checked) {
-            if (m_explorer_view) m_explorer_view->set_preview_visible(checked);
-        });
-
-    m_ribbon_menu = builder->build();
-    m_ribbon_menu->show_as_dropdown(target_anchor, PopupGravity::BottomStart, 0, 4);
+    m_ribbon_menu = m_explorer_view->build_view_menu();
+    if (m_ribbon_menu) {
+        m_ribbon_menu->show_as_dropdown(target_anchor, PopupGravity::BottomStart, 0, 4);
+    }
 }
 
 void FilesApp::show_more_menu() {
@@ -1249,8 +1064,7 @@ void FilesApp::sync_theme() {
     if (m_cmd_sep2) m_cmd_sep2->set_color(div_col);
     if (m_item_sep) m_item_sep->set_color(div_col);
 
-    for (const auto& icon : {m_back_icon, m_forward_icon, m_up_icon,
-                             m_new_icon, m_new_chev, m_cut_icon, m_copy_icon, m_paste_icon,
+    for (const auto& icon : {m_new_icon, m_new_chev, m_cut_icon, m_copy_icon, m_paste_icon,
                              m_rename_icon, m_trash_icon, m_sort_icon, m_sort_chev,
                              m_view_mode_icon, m_view_mode_chev, m_refresh_icon,
                              m_select_all_icon, m_terminal_icon, m_copy_path_icon,
@@ -1262,21 +1076,20 @@ void FilesApp::sync_theme() {
     if (m_preview_icon) m_preview_icon->invalidate_cache();
 
     int rad = get_btn_radius(config);
-    if (m_addr_edit) {
-        m_addr_edit->request_redraw();
+    if (m_nav_controls) {
+        m_nav_controls->sync_theme(rad);
     }
-    if (m_search_global_toggle) {
-        m_search_global_toggle->set_corner_radius(rad);
+    if (m_search_controls && m_search_controls->scope_toggle) {
+        m_search_controls->scope_toggle->set_corner_radius(rad);
     }
     update_search_ui();
-    if (m_search_view) {
-        m_search_view->set_radius(rad);
-        m_search_view->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
-        m_search_view->set_stroke(0, Color::transparent());
+    if (m_search_controls && m_search_controls->search_view) {
+        m_search_controls->search_view->set_radius(rad);
+        m_search_controls->search_view->set_background_color(config->colors.surface_variant.with_alpha(0.35f));
+        m_search_controls->search_view->set_stroke(0, Color::transparent());
     }
 
-    for (const auto& btn : {m_back_btn, m_forward_btn, m_up_btn,
-                            m_new_btn, m_cut_btn, m_copy_btn, m_paste_btn, m_rename_btn, m_trash_btn,
+    for (const auto& btn : {m_new_btn, m_cut_btn, m_copy_btn, m_paste_btn, m_rename_btn, m_trash_btn,
                             m_sort_btn, m_view_mode_btn,
                             m_refresh_btn, m_select_all_btn, m_terminal_btn, m_copy_path_btn, m_properties_btn,
                             m_open_btn, m_open_with_btn, m_run_python_btn, m_wallpaper_btn,

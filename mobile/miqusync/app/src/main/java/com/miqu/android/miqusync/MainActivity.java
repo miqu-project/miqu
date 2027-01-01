@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -65,16 +66,16 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
     private MaterialButton btnContextAction;
     private LinearLayout bannerOverlay;
     private LinearLayout transferBar;
-    private LinearLayout welcomeCard;
+    private View welcomeCard;
     private MaterialButton btnWelcomePrimary;
     private LinearProgressIndicator progressTransfer;
     private TextView tvTransferStatus;
     private EditText etMessage;
     private ListView lvActivity;
-    private LinearLayout pickerContainer;
+    private View pickerContainer;
     private TextView tvPickerHeader;
     private ListView lvMentions;
-    private LinearLayout attachmentBar;
+    private View attachmentBar;
     private TextView tvAttachmentName;
     private Uri pendingAttachmentUri;
     private String pendingAttachmentName = "";
@@ -275,13 +276,13 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
                     int fgColor;
                     if (isPrivateLike) {
                         bubble.setBackgroundResource(R.drawable.bg_bubble_sent_private);
-                        fgColor = ContextCompat.getColor(MainActivity.this, R.color.on_private_container);
+                        fgColor = themeColor(com.google.android.material.R.attr.colorOnTertiaryContainer);
                     } else if ("MULTI".equals(e.scope)) {
                         bubble.setBackgroundResource(R.drawable.bg_bubble_sent_multi);
-                        fgColor = ContextCompat.getColor(MainActivity.this, R.color.on_multi_container);
+                        fgColor = themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer);
                     } else {
                         bubble.setBackgroundResource(R.drawable.bg_bubble_sent);
-                        fgColor = ContextCompat.getColor(MainActivity.this, R.color.on_primary_container);
+                        fgColor = themeColor(com.google.android.material.R.attr.colorOnPrimaryContainer);
                     }
                     ivScopeIcon.setColorFilter(fgColor);
                     ivAttachIcon.setColorFilter(fgColor);
@@ -301,10 +302,11 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
                             : R.drawable.bg_bubble_received);
                     bubble.setPadding(padH, padV, padH, padV);
                     headerRow.setVisibility(View.VISIBLE);
-                    int titleColor = ContextCompat.getColor(MainActivity.this,
-                            isPrivateLike ? R.color.private_accent : R.color.primary);
-                    int textPrimary = ContextCompat.getColor(MainActivity.this, R.color.text_primary);
-                    int textSec = ContextCompat.getColor(MainActivity.this, R.color.text_secondary);
+                    int titleColor = themeColor(isPrivateLike
+                            ? com.google.android.material.R.attr.colorTertiary
+                            : androidx.appcompat.R.attr.colorPrimary);
+                    int textPrimary = themeColor(com.google.android.material.R.attr.colorOnSurface);
+                    int textSec = themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
                     ivScopeIcon.setColorFilter(titleColor);
                     ivAttachIcon.setColorFilter(titleColor);
                     tvTitle.setTextColor(titleColor);
@@ -324,7 +326,7 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
                     attachCard.setVisibility(View.GONE);
                     tvSub.setVisibility(View.VISIBLE);
                     tvSub.setText(e.subtitle);
-                    tvSub.setTextColor(ContextCompat.getColor(MainActivity.this, R.color.text_secondary));
+                    tvSub.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
                     tvSub.setTextSize(11.5f);
                     tvSub.setGravity(Gravity.CENTER);
                     lp.setMargins((int) (24 * density), 0, (int) (24 * density), 0);
@@ -536,10 +538,13 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
 
             ImageView icon = new ImageView(this);
             icon.setImageResource("android".equals(p.platform) ? R.drawable.ic_phone_24 : R.drawable.ic_computer_24);
-            icon.setColorFilter(ContextCompat.getColor(this, p.online ? R.color.private_accent : R.color.text_secondary));
+            icon.setColorFilter(themeColor(p.online
+                    ? com.google.android.material.R.attr.colorTertiary
+                    : com.google.android.material.R.attr.colorOnSurfaceVariant));
             icon.setBackgroundResource(R.drawable.bg_icon_badge);
-            icon.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this,
-                    p.online ? R.color.private_container : R.color.surface_variant)));
+            icon.setBackgroundTintList(ColorStateList.valueOf(themeColor(p.online
+                    ? com.google.android.material.R.attr.colorTertiaryContainer
+                    : com.google.android.material.R.attr.colorSurfaceContainerHigh)));
             int ip = (int) (8 * d);
             icon.setPadding(ip, ip, ip, ip);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams((int) (36 * d), (int) (36 * d));
@@ -552,13 +557,15 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
 
             TextView tvName = new TextView(this);
             tvName.setText(p.alias);
-            tvName.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            tvName.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface));
             tvName.setTextSize(14f);
             tvName.setTypeface(null, android.graphics.Typeface.BOLD);
 
             TextView tvSub = new TextView(this);
             tvSub.setText(p.online ? ("Online · mTLS · " + p.ip) : "Offline (paired)");
-            tvSub.setTextColor(ContextCompat.getColor(this, p.online ? R.color.private_accent : R.color.text_secondary));
+            tvSub.setTextColor(themeColor(p.online
+                    ? com.google.android.material.R.attr.colorTertiary
+                    : com.google.android.material.R.attr.colorOnSurfaceVariant));
             tvSub.setTextSize(12f);
 
             col.addView(tvName);
@@ -781,8 +788,8 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
         if (sel.isTrusted) {
             etMessage.setHint("Message " + sel.alias + "…");
             contextBar.setBackgroundResource(R.drawable.bg_card_trusted);
-            int fg = ContextCompat.getColor(this, R.color.on_private_container);
-            int accent = ContextCompat.getColor(this, R.color.private_accent);
+            int fg = themeColor(com.google.android.material.R.attr.colorOnTertiaryContainer);
+            int accent = themeColor(com.google.android.material.R.attr.colorTertiary);
             ivContextIcon.setImageResource(R.drawable.ic_lock);
             ivContextIcon.setColorFilter(accent);
             tvContextTitle.setText(sel.alias + " · Encrypted mTLS");
@@ -793,15 +800,15 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
             btnContextAction.setEnabled(true);
             btnContextAction.setText("Actions");
             btnContextAction.setBackgroundTintList(ColorStateList.valueOf(accent));
-            btnContextAction.setTextColor(ContextCompat.getColor(this, R.color.on_primary));
+            btnContextAction.setTextColor(themeColor(com.google.android.material.R.attr.colorOnTertiary));
             btnContextAction.setOnClickListener(v -> showActionsSheet());
         } else {
             String shortName = MiquSyncClient.extractDeviceName(sel.alias);
             if (shortName.isEmpty()) shortName = sel.alias;
             etMessage.setHint("Message " + shortName + "…");
             contextBar.setBackgroundResource(R.drawable.bg_card_nearby);
-            int fg = ContextCompat.getColor(this, R.color.on_primary_container);
-            int primary = ContextCompat.getColor(this, R.color.primary);
+            int fg = themeColor(com.google.android.material.R.attr.colorOnPrimaryContainer);
+            int primary = themeColor(androidx.appcompat.R.attr.colorPrimary);
             ivContextIcon.setImageResource(R.drawable.ic_shield_check_24);
             ivContextIcon.setColorFilter(primary);
             tvContextTitle.setText(sel.alias);
@@ -814,7 +821,7 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
                 btnContextAction.setText("Pairing…");
             } else if (!lastPairError.isEmpty()) {
                 tvContextText.setText("Pair failed: " + lastPairError);
-                tvContextText.setTextColor(ContextCompat.getColor(this, R.color.status_error));
+                tvContextText.setTextColor(themeColor(androidx.appcompat.R.attr.colorError));
                 pairProgress.setVisibility(View.GONE);
                 btnContextAction.setEnabled(true);
                 btnContextAction.setText("Retry");
@@ -826,7 +833,7 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
                 btnContextAction.setText("Pair");
             }
             btnContextAction.setBackgroundTintList(ColorStateList.valueOf(primary));
-            btnContextAction.setTextColor(ContextCompat.getColor(this, R.color.on_primary));
+            btnContextAction.setTextColor(themeColor(com.google.android.material.R.attr.colorOnPrimary));
             btnContextAction.setOnClickListener(v -> startPairing(sel));
         }
     }
@@ -1365,10 +1372,14 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
         }
     }
 
-    private TextView makeSectionLabel(String text, int colorRes) {
+    private int themeColor(int attr) {
+        return MaterialColors.getColor(this, attr, 0);
+    }
+
+    private TextView makeSectionLabel(String text, int colorAttr) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(ContextCompat.getColor(this, colorRes));
+        tv.setTextColor(themeColor(colorAttr));
         tv.setTextSize(10.5f);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setLetterSpacing(0.06f);
@@ -1388,22 +1399,27 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
         chip.setTextSize(13f);
         chip.setChipCornerRadius(999f);
 
-        int bgRes, fgRes, strokeRes;
+        int bg, fg;
         if (selected) {
-            bgRes = isTrusted ? R.color.private_accent : R.color.primary;
-            fgRes = R.color.on_primary;
-            strokeRes = bgRes;
+            bg = themeColor(isTrusted
+                    ? com.google.android.material.R.attr.colorTertiary
+                    : androidx.appcompat.R.attr.colorPrimary);
+            fg = themeColor(isTrusted
+                    ? com.google.android.material.R.attr.colorOnTertiary
+                    : com.google.android.material.R.attr.colorOnPrimary);
             chip.setChipStrokeWidth(0f);
         } else {
-            bgRes = isTrusted ? R.color.private_container : R.color.surface_variant;
-            fgRes = isTrusted ? R.color.on_private_container : R.color.text_primary;
-            strokeRes = R.color.divider;
+            bg = themeColor(isTrusted
+                    ? com.google.android.material.R.attr.colorTertiaryContainer
+                    : com.google.android.material.R.attr.colorSurfaceContainerHigh);
+            fg = themeColor(isTrusted
+                    ? com.google.android.material.R.attr.colorOnTertiaryContainer
+                    : com.google.android.material.R.attr.colorOnSurface);
             chip.setChipStrokeWidth(0f);
         }
-        chip.setChipBackgroundColorResource(bgRes);
-        chip.setTextColor(ContextCompat.getColor(this, fgRes));
-        chip.setChipIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, fgRes)));
-        chip.setChipStrokeColorResource(strokeRes);
+        chip.setChipBackgroundColor(ColorStateList.valueOf(bg));
+        chip.setTextColor(fg);
+        chip.setChipIconTint(ColorStateList.valueOf(fg));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1452,7 +1468,7 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
 
         // Group 1: MY DEVICES (paired)
         if (!trustedOnline.isEmpty()) {
-            peersContainer.addView(makeSectionLabel("MY DEVICES", R.color.private_accent));
+            peersContainer.addView(makeSectionLabel("MY DEVICES", com.google.android.material.R.attr.colorTertiary));
             for (MiquSyncClient.PeerInfo p : trustedOnline) {
                 boolean sel = !targetPublic && selectedSessionIds.contains(p.sessionId);
                 Chip chip = makeStyledChip(p.alias, R.drawable.ic_lock, sel, true);
@@ -1475,12 +1491,12 @@ public class MainActivity extends AppCompatActivity implements MiquSyncClient.Li
             slp.setMarginStart((int) (2 * d));
             slp.setMarginEnd((int) (10 * d));
             sep.setLayoutParams(slp);
-            sep.setBackgroundColor(ContextCompat.getColor(this, R.color.divider));
+            sep.setBackgroundColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant));
             peersContainer.addView(sep);
         }
 
         // Group 2: NEARBY
-        peersContainer.addView(makeSectionLabel("NEARBY", R.color.text_secondary));
+        peersContainer.addView(makeSectionLabel("NEARBY", com.google.android.material.R.attr.colorOnSurfaceVariant));
         Chip allChip = makeStyledChip("All Nearby", R.drawable.ic_groups_24, targetPublic, false);
         allChip.setOnClickListener(v -> {
             targetPublic = true;

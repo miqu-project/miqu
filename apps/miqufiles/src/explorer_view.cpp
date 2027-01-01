@@ -393,7 +393,7 @@ void ExplorerView::setup_ui() {
         ->onItemClick(on_item_click_cb)
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
-    m_grid_view->set_visibility(Visibility::Gone);
+    m_grid_view->set_visibility(m_view_mode == ExplorerViewMode::Grid ? Visibility::Visible : Visibility::Gone);
     m_grid_view->set_focusable(false);
     m_grid_view->set_padding(12, 10, 12, 0);
 
@@ -411,7 +411,7 @@ void ExplorerView::setup_ui() {
         ->onItemClick(on_item_click_cb)
         ->onItemDoubleClick(on_item_dbl_cb)
         ->build();
-    m_list_view->set_visibility(Visibility::Visible);
+    m_list_view->set_visibility(m_view_mode == ExplorerViewMode::Grid ? Visibility::Gone : Visibility::Visible);
     m_list_view->set_focusable(false);
     m_list_view->set_margin(10, 0, 10, 0);
     m_list_view->set_wrap_content_items(m_view_mode == ExplorerViewMode::List);
@@ -799,6 +799,29 @@ std::shared_ptr<View> ExplorerView::create_list_row(const std::shared_ptr<FileIt
     if (item->is_editing) {
         auto edit = create_inline_rename_edit(item, config, false);
         row->add_view(edit, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    } else if (m_global_search_active && !item->match_parent_rel.empty()) {
+        auto title_col = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Horizontal)
+            ->spacing(8)
+            ->gravity(Gravity::CenterVertical)
+            ->build();
+        auto title = TextViewBuilder::create()
+            ->text(item->title)
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        auto loc = TextViewBuilder::create()
+            ->text(item->match_parent_rel)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.65f))
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        title_col->add_view(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+        title_col->add_view(loc, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+        row->add_view(title_col, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
     } else {
         auto title = TextViewBuilder::create()
             ->text(item->title)
@@ -836,6 +859,29 @@ std::shared_ptr<View> ExplorerView::create_details_row(const std::shared_ptr<Fil
     if (item->is_editing) {
         auto edit = create_inline_rename_edit(item, config, false);
         row->add_view(edit, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+    } else if (m_global_search_active && !item->match_parent_rel.empty()) {
+        auto name_col = LinearLayoutBuilder::create()
+            ->orientation(Orientation::Horizontal)
+            ->spacing(8)
+            ->gravity(Gravity::CenterVertical)
+            ->build();
+        auto name_lbl = TextViewBuilder::create()
+            ->text(item->title)
+            ->textSize(config->metrics.font_size)
+            ->textColor(config->colors.on_surface)
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        auto loc_lbl = TextViewBuilder::create()
+            ->text(item->match_parent_rel)
+            ->caption(true)
+            ->textColor(config->colors.on_surface_variant.with_alpha(0.65f))
+            ->ellipsize(true)
+            ->maxLines(1)
+            ->build();
+        name_col->add_view(name_lbl, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::CenterVertical));
+        name_col->add_view(loc_lbl, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
+        row->add_view(name_col, LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1.0f));
     } else {
         auto name_lbl = TextViewBuilder::create()
             ->text(item->title)
@@ -1030,7 +1076,7 @@ void ExplorerView::set_view_mode(ExplorerViewMode mode) {
         if (m_content_header_divider) m_content_header_divider->set_visibility(Visibility::Gone);
     }
     if (mode != ExplorerViewMode::Grid && m_grid_view) {
-        m_grid_view->set_visibility(Visibility::Gone);
+        m_grid_view->set_visibility(m_view_mode == ExplorerViewMode::Grid ? Visibility::Visible : Visibility::Gone);
     }
     if (mode == ExplorerViewMode::Grid && m_list_view) {
         m_list_view->set_visibility(Visibility::Gone);
@@ -1050,7 +1096,7 @@ void ExplorerView::set_view_mode(ExplorerViewMode mode) {
     if (mode == ExplorerViewMode::Grid && m_grid_view) {
         m_grid_view->set_visibility(Visibility::Visible);
     } else if (mode != ExplorerViewMode::Grid && m_list_view) {
-        m_list_view->set_visibility(Visibility::Visible);
+        m_list_view->set_visibility(m_view_mode == ExplorerViewMode::Grid ? Visibility::Gone : Visibility::Visible);
     }
 
     notify_state_changed();
@@ -1130,6 +1176,9 @@ void ExplorerView::cancel_global_search() {
         m_global_search_gen->fetch_add(1);
     }
     m_global_search_active = false;
+    m_global_search_in_progress = false;
+    m_global_search_truncated = false;
+    m_global_search_root.clear();
     m_focus_first_on_search_result = false;
     m_global_search_items.clear();
 }
@@ -1143,49 +1192,88 @@ void ExplorerView::start_global_search(const std::string& query, bool immediate)
     }
 
     uint64_t gen = m_global_search_gen->fetch_add(1) + 1;
-    if (query.empty()) {
+    if (FilesModel::tokenize_search_query(query).empty()) {
         m_global_search_active = false;
+        m_global_search_in_progress = false;
+        m_global_search_truncated = false;
+        m_global_search_root.clear();
         m_global_search_items.clear();
         apply_sort_and_filter();
         return;
     }
 
-    m_global_search_active = true;
-    if (m_status_label) m_status_label->set_text("Searching everywhere...");
-
-    fs::path root_dir;
-    if (const char* home = std::getenv("HOME"); home && *home) {
-        root_dir = fs::path(home);
-    } else {
-        root_dir = fs::path("/");
+    fs::path root_dir = m_current_dir;
+    std::error_code ec;
+    if (root_dir.empty() || !fs::exists(root_dir, ec) || !fs::is_directory(root_dir, ec)) {
+        if (const char* home = std::getenv("HOME"); home && *home) {
+            root_dir = fs::path(home);
+        } else {
+            root_dir = fs::path("/");
+        }
     }
+
+    m_global_search_active = true;
+    m_global_search_in_progress = true;
+    m_global_search_truncated = false;
+    m_global_search_root = root_dir;
+    m_global_search_items.clear();
+    apply_sort_and_filter();
+
     bool show_hidden = m_show_hidden;
+    PickerConfig picker_copy = m_picker;
     auto alive = m_alive;
     auto gen_ptr = m_global_search_gen;
 
-    auto dispatch_search = [this, alive, gen_ptr, gen, root_dir, query, show_hidden]() {
-        ThreadPool::get().enqueue([this, alive, gen_ptr, gen, root_dir, query, show_hidden]() {
+    auto dispatch_search = [this, alive, gen_ptr, gen, root_dir, query, show_hidden, picker_copy]() {
+        ThreadPool::get().enqueue([this, alive, gen_ptr, gen, root_dir, query, show_hidden, picker_copy]() {
             auto should_cancel = [alive, gen_ptr, gen]() -> bool {
                 return !alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen;
             };
-            auto results = FilesModel::search_recursive(root_dir, query, show_hidden, should_cancel, 500, 12);
-            if (should_cancel()) return;
-            if (auto* app = AppEngine::instance()) {
-                app->post([this, alive, gen_ptr, gen, results = std::move(results)]() mutable {
-                    if (!alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen) return;
-                    m_global_search_items = std::move(results);
-                    apply_sort_and_filter();
-                    if (m_focus_first_on_search_result) {
-                        m_focus_first_on_search_result = false;
-                        if (!m_displayed_items.empty() && m_selection_model && get_cursor_index() < 0) {
-                            m_selection_model->handle_nav(0, false, false);
-                            update_status_bar();
-                            rebuild_preview_pane();
-                            request_redraw();
-                        }
-                    }
-                });
+            FilesModel::SearchOptions opts;
+            opts.show_hidden = show_hidden;
+            opts.max_results = 500;
+            opts.max_depth = 12;
+            opts.batch_size = 32;
+            opts.should_cancel = should_cancel;
+            if (picker_copy.enabled) {
+                opts.filter = [picker_copy](const fs::path& p, bool is_dir) -> bool {
+                    if (picker_copy.directory_only && !is_dir) return false;
+                    if (picker_copy.filter && !picker_copy.filter(p, is_dir)) return false;
+                    return true;
+                };
             }
+            opts.on_batch = [this, alive, gen_ptr, gen](std::vector<std::shared_ptr<FileItem>>&& batch,
+                                                         bool done,
+                                                         bool truncated) {
+                if (!alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen) return;
+                if (auto* app = AppEngine::instance()) {
+                    app->post([this, alive, gen_ptr, gen,
+                               batch = std::move(batch), done, truncated]() mutable {
+                        if (!alive || !alive->load() || !gen_ptr || gen_ptr->load() != gen) return;
+                        if (!batch.empty()) {
+                            m_global_search_items.insert(
+                                m_global_search_items.end(),
+                                std::make_move_iterator(batch.begin()),
+                                std::make_move_iterator(batch.end()));
+                        }
+                        m_global_search_in_progress = !done;
+                        m_global_search_truncated = truncated;
+                        apply_sort_and_filter();
+                        if (m_focus_first_on_search_result && !m_displayed_items.empty()) {
+                            m_focus_first_on_search_result = false;
+                            if (m_selection_model && get_cursor_index() < 0) {
+                                m_selection_model->handle_nav(0, false, false);
+                                update_status_bar();
+                                rebuild_preview_pane();
+                                request_redraw();
+                            }
+                        } else if (done) {
+                            m_focus_first_on_search_result = false;
+                        }
+                    });
+                }
+            };
+            FilesModel::search_recursive(root_dir, query, opts);
         });
     };
 
@@ -1264,13 +1352,15 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
     }
 
     m_displayed_items.clear();
-    std::string q = to_lower_copy(m_search_query);
+    const std::string q = to_lower_copy(m_search_query);
+    const auto tokens = FilesModel::tokenize_search_query(m_search_query);
+    const bool has_search_tokens = !tokens.empty();
     const auto& source_items = (m_search_scope == SearchScope::Everywhere && m_global_search_active)
                                    ? m_global_search_items
                                    : m_all_items;
     for (const auto& item : source_items) {
-        if (!q.empty() && !m_global_search_active) {
-            if (to_lower_copy(item->title).find(q) == std::string::npos) continue;
+        if (has_search_tokens && !m_global_search_active) {
+            if (!FilesModel::matches_search_tokens(to_lower_copy(item->title), tokens)) continue;
         }
         if (m_picker.enabled) {
             if (m_picker.directory_only && !item->is_dir) continue;
@@ -1280,7 +1370,12 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
     }
 
     std::sort(m_displayed_items.begin(), m_displayed_items.end(),
-        [this](const std::shared_ptr<FileItem>& a, const std::shared_ptr<FileItem>& b) {
+        [this, has_search_tokens, &q, &tokens](const std::shared_ptr<FileItem>& a, const std::shared_ptr<FileItem>& b) {
+            if (has_search_tokens) {
+                int sa = FilesModel::search_relevance_score(to_lower_copy(a->title), q, tokens);
+                int sb = FilesModel::search_relevance_score(to_lower_copy(b->title), q, tokens);
+                if (sa != sb) return sa < sb;
+            }
             if (m_folders_first && a->is_dir != b->is_dir) return a->is_dir > b->is_dir;
             int cmp = 0;
             switch (m_sort_field) {
@@ -1288,7 +1383,11 @@ void ExplorerView::apply_sort_and_filter(const std::string& select_path) {
                     cmp = to_lower_copy(a->title).compare(to_lower_copy(b->title));
                     break;
                 case SortField::Modified:
-                    cmp = a->mtime_formatted.compare(b->mtime_formatted);
+                    if (a->mtime_epoch != b->mtime_epoch) {
+                        cmp = (a->mtime_epoch < b->mtime_epoch) ? -1 : 1;
+                    } else {
+                        cmp = a->mtime_formatted.compare(b->mtime_formatted);
+                    }
                     break;
                 case SortField::Type:
                     cmp = a->category_label.compare(b->category_label);
@@ -1348,11 +1447,30 @@ void ExplorerView::rebuild_active_items() {
     } else {
         if (m_list_view) {
             std::vector<std::shared_ptr<View>> rows;
-            rows.reserve(m_displayed_items.size());
-            for (const auto& item : m_displayed_items) {
-                rows.push_back(m_view_mode == ExplorerViewMode::Details
-                    ? create_details_row(item, config)
-                    : create_list_row(item, config));
+            if (m_displayed_items.empty() && (!m_search_query.empty() || m_global_search_active)) {
+                std::string msg = m_global_search_in_progress
+                    ? ("Searching \"" + m_search_query + "\"...")
+                    : ("No matches for \"" + m_search_query + "\"");
+                auto empty_row = LinearLayoutBuilder::create()
+                    ->orientation(Orientation::Horizontal)
+                    ->padding(16, 24)
+                    ->gravity(Gravity::Center)
+                    ->build();
+                auto empty_lbl = TextViewBuilder::create()
+                    ->text(msg)
+                    ->textSize(config->metrics.font_size)
+                    ->textColor(config->colors.on_surface_variant)
+                    ->maxLines(2)
+                    ->build();
+                empty_row->add_view(empty_lbl, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::Center));
+                rows.push_back(empty_row);
+            } else {
+                rows.reserve(m_displayed_items.size());
+                for (const auto& item : m_displayed_items) {
+                    rows.push_back(m_view_mode == ExplorerViewMode::Details
+                        ? create_details_row(item, config)
+                        : create_list_row(item, config));
+                }
             }
             m_list_view->set_items(std::move(rows));
         }
@@ -1381,7 +1499,32 @@ void ExplorerView::update_details_header() {
 void ExplorerView::update_status_bar() {
     if (!m_status_label) return;
     size_t total = m_displayed_items.size();
-    std::string text = std::to_string(total) + (total == 1 ? " item" : " items");
+    std::string text;
+    if (m_global_search_active) {
+        std::string root_name = m_global_search_root.filename().string();
+        if (root_name.empty()) root_name = m_global_search_root.string();
+        if (root_name.empty()) root_name = "subfolders";
+        if (m_global_search_in_progress) {
+            text = "Searching " + root_name + "... (" + std::to_string(total)
+                 + (total == 1 ? " match)" : " matches)");
+        } else if (total == 0) {
+            text = "No matches for \"" + m_search_query + "\"";
+        } else if (m_global_search_truncated) {
+            text = std::to_string(total) + "+ results in " + root_name + " (narrow query)";
+        } else {
+            text = std::to_string(total) + (total == 1 ? " result" : " results") + " in " + root_name;
+        }
+    } else if (!m_search_query.empty()) {
+        std::string dir_name = get_current_dir_title();
+        if (dir_name.empty()) dir_name = "folder";
+        if (total == 0) {
+            text = "No matches in " + dir_name;
+        } else {
+            text = std::to_string(total) + (total == 1 ? " match" : " matches") + " in " + dir_name;
+        }
+    } else {
+        text = std::to_string(total) + (total == 1 ? " item" : " items");
+    }
 
     auto selected = get_selected_or_cursor_items();
     size_t mark_count = m_selection_model ? m_selection_model->marks().size() : 0;

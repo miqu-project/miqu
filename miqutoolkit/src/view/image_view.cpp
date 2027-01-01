@@ -1206,7 +1206,7 @@ void ImageView::draw(cairo_t* cr, const Rect& bounds) {
                     tint_col = m_tint_color;
                 } else {
                     auto cfg = Config::get();
-                    Color base = cfg ? cfg->colors.on_surface : Color(0.92f, 0.92f, 0.95f);
+                    Color base = cfg->colors.on_surface;
                     tint_col = base.with_alpha(0.92f * m_opacity);
                 }
                 apply_tint = true;

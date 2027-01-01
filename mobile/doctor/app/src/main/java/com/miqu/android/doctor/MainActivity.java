@@ -94,11 +94,11 @@ public class MainActivity extends AppCompatActivity {
                     binding.topToolbar.getPaddingRight(),
                     binding.topToolbar.getPaddingBottom());
 
-            binding.bottomNav.setPadding(
-                    binding.bottomNav.getPaddingLeft(),
-                    binding.bottomNav.getPaddingTop(),
-                    binding.bottomNav.getPaddingRight(),
-                    systemBars.bottom);
+            binding.bottomNavContainer.setPadding(
+                    binding.bottomNavContainer.getPaddingLeft(),
+                    binding.bottomNavContainer.getPaddingTop(),
+                    binding.bottomNavContainer.getPaddingRight(),
+                    systemBars.bottom + Math.round(12 * getResources().getDisplayMetrics().density));
             return insets;
         });
 
@@ -112,7 +112,7 @@ public class MainActivity extends AppCompatActivity {
                     new AppBarConfiguration.Builder(topLevelDestinations).build();
 
             NavigationUI.setupWithNavController(binding.topToolbar, navController, appBarConfiguration);
-            NavigationUI.setupWithNavController(binding.bottomNav, navController);
+            setupFloatingNav(navController);
             setupSearch(navController);
 
             navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
@@ -121,7 +121,8 @@ public class MainActivity extends AppCompatActivity {
                     binding.topToolbar.setVisibility(View.GONE);
                     binding.appBarLayout.setBackgroundColor(Color.TRANSPARENT);
                     binding.statusBarScrim.setVisibility(View.VISIBLE);
-                    binding.bottomNav.setVisibility(View.VISIBLE);
+                    binding.bottomNavContainer.setVisibility(View.VISIBLE);
+                    updateFloatingNavSelection(destination.getId());
                     slideUpBottomNav();
                 } else {
                     binding.searchBarContainer.setVisibility(View.GONE);
@@ -129,7 +130,7 @@ public class MainActivity extends AppCompatActivity {
                     binding.appBarLayout.setBackgroundColor(surfaceColor);
                     binding.appBarLayout.setExpanded(true, false);
                     binding.statusBarScrim.setVisibility(View.GONE);
-                    binding.bottomNav.setVisibility(View.GONE);
+                    binding.bottomNavContainer.setVisibility(View.GONE);
                     binding.navHostFragment.setPadding(0, 0, 0, 0);
                 }
             });
@@ -158,9 +159,47 @@ public class MainActivity extends AppCompatActivity {
         backCallback.setEnabled(binding.searchView.isShowing());
     }
 
+    private void setupFloatingNav(@NonNull NavController navController) {
+        androidx.navigation.NavOptions navOptions = new androidx.navigation.NavOptions.Builder()
+                .setLaunchSingleTop(true)
+                .setRestoreState(true)
+                .setPopUpTo(navController.getGraph().getStartDestinationId(), false, true)
+                .build();
+
+        binding.navTabCalculators.setOnClickListener(v -> navController.navigate(R.id.nav_calculators, null, navOptions));
+        binding.navTabNotes.setOnClickListener(v -> navController.navigate(R.id.nav_notes, null, navOptions));
+        binding.navTabOpd.setOnClickListener(v -> navController.navigate(R.id.nav_opd, null, navOptions));
+        binding.navTabMore.setOnClickListener(v -> navController.navigate(R.id.nav_more, null, navOptions));
+    }
+
+    private void updateFloatingNavSelection(int destinationId) {
+        int activeText = MaterialColors.getColor(
+                binding.floatingNavPill, com.google.android.material.R.attr.colorOnSecondaryContainer, Color.BLACK);
+        int inactiveText = MaterialColors.getColor(
+                binding.floatingNavPill, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
+
+        setNavTabState(binding.navTabCalculators, binding.navIconCalculators, binding.navLabelCalculators,
+                destinationId == R.id.nav_calculators, activeText, inactiveText);
+        setNavTabState(binding.navTabNotes, binding.navIconNotes, binding.navLabelNotes,
+                destinationId == R.id.nav_notes, activeText, inactiveText);
+        setNavTabState(binding.navTabOpd, binding.navIconOpd, binding.navLabelOpd,
+                destinationId == R.id.nav_opd, activeText, inactiveText);
+        setNavTabState(binding.navTabMore, binding.navIconMore, binding.navLabelMore,
+                destinationId == R.id.nav_more, activeText, inactiveText);
+    }
+
+    private void setNavTabState(View tab, View icon, android.widget.TextView label,
+                                boolean active, int activeColor, int inactiveColor) {
+        tab.setBackgroundResource(active
+                ? R.drawable.bg_floating_nav_item_active
+                : R.drawable.bg_floating_nav_item_ripple);
+        icon.setVisibility(active ? View.VISIBLE : View.GONE);
+        label.setTextColor(active ? activeColor : inactiveColor);
+    }
+
     private void slideUpBottomNav() {
         if (binding == null) return;
-        ViewGroup.LayoutParams lp = binding.bottomNav.getLayoutParams();
+        ViewGroup.LayoutParams lp = binding.bottomNavContainer.getLayoutParams();
         if (lp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
             androidx.coordinatorlayout.widget.CoordinatorLayout.Behavior<?> behavior =
                     ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) lp).getBehavior();
@@ -168,7 +207,7 @@ public class MainActivity extends AppCompatActivity {
                 @SuppressWarnings("unchecked")
                 com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View> hideBehavior =
                         (com.google.android.material.behavior.HideBottomViewOnScrollBehavior<View>) behavior;
-                hideBehavior.slideUp(binding.bottomNav);
+                hideBehavior.slideUp(binding.bottomNavContainer);
             }
         }
     }

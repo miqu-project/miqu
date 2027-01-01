@@ -1,7 +1,7 @@
 #include "xdg_backend.hpp"
-#include "process_utils.hpp"
-#include "process_utils.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
+#include <miquproc/process_utils.hpp>
+#include <miquproc/process_utils.hpp>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -245,7 +245,7 @@ std::string XdgBackend::get_default_desktop_id(const std::string& primary_mime) 
     }
 
     // Fallback: query xdg-mime safely without shell interpolation
-    std::string res = exec_capture({"xdg-mime", "query", "default", primary_mime}).stdout_str;
+    std::string res = miquproc::exec_capture({"xdg-mime", "query", "default", primary_mime}).stdout_str;
     while (!res.empty() && (res.back() == '\r' || res.back() == '\n')) res.pop_back();
     if (!res.empty()) {
         std::lock_guard<std::mutex> lock(s_xdg_mutex);
@@ -370,7 +370,7 @@ bool XdgBackend::set_default_app(const std::string& desktop_id, const std::strin
 
     std::vector<std::string> args = {"xdg-mime", "default", desktop_id};
     args.insert(args.end(), mimes.begin(), mimes.end());
-    auto res = exec_capture(args);
+    auto res = miquproc::exec_capture(args);
     if (!res.ok()) {
         error_msg = res.stderr_str.empty()
             ? ("xdg-mime exited with code " + std::to_string(res.exit_code))

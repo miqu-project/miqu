@@ -13,7 +13,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="13sp" />
 
     <TextView
@@ -27,7 +27,7 @@
         android:paddingHorizontal="24dp"
         android:paddingVertical="14dp"
         android:text="000 000"
-        android:textColor="@color/on_primary_container"
+        android:textColor="?attr/colorOnPrimaryContainer"
         android:textSize="32sp"
         android:textStyle="bold" />
 
@@ -37,6 +37,6 @@
         android:gravity="center"
         android:lineSpacingExtra="2dp"
         android:text="Make sure this 6-digit code matches on both devices to enable encrypted mTLS sync."
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="12sp" />
 </LinearLayout>

@@ -1,7 +1,8 @@
 #include "miller_view.hpp"
+#include <cstdio>
 #include "preview_common.hpp"
 #include "monitor_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/view/popup_window.hpp>
 #include <miqutoolkit/view/edit_text.hpp>
 #include <miqutoolkit/view/frame_layout.hpp>
@@ -462,7 +463,7 @@ void MillerView::render_timeout_lock_preview(const std::shared_ptr<SettingItem>&
 }
 
 static std::string exec_command_trimmed(const std::string& cmd) {
-    std::string out = run_shell_capture(cmd, true);
+    std::string out = miquproc::run_shell_capture(cmd, true);
     size_t nl = out.find_first_of("\r\n");
     if (nl != std::string::npos) out.resize(nl);
     while (!out.empty() && (out.back() == ' ' || out.back() == '\'')) {
@@ -772,7 +773,7 @@ static void sync_miqutoolkit_icon_theme(const std::string& theme) {
     fs::path tk_conf = tk_dir / "miqutoolkit.conf";
     std::error_code ec;
     if (!fs::exists(tk_dir, ec) || !fs::exists(tk_conf, ec)) {
-        exec_capture({"miqutoolkit-cli", "--init-config"});
+        miquproc::exec_capture({"miqutoolkit-cli", "--init-config"});
     }
     if (!fs::exists(tk_dir, ec)) {
         fs::create_directories(tk_dir, ec);
@@ -990,7 +991,7 @@ void MillerView::render_icon_packs_preview(const std::shared_ptr<SettingItem>& i
             (void)idx;
             if (!item || !item->icon_packs_cfg) return;
             item->icon_packs_cfg->icon_theme = val;
-            exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "icon-theme", val});
+            miquproc::exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "icon-theme", val});
             maybe_setup_miqutoolkit_source_and_notify(25);
             sync_miqutoolkit_icon_theme(val);
             item->last_action_message = "System icon pack set to: " + val;
@@ -1037,7 +1038,7 @@ static void load_cursor_config(CursorConfig& cfg) {
                 if (k == "theme" && !v.empty()) {
                     parsed_theme = v;
                 } else if (k == "size" && !v.empty()) {
-                    try { parsed_size = std::stoi(v); } catch (...) {}
+                    try { parsed_size = std::stoi(v); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                 }
             }
         }
@@ -1075,7 +1076,7 @@ static void sync_miquland_cursor_config(const std::string& theme, int size) {
     std::error_code ec;
     if (!fs::exists(miqu_dir, ec) || !fs::exists(miqu_dir / "cursor.conf", ec)) {
         // Fresh install: initialize complete standard configuration via miquland
-        std::system("miquland --init-config >/dev/null 2>&1");
+        miquproc::exec_capture({"miquland", "--init-config"});
     }
     if (!fs::exists(miqu_dir, ec)) {
         fs::create_directories(miqu_dir, ec);
@@ -1237,7 +1238,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
             (void)idx;
             if (!item || !item->cursor_cfg) return;
             item->cursor_cfg->cursor_theme = val;
-            exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", val});
+            miquproc::exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", val});
             sync_miquland_cursor_config(val, item->cursor_cfg->cursor_size);
             item->last_action_message = "Cursor theme set to: " + val;
             deferred_rebuild_preview(10);
@@ -1269,7 +1270,7 @@ void MillerView::render_cursor_preview(const std::shared_ptr<SettingItem>& item,
             if (idx >= 0 && idx < static_cast<int>(item->cursor_cfg->available_cursor_sizes.size())) {
                 int sz = item->cursor_cfg->available_cursor_sizes[idx];
                 item->cursor_cfg->cursor_size = sz;
-                exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-size", std::to_string(sz)});
+                miquproc::exec_detached({"gsettings", "set", "org.gnome.desktop.interface", "cursor-size", std::to_string(sz)});
                 sync_miquland_cursor_config(item->cursor_cfg->cursor_theme, sz);
                 item->last_action_message = "Cursor size set to: " + std::to_string(sz) + " px";
                 deferred_rebuild_preview(10);
@@ -1359,19 +1360,19 @@ static void load_gaps_border_config(GapsBorderConfig& cfg) {
                 std::string top = stack.empty() ? "" : stack.back();
                 if (top == "gaps") {
                     if (k == "inner") {
-                        try { cfg.inner_gap = std::max(0, std::stoi(v)); } catch (...) {}
+                        try { cfg.inner_gap = std::max(0, std::stoi(v)); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     } else if (k == "outer") {
-                        try { cfg.outer_gap = std::max(0, std::stoi(v)); } catch (...) {}
+                        try { cfg.outer_gap = std::max(0, std::stoi(v)); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     }
                 } else if (top == "windows") {
                     if (k == "corner_radius") {
-                        try { cfg.corner_radius = std::max(0, std::stoi(v)); } catch (...) {}
+                        try { cfg.corner_radius = std::max(0, std::stoi(v)); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     }
                 } else if (top == "border") {
                     if (k == "width") {
-                        try { cfg.border_width = std::max(0, std::stoi(v)); } catch (...) {}
+                        try { cfg.border_width = std::max(0, std::stoi(v)); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     } else if (k == "radius") {
-                        try { cfg.corner_radius = std::max(0, std::stoi(v)); } catch (...) {}
+                        try { cfg.corner_radius = std::max(0, std::stoi(v)); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     } else if (k == "active") {
                         cfg.active_border_value = v;
                     } else if (k == "inactive") {
@@ -1379,7 +1380,7 @@ static void load_gaps_border_config(GapsBorderConfig& cfg) {
                     } else if (k == "shading") {
                         cfg.border_shading = (v == "true" || v == "1" || v == "yes");
                     } else if (k == "shading_strength") {
-                        try { cfg.border_shading_strength = std::clamp(std::stof(v), 0.0f, 1.0f); } catch (...) {}
+                        try { cfg.border_shading_strength = std::clamp(std::stof(v), 0.0f, 1.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     }
                 } else if (top == "general") {
                     if (k == "smart_gaps") {
@@ -1387,7 +1388,7 @@ static void load_gaps_border_config(GapsBorderConfig& cfg) {
                     } else if (k == "resize_on_border") {
                         cfg.resize_on_border = (v == "true" || v == "1" || v == "yes");
                     } else if (k == "border_grab_area") {
-                        try { cfg.border_grab_area = std::clamp(std::stoi(v), 1, 30); } catch (...) {}
+                        try { cfg.border_grab_area = std::clamp(std::stoi(v), 1, 30); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
                     }
                 }
             }
@@ -1451,7 +1452,7 @@ static void save_gaps_border_config(const GapsBorderConfig& cfg) {
     std::error_code ec;
     if (!fs::exists(miqu_dir, ec) || !fs::exists(miqu_dir / "window_gaps_border.conf", ec)) {
         // Fresh install: initialize complete standard configuration via miquland
-        std::system("miquland --init-config >/dev/null 2>&1");
+        miquproc::exec_capture({"miquland", "--init-config"});
     }
     if (!fs::exists(miqu_dir, ec)) {
         fs::create_directories(miqu_dir, ec);
@@ -2083,9 +2084,9 @@ static void load_login_screen_config(LoginScreenConfig& cfg) {
         } else if (key == "allow_user_switching") {
             cfg.allow_user_switching = parse_bool(val);
         } else if (key == "card_radius") {
-            try { cfg.card_radius = std::clamp(std::stoi(val), 0, 48); } catch (...) {}
+            try { cfg.card_radius = std::clamp(std::stoi(val), 0, 48); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
         } else if (key == "avatar_size") {
-            try { cfg.avatar_size = std::clamp(std::stoi(val), 32, 160); } catch (...) {}
+            try { cfg.avatar_size = std::clamp(std::stoi(val), 32, 160); } catch (const std::exception& e) { std::fprintf(stderr, "[preview_personalization] Ignored error: %s\n", e.what()); }
         } else if (key == "default_session") {
             cfg.default_session = val;
         } else if (key == "remember_last_user") {
@@ -2256,14 +2257,14 @@ void MillerView::render_login_screen_preview(const std::shared_ptr<SettingItem>&
     uint64_t gen_wp = m_preview_load_gen;
     auto on_browse_wp = [this, weak_alive_wp, gen_wp, item]() {
         std::thread([this, weak_alive_wp, gen_wp, item]() {
-            ProcessResult res;
-            if (exec_capture({"which", "zenity"}).ok()) {
-                res = exec_capture({
+            miquproc::ProcessResult res;
+            if (miquproc::exec_capture({"which", "zenity"}).ok()) {
+                res = miquproc::exec_capture({
                     "zenity", "--file-selection", "--title=Select Login Wallpaper",
                     "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl"
                 });
-            } else if (exec_capture({"which", "kdialog"}).ok()) {
-                res = exec_capture({
+            } else if (miquproc::exec_capture({"which", "kdialog"}).ok()) {
+                res = miquproc::exec_capture({
                     "kdialog", "--getopenfilename", ":",
                     "Images (*.png *.jpg *.jpeg *.webp *.svg *.bmp *.avif *.jxl)"
                 });

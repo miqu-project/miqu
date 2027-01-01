@@ -26,6 +26,22 @@ target_include_directories(miqureader PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+# When built standalone (outside the root monorepo CMakeLists.txt),
+# pull in miquonnx first so miquvoice links the canonical shared runtime,
+# then miqupdf and miquvoice without their standalone smoke-test binaries.
+set(_MIQU_SHARED_CROSS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform")
+if(NOT TARGET miquonnx AND EXISTS "${_MIQU_SHARED_CROSS_DIR}/miquonnx/CMakeLists.txt")
+    add_subdirectory("${_MIQU_SHARED_CROSS_DIR}/miquonnx" "${CMAKE_CURRENT_BINARY_DIR}/shared_crossplatform/miquonnx")
+endif()
+if(NOT TARGET miqupdf AND EXISTS "${_MIQU_SHARED_CROSS_DIR}/miqupdf/CMakeLists.txt")
+    set(MIQUPDF_BUILD_SMOKE_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${_MIQU_SHARED_CROSS_DIR}/miqupdf" "${CMAKE_CURRENT_BINARY_DIR}/shared_crossplatform/miqupdf")
+endif()
+if(NOT TARGET miquvoice AND EXISTS "${_MIQU_SHARED_CROSS_DIR}/miquvoice/CMakeLists.txt")
+    set(MIQUVOICE_BUILD_SMOKE_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${_MIQU_SHARED_CROSS_DIR}/miquvoice" "${CMAKE_CURRENT_BINARY_DIR}/shared_crossplatform/miquvoice")
+endif()
+
 target_link_libraries(miqureader PRIVATE
     PkgConfig::MIQUTOOLKIT
     miqupdf

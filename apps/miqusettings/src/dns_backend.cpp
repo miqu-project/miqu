@@ -1,5 +1,5 @@
 #include "dns_backend.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include <miqutoolkit/core/string_utils.hpp>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +29,7 @@ namespace miqu {
 namespace {
 
 inline std::string run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd);
+    return miquproc::run_shell_capture(cmd);
 }
 
 static std::mutex s_test_mutex;
@@ -846,9 +846,9 @@ bool DnsBackend::apply_preset(const std::string& preset_name, const std::string&
         return false;
     }
 
-    if (!exec_capture(args).ok()) return false;
+    if (!miquproc::exec_capture(args).ok()) return false;
 
-    exec_capture({"nmcli", "connection", "up", conn});
+    miquproc::exec_capture({"nmcli", "connection", "up", conn});
 
     save_state(preset_name, custom_host);
     return true;
@@ -955,7 +955,7 @@ bool DnsBackend::enable_dot_engine(bool enable) {
                  "rm -f /etc/resolv.conf && "
                  "systemctl restart NetworkManager";
     }
-    return exec_pkexec({"bash", "-c", script}).ok();
+    return miquproc::exec_pkexec({"bash", "-c", script}).ok();
 }
 
 } // namespace miqu

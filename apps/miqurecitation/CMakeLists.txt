@@ -16,14 +16,23 @@ if(NOT TARGET PkgConfig::MIQUTOOLKIT)
     pkg_check_modules(MIQUTOOLKIT REQUIRED IMPORTED_TARGET miqutoolkit)
 endif()
 
+# When built standalone (outside the root monorepo CMakeLists.txt),
+# pull in miquonnx and miquai directly.
+set(_MIQU_SHARED_CROSS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform")
+foreach(_lib miquonnx miquai)
+    if(NOT TARGET ${_lib} AND EXISTS "${_MIQU_SHARED_CROSS_DIR}/${_lib}/CMakeLists.txt")
+        add_subdirectory("${_MIQU_SHARED_CROSS_DIR}/${_lib}" "${CMAKE_CURRENT_BINARY_DIR}/shared_crossplatform/${_lib}")
+    endif()
+endforeach()
+
 if(NOT TARGET miquonnx)
     message(FATAL_ERROR "miquonnx target not found. Configure from the monorepo root.")
 endif()
 
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/miquonnx/third_party/include/onnxruntime_c_api.h")
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform/miquonnx/third_party/include/onnxruntime_c_api.h")
     message(FATAL_ERROR
         "Missing ONNX Runtime headers for miqurecitation.\n"
-        "Run: ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/miquonnx/fetch_onnxruntime.sh")
+        "Run: ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform/miquonnx/fetch_onnxruntime.sh")
 endif()
 
 add_executable(miqurecitation
@@ -74,6 +83,7 @@ target_compile_options(miqurecitation PRIVATE
 
 include(GNUInstallDirs)
 install(TARGETS miqurecitation RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES assets/miqurecitation.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/miqurecitation)
 install(FILES assets/miqurecitation.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 set(MIQURECITATION_MOBILE_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/../../mobile/recitation/app/src/main/assets")

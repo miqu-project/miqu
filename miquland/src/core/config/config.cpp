@@ -1,4 +1,5 @@
 #include "core/config/config.hpp"
+#include <cstdio>
 #include "core/common/util.hpp"
 #include "core/animation/easing.hpp"
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -344,7 +345,7 @@ int Config::get_target_workspace(const std::string& app_id, const std::string& t
             if (matches_target(r.target, app_id) || matches_target(r.target, title)) {
                 try {
                     return std::stoi(r.extra);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -357,7 +358,7 @@ float Config::get_rule_opacity(const std::string& app_id, const std::string& tit
             if (matches_target(r.target, app_id) || matches_target(r.target, title)) {
                 try {
                     return std::clamp(std::stof(r.extra), 0.0f, 1.0f);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -547,7 +548,7 @@ float Config::get_window_shadow_blur_sigma(const std::string& app_id, const std:
             if (matches_target(r.target, app_id) || matches_target(r.target, title)) {
                 try {
                     return std::max(0.0f, std::stof(r.extra));
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -835,7 +836,7 @@ bool Config::is_window_close_animation_enabled(const std::string& app_id, const 
 int Config::get_window_open_duration_ms(const std::string& app_id, const std::string& title) const {
     for (const auto& r : m_window_rules) {
         if (r.rule == "animation_open_duration" && (matches_target(r.target, app_id) || matches_target(r.target, title))) {
-            try { return std::clamp(std::stoi(r.extra), 10, 2000); } catch (...) {}
+            try { return std::clamp(std::stoi(r.extra), 10, 2000); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     return get_window_animation_open_duration_ms();
@@ -844,7 +845,7 @@ int Config::get_window_open_duration_ms(const std::string& app_id, const std::st
 int Config::get_window_close_duration_ms(const std::string& app_id, const std::string& title) const {
     for (const auto& r : m_window_rules) {
         if (r.rule == "animation_close_duration" && (matches_target(r.target, app_id) || matches_target(r.target, title))) {
-            try { return std::clamp(std::stoi(r.extra), 10, 2000); } catch (...) {}
+            try { return std::clamp(std::stoi(r.extra), 10, 2000); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     return get_window_animation_close_duration_ms();
@@ -875,7 +876,7 @@ double Config::get_window_open_scale(const std::string& app_id, const std::strin
                 double s = std::stod(r.extra);
                 if (s > 1.0) s /= 100.0;
                 return std::clamp(s, 0.1, 1.0);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     return get_window_animation_open_scale();
@@ -888,7 +889,7 @@ double Config::get_window_close_scale(const std::string& app_id, const std::stri
                 double s = std::stod(r.extra);
                 if (s > 1.0) s /= 100.0;
                 return std::clamp(s, 0.1, 1.0);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     return get_window_animation_close_scale();
@@ -918,7 +919,7 @@ int Config::get_window_open_fade_duration_ms(const std::string& app_id, const st
     for (const auto& r : m_window_rules) {
         if ((r.rule == "animation_open_fade_duration" || r.rule == "animation_fade_duration") &&
             (matches_target(r.target, app_id) || matches_target(r.target, title))) {
-            try { return std::clamp(std::stoi(r.extra), 0, 2000); } catch (...) {}
+            try { return std::clamp(std::stoi(r.extra), 0, 2000); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     int d = get_window_animation_fade_in_duration_ms();
@@ -929,7 +930,7 @@ int Config::get_window_close_fade_duration_ms(const std::string& app_id, const s
     for (const auto& r : m_window_rules) {
         if ((r.rule == "animation_close_fade_duration" || r.rule == "animation_fade_duration") &&
             (matches_target(r.target, app_id) || matches_target(r.target, title))) {
-            try { return std::clamp(std::stoi(r.extra), 0, 2000); } catch (...) {}
+            try { return std::clamp(std::stoi(r.extra), 0, 2000); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
     int d = get_window_animation_fade_out_duration_ms();
@@ -1332,7 +1333,7 @@ static void parse_monitor_rule_str(const std::string& value, MonitorRule& rule) 
                         rule.height = std::stoi(lower_mode.substr(x_idx + 1));
                         rule.refresh_rate = 0.0;
                     }
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -1350,7 +1351,7 @@ static void parse_monitor_rule_str(const std::string& value, MonitorRule& rule) 
                 try {
                     rule.x = std::stoi(lower_pos.substr(0, x_idx));
                     rule.y = std::stoi(lower_pos.substr(x_idx + 1));
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -1365,7 +1366,7 @@ static void parse_monitor_rule_str(const std::string& value, MonitorRule& rule) 
             try {
                 rule.scale = std::stod(scale_str);
                 if (rule.scale <= 0.0) rule.scale = 1.0;
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
 
@@ -1530,7 +1531,7 @@ void Config::parse_monitors_entry(const std::string& key, const std::string& val
 void Config::parse_cursor_entry(const std::string& key, const std::string& value) {
     if (key == "theme") m_cursor_theme = value;
     else if (key == "size") {
-        try { m_cursor_size = std::clamp(std::stoi(value), 8, 128); } catch (...) {}
+        try { m_cursor_size = std::clamp(std::stoi(value), 8, 128); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     }
 }
 
@@ -1540,13 +1541,13 @@ void Config::parse_general_entry(const std::string& path_str, const std::string&
         if (key == "layout") {
             m_layout_mode = string_to_layout_mode(value);
         } else if (key == "default_split_ratio") {
-            try { m_default_split_ratio = std::clamp(std::stod(value), 0.1, 0.9); } catch (...) {}
+            try { m_default_split_ratio = std::clamp(std::stod(value), 0.1, 0.9); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "smart_gaps") {
             m_smart_gaps = (value == "true" || value == "1" || value == "yes");
         } else if (key == "gamma_enabled" || key == "night_light") {
             m_gamma_enabled = (value == "true" || value == "1" || value == "yes");
         } else if (key == "gamma_temperature" || key == "night_light_temperature") {
-            try { m_gamma_temperature = std::clamp(std::stoi(value), 1000, 10000); } catch (...) {}
+            try { m_gamma_temperature = std::clamp(std::stoi(value), 1000, 10000); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "allow_tearing") {
             m_allow_tearing = (value == "true" || value == "1" || value == "yes");
         } else if (key == "workspace_cycle") {
@@ -1558,19 +1559,19 @@ void Config::parse_general_entry(const std::string& path_str, const std::string&
         } else if (key == "resize_on_border") {
             m_resize_on_border = (value == "true" || value == "1" || value == "yes");
         } else if (key == "border_grab_area") {
-            try { m_border_grab_area = std::clamp(std::stoi(value), 1, 30); } catch (...) {}
+            try { m_border_grab_area = std::clamp(std::stoi(value), 1, 30); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "prefer_server_decorations" || key == "server_decorations") {
             m_prefer_server_decorations = (value == "true" || value == "1" || value == "yes" || value == "server");
         }
     } else if (path_str == "general.gaps" || (top_type == "gaps" && is_in_path(stack, "general"))) {
         if (key == "inner") {
-            try { m_space_between_windows = std::max(0, std::stoi(value)); } catch (...) {}
+            try { m_space_between_windows = std::max(0, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "outer") {
-            try { m_screen_edge_padding = std::max(0, std::stoi(value)); } catch (...) {}
+            try { m_screen_edge_padding = std::max(0, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     } else if (path_str == "general.border" || (top_type == "border" && is_in_path(stack, "general"))) {
         if (key == "width") {
-            try { m_window_border_width = std::max(0, std::stoi(value)); } catch (...) {}
+            try { m_window_border_width = std::max(0, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "active") {
             set_window_border_color_active(value);
         } else if (key == "inactive") {
@@ -1578,13 +1579,13 @@ void Config::parse_general_entry(const std::string& path_str, const std::string&
         } else if (key == "shading") {
             m_window_border_shading = (value == "true" || value == "1" || value == "yes");
         } else if (key == "shading_strength") {
-            try { m_window_border_shading_strength = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (...) {}
+            try { m_window_border_shading_strength = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     } else if (path_str == "general.dwindle" || (top_type == "dwindle" && is_in_path(stack, "general"))) {
         if (key == "split_focus") {
             m_dwindle_split_focus = (value == "true" || value == "1" || value == "yes");
         } else if (key == "split_width_multiplier") {
-            try { m_dwindle_split_width_multiplier = std::clamp(std::stod(value), 0.5, 3.0); } catch (...) {}
+            try { m_dwindle_split_width_multiplier = std::clamp(std::stod(value), 0.5, 3.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "preserve_split") {
             m_dwindle_preserve_split = (value == "true" || value == "1" || value == "yes");
         } else if (key == "smart_split") {
@@ -1618,9 +1619,9 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
                                     const std::vector<SectionFrame>& stack, const std::string& key, const std::string& value) {
     if (path_str == "decoration" || top_type == "decoration") {
         if (key == "active_opacity") {
-            try { m_window_opacity_active = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (...) {}
+            try { m_window_opacity_active = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "inactive_opacity") {
-            try { m_window_opacity_inactive = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (...) {}
+            try { m_window_opacity_inactive = std::clamp(std::stof(value), 0.0f, 1.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "prefer_server_decorations" || key == "server_decorations") {
             m_prefer_server_decorations = (value == "true" || value == "1" || value == "yes" || value == "server");
         }
@@ -1628,17 +1629,17 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
         if (key == "enabled") {
             m_blur_enabled = (value == "true" || value == "1" || value == "yes");
         } else if (key == "spread") {
-            try { m_blur_spread = std::max(1, std::stoi(value)); } catch (...) {}
+            try { m_blur_spread = std::max(1, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "passes") {
-            try { m_blur_num_passes = std::max(1, std::stoi(value)); } catch (...) {}
+            try { m_blur_num_passes = std::max(1, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "noise") {
-            try { m_blur_noise = std::stof(value); } catch (...) {}
+            try { m_blur_noise = std::stof(value); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "brightness") {
-            try { m_blur_brightness = std::stof(value); } catch (...) {}
+            try { m_blur_brightness = std::stof(value); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "contrast") {
-            try { m_blur_contrast = std::stof(value); } catch (...) {}
+            try { m_blur_contrast = std::stof(value); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "saturation") {
-            try { m_blur_saturation = std::stof(value); } catch (...) {}
+            try { m_blur_saturation = std::stof(value); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "popups") {
             m_blur_popups = (value == "true" || value == "1" || value == "yes");
         } else if (key == "popups_ignore_opacity") {
@@ -1656,7 +1657,7 @@ void Config::parse_decoration_entry(const std::string& path_str, const std::stri
         } else if (key == "popups") {
             m_shadow_popups = (value == "true" || value == "1" || value == "yes");
         } else if (key == "range") {
-            try { m_shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (...) {}
+            try { m_shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "color") {
             m_shadow_color_active = value;
         } else if (key == "color_inactive") {
@@ -1697,7 +1698,7 @@ static void parse_window_animation_entry(Config& cfg, const std::string& path_st
                     cfg.set_window_animation_fade_in_duration_ms(d);
                     cfg.set_window_animation_fade_out_duration_ms(d);
                 }
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "curve") {
             if (in_open) cfg.set_window_animation_fade_in_curve(value);
             if (in_close) cfg.set_window_animation_fade_out_curve(value);
@@ -1712,22 +1713,22 @@ static void parse_window_animation_entry(Config& cfg, const std::string& path_st
     bool in_move = (top_type == "move" || is_in_path(stack, "move"));
     if (in_move) {
         if (key == "enabled") cfg.set_window_move_animation_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_window_move_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_window_move_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_window_move_curve(value);
-        else if (key == "defer") { try { cfg.set_window_move_defer_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "defer") { try { cfg.set_window_move_defer_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         return;
     }
 
     if (in_open) {
         if (key == "enabled") cfg.set_window_open_animation_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_window_animation_open_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_window_animation_open_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_window_animation_open_curve(value);
         else if (key == "scale") {
             try {
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 cfg.set_window_animation_open_scale(s);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
         else if (key == "tiled_style") cfg.set_window_open_tiled_style(value);
         else if (key == "floating_style") cfg.set_window_open_floating_style(value);
@@ -1735,21 +1736,21 @@ static void parse_window_animation_entry(Config& cfg, const std::string& path_st
             cfg.set_window_open_tiled_style(value);
             cfg.set_window_open_floating_style(value);
         }
-        else if (key == "defer_move") { try { cfg.set_window_move_defer_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "defer_move") { try { cfg.set_window_move_defer_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
     } else if (in_close) {
         if (key == "enabled") cfg.set_window_close_animation_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_window_animation_close_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_window_animation_close_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_window_animation_close_curve(value);
         else if (key == "scale") {
             try {
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 cfg.set_window_animation_close_scale(s);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     } else {
         if (key == "enabled") cfg.set_window_animations_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_window_animation_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_window_animation_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_window_animation_curve(value);
         else if (key == "fade") cfg.set_window_animation_fade_enabled(value == "true" || value == "1" || value == "yes");
         else if (key == "open_scale") {
@@ -1757,14 +1758,14 @@ static void parse_window_animation_entry(Config& cfg, const std::string& path_st
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 cfg.set_window_animation_open_scale(s);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
         else if (key == "close_scale") {
             try {
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 cfg.set_window_animation_close_scale(s);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
 }
@@ -1788,7 +1789,7 @@ static void parse_layer_animation_entry(Config& cfg, const std::string& path_str
                     cfg.set_layer_animation_fade_in_duration_ms(d);
                     cfg.set_layer_animation_fade_out_duration_ms(d);
                 }
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "curve") {
             if (in_open) cfg.set_layer_animation_fade_in_curve(value);
             if (in_close) cfg.set_layer_animation_fade_out_curve(value);
@@ -1802,29 +1803,29 @@ static void parse_layer_animation_entry(Config& cfg, const std::string& path_str
 
     if (in_open) {
         if (key == "enabled") cfg.set_layer_open_animation_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_layer_open_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_layer_open_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_layer_open_curve(value);
     } else if (in_close) {
         if (key == "enabled") cfg.set_layer_close_animation_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_layer_close_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_layer_close_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_layer_close_curve(value);
     } else {
         if (key == "enabled") cfg.set_layer_animations_enabled(value == "true" || value == "1" || value == "yes");
-        else if (key == "duration") { try { cfg.set_layer_animation_duration_ms(std::stoi(value)); } catch (...) {} }
+        else if (key == "duration") { try { cfg.set_layer_animation_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "curve") cfg.set_layer_animation_curve(value);
         else if (key == "popin_scale") {
             try {
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 cfg.set_layer_animation_popin_scale(s);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     }
 }
 
 static void parse_workspace_animation_entry(Config& cfg, const std::string& key, const std::string& value) {
     if (key == "enabled") cfg.set_workspace_animations_enabled(value == "true" || value == "1" || value == "yes");
-    else if (key == "duration") { try { cfg.set_workspace_animation_duration_ms(std::stoi(value)); } catch (...) {} }
+    else if (key == "duration") { try { cfg.set_workspace_animation_duration_ms(std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
     else if (key == "curve") cfg.set_workspace_animation_curve(value);
 }
 
@@ -1877,7 +1878,7 @@ void Config::parse_animation_directive(const std::string& value) {
             int d = std::stoi(tokens[2]);
             if (d > 0 && d <= 30) d *= 30; // Handle Hyprland speed factor
             duration = d;
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     }
 
     std::string curve = "";
@@ -1898,7 +1899,7 @@ void Config::parse_animation_directive(const std::string& value) {
                     double s = std::stod(sub);
                     if (s > 1.0) s /= 100.0;
                     popin_scale = std::clamp(s, 0.1, 1.0);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             }
         }
     }
@@ -1948,7 +1949,7 @@ void Config::parse_animation_directive(const std::string& value) {
             try {
                 int def = std::stoi(tokens[4]);
                 set_window_move_defer_ms(def);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         }
     } else if (target == "fade") {
         set_window_animation_fade_enabled(enabled);
@@ -2017,20 +2018,20 @@ void Config::parse_input_entry(const std::string& path_str, const std::string& t
         else if (key == "variant") m_kb_variant = value;
         else if (key == "options") m_kb_options = value;
         else if (key == "model") m_kb_model = value;
-        else if (key == "repeat_rate") { try { m_repeat_rate = std::max(1, std::stoi(value)); } catch (...) {} }
-        else if (key == "repeat_delay") { try { m_repeat_delay = std::max(100, std::stoi(value)); } catch (...) {} }
+        else if (key == "repeat_rate") { try { m_repeat_rate = std::max(1, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "repeat_delay") { try { m_repeat_delay = std::max(100, std::stoi(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
     } else if (path_str == "input.touchpad" || (top_type == "touchpad" && is_in_path(stack, "input"))) {
         if (key == "tap_to_click") m_tap_to_click = (value == "true" || value == "1" || value == "yes");
         else if (key == "natural_scroll") m_natural_scroll = (value == "true" || value == "1" || value == "yes");
         else if (key == "disable_while_typing") m_dwt = (value == "true" || value == "1" || value == "yes");
-        else if (key == "accel_speed") { try { m_accel_speed = std::clamp(std::stod(value), -1.0, 1.0); } catch (...) {} }
+        else if (key == "accel_speed") { try { m_accel_speed = std::clamp(std::stod(value), -1.0, 1.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "accel_profile") {
             std::string lower = value;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
             m_accel_profile = (lower == "flat") ? "flat" : "adaptive";
         }
     } else if (path_str == "input.mouse" || (top_type == "mouse" && is_in_path(stack, "input"))) {
-        if (key == "accel_speed") { try { m_accel_speed = std::clamp(std::stod(value), -1.0, 1.0); } catch (...) {} }
+        if (key == "accel_speed") { try { m_accel_speed = std::clamp(std::stod(value), -1.0, 1.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
         else if (key == "natural_scroll") m_natural_scroll = (value == "true" || value == "1" || value == "yes");
         else if (key == "accel_profile") {
             std::string lower = value;
@@ -2040,13 +2041,13 @@ void Config::parse_input_entry(const std::string& path_str, const std::string& t
     } else if (path_str == "input.touchscreen" || (top_type == "touchscreen" && is_in_path(stack, "input"))) {
         if (key == "output") m_touchscreen_output = value;
     } else if (path_str == "input.workspace_swipe" || (top_type == "workspace_swipe" && is_in_path(stack, "input"))) {
-        if (key == "touchpad_multiplier") { try { m_touchpad_workspace_swipe_multiplier = std::clamp(std::stod(value), 0.1, 10.0); } catch (...) {} }
-        else if (key == "touchscreen_multiplier") { try { m_touchscreen_workspace_swipe_multiplier = std::clamp(std::stod(value), 0.1, 10.0); } catch (...) {} }
-        else if (key == "swipe_threshold") { try { m_touchpad_swipe_threshold = std::max(5.0, std::stod(value)); } catch (...) {} }
-        else if (key == "touchscreen_threshold") { try { m_touchscreen_swipe_threshold = std::max(5.0, std::stod(value)); } catch (...) {} }
-        else if (key == "cancel_ratio") { try { m_workspace_swipe_cancel_ratio = std::clamp(std::stod(value), 0.05, 0.95); } catch (...) {} }
-        else if (key == "min_speed_to_force") { try { m_workspace_swipe_min_speed_to_force = std::clamp(std::stod(value), 0.05, 10.0); } catch (...) {} }
-        else if (key == "edge_resistance") { try { m_workspace_swipe_edge_resistance = std::clamp(std::stod(value), 0.0, 0.5); } catch (...) {} }
+        if (key == "touchpad_multiplier") { try { m_touchpad_workspace_swipe_multiplier = std::clamp(std::stod(value), 0.1, 10.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "touchscreen_multiplier") { try { m_touchscreen_workspace_swipe_multiplier = std::clamp(std::stod(value), 0.1, 10.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "swipe_threshold") { try { m_touchpad_swipe_threshold = std::max(5.0, std::stod(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "touchscreen_threshold") { try { m_touchscreen_swipe_threshold = std::max(5.0, std::stod(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "cancel_ratio") { try { m_workspace_swipe_cancel_ratio = std::clamp(std::stod(value), 0.05, 0.95); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "min_speed_to_force") { try { m_workspace_swipe_min_speed_to_force = std::clamp(std::stod(value), 0.05, 10.0); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
+        else if (key == "edge_resistance") { try { m_workspace_swipe_edge_resistance = std::clamp(std::stod(value), 0.0, 0.5); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); } }
     }
 }
 
@@ -2128,9 +2129,9 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
                 add_layer_rule(r);
             }
         } else if (key == "alpha") {
-            try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
+            try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "strength") {
-            try { LayerRule r; r.ns_pattern = ns; r.blur_strength = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
+            try { LayerRule r; r.ns_pattern = ns; r.blur_strength = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "ignore_opacity") {
             bool ign = (value == "true" || value == "1" || value == "yes");
             LayerRule r;
@@ -2149,7 +2150,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
             r.shadow_enabled = (value == "true" || value == "1" || value == "yes");
             r.shadow_enabled_specified = true;
         } else if (key == "range" || key == "blur_sigma" || key == "sigma") {
-            try { r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (...) {}
+            try { r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "corner_radius") {
             if (parse_corner_radii(value, r.shadow_corner_radius)) {
                 r.shadow_corner_radius_specified = true;
@@ -2183,7 +2184,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
                 if (in_open) r.fade_open_duration_ms = d;
                 if (in_close) r.fade_close_duration_ms = d;
                 if (!in_open && !in_close) { r.fade_open_duration_ms = d; r.fade_close_duration_ms = d; }
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "curve") {
             if (in_open) r.fade_open_curve = value;
             if (in_close) r.fade_close_curve = value;
@@ -2209,7 +2210,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
                 int d = std::stoi(value);
                 if (in_open) r.duration_open_ms = d;
                 if (in_close) r.duration_close_ms = d;
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "curve") {
             LayerAnimStyle style = parse_layer_anim_style(value);
             if (style != LayerAnimStyle::DefaultAuto) {
@@ -2224,7 +2225,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
                 double s = std::stod(value);
                 if (s > 1.0) s /= 100.0;
                 r.popin_scale = std::clamp(s, 0.1, 1.0);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
         } else if (key == "slide_edge") {
             std::string lower = value;
             std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
@@ -2270,9 +2271,9 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
             add_layer_rule(r);
         }
     } else if (key == "blur_alpha") {
-        try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
+        try { LayerRule r; r.ns_pattern = ns; r.blur_alpha = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "blur_strength") {
-        try { LayerRule r; r.ns_pattern = ns; r.blur_strength = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (...) {}
+        try { LayerRule r; r.ns_pattern = ns; r.blur_strength = std::clamp(std::stof(value), 0.0f, 1.0f); add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "blur_ignore_opacity") {
         bool ign = (value == "true" || value == "1" || value == "yes");
         LayerRule r;
@@ -2287,7 +2288,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
         r.shadow_enabled_specified = true;
         add_layer_rule(r);
     } else if (key == "shadow_range") {
-        try { LayerRule r; r.ns_pattern = ns; r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); add_layer_rule(r); } catch (...) {}
+        try { LayerRule r; r.ns_pattern = ns; r.shadow_blur_sigma = std::max(0.0f, std::stof(value)); add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "shadow_corner_radius") {
         LayerRule r;
         r.ns_pattern = ns;
@@ -2328,11 +2329,11 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
                     double v = std::stod(st);
                     if (v > 1.0) v /= 100.0;
                     pop_scale = std::clamp(v, 0.1, 1.0);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else if (lower.size() > 2 && lower.substr(lower.size() - 2) == "ms") {
-                try { dur = std::stoi(lower.substr(0, lower.size() - 2)); } catch (...) {}
+                try { dur = std::stoi(lower.substr(0, lower.size() - 2)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else if (!lower.empty() && std::isdigit(lower[0])) {
-                try { dur = std::stoi(lower); } catch (...) {}
+                try { dur = std::stoi(lower); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else {
                 curve = lower;
             }
@@ -2361,11 +2362,11 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
         if (pop_scale > 0.0) r.popin_scale = pop_scale;
         add_layer_rule(r);
     } else if (key == "duration") {
-        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_open_ms = d; r.duration_close_ms = d; add_layer_rule(r); } catch (...) {}
+        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_open_ms = d; r.duration_close_ms = d; add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "open_duration") {
-        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_open_ms = d; add_layer_rule(r); } catch (...) {}
+        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_open_ms = d; add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "close_duration") {
-        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_close_ms = d; add_layer_rule(r); } catch (...) {}
+        try { int d = std::stoi(value); LayerRule r; r.ns_pattern = ns; r.duration_close_ms = d; add_layer_rule(r); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     } else if (key == "curve") {
         LayerRule r; r.ns_pattern = ns; r.curve_open = value; r.curve_close = value; add_layer_rule(r);
     } else if (key == "open_curve") {
@@ -2377,7 +2378,7 @@ void Config::parse_layerrule_entry(const std::string& ns, const std::string& pat
             double s = std::stod(value);
             if (s > 1.0) s /= 100.0;
             LayerRule r; r.ns_pattern = ns; r.popin_scale = std::clamp(s, 0.1, 1.0); add_layer_rule(r);
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
     }
 }
 
@@ -2566,11 +2567,11 @@ void Config::parse_windowrule_entry(const std::string& target, const std::string
                     double v = std::stod(st);
                     if (v > 1.0) v /= 100.0;
                     pop_scale = std::clamp(v, 0.1, 1.0);
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else if (lower.size() > 2 && lower.substr(lower.size() - 2) == "ms") {
-                try { dur = std::stoi(lower.substr(0, lower.size() - 2)); } catch (...) {}
+                try { dur = std::stoi(lower.substr(0, lower.size() - 2)); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else if (!lower.empty() && std::isdigit(lower[0])) {
-                try { dur = std::stoi(lower); } catch (...) {}
+                try { dur = std::stoi(lower); } catch (const std::exception& e) { std::fprintf(stderr, "[config] Ignored error: %s\n", e.what()); }
             } else {
                 curve = lower;
             }

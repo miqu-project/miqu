@@ -1,6 +1,6 @@
 #include "miller_view.hpp"
 #include "preview_common.hpp"
-#include "process_utils.hpp"
+#include <miquproc/process_utils.hpp>
 #include "wifi_backend.hpp"
 #include "bluetooth_backend.hpp"
 #include "bluetooth_agent.hpp"
@@ -640,7 +640,7 @@ void MillerView::render_ethernet_preview(const std::shared_ptr<SettingItem>& ite
                     std::string con_name = item->eth_profile.name;
                     std::weak_ptr<bool> weak_alive = m_alive;
                     std::thread([this, weak_alive, item, con_name]() {
-                        bool ok = exec_capture({"nmcli", "connection", "up", con_name}).ok();
+                        bool ok = miquproc::exec_capture({"nmcli", "connection", "up", con_name}).ok();
                         if (auto* eng = AppEngine::instance()) {
                             eng->post_delayed(1200, [this, weak_alive, item, ok]() {
                                 auto a = weak_alive.lock();
@@ -1150,15 +1150,15 @@ void MillerView::render_vpn_preview(const std::shared_ptr<SettingItem>& item, co
             std::weak_ptr<bool> weak_alive = m_alive;
             uint64_t gen = m_preview_load_gen;
             std::thread([this, weak_alive, gen, item, file_edit]() {
-                ProcessResult res;
-                if (exec_capture({"which", "zenity"}).ok()) {
-                    res = exec_capture({
+                miquproc::ProcessResult res;
+                if (miquproc::exec_capture({"which", "zenity"}).ok()) {
+                    res = miquproc::exec_capture({
                         "zenity", "--file-selection", "--title=Select VPN Profile",
                         "--file-filter=VPN Configs (*.conf *.ovpn) | *.conf *.ovpn",
                         "--file-filter=All files | *"
                     });
-                } else if (exec_capture({"which", "kdialog"}).ok()) {
-                    res = exec_capture({
+                } else if (miquproc::exec_capture({"which", "kdialog"}).ok()) {
+                    res = miquproc::exec_capture({
                         "kdialog", "--getopenfilename", ":",
                         "VPN Configs (*.conf *.ovpn)"
                     });

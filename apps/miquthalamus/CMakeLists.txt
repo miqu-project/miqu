@@ -29,6 +29,15 @@ target_include_directories(miquthalamus PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+# When built standalone (outside the root monorepo CMakeLists.txt),
+# pull in the static shared/crossplatform libraries directly.
+set(_MIQU_SHARED_CROSS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/crossplatform")
+foreach(_lib miquai miqulocation)
+    if(NOT TARGET ${_lib} AND EXISTS "${_MIQU_SHARED_CROSS_DIR}/${_lib}/CMakeLists.txt")
+        add_subdirectory("${_MIQU_SHARED_CROSS_DIR}/${_lib}" "${CMAKE_CURRENT_BINARY_DIR}/shared_crossplatform/${_lib}")
+    endif()
+endforeach()
+
 target_link_libraries(miquthalamus PRIVATE
     miquai
     miqulocation

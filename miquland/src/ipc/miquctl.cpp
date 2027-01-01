@@ -1,11 +1,13 @@
 #include "core/ipc/ipc_protocol.hpp"
 
 #include <iostream>
+#include <charconv>
 #include <string>
 #include <vector>
 #include <sstream>
 #include <cstring>
 #include <cstdlib>
+#include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -302,9 +304,11 @@ std::vector<uint64_t> parse_client_ids(const std::string& clients_json) {
         while (pos < clients_json.size() && (clients_json[pos] == ' ' || clients_json[pos] == '\t')) pos++;
         size_t end = clients_json.find_first_of(",}", pos);
         if (end != std::string::npos) {
-            try {
-                ids.push_back(std::stoull(clients_json.substr(pos, end - pos)));
-            } catch (...) {}
+            uint64_t id = 0;
+            std::string_view sv(clients_json.data() + pos, end - pos);
+            if (std::from_chars(sv.data(), sv.data() + sv.size(), id).ec == std::errc{}) {
+                ids.push_back(id);
+            }
             pos = end;
         }
     }
@@ -352,12 +356,20 @@ int do_shutdown(const std::string& socket_path, int argc, char* argv[], int star
         return 0;
     }
 
+    auto run_post_command = [](const std::string& cmd) -> int {
+        int rc = system(cmd.c_str());
+        if (rc == -1) return 1;
+        if (WIFEXITED(rc)) return WEXITSTATUS(rc);
+        if (WIFSIGNALED(rc)) return 128 + WTERMSIG(rc);
+        return 1;
+    };
+
     if (force) {
         std::cout << "==> Forcing immediate session exit..." << std::endl;
         send_command_get_response(socket_path, "exit");
         if (!post_cmd.empty()) {
             std::cout << "==> Executing post-command: " << post_cmd << std::endl;
-            return system(post_cmd.c_str());
+            return run_post_command(post_cmd);
         }
         return 0;
     }
@@ -368,7 +380,7 @@ int do_shutdown(const std::string& socket_path, int argc, char* argv[], int star
     if (fd < 0) {
         std::cerr << "Compositor is not running." << std::endl;
         if (!post_cmd.empty()) {
-            return system(post_cmd.c_str());
+            return run_post_command(post_cmd);
         }
         return 0;
     }
@@ -395,7 +407,7 @@ int do_shutdown(const std::string& socket_path, int argc, char* argv[], int star
 
     if (!post_cmd.empty()) {
         std::cout << "==> Executing post-command: " << post_cmd << std::endl;
-        return system(post_cmd.c_str());
+        return run_post_command(post_cmd);
     }
 
     return 0;
@@ -531,7 +543,8 @@ int main(int argc, char* argv[]) {
         int temp = 6500;
         size_t tpos = response.find("\"temperature\":");
         if (tpos != std::string::npos) {
-            try { temp = std::stoi(response.substr(tpos + 14)); } catch (...) {}
+            std::string_view sv(response.data() + tpos + 14, response.size() - (tpos + 14));
+            std::from_chars(sv.data(), sv.data() + sv.size(), temp);
         }
         std::cout << "Night Light / Gamma: " << (enabled ? "ON" : "OFF")
                   << " (" << temp << "K)" << std::endl;
@@ -554,7 +567,8 @@ int main(int argc, char* argv[]) {
         }
         size_t sz_pos = response.find("\"size\":");
         if (sz_pos != std::string::npos) {
-            try { size = std::stoi(response.substr(sz_pos + 7)); } catch (...) {}
+            std::string_view sv(response.data() + sz_pos + 7, response.size() - (sz_pos + 7));
+            std::from_chars(sv.data(), sv.data() + sv.size(), size);
         }
         std::cout << "Cursor: " << theme << " (" << size << "px)" << std::endl;
         return 0;

@@ -1,4 +1,5 @@
 #include "core/clip_store.hpp"
+#include <cstdio>
 
 #include <algorithm>
 #include <cctype>
@@ -73,8 +74,7 @@ ClipConfig ClipConfig::load() {
             else if (key == "sync_primary") cfg.sync_primary = parse_bool(val);
             else if (key == "picker_width") cfg.picker_width = std::clamp(std::stoi(val), 320, 1400);
             else if (key == "picker_height") cfg.picker_height = std::clamp(std::stoi(val), 240, 1200);
-        } catch (...) {
-        }
+        } catch (const std::exception& e) { std::fprintf(stderr, "[clip_store] Ignored error: %s\n", e.what()); }
     }
     return cfg;
 }

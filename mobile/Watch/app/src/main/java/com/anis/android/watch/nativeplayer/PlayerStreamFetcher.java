@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.Log;
 
 import com.anis.android.watch.scrappers.commonUtils.ScrapperHttpClient;
+import com.anis.android.watch.scrappers.initialpage.InnerTubeBootstrap;
 import com.anis.android.watch.scrappers.singlevideobyid.ParserSingleVideo;
 
 import org.json.JSONObject;
@@ -190,10 +191,26 @@ public final class PlayerStreamFetcher {
             }
             return;
         }
-        if (apiKey == null || apiKey.isEmpty()) {
-            if (callback != null) {
-                callback.onError(new IllegalStateException("InnerTube API key is not ready yet"));
-            }
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            InnerTubeBootstrap.ensureCredentials(
+                    context,
+                    apiKey,
+                    sessionContext,
+                    new InnerTubeBootstrap.Callback() {
+                        @Override
+                        public void onReady(@androidx.annotation.NonNull String resolvedKey,
+                                            @androidx.annotation.Nullable JSONObject resolvedContext) {
+                            fetchStreams(context, resolvedKey, resolvedContext, videoId, callback);
+                        }
+
+                        @Override
+                        public void onError(@androidx.annotation.NonNull Exception error) {
+                            if (callback != null) {
+                                callback.onError(error);
+                            }
+                        }
+                    }
+            );
             return;
         }
 

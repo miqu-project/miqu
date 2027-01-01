@@ -1,15 +1,14 @@
 #include "miller_view.hpp"
+#include <cstdio>
 #include "preview_common.hpp"
 
-#include <miqutoolkit/core/string_utils.hpp>
+#include <miquai/miquai.hpp>
+#include <miquproc/process_utils.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -35,85 +34,24 @@ SharedAiState& get_ai_state() {
 }
 
 fs::path shared_ai_conf_path() {
-    const char* xdg = std::getenv("XDG_CONFIG_HOME");
-    if (xdg && *xdg) {
-        return fs::path(xdg) / "miqusettings" / "ai.conf";
-    }
-    const char* home = std::getenv("HOME");
-    if (home && *home) {
-        return fs::path(home) / ".config" / "miqusettings" / "ai.conf";
-    }
-    return fs::path("/etc/miqusettings/ai.conf");
+    return miquai::shared_config_path();
 }
 
 void load_shared_ai(SharedAiState& st) {
-    fs::path conf = shared_ai_conf_path();
-    std::error_code ec;
-    if (!fs::exists(conf, ec)) {
-        st.loaded = true;
-        return;
-    }
-
-    std::ifstream ifs(conf);
-    if (!ifs.is_open()) {
-        st.loaded = true;
-        return;
-    }
-
-    std::string section;
-    std::string line;
-    while (std::getline(ifs, line)) {
-        std::string trimmed = StringUtils::trim(line);
-        if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') continue;
-        if (trimmed.front() == '[' && trimmed.back() == ']') {
-            section = trimmed.substr(1, trimmed.size() - 2);
-            std::transform(section.begin(), section.end(), section.begin(),
-                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            continue;
-        }
-        auto eq = trimmed.find('=');
-        if (eq == std::string::npos) continue;
-        std::string k = StringUtils::trim(trimmed.substr(0, eq));
-        std::string v = StringUtils::trim(trimmed.substr(eq + 1));
-        std::transform(k.begin(), k.end(), k.begin(),
-            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-        if (section == "ai" || section.empty()) {
-            try {
-                if (k == "endpoint" && !v.empty()) st.endpoint = v;
-                else if (k == "model" && !v.empty()) st.model = v;
-                else if (k == "api_key") st.api_key = v;
-                else if (k == "system_prompt") st.system_prompt = v;
-                else if (k == "max_history" && !v.empty()) {
-                    st.max_history = std::clamp(std::stoi(v), 2, 100);
-                }
-            } catch (...) {}
-        }
+    miquai::AiConfig cfg;
+    if (miquai::load_config(cfg)) {
+        if (!cfg.endpoint.empty()) st.endpoint = cfg.endpoint;
+        if (!cfg.model.empty()) st.model = cfg.model;
+        st.api_key = cfg.api_key;
+        if (!cfg.system_prompt.empty()) st.system_prompt = cfg.system_prompt;
+        st.max_history = std::clamp(cfg.max_history, 2, 100);
     }
     st.loaded = true;
 }
 
 bool save_shared_ai(const SharedAiState& st, std::string* out_err) {
-    fs::path conf = shared_ai_conf_path();
-    std::error_code ec;
-    if (conf.has_parent_path()) {
-        fs::create_directories(conf.parent_path(), ec);
-        if (ec) {
-            if (out_err) *out_err = ec.message();
-            return false;
-        }
-    }
-
-    std::string tmp_path = conf.string() + ".tmp." + std::to_string(::getpid());
-    mode_t prev = ::umask(0077);
-    std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
-    ::umask(prev);
-    if (!ofs.is_open()) {
-        if (out_err) *out_err = "Unable to open config file for writing.";
-        return false;
-    }
-
-    ofs << "# Shared Miqu desktop AI provider configuration\n"
+    std::ostringstream oss;
+    oss << "# Shared Miqu desktop AI provider configuration\n"
         << "# Managed by miqusettings; read by apps such as miquthalamus.\n\n"
         << "[ai]\n"
         << "endpoint = " << st.endpoint << "\n"
@@ -121,22 +59,8 @@ bool save_shared_ai(const SharedAiState& st, std::string* out_err) {
         << "api_key = " << st.api_key << "\n"
         << "system_prompt = " << st.system_prompt << "\n"
         << "max_history = " << st.max_history << "\n";
-    ofs.flush();
-    if (!ofs.good()) {
-        ofs.close();
-        fs::remove(tmp_path, ec);
-        if (out_err) *out_err = "Failed flushing config file.";
-        return false;
-    }
-    ofs.close();
-    ::chmod(tmp_path.c_str(), 0600);
-    fs::rename(tmp_path, conf, ec);
-    if (ec) {
-        fs::remove(tmp_path, ec);
-        if (out_err) *out_err = ec.message();
-        return false;
-    }
-    return true;
+    // miquproc::atomic_write_file uses mkstemp (0600 permissions) + fsync + rename.
+    return miquproc::atomic_write_file(shared_ai_conf_path().string(), oss.str(), out_err);
 }
 
 } // namespace
@@ -311,7 +235,7 @@ void MillerView::render_ai_provider_preview(
                 if (!mh.empty()) {
                     try {
                         st.max_history = std::clamp(std::stoi(mh), 2, 100);
-                    } catch (...) {}
+                    } catch (const std::exception& e) { std::fprintf(stderr, "[preview_ai_provider] Ignored error: %s\n", e.what()); }
                 }
                 std::string err;
                 if (save_shared_ai(st, &err)) {

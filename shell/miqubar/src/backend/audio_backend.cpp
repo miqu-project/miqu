@@ -1,4 +1,5 @@
 #include "audio_backend.hpp"
+#include <miquaudio/audio_wpctl.hpp>
 #include "miqutoolkit/core/app_engine.hpp"
 
 #include <iostream>
@@ -14,28 +15,6 @@
 #include <fcntl.h>
 
 namespace miqubar {
-
-namespace {
-bool run_exec_silent(const char* const argv[]) {
-    pid_t pid = fork();
-    if (pid == 0) {
-        int dn = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        if (dn >= 0) {
-            dup2(dn, STDOUT_FILENO);
-            dup2(dn, STDERR_FILENO);
-            close(dn);
-        }
-        execvp(argv[0], const_cast<char* const*>(argv));
-        _exit(127);
-    }
-    if (pid < 0) return false;
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return false;
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-} // namespace
 
 AudioBackend& AudioBackend::get() {
     static AudioBackend s_instance;
@@ -214,24 +193,8 @@ void AudioBackend::notify_listeners_on_main_thread(const AudioSinkInfo& info) {
 }
 
 AudioSinkInfo AudioBackend::query_sink_info_raw() {
-    AudioSinkInfo info;
-    FILE* fp = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
-    if (fp) {
-        char buf[64];
-        if (fgets(buf, sizeof(buf), fp)) {
-            std::string str(buf);
-            size_t pos = str.find("Volume:");
-            if (pos != std::string::npos) {
-                try {
-                    float v = std::stof(str.substr(pos + 7));
-                    info.volume = std::clamp(static_cast<int>(std::round(v * 100.0f)), 0, 100);
-                } catch (...) {}
-            }
-            info.muted = (str.find("[MUTED]") != std::string::npos);
-        }
-        pclose(fp);
-    }
-    return info;
+    auto s = miquaudio::query_default_sink(100);
+    return {s.volume, s.muted};
 }
 
 void AudioBackend::monitor_worker() {
@@ -309,6 +272,15 @@ void AudioBackend::dispatch_worker() {
 
             if (!m_running.load()) break;
 
+            // Coalesce rapid slider updates via condition variable wait instead of trailing sleep.
+            if (m_pending_volume >= 0 && !m_pending_mute_toggle) {
+                auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+                m_dispatch_cv.wait_until(lock, deadline, [this]() {
+                    return !m_running.load() || m_pending_mute_toggle;
+                });
+                if (!m_running.load()) break;
+            }
+
             if (m_pending_volume >= 0) {
                 vol_to_set = m_pending_volume;
                 m_pending_volume = -1;
@@ -320,24 +292,12 @@ void AudioBackend::dispatch_worker() {
         }
 
         if (do_mute_toggle) {
-            const char* wp_args[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", nullptr};
-            if (!run_exec_silent(wp_args)) {
-                const char* pa_args[] = {"pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", nullptr};
-                run_exec_silent(pa_args);
-            }
+            miquaudio::toggle_default_sink_mute(false);
         }
 
         if (vol_to_set >= 0) {
-            std::string pct_arg = std::to_string(std::clamp(vol_to_set, 0, 100)) + "%";
-            const char* wp_args[] = {"wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", pct_arg.c_str(), nullptr};
-            if (!run_exec_silent(wp_args)) {
-                const char* pa_args[] = {"pactl", "set-sink-volume", "@DEFAULT_SINK@", pct_arg.c_str(), nullptr};
-                run_exec_silent(pa_args);
-            }
+            miquaudio::set_default_sink_volume(vol_to_set, 100, false);
         }
-
-        // Small sleep to coalesce subsequent high-frequency slider events
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
 }
 

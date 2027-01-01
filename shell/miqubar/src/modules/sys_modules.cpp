@@ -2,6 +2,9 @@
 #include "../config/bar_config.hpp"
 #include "../backend/audio_backend.hpp"
 #include "../backend/backlight_backend.hpp"
+#include <miquwifi/wifi_nmcli.hpp>
+#include <miqubattery/battery.hpp>
+#include <miqubluetooth/bluetooth_cli.hpp>
 #include "miqutoolkit/core/config.hpp"
 #include "miqutoolkit/system/window_manager.hpp"
 #include "miqutoolkit/system/app_manager.hpp"
@@ -159,37 +162,17 @@ BatteryModuleView::BatteryModuleView() {
 }
 
 void BatteryModuleView::update_metrics() {
-    std::error_code ec;
-    std::string path;
-    const fs::path power_dir("/sys/class/power_supply");
-    if (fs::exists(power_dir, ec) && fs::is_directory(power_dir, ec)) {
-        for (const auto& entry : fs::directory_iterator(power_dir, ec)) {
-            std::string name = entry.path().filename().string();
-            if (name.rfind("BAT", 0) == 0 && fs::exists(entry.path() / "capacity", ec)) {
-                path = entry.path().string();
-                break;
-            }
-        }
-    }
-
-    if (path.empty()) {
+    auto info = miqubattery::query_summary();
+    if (!info.present) {
         m_present = false;
         set_visibility(miqu::Visibility::Gone);
         return;
     }
 
     m_present = true;
+    m_capacity = info.capacity;
+    m_charging = info.charging;
     set_visibility(miqu::Visibility::Visible);
-
-    std::ifstream cap_file(path + "/capacity");
-    if (cap_file.is_open()) cap_file >> m_capacity;
-
-    std::ifstream stat_file(path + "/status");
-    if (stat_file.is_open()) {
-        std::string stat;
-        stat_file >> stat;
-        m_charging = (stat == "Charging");
-    }
 
     // Dynamic filling battery icon
     if (m_charging) {
@@ -250,58 +233,62 @@ void NetworkModuleView::update_metrics() {
     m_ssid.clear();
     m_signal_strength = 0;
 
-    FILE* fp = popen("nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null", "r");
-    if (fp) {
-        char buf[256];
-        while (fgets(buf, sizeof(buf), fp)) {
-            std::string line(buf);
-            if (!line.empty() && line.back() == '\n') line.pop_back();
+    bool eth_connected = false;
+    std::string eth_conn;
+    bool wifi_connected = false;
+    std::string wifi_conn;
 
-            // e.g. "wifi:connected:My\:WiFi" — split on unescaped ':'
-            std::vector<std::string> fields;
-            std::string cur;
-            for (size_t i = 0; i < line.size(); ++i) {
-                if (line[i] == '\\' && i + 1 < line.size() && (line[i + 1] == ':' || line[i + 1] == '\\')) {
-                    cur.push_back(line[++i]);
-                } else if (line[i] == ':') {
-                    fields.push_back(std::move(cur));
-                    cur.clear();
-                } else {
-                    cur.push_back(line[i]);
-                }
-            }
-            fields.push_back(std::move(cur));
-            if (fields.size() < 3) continue;
-            const std::string& type = fields[0];
-            const std::string& state = fields[1];
-            const std::string& conn = fields[2];
+    auto res = miquwifi::exec_capture({"nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev"});
+    std::stringstream ss(res.stdout_str);
+    std::string line;
+    while (std::getline(ss, line)) {
+        if (line.empty()) continue;
+        auto fields = miquwifi::split_nmcli_terse(line);
+        if (fields.size() < 3) continue;
+        const std::string& type = fields[0];
+        const std::string& state = fields[1];
+        const std::string& conn = fields[2];
 
-            if (state == "connected") {
-                m_connected = true;
-                m_ssid = conn;
-                if (type == "wifi") {
-                    m_is_wifi = true;
-                    break;
-                } else if (type == "ethernet") {
-                    m_is_wifi = false;
-                    break;
-                }
+        if (state == "connected") {
+            if (type == "ethernet" && !eth_connected) {
+                eth_connected = true;
+                eth_conn = conn;
+            } else if (type == "wifi" && !wifi_connected) {
+                wifi_connected = true;
+                wifi_conn = conn;
             }
         }
-        pclose(fp);
     }
 
-    if (m_connected) {
-        if (m_is_wifi) {
-            apply_tray_icon(this, {"network-wireless-symbolic", "network-wireless"}, TrayIconState::Normal);
-            set_tooltip(!m_ssid.empty() ? ("Wi-Fi: " + m_ssid) : "Wi-Fi: Connected");
+    if (eth_connected) {
+        m_connected = true;
+        m_is_wifi = false;
+        m_ssid = eth_conn;
+        apply_tray_icon(this, {"network-wired-symbolic", "network-wired"}, TrayIconState::Normal);
+        set_tooltip(!m_ssid.empty() ? ("Ethernet: " + m_ssid) : "Ethernet: Connected");
+    } else if (wifi_connected) {
+        m_connected = true;
+        m_is_wifi = true;
+        m_ssid = wifi_conn;
+        for (const auto& net : miquwifi::list_networks(false)) {
+            if (net.is_active) {
+                m_signal_strength = net.signal;
+                if (!net.ssid.empty()) m_ssid = net.ssid;
+                break;
+            }
+        }
+        std::string sig_sym = miquwifi::resolve_signal_icon(m_signal_strength, true);
+        std::string sig_plain = miquwifi::resolve_signal_icon(m_signal_strength, false);
+        apply_tray_icon(this, {sig_sym.c_str(), sig_plain.c_str(), "network-wireless-symbolic", "network-wireless"}, TrayIconState::Normal);
+        if (!m_ssid.empty()) {
+            set_tooltip("Wi-Fi: " + m_ssid + " (" + std::to_string(m_signal_strength) + "%)");
         } else {
-            apply_tray_icon(this, {"network-wired-symbolic", "network-wired"}, TrayIconState::Normal);
-            set_tooltip(!m_ssid.empty() ? ("Ethernet: " + m_ssid) : "Ethernet: Connected");
+            set_tooltip("Wi-Fi: Connected");
         }
     } else {
+        bool radio_on = miquwifi::is_radio_enabled();
         apply_tray_icon(this, {"network-wireless-offline-symbolic", "network-wireless-disconnected-symbolic", "network-wireless-disconnected"}, TrayIconState::Muted);
-        set_tooltip("Network: Disconnected");
+        set_tooltip(radio_on ? "Network: Disconnected" : "Wi-Fi: Off");
     }
 
     request_redraw();
@@ -331,72 +318,19 @@ void BluetoothModuleView::update_metrics() {
     m_connected = false;
     m_connected_device.clear();
 
-    // 1. Fast sysfs rfkill check (0ms, 0 processes)
-    bool found_rfkill = false;
-    bool is_rfkill_blocked = false;
-
-    std::error_code ec;
-    if (fs::exists("/sys/class/rfkill", ec)) {
-        for (const auto& entry : fs::directory_iterator("/sys/class/rfkill", ec)) {
-            fs::path type_p = entry.path() / "type";
-            fs::path state_p = entry.path() / "state";
-            if (fs::exists(type_p, ec) && fs::exists(state_p, ec)) {
-                std::ifstream type_f(type_p);
-                std::string t_str;
-                if (type_f >> t_str && t_str == "bluetooth") {
-                    found_rfkill = true;
-                    std::ifstream state_f(state_p);
-                    int st = 1;
-                    if (state_f >> st) {
-                        if (st == 0) {
-                            is_rfkill_blocked = true;
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-    }
-
-    if (found_rfkill && is_rfkill_blocked) {
+    if (miqubluetooth::is_rfkill_soft_blocked()) {
         apply_tray_icon(this, {"bluetooth-disabled-symbolic", "bluetooth-disabled"}, TrayIconState::Muted);
         set_tooltip("Bluetooth: Off");
         request_redraw();
         return;
     }
 
-    // 2. Query state via bluetoothctl show
-    FILE* fp = popen("bluetoothctl show 2>/dev/null", "r");
-    if (fp) {
-        char buf[256];
-        while (fgets(buf, sizeof(buf), fp)) {
-            std::string line(buf);
-            if (line.find("Powered: yes") != std::string::npos) {
-                m_powered = true;
-                break;
-            }
-        }
-        pclose(fp);
-    }
-
+    m_powered = miqubluetooth::is_powered();
     if (m_powered) {
-        FILE* dev_fp = popen("bluetoothctl devices Connected 2>/dev/null", "r");
-        if (dev_fp) {
-            char buf[256];
-            if (fgets(buf, sizeof(buf), dev_fp)) {
-                std::string line(buf);
-                if (!line.empty() && line.back() == '\n') line.pop_back();
-                // Device XX:XX:XX:XX:XX:XX DeviceName
-                size_t p = line.find("Device ");
-                if (p != std::string::npos) {
-                    size_t p2 = line.find(' ', p + 7);
-                    if (p2 != std::string::npos) {
-                        m_connected_device = line.substr(p2 + 1);
-                        m_connected = true;
-                    }
-                }
-            }
-            pclose(dev_fp);
+        auto connected = miqubluetooth::list_connected_devices();
+        if (!connected.empty()) {
+            m_connected = true;
+            m_connected_device = connected.front().name;
         }
     }
 

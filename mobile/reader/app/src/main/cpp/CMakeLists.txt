@@ -5,8 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(MIQUPDF_BUILD_SMOKE_TEST OFF CACHE BOOL "" FORCE)
-# path from mobile/reader/app/src/main/cpp -> miqu/shared/miqupdf
-set(MIQUPDF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../shared/miqupdf")
+# path from mobile/reader/app/src/main/cpp -> miqu/shared/crossplatform/miqupdf
+set(MIQUPDF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../shared/crossplatform/miqupdf")
 add_subdirectory("${MIQUPDF_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/miqupdf_build")
 
 add_library(miqupdf_jni SHARED

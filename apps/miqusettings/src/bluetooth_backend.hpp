@@ -42,6 +42,7 @@ public:
     static std::vector<BluetoothDevice> get_available_devices();
     static std::vector<BluetoothDevice> get_all_devices();
     static bool is_device_connected(const std::string& mac);
+    static bool wait_for_device_connected(const std::string& mac, int timeout_ms);
 
     static bool connect_device(const std::string& mac);
     static bool disconnect_device(const std::string& mac);
@@ -55,7 +56,7 @@ public:
 
 private:
     static std::string run_cmd(const std::string& cmd);
-    static void run_cmd_async(const std::string& cmd);
+    static void run_args_async(std::vector<std::vector<std::string>> commands);
     static bool query_devices_dbus(std::vector<BluetoothDevice>& out_paired, std::vector<BluetoothDevice>& out_available);
     static bool query_devices_cli(std::vector<BluetoothDevice>& out_paired, std::vector<BluetoothDevice>& out_available);
     static BluetoothDevice parse_device_info_cli(const std::string& mac, const std::string& fallback_name, bool is_connected_fallback);

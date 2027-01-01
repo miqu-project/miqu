@@ -14,13 +14,13 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="16dp"
-        android:background="@color/divider" />
+        android:background="?attr/colorOutlineVariant" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Actions"
-        android:textColor="@color/text_primary"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="19sp"
         android:textStyle="bold" />
 
@@ -29,7 +29,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="12sp" />
 
     <!-- Row 1 -->
@@ -57,14 +57,14 @@
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:src="@drawable/ic_file"
-                app:tint="@color/primary" />
+                app:tint="?attr/colorPrimary" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:text="Send File"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -94,18 +94,18 @@
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_icon_badge"
-                android:backgroundTint="@color/private_container"
+                android:backgroundTint="?attr/colorTertiaryContainer"
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:src="@drawable/ic_apps_24"
-                app:tint="@color/private_accent" />
+                app:tint="?attr/colorTertiary" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:text="Launch App"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -127,18 +127,18 @@
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_icon_badge"
-                android:backgroundTint="@color/private_container"
+                android:backgroundTint="?attr/colorTertiaryContainer"
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:src="@drawable/ic_keyboard_24"
-                app:tint="@color/private_accent" />
+                app:tint="?attr/colorTertiary" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:text="Remote Type"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -171,14 +171,14 @@
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:src="@drawable/ic_shield_check_24"
-                app:tint="@color/primary" />
+                app:tint="?attr/colorPrimary" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:text="Pair Device"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -200,18 +200,18 @@
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_icon_badge"
-                android:backgroundTint="@color/surface_variant"
+                android:backgroundTint="?attr/colorSurfaceContainerHigh"
                 android:contentDescription="@null"
                 android:padding="8dp"
                 android:src="@drawable/ic_code_24"
-                app:tint="@color/text_primary" />
+                app:tint="?attr/colorOnSurface" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:text="Commands"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>

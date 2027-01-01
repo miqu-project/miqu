@@ -1,5 +1,6 @@
 #include "hardware_backend.hpp"
-#include "process_utils.hpp"
+#include <cstdio>
+#include <miquproc/process_utils.hpp>
 #include "sound_backend.hpp"
 #include "battery_backend.hpp"
 #include "monitor_backend.hpp"
@@ -39,7 +40,7 @@ std::string HardwareBackend::read_file_trimmed(const std::string& path) {
 }
 
 std::string HardwareBackend::run_cmd(const std::string& cmd) {
-    return run_shell_capture(cmd, true);
+    return miquproc::run_shell_capture(cmd, true);
 }
 
 std::string HardwareBackend::format_bytes(unsigned long long bytes) {
@@ -124,7 +125,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_board() {
 
     if (!chassis.empty()) {
         int c = 0;
-        try { c = std::stoi(chassis); } catch (...) {}
+        try { c = std::stoi(chassis); } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
         std::string c_str = "Desktop / Workstation";
         if (c == 8 || c == 9 || c == 10 || c == 14) c_str = "Laptop / Portable";
         else if (c == 11) c_str = "Handheld";
@@ -207,7 +208,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_cpu() {
             } else if (line.rfind("cpu cores", 0) == 0 && physical_cores == 0) {
                 size_t colon = line.find(':');
                 if (colon != std::string::npos) {
-                    try { physical_cores = std::stoi(line.substr(colon + 2)); } catch (...) {}
+                    try { physical_cores = std::stoi(line.substr(colon + 2)); } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
                 }
             } else if (line.rfind("cpu MHz", 0) == 0 && cpu_mhz.empty()) {
                 size_t colon = line.find(':');
@@ -247,7 +248,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_cpu() {
                 freq_str += " (Max: " + format_clock(max_k) + ")";
             }
             s.entries.push_back({"Clock Frequency", freq_str});
-        } catch (...) {}
+        } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
     } else if (!cpu_mhz.empty()) {
         s.entries.push_back({"Clock Frequency", cpu_mhz + " MHz"});
     }
@@ -313,7 +314,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
                             } else {
                                 core_temps.push_back(label + ": " + std::to_string(c) + " °C");
                             }
-                        } catch (...) {}
+                        } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
                     }
                 }
             } else if (name.rfind("pch", 0) == 0 && pch_temp.empty()) {
@@ -324,7 +325,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
                         std::ostringstream ss;
                         ss << std::fixed << std::setprecision(1) << c << " °C";
                         pch_temp = ss.str();
-                    } catch (...) {}
+                    } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
                 }
             } else if (name.rfind("iwlwifi", 0) == 0 && wifi_temp.empty()) {
                 std::string t_val = read_file_trimmed(entry.path().string() + "/temp1_input");
@@ -334,7 +335,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
                         std::ostringstream ss;
                         ss << std::fixed << std::setprecision(1) << c << " °C";
                         wifi_temp = ss.str();
-                    } catch (...) {}
+                    } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
                 }
             }
 
@@ -357,7 +358,7 @@ std::vector<HardwareSection> HardwareBackend::get_sys_thermals() {
             try {
                 int c = std::stoi(tz0) / 1000;
                 cpu_pkg_temp = std::to_string(c) + " °C (ACPI)";
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
         }
     }
 
@@ -820,7 +821,7 @@ std::vector<HardwareSection> HardwareBackend::get_disp_backlight() {
                         s.entries.push_back({"Current Level", std::to_string(cur) + " / " + std::to_string(max) + " steps (" + std::to_string(pct) + "%)"});
                         s.badge = std::to_string(pct) + "%";
                     }
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
             }
             if (!type.empty()) {
                 s.entries.push_back({"Controller Type", type});
@@ -1208,7 +1209,7 @@ std::vector<HardwareSection> HardwareBackend::get_stor_zram() {
                 unsigned long long sz = std::stoull(disksize_s);
                 s.entries.push_back({"Virtual Capacity", format_bytes(sz)});
                 s.badge = format_bytes(sz);
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
         }
         if (!comp_algo.empty()) {
             auto start = comp_algo.find('[');
@@ -1223,7 +1224,7 @@ std::vector<HardwareSection> HardwareBackend::get_stor_zram() {
             try {
                 unsigned long long mu = std::stoull(mem_used_total);
                 s.entries.push_back({"Physical RAM Backing", format_bytes(mu)});
-            } catch (...) {}
+            } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
         }
         s.entries.push_back({"Purpose", "Zero-Latency Compressed In-Memory Swap"});
         sections.push_back(std::move(s));
@@ -1294,7 +1295,7 @@ std::vector<HardwareSection> HardwareBackend::get_pwr_battery() {
                     std::ostringstream v_ss;
                     v_ss << std::fixed << std::setprecision(2) << v << " V";
                     s.entries.push_back({"Instantaneous Voltage", v_ss.str()});
-                } catch (...) {}
+                } catch (const std::exception& e) { std::fprintf(stderr, "[hardware_backend] Ignored error: %s\n", e.what()); }
             }
 
             if (!cycles.empty() && cycles != "0") {

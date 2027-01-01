@@ -1,4 +1,5 @@
 #include "overview_config.hpp"
+#include <cstdio>
 
 #include <sys/inotify.h>
 #include <unistd.h>
@@ -318,25 +319,25 @@ void OverviewConfig::apply_key_value(const std::string& key, const std::string& 
     } else if (key == "outline_variant" || key == "color_outline_variant" || key == "col.outline_variant") {
         m_theme.outline_variant = Color::from_hex(val);
     } else if (key == "edge_margin" || key == "margin") {
-        try { m_edge_margin = std::clamp(std::stoi(val), 0, 400); } catch (...) {}
+        try { m_edge_margin = std::clamp(std::stoi(val), 0, 400); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "corner_radius" || key == "border_radius" || key == "rounding") {
-        try { m_corner_radius = std::clamp(std::stoi(val), 0, 32); } catch (...) {}
+        try { m_corner_radius = std::clamp(std::stoi(val), 0, 32); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "font" || key == "font_family") {
         m_font = val;
     } else if (key == "animation") {
         m_animation = parse_bool(val, true);
     } else if (key == "duration") {
-        try { m_duration = std::clamp(std::stoi(val), 20, 1000); } catch (...) {}
+        try { m_duration = std::clamp(std::stoi(val), 20, 1000); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "blur") {
         m_blur = parse_bool(val, true);
     } else if (key == "blur_alpha") {
-        try { m_blur_alpha = std::clamp(std::stof(val), 0.0f, 1.0f); } catch (...) {}
+        try { m_blur_alpha = std::clamp(std::stof(val), 0.0f, 1.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "shadow") {
         m_shadow = parse_bool(val, true);
     } else if (key == "shadow_radius") {
-        try { m_shadow_radius = std::clamp(std::stoi(val), 0, 64); } catch (...) {}
+        try { m_shadow_radius = std::clamp(std::stoi(val), 0, 64); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "shadow_blur") {
-        try { m_shadow_blur = std::clamp(std::stof(val), 0.0f, 64.0f); } catch (...) {}
+        try { m_shadow_blur = std::clamp(std::stof(val), 0.0f, 64.0f); } catch (const std::exception& e) { std::fprintf(stderr, "[overview_config] Ignored error: %s\n", e.what()); }
     } else if (key == "shadow_color") {
         m_shadow_color = Color::from_hex(val);
     }

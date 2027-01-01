@@ -14,13 +14,13 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="16dp"
-        android:background="@color/divider" />
+        android:background="?attr/colorOutlineVariant" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Privacy &amp; Devices"
-        android:textColor="@color/text_primary"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="20sp"
         android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
         android:layout_marginTop="4dp"
         android:fontFamily="monospace"
         android:textIsSelectable="true"
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="11sp" />
 
     <LinearLayout
@@ -54,7 +54,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Visible to Nearby"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -62,8 +62,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Turn off on public Wi-Fi to hide broadcasts. My Devices still sync privately."
-                android:textColor="@color/text_secondary"
+                android:text="Hide on public Wi-Fi; paired devices still sync."
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -98,7 +98,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Auto-sync clipboard"
-                    android:textColor="@color/text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -107,8 +107,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Paired My Devices over mTLS only. PC → Phone is automatic; Android 10+ blocks background Phone → PC reads."
-                    android:textColor="@color/text_secondary"
+                    android:text="mTLS paired only · PC → Phone auto (Android 10+ limits background reads)"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -126,7 +126,7 @@
             android:background="?attr/selectableItemBackground"
             android:paddingVertical="2dp"
             android:text="How Phone → PC sync works &amp; silent setup"
-            android:textColor="@color/private_accent"
+            android:textColor="?attr/colorTertiary"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -137,7 +137,7 @@
         android:layout_marginTop="18dp"
         android:letterSpacing="0.06"
         android:text="PAIRED DEVICES (MTLS)"
-        android:textColor="@color/private_accent"
+        android:textColor="?attr/colorTertiary"
         android:textSize="11sp"
         android:textStyle="bold" />
 
@@ -154,7 +154,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:text="No paired devices yet. Select a Nearby device and tap Pair."
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -163,7 +163,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
         android:background="@drawable/bg_card_tonal"
-        android:backgroundTint="@color/status_error_bg"
+        android:backgroundTint="?attr/colorErrorContainer"
         android:clickable="true"
         android:focusable="true"
         android:foreground="?attr/selectableItemBackground"
@@ -174,7 +174,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Stop MiquSync service"
-            android:textColor="@color/status_error"
+            android:textColor="?attr/colorError"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -182,8 +182,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Stops background listeners, clipboard watcher, notification, and closes the app."
-            android:textColor="@color/status_error"
+            android:text="Stops background listeners, notification, and closes the app."
+            android:textColor="?attr/colorError"
             android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

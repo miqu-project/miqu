@@ -1,7 +1,7 @@
 #include "command_router.hpp"
 #include "ai_client.hpp"
 #include <miqulocation/miqulocation.hpp>
-#include "json_mini.hpp"
+#include <miquai/json_mini.hpp>
 #include <miqutoolkit/core/string_utils.hpp>
 #include <miqutoolkit/system/app_manager.hpp>
 #include <algorithm>
@@ -23,6 +23,7 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+namespace json = miquai::json;
 
 namespace miquthalamus {
 

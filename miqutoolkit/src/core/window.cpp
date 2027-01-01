@@ -1,4 +1,5 @@
 #include "miqutoolkit/core/window.hpp"
+#include <cstdio>
 #include "miqutoolkit/view/popup_window.hpp"
 #include "miqutoolkit/view/tooltip_manager.hpp"
 #include "miqutoolkit/view/view_group.hpp"
@@ -1616,7 +1617,7 @@ void Window::update_cursor(uint32_t serial) {
     const char* xcursor_size = getenv("XCURSOR_SIZE");
     int size = 24;
     if (xcursor_size && *xcursor_size) {
-        try { size = std::stoi(xcursor_size); } catch (...) {}
+        try { size = std::stoi(xcursor_size); } catch (const std::exception& e) { std::fprintf(stderr, "[window] Ignored error: %s\n", e.what()); }
     }
 
     if (!m_cursor_theme) {
